@@ -1,0 +1,100 @@
+import concurrent.futures
+import datetime as dt
+import http.cookiejar
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+def check(condition, name):
+    if not condition:
+        raise AssertionError(name)
+    print("PASS", name, flush=True)
+
+class Client:
+    def __init__(self, port):
+        self.base = f"http://127.0.0.1:{port}/api.php"
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.session = self.call("session")[1]["data"]
+    def call(self, route, body=None, csrf=None):
+        headers = {"Accept": "application/json"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            if csrf is not None:
+                headers["X-CSRF-Token"] = csrf
+        request = urllib.request.Request(self.base+"?r="+route, None if body is None else json.dumps(body).encode(), headers)
+        try:
+            with self.opener.open(request, timeout=25) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+    def action(self, name, data=None, record=None, version=None, request_id=None):
+        body={"action":name,"data":data or {},"requestId":request_id or uuid.uuid4().hex}
+        if record: body["id"]=record
+        if version is not None: body["version"]=version
+        return self.call("action",body,self.session["csrf"])
+    def require(self, name, data=None, record=None, version=None, request_id=None):
+        status,result=self.action(name,data,record,version,request_id)
+        if status!=200 or not result.get("ok"): raise AssertionError(f"{name}: {status} {result.get('error','')}")
+        return result["data"]
+    def refresh(self):
+        self.session=self.call("session")[1]["data"]
+    def login(self):
+        self.require("auth.login",{"email":"qaowner","password":os.environ["QA_OWNER_PASSWORD"]})
+        self.refresh()
+
+owner=Client(18081)
+owner.login()
+org=owner.session["org"]["id"]
+branch=next(i for i in owner.session["units"] if i!=org)
+guest=Client(18082)
+check(guest.action("branch.save",{"display_name":"Unauthorized"})[0]==401,"guest business operation rejected")
+check(guest.call("action",{"action":"auth.login","data":{"email":"qaowner","password":os.environ["QA_OWNER_PASSWORD"]}},"bad")[0]==419,"CSRF forgery rejected")
+check(guest.action("auth.login",{"email":"qaowner","password":"wrong-password"})[0]==401,"invalid login rejected")
+check(guest.action("auth.login",{"email":"' OR 1=1 --","password":"irrelevant"})[0] in (401,422),"injection-shaped username rejected")
+other=owner.require("branch.save",{"display_name":"Branch B","unit_code":"QAB"})["id"]
+h1=owner.require("catalog.save",{"unit_id":branch,"name":"Hall A","item_code":"QAHA","item_kind":"HALL","capacity":100,"base_price":100})["id"]
+h2=owner.require("catalog.save",{"unit_id":other,"name":"Hall B","item_code":"QAHB","item_kind":"HALL","capacity":100,"base_price":100})["id"]
+role=owner.require("role.save",{"label":"QA Branch operator","role_code":"QABRANCH","audience":"STAFF","permissions":["catalog","bookings"],"scope_allowed":"UNIT_ONLY","unit_kind_allowed":"BRANCH"})["id"]
+inv=owner.require("auth.invite",{"email":"qaoperator","display_name":"QA operator","unit_id":branch,"role_id":role,"scope_mode":"UNIT"})
+staff=Client(18082)
+staff.require("auth.invite",{"token":inv["token"],"password":"Synthetic-operator-2026!"})
+staff.refresh()
+check(staff.session["staff"] and set(staff.session["units"])=={branch},"branch-scoped staff grant")
+check(staff.action("catalog.save",{"unit_id":other,"name":"Forbidden Hall","item_code":"DENIED","item_kind":"HALL"})[0]==403,"cross-branch writes rejected")
+check(staff.action("role.save",{"label":"Escalation","permissions":["roles"]})[0]==403,"privilege escalation rejected")
+check(staff.action("backup.create")[0]==403,"non-owner backup rejected")
+check(staff.call("action",{"action":"catalog.save","data":{"unit_id":branch,"name":"CSRF","item_code":"DENIED"},"requestId":uuid.uuid4().hex})[0]==419,"missing CSRF rejected after login")
+start=(dt.datetime.now(dt.timezone.utc)+dt.timedelta(days=3)).replace(microsecond=0)
+end=start+dt.timedelta(hours=3)
+fmt=lambda v:v.strftime("%Y-%m-%dT%H:%M:%SZ")
+payload={"resource_id":h1,"start":fmt(start),"end":fmt(end),"source_channel":"DESK","draft":False,"customer_name":"QA Client","phone":"777000000","event_type":"WEDDING"}
+records=[owner.require("booking.create",payload) for _ in range(6)]
+clients=[Client(18081+i%2) for i in range(6)]
+for client in clients: client.login()
+def hold(args):
+    client,record=args
+    return client.action("booking.hold",{},record["id"],record["row_version"])[0]
+beg=time.perf_counter()
+with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+    codes=list(pool.map(hold,zip(clients,records)))
+elapsed=time.perf_counter()-beg
+check(codes.count(200)==1 and codes.count(409)==5,"concurrent booking race: exactly one hold succeeds")
+print(f"MEASURE 6 competing hold requests, 2 server processes, {elapsed:.3f} seconds",flush=True)
+payload["resource_id"]=h2
+second=owner.require("booking.create",payload)
+check(owner.require("booking.hold",{},second["id"],second["row_version"])["state"]=="ON_HOLD","separate branch resource remains available")
+rid=uuid.uuid4().hex
+draft={"unit_id":branch,"draft":True,"source_channel":"LOCAL_SYNC","note":"QA retry"}
+one=owner.require("booking.create",draft,request_id=rid)
+two=owner.require("booking.create",draft,request_id=rid)
+check(one["id"]==two["id"],"idempotent request replay")
+draft["note"]="modified"
+check(owner.action("booking.create",draft,request_id=rid)[0]==409,"modified replay rejected")
+check(staff.action("booking.edit",{"note":"unauthorized"},second["id"],second["row_version"])[0]==403,"other branch booking protected")
+owner.require("auth.logout")
+owner.refresh()
+check(owner.action("branch.save",{"display_name":"Logged out"})[0]==401,"logout invalidates authorization")
+print("All API security and concurrency regressions passed.",flush=True)
