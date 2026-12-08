@@ -1,0 +1,106 @@
+name: MRASIM Android Emulator QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-emulator-qa.yml'
+  workflow_run:
+    workflows: ['MRASIM Windows CI']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      windows_run:
+        description: 'Successful Windows CI run containing mrasim-windows-qa artifact'
+        required: true
+        type: string
+        default: '48111482780'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mrasim-android-emulator
+  cancel-in-progress: true
+jobs:
+  emulator:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mrasim-windows-qa
+          path: qa
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id || inputs.windows_run || '48111482780' }}
+      - name: Prepare hardware-accelerated Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          sudo chmod 660 /dev/kvm
+          SDK="$ANDROID_HOME"
+          export PATH="$SDK/cmdline-tools/latest/bin:$SDK/emulator:$SDK/platform-tools:$PATH"
+          test -f qa/MRASIM-QA.apk
+          sdkmanager --install "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          printf 'no\n' | avdmanager create avd -n mrasim-qa -k "system-images;android-35;google_apis;x86_64" --force
+          emulator -avd mrasim-qa -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data > reports/emulator.log 2>&1 &
+          echo "$!" > reports/emulator.pid
+          timeout 240 adb wait-for-device
+          for i in $(seq 1 90); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+      - name: Install and cold start APK offline twice
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="$ANDROID_HOME"
+          export PATH="$SDK/platform-tools:$PATH"
+          pkg=org.mrasim.i0123456789abcdef0123456789abcdef
+          adb install qa/MRASIM-QA.apk
+          adb shell pm path "$pkg" | grep '^package:'
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = "1"
+          adb logcat -c
+          for n in 1 2; do
+            adb shell am force-stop "$pkg"
+            adb shell am start -W -n "$pkg/org.mrasim.app.MainActivity"
+            success=0
+            for i in $(seq 1 12); do
+              sleep 5
+              if adb shell uiautomator dump /sdcard/mrasim-ui.xml >/dev/null 2>&1; then
+                adb pull /sdcard/mrasim-ui.xml "reports/offline-$n.xml" >/dev/null
+                if python -c 'import sys,xml.etree.ElementTree as E; x=E.parse(sys.argv[1]); text=" ".join((n.get("text","")+" "+n.get("content-desc","")) for n in x.iter("node")); sys.exit(0 if "MRASIM QA" in text and "القاعات" in text else 1)' "reports/offline-$n.xml"; then success=1; break; fi
+              fi
+            done
+            adb exec-out screencap -p > "reports/offline-$n.png"
+            adb shell pidof "$pkg"
+            test "$success" = "1"
+          done
+          adb logcat -d -b crash > reports/crash.log
+          if grep -F "$pkg" reports/crash.log; then exit 1; fi
+          printf '%s\n' 'PASS APK installed and launched' 'PASS airplane mode enabled' 'PASS branded visitor UI rendered offline' 'PASS cold restart retained local visitor shell' > reports/android-qa.txt
+      - name: Collect emulator logs
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p reports
+          "$ANDROID_HOME/platform-tools/adb" logcat -d -t 500 > reports/logcat.txt 2>&1 || true
+          "$ANDROID_HOME/platform-tools/adb" emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mrasim-android-emulator-qa
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7
