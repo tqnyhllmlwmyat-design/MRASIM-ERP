@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$Installer,[Parameter(Mandatory=$true)
 $ErrorActionPreference='Stop'
 $install=Join-Path $env:RUNNER_TEMP 'mrasim-clean-install'
 $data=Join-Path $env:RUNNER_TEMP 'mrasim-clean-data'
-$checks=[ordered]@{syntheticData=$true;installer=$false;mysqlProvision=$false;tableCount=0;guestSession=$false;ownerLogin=$false;unauthorizedActionRejected=$false;organizationVerified=$false;installedApkExport=$false;localDraftIdempotency=$false;requestMismatchRejected=$false;encryptedBackup=$false;wrongPassphraseRejected=$false;restoreIsolatedSchema=$false;signingKeyRecovered=$false;sharedServerBranchIsolation=$false;overlapRejected=$false;mixedBranchRejected=$false;localDiscovery=$false;ddlRejected=$false}
+$checks=[ordered]@{syntheticData=$true;installer=$false;mysqlProvision=$false;tableCount=0;guestSession=$false;ownerLogin=$false;unauthorizedActionRejected=$false;organizationVerified=$false;installedApkExport=$false;localDraftIdempotency=$false;requestMismatchRejected=$false;encryptedBackup=$false;wrongPassphraseRejected=$false;restoreIsolatedSchema=$false;signingKeyRecovered=$false;sharedServerBranchIsolation=$false;overlapRejected=$false;mixedBranchRejected=$false;localDiscovery=$false;ddlRejected=$false;replacementServerRecovery=$false;replacementOwnerLogin=$false;replacementApkSigning=$false}
 try {
  $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$install") -PassThru -Wait
  if($p.ExitCode -ne 0 -or !(Test-Path "$install\deployment\windows\Launch.ps1")){throw "Installer failed: $($p.ExitCode)"}
@@ -145,7 +145,30 @@ try {
   $checks.restoreIsolatedSchema=$true
  }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
 
- Write-Host 'Windows install and local MySQL/API smoke checks passed'
+
+ # Retire the original synthetic authority; recover into a wholly new MySQL data directory.
+ $env:MYSQL_PWD=[Net.NetworkCredential]::new('',(Get-Content "$data\root.dpapi"|ConvertTo-SecureString)).Password
+ try{
+  & "$install\runtime\mysql\bin\mysqladmin.exe" --protocol=TCP -h 127.0.0.1 -P 43306 -u root shutdown
+  if($LASTEXITCODE -ne 0){throw 'Original QA database shutdown failed'}
+ }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
+ Get-CimInstance Win32_Process|Where-Object {($_.ExecutablePath -and $_.ExecutablePath.StartsWith($install+'\',[StringComparison]::OrdinalIgnoreCase) -and $_.Name -in @('php-cgi.exe','caddy.exe')) -or ($_.Name -eq 'powershell.exe' -and $_.CommandLine -and $_.CommandLine.Contains($install+'\deployment\windows\Discovery.ps1') -and $_.CommandLine.Contains('-Listen'))}|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop}
+ $replacement=Join-Path $env:RUNNER_TEMP 'mrasim-replacement-data'
+ & "$install\deployment\windows\Restore-NewServer.ps1" -InstallRoot $install -DataRoot $replacement -BackupFile $backup -LanIPv4 '127.0.0.1' -Passphrase $recovery -OriginalServerRetired
+ $newSettings=Get-Content -Raw -Encoding UTF8 "$replacement\installation.json"|ConvertFrom-Json
+ if($newSettings.orgId -ne $id -or $newSettings.pin -ne $pin -or (Test-Path "$replacement\recovery.pending")){throw 'Replacement identity mismatch'}
+ $checks.replacementServerRecovery=$true
+ & "$install\deployment\windows\Server.ps1" -InstallRoot $install -DataRoot $replacement
+ $guest=Invoke-RestMethod $sessionUrl -SessionVariable recoveredCookie
+ $r=Invoke-RestMethod $actionUrl -Method Post -WebSession $recoveredCookie -Headers @{'X-CSRF-Token'=$guest.data.csrf} -ContentType 'application/json' -Body $login
+ $recovered=Invoke-RestMethod $sessionUrl -WebSession $recoveredCookie
+ if(!$r.ok -or $recovered.data.org.id -ne $id -or $recovered.data.roles -notcontains 'OWNER'){throw 'Recovered owner login failed'}
+ $checks.replacementOwnerLogin=$true
+ $apk2=Join-Path (Split-Path $Report) 'MRASIM-Recovered-QA.apk'
+ & "$install\deployment\windows\Export-Android.ps1" -InstallRoot $install -Settings "$replacement\installation.json" -Destination $apk2
+ if((Get-FileHash "$replacement\signing\release.p12").Hash -ne (Get-FileHash "$data\signing\release.p12").Hash){throw 'Recovered signing identity differs'}
+ $checks.replacementApkSigning=$true
+ Write-Host 'Windows install, local MySQL/API and replacement recovery checks passed'
 }finally{
  $checks|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 $Report
  Get-CimInstance Win32_Process|Where-Object {($_.ExecutablePath -and $_.ExecutablePath.StartsWith($install+'\',[StringComparison]::OrdinalIgnoreCase)) -or ($_.Name -eq 'powershell.exe' -and $_.CommandLine -and $_.CommandLine.Contains($install+'\deployment\windows\Discovery.ps1') -and $_.CommandLine.Contains('-Listen'))}|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue}

@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[Parameter(Mandatory=$true)][string]$DataRoot,[switch]$Initialize)
+﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[Parameter(Mandatory=$true)][string]$DataRoot,[switch]$Initialize,[switch]$DatabaseOnly)
 $ErrorActionPreference='Stop'
 $rt="$InstallRoot\runtime";$php="$rt\php\php.exe";$mysql="$rt\mysql\bin\mysql.exe";$mysqld="$rt\mysql\bin\mysqld.exe"
 $env:PHPRC="$rt\php";$env:MRASIM_STORAGE="$DataRoot\storage";$env:MRASIM_DB_DSN='mysql:host=127.0.0.1;port=43306;dbname=mrasim;charset=utf8mb4';$env:MRASIM_DB_USER='mrasim_app';$env:MRASIM_MAIL_ENABLED='0';$env:MRASIM_PUBLIC_SLUG='mrasim';$env:MRASIM_DEMO='0';$env:MRASIM_TRUST_PROXY='1'
@@ -36,6 +36,8 @@ if($Initialize){
 }
 AssertPortOwner 43306 $mysqld
 $env:MRASIM_DB_PASSWORD=[Net.NetworkCredential]::new('',(Get-Content $secretFile|ConvertTo-SecureString)).Password
+if($DatabaseOnly){return}
+if(Test-Path "$DataRoot\recovery.pending"){throw 'Recovery not validated; web services must remain stopped'}
 # Pin the local server certificate to each exported APK. Loopback browser uses HTTP only.
 $cert="$DataRoot\server.crt";if(!(Test-Path $cert)){Run $php @("$InstallRoot\bin\local-certificate.php",$DataRoot)}
 $env:MRASIM_BASE_URL='';$public=("$InstallRoot\public").Replace('\','/');$cert=$cert.Replace('\','/');$key=("$DataRoot\server.key").Replace('\','/');$cfg="$DataRoot\Caddyfile"

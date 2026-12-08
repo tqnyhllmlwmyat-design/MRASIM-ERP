@@ -4,6 +4,7 @@ function Ask($label,$default=''){[Microsoft.VisualBasic.Interaction]::InputBox($
 function PasswordPrompt{$f=New-Object Windows.Forms.Form;$f.Text='MRASIM - Owner password';$f.Width=380;$f.Height=170;$f.StartPosition='CenterScreen';$l=New-Object Windows.Forms.Label;$l.Text='Password (12+ characters)';$l.SetBounds(15,15,330,22);$t=New-Object Windows.Forms.TextBox;$t.UseSystemPasswordChar=$true;$t.SetBounds(15,42,330,25);$b=New-Object Windows.Forms.Button;$b.Text='OK';$b.SetBounds(245,78,100,30);$b.DialogResult='OK';$f.Controls.AddRange(@($l,$t,$b));$f.AcceptButton=$b;if($f.ShowDialog() -ne 'OK'){throw 'Cancelled'};return $t.Text}
 try{
  if(!(Test-Path "$root\runtime\php\php.exe") -or !(Test-Path "$root\runtime\mysql\bin\mysqld.exe")){throw 'Runtime not prepared. Run MRASIM setup again and complete the prerequisite wizard.'}
+ if(Test-Path "$data\recovery.pending"){throw 'Recovery incomplete. Preserve data and use recovery instructions.'}
  if(!(Test-Path $settings)){
   if(Test-Path "$data\database.dpapi"){throw 'Incomplete installation found. Preserve the data; consult recovery instructions.'}
   $name=Ask 'Organization name';$branch=Ask 'First branch name' 'Main';$owner=Ask 'Owner full name';$username=Ask 'Username (English letters and numbers)' 'owner';$password=PasswordPrompt
