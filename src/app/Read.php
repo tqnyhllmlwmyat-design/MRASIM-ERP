@@ -322,6 +322,7 @@ function stateFor(Context $ctx): array
         'deliveries'=>array_map(fn ($r) => safeRow('notifications', $r), $deliveryRows),
         'audit'=>array_map(fn ($r) => safeRow('audit_events', $r), $auditRows), 'authRecords'=>$authRecords,
         'permissionCatalog'=>['org','users','roles','catalog','bookings','confirm','documents','operations','inspect','suppliers','finance','approve','pay','reports','audit','settings','portal'],
+        'deployment'=>$ctx->can('*',$root)?deploymentStatus($ctx):null,
         'server_utc'=>$now,
         'platform'=>['database'=>$ctx->db->mysql ? 'MySQL' : 'SQLite','pwa'=>true,'mail'=>$ctx->db->config['mail_enabled'] ?? false],
     ];

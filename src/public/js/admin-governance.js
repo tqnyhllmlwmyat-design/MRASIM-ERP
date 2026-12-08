@@ -110,8 +110,16 @@ function delivery() {
     ])));
 }
 const localTitles={sync:'طابور المزامنة','sync-conflicts':'تعارضات المزامنة','sync-errors':'أخطاء المزامنة'};
+function deploymentPanel(){
+    const d=state.data.deployment;
+    if(!d)return '';
+    return panel('إعدادات نمط التشغيل', '<p>النمط الفعلي: '+esc(d.active_mode)+' — الحالة: '+esc(d.status)+'</p>'
+        +'<p>النمط المطلوب: '+esc(d.requested_mode)+' — '+esc(d.cloud_url||'محلي')+'</p>'
+        +action('gov-deployment','تعديل خطة الربط','','settings')
+        +'<p>لا يتم تفعيل السحابة قبل التحقق من ترحيل البيانات والمزامنة.</p>');
+}
 function syncPage(route) {
-    return pageHead(localTitles[route.name],{actions:action('gov-sync','مزامنة الآن','','sync','erp-primary')})+panel('مسودات هذا الجهاز','<div data-governance-drafts aria-live="polite">جارٍ قراءة المسودات…</div>');
+    return pageHead(localTitles[route.name],{actions:action('gov-sync','مزامنة الآن','','sync','erp-primary')})+panel('مسودات هذا الجهاز','<div data-governance-drafts aria-live="polite">جارٍ قراءة المسودات…</div>')+deploymentPanel();
 }
 const accountIds=()=>[session().user?.id,session().org?.id];
 async function hydrateDrafts(route) {
@@ -143,6 +151,12 @@ export const governanceScreens={
     backups:['النسخ الاحتياطي',['settings'],backups],
 };
 export const governanceActions={
+    'gov-deployment':async()=>{
+        const d=state.data.deployment;if(!d)return;
+        const {formDialog}=await import('./shared.js');
+        const modes=['LOCAL','CLOUD','HYBRID'].map(x=>'<option value="'+x+'"'+(x===d.requested_mode?' selected':'')+'>'+({LOCAL:'محلي',CLOUD:'سحابي',HYBRID:'محلي وسحابي'}[x])+'</option>').join('');
+        formDialog({title:'خطة ربط النظام',body:formGrid('<label class="field"><span>النمط المطلوب</span><select name="mode">'+modes+'</select></label>'+field('cloud_url','عنوان HTTPS',d.cloud_url||'','url')+field('sync_seconds','الفاصل بالثواني',d.sync_seconds||60,'number',{required:true})),onSubmit:async v=>act('settings.deployment',{...v,revision:d.revision})});
+    },
     'gov-notice':async b=>{await act('notification.read',{},b.dataset.id?{id:b.dataset.id}:null);},
     'gov-channels':()=>{const p=org().approval_policy?.notification_preferences||{};transaction('settings.channels',null,'حفظ إعدادات الإشعارات',check('email','إرسال البريد عند تهيئة البريد',p.email)+field('email_sender','عنوان المرسل',p.email_sender||'','email'));},
     'gov-sync':async()=>{const result=await syncDrafts(...accountIds(),cmd=>api('action',{body:cmd}));notify('تزامنت '+count(result.synced)+' مسودة');await hydrateDrafts(state.route);},

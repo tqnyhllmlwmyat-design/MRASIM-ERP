@@ -5,6 +5,7 @@ require_once __DIR__.'/Core.php';
 require_once __DIR__.'/Auth.php';
 require_once __DIR__.'/Read.php';
 require_once __DIR__.'/Manage.php';
+require_once __DIR__.'/Deployment.php';
 
 function bootContext(): Context
 {
@@ -109,6 +110,7 @@ function handleBusiness(Context $ctx, string $name, ?string $id, ?int $version, 
             ? opsAction($ctx,$name,$id,$version,$data)
             : financeAction($ctx,$name,$id,$version,$data);
     }
+    if ($name==='settings.deployment') return deploymentPlan($ctx,$data);
     return manageAction($ctx,$name,$id,$version,$data);
 }
 
