@@ -197,6 +197,18 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           & .\src\deployment\windows\Test-Windows.ps1 -Installer (Resolve-Path reports\MRASIM_Setup_Online_QA.exe).Path -Runtime $env:MRASIM_RUNTIME -Report (Join-Path (Resolve-Path reports).Path 'windows-smoke.json')
+      - name: Fetch and verify Microsoft Visual C++ for internal offline QA
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path $env:MRASIM_RUNTIME 'prerequisites'
+          New-Item -ItemType Directory -Force $dir|Out-Null
+          $vc=Join-Path $dir 'vc_redist.x64.exe'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $vc 'https://aka.ms/vc14/vc_redist.x64.exe'
+          if($LASTEXITCODE -ne 0){throw 'Microsoft download failed'}
+          $sig=Get-AuthenticodeSignature $vc
+          if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation'){throw 'Microsoft signature invalid'}
+          @{source='https://aka.ms/vc14/vc_redist.x64.exe';sha256=(Get-FileHash $vc -Algorithm SHA256).Hash;signer=$sig.SignerCertificate.Subject;thumbprint=$sig.SignerCertificate.Thumbprint;version=(Get-Item $vc).VersionInfo.ProductVersion;distributionApproved=$false}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $dir 'vc-redist.json')
       - name: Inventory academic offline runtime and license evidence
         if: env.HAS_SOURCE == 'true'
         run: |
