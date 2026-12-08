@@ -6,6 +6,7 @@ on:
       - 'src/sync/**'
       - 'src/database/mysql.sql'
       - 'src/app/Core.php'
+      - 'src/app/InitialMigration.php'
       - '.github/workflows/branch-transport-ci.yml'
   workflow_dispatch:
 permissions:
@@ -58,6 +59,7 @@ jobs:
           set -o pipefail
           mkdir -p reports
           php src/sync/test.php | tee reports/branch-transport.txt
+          php src/sync/test-migration.php | tee reports/initial-migration.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
