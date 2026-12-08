@@ -1,0 +1,2586 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#153d34">
+<meta name="color-scheme" content="light">
+<title>مراسيم | تطبيق حجز القاعات وخدمات المناسبات</title>
+<meta name="description" content="النسخة النهائية الاحترافية لتطبيق مراسيم على الهاتف: هيدر علوي ملاصق بحدود منحنية، قائمة تنقل سفلية عائمة شبه زجاجية، بطاقات بطل تفاعلية بشرائح داخلية، قائمة جانبية نظيفة، ومنصات عرض بارزة مع أنيميشن تمرير أنيق.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Tajawal:wght@400;500;700;800&family=DM+Sans:wght@500;600;700;800&family=Playfair+Display:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ==========================================================================
+   MRASIM MOBILE APP — FINAL POLISHED EMERALD & GOLD EDITION
+   - Flush Top Glass Header with Soft Curved Bottom Edges (0 0 26px 26px)
+   - Detached Floating Semi-Glass Bottom Navigation Bar
+   - 4 Hero Cards with 3 Internal Auto-Flipping Slides (Zero Bottom Bar Clutter)
+   - Minimal, Real & Airy Side Drawer + Icon-Only Settings Dock
+   - Spotlight Focus-Scale Carousels & 100% Custom Emerald Bottom Sheets
+   - Refined IntersectionObserver Scroll-Reveal Animations
+   ========================================================================== */
+:root{
+  --green:#153d34;
+  --green-2:#225847;
+  --deep:#0b2c24;
+  --gold:#b9935b;
+  --gold-2:#d7bb87;
+  --gold-soft:#f6f1e6;
+  --ink:#212f2a;
+  --muted:#75817a;
+  --line:#eae5da;
+  --paper:#fffdf9;
+  --cream:#f6f3ec;
+  --champagne:#f1e8d9;
+  --white:#ffffff;
+  --danger:#b64556;
+  --glass-border:rgba(185,147,91,.30);
+  --app-max:460px;
+}
+
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{scroll-behavior:smooth;scroll-padding-top:78px;background:#eceae2}
+body{
+  margin:0;
+  color:var(--ink);
+  background:radial-gradient(circle at top center,#f5f2e9 0%,#e9e5db 100%);
+  font-family:'Cairo','Tajawal',Tahoma,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  min-height:100dvh;
+}
+body.no-scroll{overflow:hidden}
+button,input,textarea{font:inherit}
+button{cursor:pointer}
+a{color:inherit;text-decoration:none}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
+  outline:2.5px solid var(--gold);outline-offset:2px;
+}
+svg.icon{
+  width:20px;height:20px;stroke:currentColor;stroke-width:1.78;fill:none;
+  stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle;
+}
+img{display:block;max-width:100%}
+.hide{display:none!important}
+html[dir="ltr"] .flip-arrow{transform:scaleX(-1)}
+
+/* Mobile App Shell */
+.app-shell{
+  width:100%;
+  max-width:var(--app-max);
+  min-height:100dvh;
+  margin-inline:auto;
+  background:var(--paper);
+  position:relative;
+  padding-top:calc(68px + env(safe-area-inset-top));
+  padding-bottom:110px;
+  box-shadow:0 0 80px rgba(11,44,36,.10);
+  overflow-x:clip;
+}
+@media(max-width:520px){
+  html,body{background:var(--paper)}
+  .app-shell{max-width:100%;box-shadow:none}
+}
+
+/* ==========================================================================
+   SCROLL-REVEAL MOTION SYSTEM (SUBTLE, REFINED & PERFORMANCE-SAFE)
+   ========================================================================== */
+.reveal{
+  opacity:0;
+  transform:translateY(20px) scale(.985);
+  transition:
+    opacity .62s cubic-bezier(.22,1,.36,1),
+    transform .68s cubic-bezier(.22,1,.36,1);
+  will-change:opacity,transform;
+}
+.reveal.is-visible{
+  opacity:1;
+  transform:translateY(0) scale(1);
+}
+.reveal-delay-1{transition-delay:.07s}
+.reveal-delay-2{transition-delay:.14s}
+.reveal-delay-3{transition-delay:.21s}
+
+/* Subtle top reading progress hairline inside curved header */
+.scroll-hairline{
+  position:absolute;
+  bottom:0;left:24px;right:24px;
+  height:2px;border-radius:10px;
+  background:rgba(185,147,91,.14);
+  overflow:hidden;pointer-events:none;
+}
+.scroll-hairline i{
+  display:block;height:100%;width:0%;
+  background:linear-gradient(90deg,var(--green),var(--gold));
+  border-radius:10px;transition:width .12s linear;
+}
+
+/* ==========================================================================
+   FLUSH TOP GLASS HEADER WITH SOFT CURVED BOTTOM EDGES
+   ========================================================================== */
+.top-header{
+  position:fixed;
+  top:0;left:0;right:0;
+  z-index:85;
+  width:100%;
+  max-width:var(--app-max);
+  margin-inline:auto;
+  padding:env(safe-area-inset-top) 14px 4px;
+  height:calc(64px + env(safe-area-inset-top));
+  border-radius:0 0 26px 26px;
+  background:rgba(255,253,249,.82);
+  backdrop-filter:blur(24px) saturate(175%);
+  -webkit-backdrop-filter:blur(24px) saturate(175%);
+  border:1px solid rgba(185,147,91,.30);
+  border-top:0;
+  box-shadow:0 12px 32px rgba(11,44,36,.12), inset 0 -1px 0 rgba(255,255,255,.88);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  transition:background .24s ease,box-shadow .24s ease,border-color .24s ease;
+}
+.top-header.is-scrolled{
+  background:rgba(255,253,249,.94);
+  border-color:rgba(185,147,91,.44);
+  box-shadow:0 16px 38px rgba(11,44,36,.17), inset 0 -1px 0 rgba(255,255,255,.94);
+}
+.th-side{display:flex;align-items:center;gap:9px}
+.hdr-btn{
+  width:39px;height:39px;border-radius:13px;
+  border:1px solid rgba(21,61,52,.09);
+  background:rgba(246,243,236,.84);
+  color:var(--green);
+  display:grid;place-items:center;position:relative;
+  transition:background .16s,transform .15s,border-color .16s;
+}
+.hdr-btn:active{transform:scale(.93)}
+.hdr-btn:hover{background:var(--champagne);border-color:var(--gold-2)}
+.hdr-btn .icon{width:19px;height:19px}
+.notif-dot{
+  position:absolute;top:8px;inset-inline-end:9px;
+  width:7px;height:7px;border-radius:50%;
+  background:var(--gold);border:1.5px solid #fff;
+}
+.brand-compact{display:inline-flex;align-items:center;gap:8px}
+.brand-emblem{
+  width:37px;height:37px;border-radius:50%;
+  border:1px solid var(--gold);
+  background:linear-gradient(145deg,#fffefb,#f6efe1);
+  color:var(--gold);display:grid;place-items:center;position:relative;flex:none;
+}
+.brand-emblem:before{
+  content:"";position:absolute;inset:3px;border-radius:50%;
+  border:1px solid rgba(185,147,91,.45);
+}
+.brand-emblem svg{width:20px;height:20px}
+.brand-title{display:flex;flex-direction:column;line-height:1.15}
+.brand-title strong{font-size:19px;font-weight:900;color:var(--green);letter-spacing:-.8px}
+.brand-title small{
+  font:800 7.5px 'DM Sans',sans-serif;letter-spacing:1.3px;
+  color:var(--gold);direction:ltr;text-align:start;
+}
+
+.user-avatar-btn{
+  width:39px;height:39px;border-radius:13px;
+  border:1.5px solid var(--gold-2);
+  background:linear-gradient(145deg,var(--green),var(--deep));
+  color:var(--gold-2);
+  display:grid;place-items:center;position:relative;
+  box-shadow:0 5px 14px rgba(11,44,36,.18);
+  transition:transform .15s,filter .15s;
+}
+.user-avatar-btn:active{transform:scale(.93)}
+.user-avatar-btn .icon{width:18px;height:18px}
+.user-avatar-btn:after{
+  content:"";position:absolute;bottom:-2px;inset-inline-end:-2px;
+  width:10px;height:10px;border-radius:50%;
+  background:#28c493;border:2px solid var(--paper);
+}
+
+/* ==========================================================================
+   FLOATING DETACHED SEMI-GLASS BOTTOM NAVIGATION BAR
+   ========================================================================== */
+.floating-nav{
+  position:fixed;
+  bottom:max(12px, env(safe-area-inset-bottom));
+  left:0;right:0;
+  z-index:85;
+  width:calc(100% - 24px);
+  max-width:calc(var(--app-max) - 24px);
+  margin-inline:auto;
+  height:68px;
+  padding:6px 8px;
+  border-radius:26px;
+  background:rgba(255,253,249,.78);
+  backdrop-filter:blur(24px) saturate(180%);
+  -webkit-backdrop-filter:blur(24px) saturate(180%);
+  border:1px solid var(--glass-border);
+  box-shadow:0 18px 46px rgba(11,44,36,.22), inset 0 1px 0 rgba(255,255,255,.92);
+  display:grid;
+  grid-template-columns:repeat(5,1fr);
+  align-items:center;
+  gap:2px;
+}
+.fnav-btn{
+  position:relative;border:0;background:transparent;
+  height:54px;border-radius:18px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  color:var(--muted);font-size:9.5px;font-weight:800;
+  transition:color .18s,background .18s,transform .16s;
+}
+.fnav-btn:active{transform:scale(.93)}
+.fnav-btn .icon{width:20px;height:20px;transition:transform .18s}
+.fnav-btn.is-active{
+  color:var(--green);
+  background:rgba(21,61,52,.08);
+  font-weight:900;
+}
+.fnav-btn.is-active:before{
+  content:"";position:absolute;top:4px;
+  width:18px;height:3px;border-radius:10px;background:var(--gold);
+}
+.fnav-btn.is-active .icon{transform:translateY(-1px)}
+.fnav-badge{
+  position:absolute;top:5px;inset-inline-end:calc(50% - 19px);
+  min-width:17px;height:17px;padding:0 4px;
+  border-radius:50px;background:var(--gold);color:#fff;
+  border:1.5px solid #fff;font:800 9px 'DM Sans',sans-serif;
+  display:grid;place-items:center;
+}
+.fnav-center{
+  position:relative;border:0;background:transparent;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  height:56px;color:var(--green);font-size:9.5px;font-weight:900;
+}
+.fnav-orb{
+  width:52px;height:52px;border-radius:19px;
+  margin-top:-22px;margin-bottom:2px;
+  background:linear-gradient(140deg,#1b4d41,#0e3129);
+  color:var(--gold-2);
+  border:2px solid rgba(215,187,135,.78);
+  box-shadow:0 12px 26px rgba(12,47,39,.34), inset 0 1px 0 rgba(255,255,255,.25);
+  display:grid;place-items:center;
+  transition:transform .18s;
+}
+.fnav-center:active .fnav-orb{transform:scale(.92)}
+.fnav-orb .icon{width:22px;height:22px}
+
+/* ==========================================================================
+   CATEGORY RIBBON
+   ========================================================================== */
+.cat-strip{
+  display:flex;align-items:center;gap:7px;
+  overflow-x:auto;scrollbar-width:none;
+  padding:10px 16px 12px;
+}
+.cat-strip::-webkit-scrollbar{display:none}
+.cat-pill{
+  flex:none;display:inline-flex;align-items:center;gap:6px;
+  border:1px solid var(--line);background:var(--white);
+  border-radius:100px;padding:6px 12px 6px 8px;
+  color:var(--muted);font-size:11px;font-weight:800;
+  box-shadow:0 3px 10px rgba(15,45,35,.04);transition:.16s;
+}
+.cat-pill .ci{
+  width:23px;height:23px;border-radius:50%;
+  background:var(--gold-soft);color:var(--gold);display:grid;place-items:center;
+}
+.cat-pill .ci .icon{width:13px;height:13px}
+.cat-pill.is-active{
+  background:var(--green);border-color:var(--green);color:#fff;
+  box-shadow:0 8px 18px rgba(21,61,52,.22);
+}
+.cat-pill.is-active .ci{background:rgba(255,255,255,.16);color:var(--gold-2)}
+
+/* ==========================================================================
+   4-CARD HERO DECK WITH INTERNAL AUTO-FLIPPING SLIDES (NO BOTTOM MENU BAR)
+   ========================================================================== */
+.hero-deck-wrap{position:relative;padding-top:2px}
+.hero-track{
+  display:flex;
+  gap:11px;
+  overflow-x:auto;
+  scroll-snap-type:x mandatory;
+  scroll-padding-inline:16px;
+  padding:2px 16px 8px;
+  scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;
+}
+.hero-track::-webkit-scrollbar{display:none}
+
+/* Subtle edge peek so users naturally feel the 4 swipeable hero cards without needing a menu underneath */
+.hero-slide-card{
+  flex:0 0 calc(100% - 14px);
+  scroll-snap-align:center;
+  position:relative;
+  border-radius:26px;
+  overflow:hidden;
+  min-height:304px;
+  background:#153d34;
+  color:#fff;
+  box-shadow:0 18px 40px rgba(11,44,36,.20);
+  display:flex;flex-direction:column;justify-content:space-between;
+  isolation:isolate;
+  transform:scale(.97);
+  opacity:.86;
+  transition:transform .34s cubic-bezier(.22,.8,.28,1),opacity .34s ease;
+}
+.hero-slide-card.is-current{
+  transform:scale(1);
+  opacity:1;
+}
+.hero-slide-card.is-partner-slide{
+  background:linear-gradient(135deg,#0f332a,#245c4b);
+}
+.hs-svg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+.hs-img{
+  position:absolute;inset:0;z-index:1;
+  background-size:cover;background-position:center;
+  opacity:0;transition:opacity .55s ease,transform 5s ease;
+  transform:scale(1.02);
+}
+.hs-img.loaded{opacity:1}
+.hero-slide-card.is-current .hs-img.loaded{transform:scale(1.07)}
+.hs-shade{
+  position:absolute;inset:0;z-index:2;
+  background:linear-gradient(0deg,rgba(7,31,25,.96) 0%,rgba(14,47,36,.78) 54%,rgba(14,47,36,.30) 100%);
+}
+.hero-slide-card.is-partner-slide .hs-shade{
+  background:linear-gradient(135deg,rgba(9,35,28,.93) 0%,rgba(26,75,60,.82) 58%,rgba(185,147,91,.34) 100%);
+}
+.hero-slide-card:after{
+  content:"";position:absolute;inset:9px;z-index:3;pointer-events:none;
+  border-radius:19px;border:1px solid rgba(255,255,255,.22);
+}
+
+/* Internal Story-Style Segmented Bars at Top of Each Card */
+.hs-inner-bars{
+  position:relative;z-index:5;
+  display:grid;grid-template-columns:repeat(3,1fr);gap:6px;
+  padding:15px 18px 0;
+}
+.hs-seg{
+  height:3.5px;border-radius:10px;border:0;padding:0;
+  background:rgba(255,255,255,.26);overflow:hidden;position:relative;
+}
+.hs-seg.is-done{background:var(--gold-2)}
+.hs-seg.is-active{background:rgba(255,255,255,.30)}
+.hs-seg.is-active:after{
+  content:"";position:absolute;inset:0;
+  background:linear-gradient(90deg,#f5dfb3,var(--gold-2));
+  transform-origin:right center;
+  animation:innerSlideFill 4.2s linear forwards;
+}
+html[dir="ltr"] .hs-seg.is-active:after{transform-origin:left center}
+@keyframes innerSlideFill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+
+.hs-top{
+  position:relative;z-index:5;
+  padding:11px 18px 0;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+.hs-tag{
+  display:inline-flex;align-items:center;gap:6px;
+  background:rgba(11,44,36,.55);backdrop-filter:blur(8px);
+  border:1px solid rgba(215,187,135,.46);border-radius:100px;
+  padding:4px 10px;font-size:10px;font-weight:800;color:var(--gold-2);
+}
+.hs-tag:before{content:"";width:5px;height:5px;border-radius:50%;background:var(--gold-2)}
+.hs-inner-ctrl{display:inline-flex;align-items:center;gap:5px}
+.hs-mini-nav{
+  width:25px;height:25px;border-radius:8px;
+  border:1px solid rgba(255,255,255,.26);
+  background:rgba(11,44,36,.44);backdrop-filter:blur(6px);
+  color:#fff;display:grid;place-items:center;transition:.15s;
+}
+.hs-mini-nav:active{transform:scale(.9)}
+.hs-mini-nav .icon{width:13px;height:13px}
+.hs-num{font:800 9.5px 'DM Sans',sans-serif;direction:ltr;color:rgba(255,255,255,.82);padding:0 3px}
+
+.hs-content{position:relative;z-index:4;padding:18px 18px 20px}
+.hs-stage{min-height:110px;animation:hsSlideIn .38s cubic-bezier(.22,.8,.28,1)}
+@keyframes hsSlideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.hs-subpill{
+  display:inline-flex;align-items:center;gap:5px;
+  font-size:10px;font-weight:800;color:#f3dcb0;margin-bottom:5px;
+}
+.hs-subpill .icon{width:13px;height:13px}
+.hs-content h1,.hs-content h2{
+  margin:0 0 6px;font-size:22.5px;line-height:1.4;font-weight:900;letter-spacing:-.45px;
+}
+.hs-content em{font-style:normal;color:#eed19c}
+.hs-content p{margin:0 0 15px;font-size:11.6px;line-height:1.88;color:rgba(239,243,238,.88)}
+.hs-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  border:1px solid transparent;border-radius:13px;
+  font-size:12px;font-weight:900;padding:11px 16px;min-height:43px;
+  transition:transform .16s,filter .16s;
+}
+.btn:active{transform:scale(.97)}
+.btn .icon{width:16px;height:16px}
+.btn-gold{background:linear-gradient(125deg,#e4c996,#c8a267);color:#0e3027;box-shadow:0 8px 20px rgba(0,0,0,.22)}
+.btn-glass{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.36);backdrop-filter:blur(6px)}
+.btn-green{background:var(--green);color:#fff}
+.btn-outline{background:var(--paper);color:var(--green);border-color:var(--gold-2)}
+
+/* ==========================================================================
+   COMPACT SMART SEARCH LAUNCHER CARD (SITS CLEANLY DIRECTLY BELOW HERO)
+   ========================================================================== */
+.search-launcher-wrap{padding:10px 16px 0}
+.search-launcher{
+  width:100%;text-align:start;
+  border:1px solid #e6dcc8;border-radius:20px;background:var(--white);
+  box-shadow:0 12px 30px rgba(21,61,52,.08);
+  padding:13px 14px;display:flex;align-items:center;gap:12px;transition:.16s;
+}
+.search-launcher:active{transform:scale(.985)}
+.sl-icon{
+  width:42px;height:42px;border-radius:14px;flex:none;
+  background:linear-gradient(140deg,var(--green),var(--deep));
+  color:var(--gold-2);display:grid;place-items:center;
+}
+.sl-icon .icon{width:19px;height:19px}
+.sl-body{flex:1;min-width:0}
+.sl-body strong{display:block;font-size:12.5px;font-weight:900;color:var(--green)}
+.sl-body span{
+  display:block;font-size:10.5px;color:var(--muted);font-weight:700;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;
+}
+.sl-filter-pill{
+  width:36px;height:36px;border-radius:12px;flex:none;
+  background:var(--gold-soft);color:var(--gold);
+  border:1px solid #e9dec8;display:grid;place-items:center;
+}
+.sl-filter-pill .icon{width:17px;height:17px}
+
+.quick-shortcuts{
+  display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;padding:10px 16px 2px;
+}
+.quick-shortcuts::-webkit-scrollbar{display:none}
+.q-chip{
+  flex:none;border:1px solid var(--line);background:var(--cream);
+  color:#485a50;border-radius:100px;padding:5px 11px;
+  font-size:10px;font-weight:800;display:inline-flex;align-items:center;gap:4px;
+}
+.q-chip .icon{width:12px;height:12px;color:var(--gold)}
+.q-chip.is-active{background:var(--champagne);border-color:var(--gold);color:var(--green)}
+
+.active-filter-bar{
+  margin:10px 16px 0;padding:9px 12px;border-radius:14px;
+  background:#eef5f0;border:1px solid #d3e5da;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  font-size:10.5px;font-weight:800;color:var(--green);
+}
+.active-filter-bar button{
+  border:1px solid #cfe0d6;background:var(--white);color:var(--green);
+  border-radius:8px;padding:4px 9px;font-size:10px;font-weight:900;
+}
+
+/* ==========================================================================
+   SPOTLIGHT FOCUS-SCALE CAROUSEL DECKS
+   ========================================================================== */
+.deck-section{padding-top:26px}
+.sec-head{
+  padding:0 16px;display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:10px;
+}
+.sec-kicker{font-size:9.5px;font-weight:900;color:var(--gold);letter-spacing:.4px}
+.sec-head h2{margin:2px 0 0;font-size:19px;font-weight:900;color:var(--ink);line-height:1.35}
+.sec-head-actions{display:flex;align-items:center;gap:6px;flex:none}
+.deck-counter{
+  font:800 11px 'DM Sans',sans-serif;direction:ltr;
+  background:var(--cream);border:1px solid var(--line);color:var(--green);
+  padding:4px 9px;border-radius:100px;
+}
+.sec-all-btn{
+  border:1px solid var(--line);background:var(--white);color:var(--green);
+  border-radius:100px;padding:5px 10px;font-size:10px;font-weight:900;
+  display:inline-flex;align-items:center;gap:4px;
+}
+.sec-all-btn .icon{width:12px;height:12px}
+
+.deck-filters{
+  display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 16px 12px;
+}
+.deck-filters::-webkit-scrollbar{display:none}
+.df-pill{
+  flex:none;border:1px solid var(--line);background:var(--white);
+  color:var(--muted);border-radius:100px;padding:6px 12px;font-size:10.5px;font-weight:800;transition:.16s;
+}
+.df-pill.is-active{background:var(--green);border-color:var(--green);color:#fff}
+
+.deck-track{
+  display:flex;align-items:stretch;gap:14px;
+  overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:26px;
+  padding:8px 26px 22px;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+}
+.deck-track::-webkit-scrollbar{display:none}
+.spot-card{
+  flex:0 0 calc(100% - 34px);scroll-snap-align:center;
+  background:var(--white);border:1px solid #e7e1d5;border-radius:24px;overflow:hidden;
+  display:flex;flex-direction:column;
+  transform:scale(.92);opacity:.72;
+  box-shadow:0 8px 22px rgba(21,61,52,.07);
+  transition:transform .34s cubic-bezier(.22,.8,.28,1),opacity .34s ease,box-shadow .34s ease,border-color .34s ease;
+}
+.spot-card.is-focus{
+  transform:scale(1);opacity:1;border-color:#d4b784;
+  box-shadow:0 20px 44px rgba(13,47,38,.17), 0 0 0 1px rgba(185,147,91,.22);
+}
+.spot-media{
+  height:205px;position:relative;overflow:hidden;cursor:pointer;
+  background:linear-gradient(135deg,#9cb0a3,#1d4136);
+}
+.spot-media .art-scene{position:absolute;inset:0;width:100%;height:100%}
+.spot-media img{
+  position:relative;z-index:1;width:100%;height:100%;object-fit:cover;
+  opacity:0;transition:opacity .4s ease,transform .5s ease;
+}
+.spot-media img.loaded{opacity:1}
+.spot-card.is-focus .spot-media img{transform:scale(1.03)}
+.spot-media:after{
+  content:"";position:absolute;inset:0;z-index:2;pointer-events:none;
+  background:linear-gradient(0deg,rgba(9,35,28,.62) 0%,transparent 52%);
+}
+.spot-tag{
+  position:absolute;top:12px;inset-inline-start:12px;z-index:3;
+  background:rgba(255,253,249,.93);color:var(--green);
+  border-radius:10px;padding:5px 10px;font-size:10px;font-weight:900;
+}
+.spot-heart{
+  position:absolute;top:11px;inset-inline-end:11px;z-index:3;
+  width:36px;height:36px;border-radius:12px;border:0;
+  background:rgba(255,253,249,.92);color:var(--ink);
+  display:grid;place-items:center;box-shadow:0 4px 12px rgba(0,0,0,.12);
+}
+.spot-heart .icon{width:17px;height:17px}
+.spot-heart.is-saved{background:#fff0f3;color:var(--danger)}
+.spot-heart.is-saved .icon{fill:var(--danger)}
+.spot-media-bottom{
+  position:absolute;bottom:11px;left:12px;right:12px;z-index:3;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+.spot-loc{
+  display:inline-flex;align-items:center;gap:4px;
+  background:rgba(12,47,39,.76);backdrop-filter:blur(8px);color:#fff;
+  border:1px solid rgba(255,255,255,.2);border-radius:9px;padding:4px 9px;font-size:10px;font-weight:800;
+}
+.spot-loc .icon{width:12px;height:12px;color:var(--gold-2)}
+.spot-cap{
+  display:inline-flex;align-items:center;gap:4px;
+  background:rgba(255,253,249,.90);color:var(--green);
+  border-radius:9px;padding:4px 9px;font-size:10px;font-weight:900;
+}
+.spot-cap .icon{width:12px;height:12px;color:var(--gold)}
+
+.spot-body{padding:15px 16px 16px;display:flex;flex-direction:column;flex:1}
+.spot-body h3{margin:0 0 4px;font-size:16px;font-weight:900;color:var(--ink)}
+.spot-desc{
+  margin:0 0 10px;font-size:11px;color:var(--muted);line-height:1.85;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.spot-pills{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px}
+.spot-pill{
+  display:inline-flex;align-items:center;gap:4px;
+  background:var(--cream);border:1px solid var(--line);
+  border-radius:8px;padding:4px 8px;font-size:9.5px;font-weight:800;color:var(--ink);
+}
+.spot-pill .icon{width:11px;height:11px;color:var(--gold)}
+.spot-foot{
+  margin-top:auto;padding-top:12px;border-top:1px solid var(--line);
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+.spot-price small{display:block;font-size:9px;color:var(--muted);font-weight:700}
+.spot-price strong{font-size:15px;font-weight:900;color:var(--green)}
+.spot-actions{display:flex;gap:6px}
+.spot-btn{
+  border:0;border-radius:11px;padding:9px 12px;font-size:11px;font-weight:900;
+  display:inline-flex;align-items:center;gap:5px;
+}
+.spot-btn.soft{background:var(--champagne);color:var(--green)}
+.spot-btn.solid{background:var(--green);color:#fff}
+.spot-btn .icon{width:14px;height:14px}
+
+.deck-controls{padding:0 16px;display:flex;align-items:center;gap:10px}
+.deck-arrow{
+  width:34px;height:34px;border-radius:11px;flex:none;
+  border:1px solid var(--line);background:var(--white);color:var(--green);
+  display:grid;place-items:center;box-shadow:0 4px 12px rgba(15,45,35,.06);
+}
+.deck-arrow:active{transform:scale(.93)}
+.deck-arrow .icon{width:16px;height:16px}
+.deck-progress{flex:1;height:4px;border-radius:10px;background:#e8e3d7;overflow:hidden}
+.deck-progress-fill{
+  height:100%;width:20%;border-radius:10px;
+  background:linear-gradient(90deg,var(--green),var(--gold));transition:width .25s ease;
+}
+.deck-empty{
+  width:100%;padding:32px 18px;text-align:center;
+  border:1px dashed var(--gold-2);border-radius:20px;background:var(--cream);
+}
+.deck-empty .icon{width:30px;height:30px;color:var(--gold);margin-bottom:6px}
+.deck-empty h4{margin:0 0 4px;font-size:14px;color:var(--green)}
+.deck-empty p{margin:0 0 12px;font-size:11px;color:var(--muted)}
+
+/* ==========================================================================
+   VALUE CARDS, STEPS RAIL & PARTNER CARD
+   ========================================================================== */
+.value-strip{
+  margin:28px 16px 0;background:var(--cream);border:1px solid var(--line);
+  border-radius:22px;padding:18px 15px;
+}
+.value-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.value-item{
+  background:var(--white);border:1px solid var(--line);border-radius:15px;
+  padding:12px;display:flex;align-items:flex-start;gap:9px;
+}
+.value-item .icon{width:19px;height:19px;color:var(--gold);margin-top:2px}
+.value-item strong{display:block;font-size:11.5px;color:var(--ink)}
+.value-item span{display:block;font-size:9.5px;color:var(--muted);line-height:1.7}
+
+.steps-rail{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;padding:14px 16px 0}
+.steps-rail::-webkit-scrollbar{display:none}
+.step-card{
+  flex:0 0 230px;background:var(--white);border:1px solid var(--line);
+  border-radius:18px;padding:15px;box-shadow:0 6px 18px rgba(15,45,35,.04);
+}
+.step-card .sn{font:700 26px 'Playfair Display',Georgia,serif;color:var(--gold);display:block;line-height:1;margin-bottom:6px;direction:ltr}
+.step-card h4{margin:0 0 5px;font-size:13px;font-weight:900;color:var(--green)}
+.step-card p{margin:0;font-size:10.5px;color:var(--muted);line-height:1.8}
+
+.partner-card{
+  margin:26px 16px 0;border-radius:24px;padding:22px 20px;color:#fff;
+  background:linear-gradient(125deg,#0f342b,#215b49);
+  position:relative;overflow:hidden;box-shadow:0 16px 36px rgba(12,47,39,.18);
+}
+.partner-card:before{
+  content:"";position:absolute;inset-inline-end:-65px;top:-65px;
+  width:190px;height:190px;border-radius:50%;
+  border:1px solid rgba(255,255,255,.14);box-shadow:0 0 0 24px rgba(255,255,255,.04);
+}
+.partner-card>*{position:relative;z-index:1}
+.partner-card small{color:var(--gold-2);font-size:10px;font-weight:900}
+.partner-card h3{margin:4px 0 6px;font-size:19px;font-weight:900}
+.partner-card p{margin:0 0 15px;font-size:11.5px;line-height:1.9;color:rgba(240,245,241,.84)}
+.partner-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+
+.mini-footer{
+  margin:24px 16px 0;padding:18px 14px;border-top:1px solid var(--line);
+  text-align:center;color:var(--muted);font-size:10.5px;line-height:1.9;
+}
+.mini-footer strong{color:var(--green)}
+
+/* ==========================================================================
+   ESSENTIAL & AIRY SIDE DRAWER (REAL APP ESSENTIALS — ZERO FILTER CLUTTER)
+   ========================================================================== */
+.scrim{
+  position:fixed;inset:0;z-index:110;
+  background:rgba(10,34,27,.56);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);
+  opacity:0;visibility:hidden;transition:.24s ease;
+}
+.scrim.is-open{opacity:1;visibility:visible}
+
+.side-drawer{
+  position:fixed;top:0;bottom:0;inset-inline-start:0;z-index:120;
+  width:min(312px,84vw);
+  background:var(--paper);
+  box-shadow:0 0 60px rgba(0,0,0,.28);
+  display:flex;flex-direction:column;
+  transform:translateX(108%);
+  transition:transform .28s cubic-bezier(.22,.8,.28,1);
+}
+html[dir="ltr"] .side-drawer{transform:translateX(-108%)}
+.side-drawer.is-open{transform:translateX(0)!important}
+
+.sd-head{
+  padding:calc(18px + env(safe-area-inset-top)) 16px 16px;
+  background:linear-gradient(135deg,#0f332a,#1c5041);color:#fff;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+.sd-user{display:flex;align-items:center;gap:11px;min-width:0}
+.sd-av{
+  width:42px;height:42px;border-radius:14px;flex:none;
+  background:rgba(255,255,255,.12);border:1.5px solid var(--gold-2);
+  color:var(--gold-2);display:grid;place-items:center;
+}
+.sd-av .icon{width:20px;height:20px}
+.sd-user strong{display:block;font-size:14.5px;font-weight:900}
+.sd-user small{display:block;font-size:10px;color:var(--gold-2);font-weight:700}
+.sd-close{
+  width:34px;height:34px;border-radius:11px;border:1px solid rgba(255,255,255,.22);
+  background:rgba(255,255,255,.10);color:#fff;display:grid;place-items:center;
+}
+.sd-close .icon{width:17px;height:17px}
+
+.sd-body{flex:1;overflow-y:auto;padding:16px 14px 18px}
+.sd-section{margin-bottom:18px}
+.sd-section:last-child{margin-bottom:0}
+.sd-group-title{
+  font-size:10px;font-weight:900;color:var(--gold);
+  margin:0 8px 8px;letter-spacing:.35px;
+}
+.sd-list{
+  background:var(--white);
+  border:1px solid var(--line);
+  border-radius:16px;
+  padding:5px;
+  display:flex;flex-direction:column;gap:2px;
+  box-shadow:0 4px 16px rgba(15,45,35,.04);
+}
+.sd-item{
+  width:100%;border:0;background:transparent;border-radius:12px;
+  padding:10px 10px;display:flex;align-items:center;gap:11px;
+  color:var(--ink);font-size:12.5px;font-weight:800;text-align:start;
+  transition:background .15s,color .15s;
+}
+.sd-item:hover,.sd-item:active{background:var(--champagne);color:var(--green)}
+.sd-item .sd-ico{
+  width:34px;height:34px;border-radius:10px;
+  background:var(--gold-soft);color:var(--gold);display:grid;place-items:center;flex:none;
+}
+.sd-item .sd-ico .icon{width:16px;height:16px}
+.sd-item .sd-txt{flex:1;min-width:0}
+.sd-item .sd-txt small{display:block;font-size:9.5px;color:var(--muted);font-weight:700;margin-top:1px}
+.sd-pill-count{
+  background:var(--green);color:var(--gold-2);
+  font:800 10px 'DM Sans',sans-serif;
+  padding:2px 8px;border-radius:100px;min-width:24px;text-align:center;
+}
+.sd-item .sd-arr{width:14px;height:14px;color:#b2a48d}
+
+/* Bottom Icon-Only Dock (Language, Currency, Guide, Help) */
+.sd-icon-dock{
+  padding:12px 14px max(14px, env(safe-area-inset-bottom));
+  border-top:1px solid var(--line);
+  background:var(--cream);
+  display:flex;align-items:center;justify-content:space-around;gap:8px;
+}
+.dock-icon-btn{
+  width:46px;height:46px;border-radius:14px;
+  border:1px solid #e3dac8;background:var(--white);
+  color:var(--green);
+  display:grid;place-items:center;position:relative;
+  box-shadow:0 4px 12px rgba(15,45,35,.06);
+  transition:transform .15s,border-color .15s,background .15s;
+}
+.dock-icon-btn:active{transform:scale(.92)}
+.dock-icon-btn:hover{border-color:var(--gold);background:var(--champagne)}
+.dock-icon-btn .icon{width:20px;height:20px}
+.dock-mini-tag{
+  position:absolute;bottom:-4px;inset-inline-end:-4px;
+  background:var(--green);color:var(--gold-2);
+  border:1.5px solid var(--paper);border-radius:7px;
+  padding:1px 4px;font:800 8px 'DM Sans',sans-serif;line-height:1.2;
+}
+
+/* ==========================================================================
+   CUSTOM BOTTOM SHEETS (ZERO NATIVE OS DROPDOWNS & CALENDAR)
+   ========================================================================== */
+.sheet{
+  position:fixed;left:0;right:0;bottom:0;z-index:130;
+  width:100%;max-width:var(--app-max);margin-inline:auto;max-height:89dvh;
+  background:var(--paper);border-radius:28px 28px 0 0;
+  border-top:1px solid rgba(185,147,91,.35);
+  box-shadow:0 -20px 60px rgba(11,44,36,.26);
+  display:flex;flex-direction:column;
+  transform:translateY(105%);transition:transform .28s cubic-bezier(.22,.8,.28,1);
+}
+.sheet.nested{z-index:145}
+.sheet.is-open{transform:translateY(0)}
+.sheet-handle{width:42px;height:4.5px;border-radius:10px;background:#d8cfc0;margin:10px auto 4px;flex:none}
+.sheet-head{
+  padding:8px 18px 13px;border-bottom:1px solid var(--line);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;
+}
+.sheet-head small{display:block;font-size:9.5px;font-weight:900;color:var(--gold);letter-spacing:.5px}
+.sheet-head h2{margin:2px 0 0;font-size:17px;font-weight:900;color:var(--ink)}
+.sheet-body{flex:1;overflow-y:auto;padding:16px 18px 22px}
+.sheet-foot{
+  padding:13px 18px max(15px, env(safe-area-inset-bottom));
+  border-top:1px solid var(--line);background:var(--white);flex:none;
+}
+
+.m-field-lbl{
+  display:flex;align-items:center;justify-content:space-between;
+  font-size:11px;font-weight:900;color:var(--ink);margin:12px 0 6px;
+}
+.m-field-lbl:first-child{margin-top:0}
+.m-field-badge{
+  background:#e9f2ec;color:var(--green);font-size:9px;font-weight:900;padding:2px 8px;border-radius:100px;
+}
+.m-picker-btn{
+  width:100%;min-height:48px;padding:10px 13px;
+  border:1px solid var(--line);border-radius:14px;background:var(--white);
+  display:flex;align-items:center;gap:10px;text-align:start;
+  box-shadow:0 2px 10px rgba(15,45,35,.03);transition:.16s;
+}
+.m-picker-btn:active{transform:scale(.99);border-color:var(--gold)}
+.m-picker-btn.sub-highlight{background:linear-gradient(120deg,#fdfaf2,#f8f2e4);border-color:#dfc9a1}
+.m-picker-btn .pi{
+  width:32px;height:32px;border-radius:10px;flex:none;
+  background:var(--gold-soft);color:var(--gold);display:grid;place-items:center;
+}
+.m-picker-btn.sub-highlight .pi{background:var(--green);color:var(--gold-2)}
+.m-picker-btn .pi .icon{width:16px;height:16px}
+.m-picker-btn .pv{flex:1;min-width:0;font-size:12.5px;font-weight:800;color:var(--green);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-picker-btn .chev{width:16px;height:16px;color:var(--gold)}
+
+.m-input,.m-textarea{
+  width:100%;padding:12px 13px;border:1px solid var(--line);border-radius:13px;
+  background:var(--white);color:var(--ink);font-size:12.5px;font-weight:700;
+}
+.m-input:focus,.m-textarea:focus{border-color:var(--gold)}
+
+.pick-list{display:flex;flex-direction:column;gap:7px}
+.pick-opt{
+  width:100%;border:1px solid var(--line);background:var(--white);
+  border-radius:14px;padding:11px 12px;display:flex;align-items:center;gap:11px;
+  text-align:start;color:var(--ink);transition:.14s;
+}
+.pick-opt:active{transform:scale(.98)}
+.pick-opt.is-selected{background:linear-gradient(120deg,#f5efe2,#fbf8f0);border-color:var(--gold);color:var(--green)}
+.pick-opt .poi{
+  width:34px;height:34px;border-radius:10px;flex:none;
+  background:var(--gold-soft);color:var(--gold);display:grid;place-items:center;
+}
+.pick-opt.is-selected .poi{background:var(--green);color:var(--gold-2)}
+.pick-opt .poi .icon{width:16px;height:16px}
+.pick-opt .pob{flex:1;min-width:0}
+.pick-opt .pob strong{display:block;font-size:12.5px;font-weight:900}
+.pick-opt .pob small{display:block;font-size:10px;color:var(--muted);font-weight:600}
+.pick-opt .chk{width:17px;height:17px;color:var(--green);opacity:0}
+.pick-opt.is-selected .chk{opacity:1}
+
+.cal-box{padding:4px 0}
+.cal-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.cal-month{font-size:15px;font-weight:900;color:var(--green)}
+.cal-nav{
+  width:36px;height:36px;border-radius:11px;border:1px solid var(--line);
+  background:var(--cream);color:var(--green);display:grid;place-items:center;
+}
+.cal-wdays{
+  display:grid;grid-template-columns:repeat(7,1fr);gap:4px;
+  text-align:center;font-size:10.5px;font-weight:900;color:var(--gold);margin-bottom:8px;
+}
+.cal-days{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.cal-day{
+  height:40px;border-radius:11px;border:1px solid transparent;
+  background:transparent;color:var(--ink);font:800 13px 'DM Sans','Cairo',sans-serif;
+  display:grid;place-items:center;
+}
+.cal-day.is-today{border-color:var(--gold);color:var(--green)}
+.cal-day.is-selected{background:var(--green);color:#fff;border-color:var(--green)}
+.cal-day:disabled{opacity:.28}
+.cal-foot{display:flex;gap:8px;margin-top:14px}
+.cal-foot button{flex:1}
+
+.sheet-item{
+  display:flex;gap:11px;padding:11px;margin-bottom:10px;
+  background:var(--white);border:1px solid var(--line);border-radius:16px;align-items:center;
+}
+.sheet-item img{width:68px;height:66px;object-fit:cover;border-radius:12px;background:var(--champagne);flex:none}
+.sheet-item strong{display:block;font-size:12.5px;color:var(--ink)}
+.sheet-item small{display:block;font-size:10px;color:var(--muted)}
+.si-actions{display:flex;align-items:center;gap:6px;margin-top:7px}
+.si-actions button{
+  border:1px solid var(--line);background:var(--cream);color:var(--green);
+  border-radius:8px;padding:4px 9px;font-size:10px;font-weight:800;
+}
+
+.det-hero{height:190px;width:100%;object-fit:cover;border-radius:16px;margin-bottom:12px;background:var(--champagne)}
+.det-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 12px}
+.det-chips span{
+  background:var(--cream);border:1px solid var(--line);border-radius:9px;
+  padding:6px 9px;font-size:10px;font-weight:800;color:var(--ink);
+  display:inline-flex;align-items:center;gap:4px;
+}
+.det-chips .icon{width:13px;height:13px;color:var(--gold)}
+.muted-note{
+  border:1px dashed var(--gold-2);border-radius:12px;background:var(--cream);
+  color:var(--muted);font-size:10.5px;line-height:1.9;padding:10px 12px;margin-top:12px;
+}
+.book-chk{
+  display:flex;align-items:center;gap:10px;
+  border:1px solid var(--line);border-radius:12px;background:var(--white);
+  padding:10px 12px;font-size:11.5px;font-weight:700;margin:6px 0;cursor:pointer;
+}
+.book-chk input{accent-color:var(--green);width:17px;height:17px;margin:0}
+.ws-head{
+  background:linear-gradient(125deg,#10352b,#1f5947);color:#fff;
+  border-radius:16px;padding:15px;display:flex;align-items:center;gap:11px;margin-bottom:12px;
+}
+.ws-head .icon{width:24px;height:24px;color:var(--gold-2)}
+.ws-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.ws-metrics div{
+  background:var(--white);border:1px solid var(--line);border-radius:13px;
+  padding:11px 8px;text-align:center;
+}
+.ws-metrics strong{display:block;font-size:16px;color:var(--green)}
+.ws-metrics span{font-size:9.5px;color:var(--muted);font-weight:700}
+.ws-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ws-grid button{
+  border:1px solid var(--line);background:var(--white);border-radius:13px;
+  padding:12px 10px;display:flex;align-items:center;gap:8px;text-align:start;
+  font-size:11px;font-weight:900;color:var(--ink);
+}
+.ws-grid .icon{width:17px;height:17px;color:var(--gold)}
+
+.faq-card{
+  background:var(--white);border:1px solid var(--line);border-radius:14px;
+  padding:12px 14px;margin-bottom:9px;
+}
+.faq-card strong{display:block;font-size:12px;color:var(--green);margin-bottom:4px}
+.faq-card p{margin:0;font-size:11px;color:var(--muted);line-height:1.85}
+
+.toast{
+  position:fixed;left:50%;bottom:92px;transform:translate(-50%,16px);
+  z-index:200;max-width:calc(min(100vw, var(--app-max)) - 32px);
+  background:rgba(11,44,36,.94);backdrop-filter:blur(10px);
+  color:#fff;border:1px solid rgba(215,187,135,.55);
+  border-radius:14px;padding:11px 18px;font-size:11.5px;font-weight:800;
+  box-shadow:0 16px 36px rgba(0,0,0,.28);
+  opacity:0;pointer-events:none;transition:.2s;text-align:center;
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+@media(prefers-reduced-motion:reduce){
+  .reveal{opacity:1!important;transform:none!important;transition:none!important}
+  *,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important}
+}
+</style>
+</head>
+<body>
+<!-- Unified SVG Sprite -->
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h11M4 17h16"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5H4.5A1.5 1.5 0 0 1 3 20v-9.5Z"/><path d="M9 21.5v-7h6v7"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="7"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 4a4 4 0 0 1 0 8M22 20v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.8 4.8a5.5 5.5 0 0 0-7.8 0L12 5.9l-1.1-1.1a5.5 5.5 0 1 0-7.8 7.8L12 21l8.8-8.4a5.5 5.5 0 0 0 0-7.8Z"/></symbol>
+  <symbol id="i-cart" viewBox="0 0 24 24"><path d="M2 3h2l2.4 12.3a2 2 0 0 0 2 1.7H20l2-10H5"/><circle cx="9" cy="21" r="1"/><circle cx="19" cy="21" r="1"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+  <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5c0-1.1 1.1-2 2.5-2s2.5.9 2.5 2-1.1 2-2.5 2-2.5.9-2.5 2 1.1 2 2.5 2 2.5-.9 2.5-2"/></symbol>
+  <symbol id="i-store" viewBox="0 0 24 24"><path d="M3 10h18M5 10v11h14V10M4 4h16l2 6H2l2-6ZM9 21v-7h6v7"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="14" r="4"/></symbol>
+  <symbol id="i-flower" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M12 10c-6-9 6-9 0 0ZM14 12c9-6 9 6 0 0ZM12 14c6 9-6 9 0 0ZM10 12c-9 6-9-6 0 0Z"/><path d="M12 15v7"/></symbol>
+  <symbol id="i-food" viewBox="0 0 24 24"><path d="M3 12h18M5 12a7 7 0 0 1 14 0M2 16h20M12 5V3"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13M9 10l12-2"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="i-gift" viewBox="0 0 24 24"><path d="M3 11h18v10H3V11ZM2 7h20v4H2V7ZM12 7v14"/><path d="M12 7C9-2 2 3 7 7M12 7c3-9 10-4 5 0"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2 21 6v6c0 6-4.3 9-9 10-4.7-1-9-4-9-10V6l9-4Z"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2Z"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 4.5-9 4.5-9-4.5L12 3ZM3 12l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5"/></symbol>
+  <symbol id="i-venue" viewBox="0 0 24 24"><path d="M3 21V8l9-5 9 5v13M8 21v-7h8v7M3 10h18M8 10V7M12 10V6M16 10V7"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 8-3 8-3 10h18c0-2-3-2-3-10ZM10 21h4"/></symbol>
+  <symbol id="i-headset" viewBox="0 0 24 24"><path d="M4 12v-2a8 8 0 0 1 16 0v2M4 12h3v7H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 1-2Zm16 0h-3v7h2a2 2 0 0 0 2-2v-3a2 2 0 0 0-1-2ZM20 20a5 5 0 0 1-5 2h-3"/></symbol>
+  <symbol id="i-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+</svg>
+
+<!-- ======================================================================
+     FLUSH TOP GLASS HEADER WITH SOFT CURVED BOTTOM EDGES
+     ====================================================================== -->
+<header class="top-header" id="topHeader">
+  <div class="th-side">
+    <button class="hdr-btn" id="openDrawerBtn" type="button" aria-label="القائمة الجانبية" aria-expanded="false">
+      <svg class="icon"><use href="#i-menu"/></svg>
+    </button>
+    <a href="#top" class="brand-compact" aria-label="مراسيم">
+      <span class="brand-emblem">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path d="M5 12 10.5 17 16 8 21.5 17 27 12l-2.5 13h-17L5 12Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+          <path d="M7.5 27h17M16 6v-2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <span class="brand-title">
+        <strong id="brandTitle">مراسيم</strong>
+        <small>MRASIM</small>
+      </span>
+    </a>
+  </div>
+  <div class="th-side">
+    <button class="hdr-btn" id="notifBtn" type="button" aria-label="الإشعارات">
+      <svg class="icon"><use href="#i-bell"/></svg>
+      <span class="notif-dot"></span>
+    </button>
+    <button class="user-avatar-btn" id="headerAccountBtn" type="button" aria-label="حسابي">
+      <svg class="icon"><use href="#i-user"/></svg>
+    </button>
+  </div>
+  <div class="scroll-hairline" aria-hidden="true"><i id="scrollProgress"></i></div>
+</header>
+
+<!-- ======================================================================
+     MOBILE APP MAIN SHELL
+     ====================================================================== -->
+<div class="app-shell" id="top">
+  <!-- Category Quick Ribbon -->
+  <div class="cat-strip" id="catStrip" aria-label="دليل الأقسام"></div>
+
+  <!-- 4-CARD HERO DECK WITH 3 INTERNAL SLIDES PER CARD (NO MENU BELOW) -->
+  <section class="hero-deck-wrap" aria-label="بطاقات مراسيم الرئيسية">
+    <div class="hero-track" id="heroTrack"></div>
+  </section>
+
+  <!-- Compact Smart Search Launcher (Directly below Hero Cards) -->
+  <div class="search-launcher-wrap reveal">
+    <button class="search-launcher" type="button" id="openSearchSheetBtn">
+      <span class="sl-icon"><svg class="icon"><use href="#i-search"/></svg></span>
+      <span class="sl-body">
+        <strong id="slTitle">ابحث عن قاعة أو خدمة وتخصّص فرعي</strong>
+        <span id="slSummary">كل المناطق · جميع الخدمات · أي عدد ضيوف</span>
+      </span>
+      <span class="sl-filter-pill"><svg class="icon"><use href="#i-filter"/></svg></span>
+    </button>
+  </div>
+  <div class="quick-shortcuts reveal reveal-delay-1" id="quickShortcuts"></div>
+  <div class="active-filter-bar hide" id="activeFilterBar">
+    <span id="activeFilterText"></span>
+    <button type="button" id="resetAllFiltersBtn">مسح</button>
+  </div>
+
+  <!-- ====================================================================
+       SECTION 1: VENUES SPOTLIGHT FOCUS-SCALE CAROUSEL
+       ==================================================================== -->
+  <section class="deck-section reveal" id="venuesDeckSection">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">SPOTLIGHT VENUES · منصة العرض</div>
+        <h2 id="vHeading">قاعات الأفراح المميّزة</h2>
+      </div>
+      <div class="sec-head-actions">
+        <span class="deck-counter" id="venuesCounter">01 / 13</span>
+        <button class="sec-all-btn" type="button" id="venuesViewAllBtn"><span id="vAllTxt">الكل</span> <svg class="icon flip-arrow"><use href="#i-arrow"/></svg></button>
+      </div>
+    </div>
+    <div class="deck-filters" id="venueSubFilters"></div>
+    <div class="deck-track" id="venuesTrack" aria-label="سلايدر قاعات الأفراح"></div>
+    <div class="deck-controls">
+      <button class="deck-arrow" type="button" data-deck-prev="venues" aria-label="السابق"><svg class="icon"><use href="#i-next"/></svg></button>
+      <div class="deck-progress"><div class="deck-progress-fill" id="venuesProgress"></div></div>
+      <button class="deck-arrow" type="button" data-deck-next="venues" aria-label="التالي"><svg class="icon"><use href="#i-prev"/></svg></button>
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       SECTION 2: VENDORS, SERVICES & PACKAGES SPOTLIGHT CAROUSEL
+       ==================================================================== -->
+  <section class="deck-section reveal" id="vendorsDeckSection">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">SERVICES &amp; PACKAGES · المجهزون والباقات</div>
+        <h2 id="sHeading">خدمات التجهيز والباقات</h2>
+      </div>
+      <div class="sec-head-actions">
+        <span class="deck-counter" id="vendorsCounter">01 / 11</span>
+        <button class="sec-all-btn" type="button" id="vendorsViewAllBtn"><span id="sAllTxt">الكل</span> <svg class="icon flip-arrow"><use href="#i-arrow"/></svg></button>
+      </div>
+    </div>
+    <div class="deck-filters" id="vendorCatFilters"></div>
+    <div class="deck-track" id="vendorsTrack" aria-label="سلايدر خدمات التجهيز والباقات"></div>
+    <div class="deck-controls">
+      <button class="deck-arrow" type="button" data-deck-prev="vendors" aria-label="السابق"><svg class="icon"><use href="#i-next"/></svg></button>
+      <div class="deck-progress"><div class="deck-progress-fill" id="vendorsProgress"></div></div>
+      <button class="deck-arrow" type="button" data-deck-next="vendors" aria-label="التالي"><svg class="icon"><use href="#i-prev"/></svg></button>
+    </div>
+  </section>
+
+  <!-- Compact Value Highlights + Horizontal 3 Steps -->
+  <section class="value-strip reveal" id="guideSection">
+    <div class="sec-kicker">A BETTER WAY TO CELEBRATE</div>
+    <h2 style="margin:2px 0 0;font-size:18px;font-weight:900;color:var(--green)" id="gTitle">تخطيط ذكي يبدأ من جوالك</h2>
+    <div class="value-grid" id="valueGrid"></div>
+  </section>
+  <div class="steps-rail reveal reveal-delay-1" id="stepsRail"></div>
+
+  <!-- Privileged Partner Card -->
+  <section class="partner-card reveal">
+    <small id="pKicker">GROW WITH MRASIM · للشركاء</small>
+    <h3 id="pTitle">هل تملك قاعة أو خدمة مناسبات؟</h3>
+    <p id="pDesc">أضف قاعتك أو خدماتك في مراسيم، واستقبل طلبات الحجز وأدر باقاتك ومواعيدك بكل سهولة من نفس حسابك.</p>
+    <div class="partner-btns">
+      <button class="btn btn-gold" type="button" id="partnerVenueBtn"><svg class="icon"><use href="#i-store"/></svg><span id="pBtn1">أضف قاعتك</span></button>
+      <button class="btn btn-glass" type="button" id="partnerSvcBtn"><svg class="icon"><use href="#i-gift"/></svg><span id="pBtn2">أضف خدماتك</span></button>
+    </div>
+  </section>
+
+  <footer class="mini-footer reveal">
+    <strong id="footCopy">© 2026 MRASIM · نسخة الهاتف الموحّدة</strong><br>
+    <span id="footNote">جميع الصور والأسماء والأسعار المعروضة توضيحية للتصميم فقط — لا توجد حجوزات أو مدفوعات فعلية.</span>
+  </footer>
+</div>
+
+<!-- ======================================================================
+     FLOATING DETACHED SEMI-GLASS BOTTOM NAVIGATION BAR
+     ====================================================================== -->
+<nav class="floating-nav" id="floatingNav" aria-label="التنقل السفلي">
+  <button class="fnav-btn is-active" type="button" data-nav="home">
+    <svg class="icon"><use href="#i-home"/></svg>
+    <span data-nt="home">الرئيسية</span>
+  </button>
+  <button class="fnav-btn" type="button" data-nav="venues">
+    <svg class="icon"><use href="#i-venue"/></svg>
+    <span data-nt="venues">القاعات</span>
+  </button>
+  <button class="fnav-center" type="button" data-nav="search" aria-label="البحث الذكي">
+    <span class="fnav-orb"><svg class="icon"><use href="#i-search"/></svg></span>
+    <span data-nt="search">بحث</span>
+  </button>
+  <button class="fnav-btn" type="button" data-nav="favorites">
+    <svg class="icon"><use href="#i-heart"/></svg>
+    <span class="fnav-badge hide" id="navFavBadge">0</span>
+    <span data-nt="favorites">المفضلة</span>
+  </button>
+  <button class="fnav-btn" type="button" data-nav="cart">
+    <svg class="icon"><use href="#i-cart"/></svg>
+    <span class="fnav-badge hide" id="navCartBadge">0</span>
+    <span data-nt="cart">السلة</span>
+  </button>
+</nav>
+
+<!-- ======================================================================
+     SCRIM + CLEAN ESSENTIAL SIDE DRAWER (REAL APP ITEMS ONLY)
+     ====================================================================== -->
+<div class="scrim" id="scrim"></div>
+<aside class="side-drawer" id="sideDrawer" role="dialog" aria-modal="true" aria-label="القائمة الجانبية" aria-hidden="true">
+  <div class="sd-head">
+    <div class="sd-user">
+      <div class="sd-av"><svg class="icon"><use href="#i-user"/></svg></div>
+      <div style="min-width:0">
+        <strong id="sdTitle">حسابي في مراسيم</strong>
+        <small id="sdSub">الحجوزات والخدمات في مكان واحد</small>
+      </div>
+    </div>
+    <button class="sd-close" type="button" id="closeDrawerBtn" aria-label="إغلاق"><svg class="icon"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sd-body" id="sdBody"></div>
+  <div class="sd-icon-dock" id="sdIconDock"></div>
+</aside>
+
+<!-- PRIMARY BOTTOM SHEET -->
+<section class="sheet" id="primarySheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head">
+    <div>
+      <small id="sheetKicker">MRASIM</small>
+      <h2 id="sheetTitle">العنوان</h2>
+    </div>
+    <button class="hdr-btn" type="button" id="closePrimarySheet" aria-label="إغلاق"><svg class="icon"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheet-body" id="sheetBody"></div>
+  <div class="sheet-foot hide" id="sheetFoot"></div>
+</section>
+
+<!-- NESTED CUSTOM PICKER / CALENDAR SHEET (ZERO NATIVE OS CONTROLS) -->
+<section class="sheet nested" id="pickerSheet" role="dialog" aria-modal="true" aria-labelledby="pickerTitle" aria-hidden="true">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head">
+    <div>
+      <small id="pickerKicker">SELECT</small>
+      <h2 id="pickerTitle">اختر</h2>
+    </div>
+    <button class="hdr-btn" type="button" id="closePickerSheet" aria-label="إغلاق"><svg class="icon"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheet-body" id="pickerBody"></div>
+</section>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(()=>{'use strict';
+const $=(q,r=document)=>r.querySelector(q);
+const $$=(q,r=document)=>Array.from(r.querySelectorAll(q));
+const svg=(n,c='')=>`<svg class="icon ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ========================================================================
+   DATA: LOCATIONS, CASCADING CATEGORIES & 24 LISTINGS
+   ======================================================================== */
+const locations=[
+  {id:'',ar:'كل المناطق والمدن',en:'All Areas & Cities',subAr:'عرض شامل',subEn:'Show all'},
+  {id:'الحوبان',ar:'تعز — الحوبان',en:'Taiz — Al Hawban',subAr:'قاعات ومجهزون',subEn:'Venues & vendors'},
+  {id:'الخشبة',ar:'تعز — الخشبة',en:'Taiz — Al Khashabah',subAr:'قاعات عائلية وحدائق',subEn:'Family & garden'},
+  {id:'الرفاعي',ar:'تعز — الرفاعي',en:'Taiz — Al Rifai',subAr:'قاعات كبرى وضيافة',subEn:'Grand & catering'},
+  {id:'مفرق ماوية',ar:'تعز — مفرق ماوية',en:'Taiz — Mafraq Mawiyah',subAr:'سعات كبرى وصوتيات',subEn:'Large halls'},
+  {id:'مفرق الذكرة',ar:'تعز — مفرق الذكرة',en:'Taiz — Mafraq Al Dhikra',subAr:'صالات عائلية',subEn:'Intimate halls'},
+  {id:'تعز المدينة',ar:'تعز — المدينة',en:'Taiz — City Center',subAr:'قاعات وتصوير',subEn:'Venues & studios'},
+  {id:'صنعاء',ar:'صنعاء',en:'Sanaa',subAr:'ديكور وتجهيزات',subEn:'Decor & styling'},
+  {id:'عدن',ar:'عدن',en:'Aden',subAr:'باقات ملكية',subEn:'Royal packages'},
+  {id:'إب',ar:'إب',en:'Ibb',subAr:'مناسبات وحدائق',subEn:'Garden events'}
+];
+
+const primaryCategories=[
+  {id:'all',icon:'sparkle',ar:'جميع القاعات والخدمات',en:'All Venues & Services',subAr:'استكشف الكل',subEn:'Browse all'},
+  {id:'venue',icon:'venue',ar:'قاعات الأفراح',en:'Wedding Venues',subAr:'فاخرة، كبيرة، عائلية، حدائق',subEn:'Luxury, grand, family'},
+  {id:'catering',icon:'food',ar:'الضيافة والتموين',en:'Catering & Hospitality',subAr:'بوفيه، ولائم، قهوة وحلويات',subEn:'Buffets & coffee'},
+  {id:'photo',icon:'camera',ar:'التصوير والتوثيق',en:'Photography & Video',subAr:'سينمائي، نسائي، ألبومات',subEn:'Cinema & female crew'},
+  {id:'decor',icon:'flower',ar:'الكوشة والديكور',en:'Floral & Decor',subAr:'كوشات ملكية، ورد طبيعي',subEn:'Stages & florals'},
+  {id:'sound',icon:'music',ar:'الصوت والإضاءة',en:'Sound & Lighting',subAr:'دي جي، إنارة، زفات',subEn:'DJ & lighting'},
+  {id:'makeup',icon:'sparkle',ar:'التجميل والتنسيق',en:'Beauty & Styling',subAr:'مكياج عرائس وتصفيف',subEn:'Bridal beauty'},
+  {id:'package',icon:'gift',ar:'الباقات المتكاملة',en:'Complete Packages',subAr:'قاعة + تجهيزات شاملة',subEn:'All-in-one bundles'}
+];
+
+const subCategoryMap={
+  all:{labelAr:'تخصيص سريع',labelEn:'Quick Refine',options:[
+    {id:'all',icon:'sparkle',ar:'كل التخصصات الفرعية',en:'All Specialties'},
+    {id:'featured_offers',icon:'check',ar:'العروض المميّزة',en:'Featured Offers'},
+    {id:'with_packages',icon:'gift',ar:'خيارات بباقات شاملة',en:'Bundled Packages'},
+    {id:'venue_luxury',icon:'venue',ar:'قاعات فاخرة',en:'Luxury Venues'}
+  ]},
+  venue:{labelAr:'تصنيف القاعة',labelEn:'Venue Specialty',options:[
+    {id:'all',icon:'venue',ar:'جميع أنواع القاعات',en:'All Venues'},
+    {id:'luxury',icon:'sparkle',ar:'قاعات فاخرة وملكية',en:'Luxury & Royal'},
+    {id:'grand',icon:'users',ar:'قاعات كبيرة السعة (+700)',en:'Grand Capacity'},
+    {id:'family',icon:'heart',ar:'قاعات عائلية هادئة',en:'Family & Intimate'},
+    {id:'garden',icon:'flower',ar:'قاعات حدائق ومفتوحة',en:'Garden & Outdoor'},
+    {id:'classic',icon:'store',ar:'قاعات كلاسيكية',en:'Classic Ballrooms'},
+    {id:'has_catering',icon:'food',ar:'قاعات توفر الضيافة',en:'With Catering'},
+    {id:'has_photo',icon:'camera',ar:'قاعات توفر التصوير',en:'With Photography'},
+    {id:'has_package',icon:'gift',ar:'قاعات بباقات شاملة',en:'With Packages'}
+  ]},
+  catering:{labelAr:'تخصص الضيافة',labelEn:'Catering Type',options:[
+    {id:'all',icon:'food',ar:'جميع خدمات الضيافة',en:'All Catering'},
+    {id:'buffet',icon:'food',ar:'بوفيه مفتوح وولائم',en:'Open Buffet'},
+    {id:'coffee',icon:'sparkle',ar:'قهوة عربية وحلويات',en:'Coffee & Sweets'},
+    {id:'grand_banquet',icon:'users',ar:'ضيافة حفلات كبرى',en:'Grand Banquets'},
+    {id:'service_crew',icon:'check',ar:'طواقم تقديم وخدمة',en:'Serving Crew'}
+  ]},
+  photo:{labelAr:'تخصص التصوير',labelEn:'Photography Type',options:[
+    {id:'all',icon:'camera',ar:'جميع خدمات التصوير',en:'All Photography'},
+    {id:'cinema',icon:'camera',ar:'تصوير فوتوغرافي وسينمائي',en:'Photo & Cinema'},
+    {id:'female_crew',icon:'heart',ar:'تصوير نسائي خاص',en:'Female Crew'},
+    {id:'albums',icon:'gift',ar:'ألبومات فاخرة مطبوعة',en:'Luxury Albums'},
+    {id:'drone',icon:'sparkle',ar:'تغطية شاملة ودرون',en:'Drone Coverage'}
+  ]},
+  decor:{labelAr:'تخصص الكوشة والديكور',labelEn:'Decor Specialty',options:[
+    {id:'all',icon:'flower',ar:'جميع خدمات الديكور',en:'All Decor'},
+    {id:'royal_stage',icon:'sparkle',ar:'كوشات ملكية وكلاسيكية',en:'Royal Stages'},
+    {id:'fresh_flowers',icon:'flower',ar:'تنسيق ورود طبيعية',en:'Fresh Florals'},
+    {id:'entrances',icon:'venue',ar:'تزيين مداخل وطاولات',en:'Entrances & Tables'},
+    {id:'outdoor_decor',icon:'map',ar:'ديكور حفلات مفتوحة',en:'Outdoor Decor'}
+  ]},
+  sound:{labelAr:'تخصص الصوت والإضاءة',labelEn:'Audio & Light Type',options:[
+    {id:'all',icon:'music',ar:'جميع خدمات الصوت',en:'All Audio'},
+    {id:'dj_audio',icon:'music',ar:'أنظمة صوت ودي جي',en:'Audio & DJ'},
+    {id:'stage_light',icon:'sparkle',ar:'إضاءة مسرحية وليزر',en:'Stage Lighting'},
+    {id:'zaffa',icon:'bell',ar:'زفات ومؤثرات صوتية',en:'Zaffa & FX'}
+  ]},
+  makeup:{labelAr:'تخصص التجميل',labelEn:'Beauty Specialty',options:[
+    {id:'all',icon:'sparkle',ar:'جميع خدمات التجميل',en:'All Beauty'},
+    {id:'bridal_makeup',icon:'heart',ar:'تجهيز ومكياج عرائس',en:'Bridal Makeup'},
+    {id:'hair_styling',icon:'sparkle',ar:'تصفيف شعر وتسريحات',en:'Hair Styling'},
+    {id:'bridal_group',icon:'users',ar:'باقات العروس والمرافِقات',en:'Bridesmaids Pack'}
+  ]},
+  package:{labelAr:'مستوى الباقة',labelEn:'Package Tier',options:[
+    {id:'all',icon:'gift',ar:'جميع الباقات المتكاملة',en:'All Packages'},
+    {id:'pkg_royal',icon:'sparkle',ar:'باقات ملكية شاملة',en:'Royal All-Inclusive'},
+    {id:'pkg_hall_catering',icon:'food',ar:'باقة القاعة والضيافة والديكور',en:'Venue + Catering'},
+    {id:'pkg_balanced',icon:'heart',ar:'باقات متوازنة وعائلية',en:'Balanced Bundles'}
+  ]}
+};
+
+const listings=[
+  {id:'v1',type:'venue',kind:'luxury',subtypes:['luxury','has_catering','has_photo','has_package'],nameAr:'قاعة اللؤلؤ',nameEn:'Pearl Ballroom',location:'الحوبان',capacity:500,price:230000,services:['catering','photo','decor','sound'],packages:true,offer:false,labelAr:'قاعة فاخرة',labelEn:'Luxury Venue',descAr:'قاعة أنيقة بأجواء كلاسيكية وإضاءة دافئة وتجهيزات للضيافة والتصوير والكوشة.',descEn:'Elegant classic hall with warm lighting and coordinated catering, photo & decor.',art:1,image:'https://images.unsplash.com/photo-1779308936221-89739e035a53?auto=format&fit=crop&w=900&q=76'},
+  {id:'v2',type:'venue',kind:'family',subtypes:['family','has_catering'],nameAr:'قاعة السندس',nameEn:'Al-Sundus Hall',location:'الخشبة',capacity:300,price:175000,services:['catering','decor','makeup'],packages:false,offer:true,labelAr:'قاعة عائلية',labelEn:'Family Venue',descAr:'أجواء هادئة وتنسيق أنيق للزفاف العائلي مع خدمات تجهيز عبر إدارة القاعة.',descEn:'Intimate atmosphere for family weddings with in-house coordinated setup.',art:2,image:'https://images.unsplash.com/photo-1712314947761-a8d718bd8c32?auto=format&fit=crop&w=900&q=76'},
+  {id:'v3',type:'venue',kind:'grand',subtypes:['grand','has_catering','has_photo','has_package'],nameAr:'قاعة أريج',nameEn:'Areej Grand Hall',location:'الرفاعي',capacity:800,price:320000,services:['catering','photo','decor','sound','makeup'],packages:true,offer:false,labelAr:'قاعة كبيرة',labelEn:'Grand Hall',descAr:'مساحة كبيرة لاستقبال المدعوين مع خيارات تنسيق متعددة للحفلات الكبرى.',descEn:'Expansive grand reception space tailored for large celebrations.',art:3,image:'https://images.unsplash.com/photo-1519225421980-715cb0215aed?auto=format&fit=crop&w=900&q=76'},
+  {id:'v4',type:'venue',kind:'family',subtypes:['family','has_catering','has_photo'],nameAr:'قاعة الندى',nameEn:'Al-Nada Lounge',location:'مفرق الذكرة',capacity:200,price:125000,services:['catering','photo'],packages:false,offer:false,labelAr:'قاعة عائلية',labelEn:'Family Venue',descAr:'صالة للقاءات والمناسبات الصغيرة مع خدمات يمكن طلبها عبر إدارة القاعة.',descEn:'Cozy hall for smaller gatherings with optional venue-managed services.',art:4,image:'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=900&q=76'},
+  {id:'v5',type:'venue',kind:'classic',subtypes:['classic','has_photo','has_package'],nameAr:'قاعة ليالي',nameEn:'Layali Classic Hall',location:'الحوبان',capacity:450,price:205000,services:['decor','photo','sound'],packages:true,offer:true,labelAr:'عرض توضيحي',labelEn:'Featured Offer',descAr:'مدخل أنيق وطابع كلاسيكي وتنسيق متكامل للديكور والصوت والتصوير.',descEn:'Classic architectural styling with integrated decor, audio & photography.',art:5,image:'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=900&q=76'},
+  {id:'v6',type:'venue',kind:'luxury',subtypes:['luxury','has_catering','has_photo','has_package'],nameAr:'قاعة ريحانة',nameEn:'Rayhana Luxury Hall',location:'الرفاعي',capacity:600,price:285000,services:['catering','decor','photo','makeup'],packages:true,offer:false,labelAr:'قاعة فاخرة',labelEn:'Luxury Venue',descAr:'تجهيز أنيق للمناسبات مع باقات اختيارية تتولاها إدارة القاعة بالكامل.',descEn:'Refined wedding hall offering customizable all-in-one venue packages.',art:6,image:'https://images.unsplash.com/photo-1511795409834-ef04bbd61622?auto=format&fit=crop&w=900&q=76'},
+  {id:'v7',type:'venue',kind:'grand',subtypes:['grand','has_catering'],nameAr:'قاعة الصفوة',nameEn:'Al-Safwa Ballroom',location:'مفرق ماوية',capacity:950,price:360000,services:['catering','sound','decor'],packages:false,offer:true,labelAr:'سعة كبيرة',labelEn:'Grand Capacity',descAr:'قاعة لمناسبات أكبر بأقسام استقبال واسعة وخيارات تموين وصوت.',descEn:'High-capacity ballroom with dedicated reception wings and catering.',art:7,image:'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?auto=format&fit=crop&w=900&q=76'},
+  {id:'v8',type:'venue',kind:'garden',subtypes:['garden','has_catering','has_photo','has_package'],nameAr:'قاعة البستان',nameEn:'Al-Bustan Garden Venue',location:'الخشبة',capacity:350,price:195000,services:['photo','decor','catering'],packages:true,offer:false,labelAr:'قاعة بحديقة',labelEn:'Garden Venue',descAr:'موقع يجمع جلسات المناسبة والتنسيق الخارجي المفتوح وفق ترتيبات القاعة.',descEn:'Indoor-outdoor venue blending garden seating with curated decor.',art:8,image:'https://images.unsplash.com/photo-1464366400600-7168b8af9bc3?auto=format&fit=crop&w=900&q=76'},
+  {id:'v9',type:'venue',kind:'luxury',subtypes:['luxury','grand','has_catering','has_photo','has_package'],nameAr:'قاعة الماسة',nameEn:'Al-Masa Palace',location:'الحوبان',capacity:700,price:345000,services:['photo','catering','sound','decor','makeup'],packages:true,offer:false,labelAr:'قاعة فاخرة',labelEn:'Luxury Venue',descAr:'مساحة احتفالات فاخرة وواسعة مع تجهيزات متكاملة وخيارات باقات مرافقة.',descEn:'Opulent celebration palace with complete hospitality and staging.',art:1,image:'https://images.unsplash.com/photo-1465495976277-4387d4b0e4a6?auto=format&fit=crop&w=900&q=76'},
+  {id:'v10',type:'venue',kind:'classic',subtypes:['classic','has_catering','has_package'],nameAr:'قاعة الأندلس',nameEn:'Andalus Ballroom',location:'الرفاعي',capacity:650,price:265000,services:['decor','catering','sound'],packages:true,offer:true,labelAr:'قاعة كلاسيكية',labelEn:'Classic Venue',descAr:'طابع فاخر وكلاسيكي ومساحة احتفال واسعة مع إمكانية تنسيق الخدمات.',descEn:'Grand space with classic Andalusian touches and configurable services.',art:3,image:'https://images.unsplash.com/photo-1519225421980-715cb0215aed?auto=format&fit=crop&w=900&q=76'},
+  {id:'v11',type:'venue',kind:'grand',subtypes:['grand','has_catering','has_photo','has_package'],nameAr:'قاعة أمجاد',nameEn:'Amjad Hall',location:'مفرق ماوية',capacity:850,price:310000,services:['catering','photo','sound'],packages:true,offer:false,labelAr:'قاعة كبيرة',labelEn:'Grand Hall',descAr:'قاعة مناسبة للتجمعات الكبيرة مع خدمات يمكن ترتيبها مباشرة عبر الإدارة.',descEn:'Spacious venue ideal for major events with full management support.',art:2,image:'https://images.unsplash.com/photo-1511795409834-ef04bbd61622?auto=format&fit=crop&w=900&q=76'},
+  {id:'v12',type:'venue',kind:'family',subtypes:['family','has_photo'],nameAr:'قاعة السعادة',nameEn:'Al-Saada Hall',location:'مفرق الذكرة',capacity:180,price:115000,services:['photo','decor'],packages:false,offer:true,labelAr:'قاعة عائلية',labelEn:'Family Venue',descAr:'خيار مريح للمناسبات الصغيرة مع إمكان التنسيق للديكور والتصوير.',descEn:'Warm venue for intimate occasions with decor and photography options.',art:4,image:'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=900&q=76'},
+  {id:'v13',type:'venue',kind:'luxury',subtypes:['luxury','garden','has_catering','has_photo','has_package'],nameAr:'قاعة الياسمين',nameEn:'Jasmine Hall',location:'تعز المدينة',capacity:500,price:245000,services:['catering','photo','decor'],packages:true,offer:false,labelAr:'قاعة فاخرة',labelEn:'Luxury Venue',descAr:'مساحة واسعة بطابع كلاسيكي وحديقة استقبال دافئة تناسب المناسبات الكبيرة.',descEn:'Classic-inspired hall with warm garden touches for grand celebrations.',art:5,image:'https://images.unsplash.com/photo-1779308936221-89739e035a53?auto=format&fit=crop&w=900&q=76'},
+
+  {id:'c1',type:'catering',kind:'service',subtypes:['buffet','grand_banquet','service_crew'],nameAr:'ضيافة الأصيل',nameEn:'Al-Aseel Catering',location:'الرفاعي',capacity:600,price:85000,services:[],packages:false,offer:false,labelAr:'بوفيه وولائم',labelEn:'Banquet Catering',descAr:'خيارات تقديم وبوفيه مفتوح وولائم فاخرة مع طواقم خدمة للحفلات الكبرى.',descEn:'Tailored open buffets, grand banquets, and trained serving crews.',art:4,image:'https://images.unsplash.com/photo-1511795409834-ef04bbd61622?auto=format&fit=crop&w=900&q=76'},
+  {id:'c2',type:'catering',kind:'service',subtypes:['coffee','service_crew','buffet'],nameAr:'ركن الضيافة والقهوة',nameEn:'Hospitality & Coffee Corner',location:'الحوبان',capacity:400,price:72000,services:[],packages:false,offer:true,labelAr:'قهوة وحلويات',labelEn:'Coffee & Sweets',descAr:'خدمات ضيافة عربية وحلويات فاخرة وطواقم تقديم متكاملة للمناسبات.',descEn:'Traditional Arabic coffee, artisan sweets, and dedicated waitstaff.',art:2,image:'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?auto=format&fit=crop&w=900&q=76'},
+  {id:'p1',type:'photo',kind:'service',subtypes:['cinema','drone','albums'],nameAr:'عدسة الذكريات',nameEn:'Memories Lens Studio',location:'الحوبان',capacity:0,price:55000,services:[],packages:false,offer:false,labelAr:'تصوير سينمائي',labelEn:'Cinema & Drone',descAr:'باقة تصوير فوتوغرافي وفيديو سينمائي وتغطية درون لتوثيق لحظات مناسبتك.',descEn:'Cinematic video, drone aerials, and luxury wedding photography.',art:5,image:'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=900&q=76'},
+  {id:'p2',type:'photo',kind:'service',subtypes:['female_crew','albums','cinema'],nameAr:'عدسة اللحظة النسائية',nameEn:'Moment Female Studio',location:'تعز المدينة',capacity:0,price:48000,services:[],packages:false,offer:true,labelAr:'تصوير نسائي وألبومات',labelEn:'Female Crew & Albums',descAr:'فريق تصوير نسائي محترف مع ألبومات زفاف مطبوعة بجودة عالية.',descEn:'Dedicated female photography team with handcrafted printed albums.',art:6,image:'https://images.unsplash.com/photo-1712314947761-a8d718bd8c32?auto=format&fit=crop&w=900&q=76'},
+  {id:'d1',type:'decor',kind:'service',subtypes:['royal_stage','fresh_flowers','entrances'],nameAr:'لمسات الزهور',nameEn:'Floral Touches',location:'الحوبان',capacity:0,price:65000,services:[],packages:false,offer:false,labelAr:'كوشات وورد طبيعي',labelEn:'Royal Stages & Florals',descAr:'تنسيق ورد طبيعي وكوشات ملكية وتزيين المداخل والطاولات بألوان متناغمة.',descEn:'Fresh floral staging, royal bridal stages, and entrance styling.',art:6,image:'https://images.unsplash.com/photo-1464366400600-7168b8af9bc3?auto=format&fit=crop&w=900&q=76'},
+  {id:'d2',type:'decor',kind:'service',subtypes:['outdoor_decor','entrances','royal_stage'],nameAr:'لمسة ورد للديكور',nameEn:'Rose Touch Decor',location:'صنعاء',capacity:0,price:59000,services:[],packages:false,offer:true,labelAr:'ديكور ومداخل',labelEn:'Outdoor & Entrances',descAr:'تصميم كوشات عصرية وديكور حفلات مفتوحة وزينة مداخل القاعات.',descEn:'Modern stage designs, outdoor setups, and grand hall entrances.',art:8,image:'https://images.unsplash.com/photo-1779308936221-89739e035a53?auto=format&fit=crop&w=900&q=76'},
+  {id:'s1',type:'sound',kind:'service',subtypes:['dj_audio','stage_light','zaffa'],nameAr:'نغم للإضاءة والصوت',nameEn:'Nagham Sound & Light',location:'مفرق ماوية',capacity:0,price:42000,services:[],packages:false,offer:false,labelAr:'صوت وإضاءة وزفات',labelEn:'Audio, Light & Zaffa',descAr:'تجهيزات صوت ودي جي وإنارة مسرحية وزفات ومؤثرات صوتية للحفلات.',descEn:'Concert-grade audio, DJ, laser stage lighting, and zaffa effects.',art:7,image:'https://images.unsplash.com/photo-1506157786151-b8491531f063?auto=format&fit=crop&w=900&q=76'},
+  {id:'m1',type:'makeup',kind:'service',subtypes:['bridal_makeup','hair_styling','bridal_group'],nameAr:'لمسة جمال للعرائس',nameEn:'Beauty Touch Bridal',location:'الخشبة',capacity:0,price:39000,services:[],packages:false,offer:false,labelAr:'تجميل وتصفيف',labelEn:'Bridal Beauty',descAr:'مكياج عرائس وتصفيف شعر وباقات العروس والمرافِقات بخيارات راقية.',descEn:'Bridal makeup, hair styling, and complete bridesmaids beauty packs.',art:5,image:'https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=900&q=76'},
+  {id:'pkg1',type:'package',kind:'package',subtypes:['pkg_hall_catering','pkg_royal'],nameAr:'باقة فرحة العمر',nameEn:'Lifetime Joy Package',location:'الحوبان',capacity:350,price:380000,services:['catering','decor','photo'],packages:true,offer:true,labelAr:'باقة متكاملة',labelEn:'All-in-One Package',descAr:'باقة شاملة تجمع القاعة والديكور والضيافة والتصوير في اختيار واحد.',descEn:'Complete celebration package bundling venue, catering, decor & photo.',art:8,image:'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?auto=format&fit=crop&w=900&q=76'},
+  {id:'pkg2',type:'package',kind:'package',subtypes:['pkg_balanced'],nameAr:'باقة ليلة ورد',nameEn:'Rose Night Package',location:'الرفاعي',capacity:250,price:290000,services:['decor','photo','sound'],packages:true,offer:false,labelAr:'باقة متوازنة',labelEn:'Balanced Bundle',descAr:'تنسيق متوازن بين القاعة والكوشة والتصوير والصوت للمناسبات العائلية.',descEn:'Harmonized venue, floral stage, photography & sound bundle.',art:1,image:'https://images.unsplash.com/photo-1465495976277-4387d4b0e4a6?auto=format&fit=crop&w=900&q=76'},
+  {id:'pkg3',type:'package',kind:'package',subtypes:['pkg_royal','pkg_hall_catering'],nameAr:'باقة ليلة العمر الملكية',nameEn:'Signature Royal Package',location:'عدن',capacity:450,price:420000,services:['catering','decor','photo','sound'],packages:true,offer:true,labelAr:'باقة ملكية شاملة',labelEn:'Signature Royal',descAr:'باقة ملكية متكاملة تجمع القاعة الفاخرة والضيافة والتصوير والصوت والتنسيق.',descEn:'Royal all-in-one celebration bundle with full hospitality and staging.',art:3,image:'https://images.unsplash.com/photo-1779308936221-89739e035a53?auto=format&fit=crop&w=900&q=76'}
+];
+
+const serviceNames={
+  ar:{catering:'الضيافة',photo:'التصوير',decor:'الكوشة والديكور',sound:'الصوت والإضاءة',makeup:'التجميل',package:'باقات'},
+  en:{catering:'Catering',photo:'Photography',decor:'Floral & Decor',sound:'Sound & Light',makeup:'Beauty',package:'Packages'}
+};
+const serviceIcons={catering:'food',photo:'camera',decor:'flower',sound:'music',makeup:'sparkle',package:'gift'};
+const monthNames={
+  ar:['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'],
+  en:['January','February','March','April','May','June','July','August','September','October','November','December']
+};
+const weekDays={ar:['أح','إث','ثل','أر','خم','جم','سب'],en:['Su','Mo','Tu','We','Th','Fr','Sa']};
+
+/* ========================================================================
+   STATE
+   ======================================================================== */
+const state={
+  lang:'ar',
+  currency:'YER',
+  ribbonCat:'all',
+  venueSub:'all',
+  vendorCat:'all',
+  searchLocation:'',
+  searchDate:'',
+  searchCat:'all',
+  searchSub:'all',
+  searchGuests:0,
+  searchKeyword:'',
+  sort:'recommended',
+  activeNav:'home',
+  heroIdx:0,
+  heroInnerIdx:[0,0,0,0],
+  drawerOpen:false,
+  primarySheetMode:'',
+  pickerOpen:false,
+  calYear:new Date().getFullYear(),
+  calMonth:new Date().getMonth(),
+  partnerType:'venue',
+  partnerLoc:'الحوبان',
+  bookDate:''
+};
+
+let toastTimer=null, heroTimer=null;
+function safeRead(k){try{const v=JSON.parse(localStorage.getItem(k)||'[]');return Array.isArray(v)?v:[]}catch{return[]}}
+let saved=new Set(safeRead('mrasim_mob_final_favs').filter(id=>listings.some(x=>x.id===id)));
+let cart=safeRead('mrasim_mob_final_cart').filter(x=>x&&listings.some(i=>i.id===x.id)&&Number.isInteger(x.qty)&&x.qty>0&&x.qty<100);
+
+function persist(){
+  try{
+    localStorage.setItem('mrasim_mob_final_favs',JSON.stringify([...saved]));
+    localStorage.setItem('mrasim_mob_final_cart',JSON.stringify(cart));
+  }catch{}
+  updateBadges();
+  if(state.drawerOpen) renderSideDrawer();
+}
+function money(yer){
+  if(state.currency==='USD') return '$'+new Intl.NumberFormat('en-US').format(Math.max(50,Math.round(yer/530)));
+  return new Intl.NumberFormat(state.lang==='ar'?'ar-YE':'en-US').format(yer)+(state.lang==='ar'?' ر.ي':' YER');
+}
+function fmtNum(n){return new Intl.NumberFormat(state.lang==='ar'?'ar-YE':'en-US').format(n)}
+function isoDate(y,m,d){return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`}
+function localToday(){const d=new Date();return isoDate(d.getFullYear(),d.getMonth(),d.getDate())}
+function fmtDate(iso){
+  if(!iso) return state.lang==='ar'?'أي تاريخ':'Any Date';
+  const [y,m,d]=iso.split('-').map(Number);
+  return `${d} ${monthNames[state.lang][m-1]} ${y}`;
+}
+function toast(msg){
+  const el=$('#toast');el.textContent=msg;el.classList.add('show');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2800);
+}
+function locName(id){const f=locations.find(l=>l.id===id);return f?(state.lang==='ar'?f.ar:f.en):id}
+function itemName(i){return state.lang==='ar'?i.nameAr:i.nameEn}
+function itemDesc(i){return state.lang==='ar'?i.descAr:i.descEn}
+function itemLabel(i){return state.lang==='ar'?i.labelAr:i.labelEn}
+
+function artSVG(v){
+  const c=[['#9cb0a3','#264c40','#f3e5cb'],['#b6a98f','#2f5747','#f5e6cc'],['#a89e8c','#1d4136','#f7e3c2'],['#92a69c','#365249','#efe5d2'],['#b4a795','#3d5a4c','#f5e7d2'],['#a39988','#29493e','#f7e9d3'],['#889a95','#284145','#e6e4d8'],['#bfa88e','#2f4e42','#fff0d4']][(v-1)%8];
+  return `<svg class="art-scene" viewBox="0 0 420 230" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="mg${v}" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${c[0]}"/><stop offset="1" stop-color="${c[1]}"/></linearGradient></defs><rect width="420" height="230" fill="url(#mg${v})"/><path d="M18 195V72Q72 -18 126 72V195M156 195V72Q210 -18 264 72V195M294 195V72Q348 -18 402 72V195" stroke="${c[2]}" stroke-width="15" fill="none" opacity=".55"/><path d="M0 180H420v50H0Z" fill="#faf0da" opacity=".22"/></svg>`;
+}
+
+/* ========================================================================
+   4-CARD HERO DECK WITH 3 INTERNAL SLIDES EACH (PURE HORIZONTAL SCROLL)
+   ======================================================================== */
+function scrollTrackHorizontallyToCard(trackEl, cardEl){
+  if(!trackEl || !cardEl) return;
+  const tr=trackEl.getBoundingClientRect();
+  const cr=cardEl.getBoundingClientRect();
+  const dx=(cr.left+cr.width/2)-(tr.left+tr.width/2);
+  if(Math.abs(dx)>1) trackEl.scrollBy({left:dx,top:0,behavior:'smooth'});
+}
+
+function getHeroCardsData(){
+  const ar=state.lang==='ar';
+  return ar?[
+    {
+      partner:false,cardTag:'البحث الذكي والتخطيط',
+      btnIcon:'search',btnText:'ابدأ البحث الذكي',action:'open-search',
+      slides:[
+        {subIcon:'sparkle',sub:'تصفية رئيسية وفرعية دقيقة',title:'لكل فرحة <em>حكاية</em>،<br>ولكل حكاية <em>مراسيم.</em>',desc:'حدّد منطقتك وتاريخ مناسبتك ونوع الخدمة والتخصص الفرعي في ثوانٍ.',secText:'استكشف الكل',secAct:'go-venues',image:'https://images.unsplash.com/photo-1779308936221-89739e035a53?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'layers',sub:'قوائم ذكية تتكيّف مع اختيارك',title:'خصّص بحثك<br>بـ<em>التخصص الفرعي</em>',desc:'اختر القاعات أو الضيافة أو التصوير لتظهر لك خياراتها الدقيقة مباشرة.',secText:'قاعات فاخرة',secAct:'quick-luxury',image:'https://images.unsplash.com/photo-1519225421980-715cb0215aed?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'calendar',sub:'تقويم مخصّص ليوم فرحتك',title:'نظّم موعدك<br>و<em>قارن بسهولة</em>',desc:'احفظ اختياراتك في المفضلة وجمّع تفاصيل مناسبتك داخل سلة التخطيط.',secText:'سلة التخطيط',secAct:'open-cart',image:'https://images.unsplash.com/photo-1465495976277-4387d4b0e4a6?auto=format&fit=crop&w=1000&q=80'}
+      ]
+    },
+    {
+      partner:false,cardTag:'قاعات الأفراح والمناسبات',
+      btnIcon:'venue',btnText:'استكشف القاعات',action:'go-venues',
+      slides:[
+        {subIcon:'sparkle',sub:'قاعات فاخرة وملكية',title:'اسحب وقارن<br>واختر <em>قاعة فرحتك</em>',desc:'قاعات بتصاميم راقية وإضاءة دافئة مع تجهيزات كاملة عبر إدارة القاعة.',secText:'القاعات الفاخرة',secAct:'quick-luxury',image:'https://images.unsplash.com/photo-1712314947761-a8d718bd8c32?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'users',sub:'سعات كبرى حتى 950 ضيف',title:'صالات واسعة<br>لـ<em>الحفلات الكبرى</em>',desc:'قاعات مهيّأة بأقسام استقبال متعددة ومواقف وضيافة تليق بضيوفك.',secText:'قاعات كبيرة',secAct:'quick-grand',image:'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'flower',sub:'أجواء عائلية وحدائق مفتوحة',title:'قاعات عائلية<br>و<em>حدائق أنيقة</em>',desc:'خيارات هادئة ودافئة للمناسبات العائلية والاحتفالات المفتوحة.',secText:'قاعات بحديقة',secAct:'quick-garden',image:'https://images.unsplash.com/photo-1464366400600-7168b8af9bc3?auto=format&fit=crop&w=1000&q=80'}
+      ]
+    },
+    {
+      partner:false,cardTag:'المجهزون والباقات المتكاملة',
+      btnIcon:'sparkle',btnText:'اكتشف الخدمات',action:'go-services',
+      slides:[
+        {subIcon:'food',sub:'ضيافة وبوفيهات مفتوحة',title:'ضيافة فاخرة<br>تليق بـ<em>ضيوفك</em>',desc:'بوفيهات مفتوحة، ولائم، قهوة عربية وحلويات، وطواقم تقديم احترافية.',secText:'خدمات الضيافة',secAct:'quick-catering',image:'https://images.unsplash.com/photo-1511795409834-ef04bbd61622?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'camera',sub:'تصوير سينمائي وكوشات',title:'توثيق اللحظة<br>و<em>أجمل الكوشات</em>',desc:'فرق تصوير سينمائية ونسائية وتنسيق ورد طبيعي وديكور متكامل.',secText:'التصوير النسائي',secAct:'quick-photo',image:'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'gift',sub:'باقات الزفاف المتكاملة',title:'باقات شاملة<br>في <em>اختيار واحد</em>',desc:'وفّر وقتك واختر باقة تجمع القاعة والضيافة والديكور والتصوير معًا.',secText:'الباقات الملكية',secAct:'quick-royal',image:'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=1000&q=80'}
+      ]
+    },
+    {
+      partner:true,cardTag:'مساحة أصحاب القاعات والموردين',
+      btnIcon:'store',btnText:'أضف قاعتك أو خدماتك',action:'open-partner',
+      slides:[
+        {subIcon:'venue',sub:'لأصحاب القاعات والصالات',title:'هل تملك <em>قاعة</em><br>أو <em>صالة أفراح؟</em>',desc:'اعرض قاعتك بسعتها وتجهيزاتها وباقاتها لآلاف العملاء الباحثين.',secText:'إدارة نشاطي',secAct:'open-workspace',image:'https://images.unsplash.com/photo-1519225421980-715cb0215aed?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'gift',sub:'لمزوّدي خدمات المناسبات',title:'قدّم خدماتك<br>في <em>أكبر تجمع</em>',desc:'انضم كمزوّد للضيافة أو التصوير أو الديكور أو الصوت والتجميل.',secText:'أضف خدماتك',secAct:'open-partner-svc',image:'https://images.unsplash.com/photo-1511795409834-ef04bbd61622?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'dashboard',sub:'إدارة سهلة من هاتفك',title:'أدر حجوزاتك<br>و<em>مواعيدك بوضوح</em>',desc:'تابع الطلبات الواردة، حدّث أسعارك وباقاتك، وتواصل من نفس حسابك.',secText:'افتح حسابي',secAct:'open-workspace',image:'https://images.unsplash.com/photo-1779308936221-89739e035a53?auto=format&fit=crop&w=1000&q=80'}
+      ]
+    }
+  ]:[
+    {
+      partner:false,cardTag:'Smart Discovery & Planning',
+      btnIcon:'search',btnText:'Start Smart Search',action:'open-search',
+      slides:[
+        {subIcon:'sparkle',sub:'Cascading category & specialty',title:'Every Celebration Has a <em>Story.</em><br>Make Yours <em>MRASIM.</em>',desc:'Pick your area, date, category, and exact specialty in seconds.',secText:'Explore All',secAct:'go-venues',image:'https://images.unsplash.com/photo-1779308936221-89739e035a53?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'layers',sub:'Adaptive specialty menus',title:'Refine Every Detail<br>By <em>Specialty</em>',desc:'Select venues, catering, or photography to unlock tailored sub-filters.',secText:'Luxury Halls',secAct:'quick-luxury',image:'https://images.unsplash.com/photo-1519225421980-715cb0215aed?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'calendar',sub:'Custom event date planner',title:'Organize Your Date<br>& <em>Compare Fast</em>',desc:'Shortlist favorites and build your complete event basket effortlessly.',secText:'Open Basket',secAct:'open-cart',image:'https://images.unsplash.com/photo-1465495976277-4387d4b0e4a6?auto=format&fit=crop&w=1000&q=80'}
+      ]
+    },
+    {
+      partner:false,cardTag:'Curated Wedding Venues',
+      btnIcon:'venue',btnText:'Explore Venues',action:'go-venues',
+      slides:[
+        {subIcon:'sparkle',sub:'Luxury & Royal Ballrooms',title:'Swipe, Compare &<br>Book <em>Your Hall</em>',desc:'Refined halls with warm lighting and seamless management coordination.',secText:'Luxury Halls',secAct:'quick-luxury',image:'https://images.unsplash.com/photo-1712314947761-a8d718bd8c32?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'users',sub:'Grand Capacity up to 950',title:'Expansive Halls<br>For <em>Grand Events</em>',desc:'Spacious reception wings, sound setups, and large banquet hospitality.',secText:'Grand Halls',secAct:'quick-grand',image:'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'flower',sub:'Intimate & Garden Venues',title:'Family Lounges<br>& <em>Garden Venues</em>',desc:'Warm indoor-outdoor spaces tailored for intimate celebrations.',secText:'Garden Halls',secAct:'quick-garden',image:'https://images.unsplash.com/photo-1464366400600-7168b8af9bc3?auto=format&fit=crop&w=1000&q=80'}
+      ]
+    },
+    {
+      partner:false,cardTag:'Vendors & Complete Packages',
+      btnIcon:'sparkle',btnText:'Discover Services',action:'go-services',
+      slides:[
+        {subIcon:'food',sub:'Banquets & Coffee Corners',title:'Refined Catering<br>For <em>Every Guest</em>',desc:'Open buffets, traditional coffee, artisan sweets, and serving crews.',secText:'Catering',secAct:'quick-catering',image:'https://images.unsplash.com/photo-1511795409834-ef04bbd61622?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'camera',sub:'Cinema, Female Crew & Decor',title:'Capture Moments<br>& <em>Royal Stages</em>',desc:'Dedicated photography crews paired with fresh floral bridal stages.',secText:'Photography',secAct:'quick-photo',image:'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'gift',sub:'All-in-One Wedding Bundles',title:'Complete Packages<br>In <em>One Choice</em>',desc:'Bundle venue, catering, decor, and photography seamlessly.',secText:'Royal Bundles',secAct:'quick-royal',image:'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=1000&q=80'}
+      ]
+    },
+    {
+      partner:true,cardTag:'For Venues & Suppliers',
+      btnIcon:'store',btnText:'List Your Business',action:'open-partner',
+      slides:[
+        {subIcon:'venue',sub:'For Venue Owners',title:'Own a <em>Venue</em><br>or <em>Ballroom?</em>',desc:'Showcase your capacity, packages, and services to active clients.',secText:'My Account',secAct:'open-workspace',image:'https://images.unsplash.com/photo-1519225421980-715cb0215aed?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'gift',sub:'For Event Specialists',title:'Showcase Services<br>In <em>One Hub</em>',desc:'Join as a catering, photography, decor, audio, or beauty provider.',secText:'List Service',secAct:'open-partner-svc',image:'https://images.unsplash.com/photo-1511795409834-ef04bbd61622?auto=format&fit=crop&w=1000&q=80'},
+        {subIcon:'dashboard',sub:'Mobile-First Control',title:'Manage Bookings<br><em>On Mobile</em>',desc:'Track incoming requests and update packages from one unified account.',secText:'Open Account',secAct:'open-workspace',image:'https://images.unsplash.com/photo-1779308936221-89739e035a53?auto=format&fit=crop&w=1000&q=80'}
+      ]
+    }
+  ];
+}
+
+function buildHeroCardInnerHtml(card,cIdx){
+  const iIdx=state.heroInnerIdx[cIdx]||0;
+  const sl=card.slides[iIdx]||card.slides[0];
+  const isCurrent=(cIdx===state.heroIdx);
+  const ar=state.lang==='ar';
+
+  const segBars=card.slides.map((_,sIdx)=>{
+    const cls=!isCurrent?'':(sIdx<iIdx?'is-done':(sIdx===iIdx?'is-active':''));
+    return `<button class="hs-seg ${cls}" type="button" data-inner-jump="${cIdx}:${sIdx}" aria-label="${sIdx+1}"></button>`;
+  }).join('');
+
+  return `
+    <svg class="hs-svg" viewBox="0 0 600 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs><linearGradient id="hbg${cIdx}" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#143c33"/><stop offset=".6" stop-color="#3c5e51"/><stop offset="1" stop-color="#cbb490"/></linearGradient></defs>
+      <rect width="600" height="360" fill="url(#hbg${cIdx})"/>
+      <path d="M90 290V105Q190 -5 290 105V290M310 290V105Q410 -5 510 105V290" fill="none" stroke="#ead4b2" stroke-width="16" opacity=".35"/>
+    </svg>
+    <div class="hs-img" data-bg="${sl.image}"></div>
+    <div class="hs-shade"></div>
+    <div class="hs-inner-bars">${segBars}</div>
+    <div class="hs-top">
+      <span class="hs-tag">${esc(card.cardTag)}</span>
+      <div class="hs-inner-ctrl">
+        <button class="hs-mini-nav" type="button" data-inner-step="${cIdx}:-1" aria-label="${ar?'الشريحة السابقة':'Previous'}">${svg(ar?'next':'prev')}</button>
+        <span class="hs-num">0${iIdx+1}/0${card.slides.length}</span>
+        <button class="hs-mini-nav" type="button" data-inner-step="${cIdx}:1" aria-label="${ar?'الشريحة التالية':'Next'}">${svg(ar?'prev':'next')}</button>
+      </div>
+    </div>
+    <div class="hs-content">
+      <div class="hs-stage">
+        <div class="hs-subpill">${svg(sl.subIcon)} <span>${esc(sl.sub)}</span></div>
+        ${cIdx===0?`<h1>${sl.title}</h1>`:`<h2>${sl.title}</h2>`}
+        <p>${esc(sl.desc)}</p>
+      </div>
+      <div class="hs-actions">
+        <button class="btn btn-gold" type="button" data-hero-act="${card.action}">${svg(card.btnIcon)} ${esc(card.btnText)}</button>
+        <button class="btn btn-glass" type="button" data-hero-act="${sl.secAct}">${esc(sl.secText)} ${svg('arrow','flip-arrow')}</button>
+      </div>
+    </div>`;
+}
+
+function hydrateHeroBg(container){
+  $$('.hs-img',container).forEach(el=>{
+    const url=el.dataset.bg;if(!url)return;
+    const img=new Image();
+    img.onload=()=>{if(el.isConnected){el.style.backgroundImage=`url('${url}')`;el.classList.add('loaded');}};
+    img.src=url;
+  });
+}
+
+function updateHeroCardInPlace(cIdx){
+  const data=getHeroCardsData();
+  const cardEl=$(`.hero-slide-card[data-hidx="${cIdx}"]`,$('#heroTrack'));
+  if(!cardEl||!data[cIdx]) return;
+  cardEl.classList.toggle('is-current',cIdx===state.heroIdx);
+  cardEl.innerHTML=buildHeroCardInnerHtml(data[cIdx],cIdx);
+  hydrateHeroBg(cardEl);
+}
+
+function renderHeroDeck(){
+  const cardsData=getHeroCardsData();
+  const track=$('#heroTrack');
+  track.innerHTML=cardsData.map((card,cIdx)=>`
+    <article class="hero-slide-card ${card.partner?'is-partner-slide':''} ${cIdx===state.heroIdx?'is-current':''}" data-hidx="${cIdx}">
+      ${buildHeroCardInnerHtml(card,cIdx)}
+    </article>`).join('');
+  hydrateHeroBg(track);
+
+  if(!track.dataset.bound){
+    track.dataset.bound='1';
+    let raf=0;
+    track.addEventListener('scroll',()=>{
+      cancelAnimationFrame(raf);
+      raf=requestAnimationFrame(()=>{
+        const cards=$$('.hero-slide-card',track);
+        const tr=track.getBoundingClientRect();
+        const cx=tr.left+tr.width/2;
+        let best=0,dist=Infinity;
+        cards.forEach((c,i)=>{
+          const r=c.getBoundingClientRect();
+          const d=Math.abs((r.left+r.width/2)-cx);
+          if(d<dist){dist=d;best=i;}
+        });
+        if(best!==state.heroIdx){
+          const prev=state.heroIdx;
+          state.heroIdx=best;
+          updateHeroCardInPlace(prev);
+          updateHeroCardInPlace(best);
+          restartHeroAuto();
+        }
+      });
+    },{passive:true});
+  }
+  restartHeroAuto();
+}
+
+function goHeroCard(idx){
+  const track=$('#heroTrack');
+  const cards=$$('.hero-slide-card',track);
+  if(!cards.length) return;
+  const prev=state.heroIdx;
+  const next=(idx+cards.length)%cards.length;
+  state.heroIdx=next;
+  if(prev!==next) updateHeroCardInPlace(prev);
+  updateHeroCardInPlace(next);
+  scrollTrackHorizontallyToCard(track,cards[next]);
+  restartHeroAuto();
+}
+
+function stepInnerHeroSlide(cIdx,delta,autoAdvanceCard=false){
+  const data=getHeroCardsData();
+  const card=data[cIdx];if(!card)return;
+  const total=card.slides.length;
+  const cur=state.heroInnerIdx[cIdx]||0;
+  const nextInner=cur+delta;
+  if(autoAdvanceCard && nextInner>=total){
+    state.heroInnerIdx[cIdx]=0;
+    const nextCard=(cIdx+1)%data.length;
+    state.heroInnerIdx[nextCard]=0;
+    goHeroCard(nextCard);
+    return;
+  }
+  state.heroInnerIdx[cIdx]=(nextInner+total)%total;
+  updateHeroCardInPlace(cIdx);
+  restartHeroAuto();
+}
+
+function isHeroInViewport(){
+  const wrap=$('#heroTrack');if(!wrap)return false;
+  const r=wrap.getBoundingClientRect();
+  return r.bottom>70 && r.top<window.innerHeight;
+}
+
+function restartHeroAuto(){
+  clearInterval(heroTimer);
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    heroTimer=setInterval(()=>{
+      if(!document.hidden && !state.drawerOpen && !state.primarySheetMode && !state.pickerOpen && isHeroInViewport()){
+        stepInnerHeroSlide(state.heroIdx,1,true);
+      }
+    },4200);
+  }
+}
+
+/* ========================================================================
+   SCROLL-REVEAL INTERSECTION OBSERVER & SCROLL HAIRLINE
+   ======================================================================== */
+function initScrollReveal(){
+  const els=$$('.reveal');
+  if(!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches){
+    els.forEach(el=>el.classList.add('is-visible'));
+    return;
+  }
+  const obs=new IntersectionObserver((entries)=>{
+    entries.forEach(entry=>{
+      if(entry.isIntersecting){
+        entry.target.classList.add('is-visible');
+        obs.unobserve(entry.target);
+      }
+    });
+  },{threshold:0.12,rootMargin:'0px 0px -36px 0px'});
+  els.forEach(el=>obs.observe(el));
+}
+
+function updateScrollMetrics(){
+  const y=window.scrollY;
+  $('#topHeader').classList.toggle('is-scrolled',y>16);
+  const docH=document.documentElement.scrollHeight-window.innerHeight;
+  const pct=docH>0?Math.min(100,Math.max(0,(y/docH)*100)):0;
+  $('#scrollProgress').style.width=`${pct}%`;
+}
+
+/* ========================================================================
+   FILTERING & SPOTLIGHT DECK RENDERING
+   ======================================================================== */
+function applyCommonFilters(list){
+  const q=state.searchKeyword.trim().toLocaleLowerCase('ar');
+  let out=list.filter(item=>{
+    if(state.searchLocation && item.location!==state.searchLocation) return false;
+    if(state.searchGuests && item.capacity && item.capacity<state.searchGuests) return false;
+    if(q){
+      const h=(item.nameAr+' '+item.nameEn+' '+item.descAr+' '+item.descEn+' '+item.location+' '+item.labelAr+' '+item.labelEn).toLocaleLowerCase('ar');
+      if(!h.includes(q)) return false;
+    }
+    if(state.ribbonCat==='offers' && !item.offer) return false;
+    return true;
+  });
+  if(state.sort==='price-asc') out.sort((a,b)=>a.price-b.price);
+  else if(state.sort==='price-desc') out.sort((a,b)=>b.price-a.price);
+  else if(state.sort==='capacity') out.sort((a,b)=>b.capacity-a.capacity);
+  else if(state.sort==='name') out.sort((a,b)=>itemName(a).localeCompare(itemName(b),state.lang));
+  return out;
+}
+
+function getFilteredVenues(){
+  let list=listings.filter(i=>i.type==='venue');
+  if(state.venueSub!=='all') list=list.filter(i=>i.subtypes.includes(state.venueSub));
+  if(state.searchCat==='venue' && state.searchSub!=='all') list=list.filter(i=>i.subtypes.includes(state.searchSub));
+  if(state.searchCat==='all' && state.searchSub==='venue_luxury') list=list.filter(i=>i.kind==='luxury');
+  if(state.searchCat==='all' && state.searchSub==='featured_offers') list=list.filter(i=>i.offer);
+  if(state.searchCat==='all' && state.searchSub==='with_packages') list=list.filter(i=>i.packages);
+  return applyCommonFilters(list);
+}
+
+function getFilteredVendors(){
+  let list=listings.filter(i=>i.type!=='venue');
+  if(state.vendorCat!=='all') list=list.filter(i=>i.type===state.vendorCat);
+  if(state.searchCat!=='all' && state.searchCat!=='venue'){
+    list=list.filter(i=>i.type===state.searchCat);
+    if(state.searchSub!=='all') list=list.filter(i=>i.subtypes.includes(state.searchSub));
+  }
+  if(state.searchCat==='all' && state.searchSub==='featured_offers') list=list.filter(i=>i.offer);
+  if(state.searchCat==='all' && state.searchSub==='with_packages') list=list.filter(i=>i.packages);
+  return applyCommonFilters(list);
+}
+
+function spotCardHtml(i,idx){
+  const ar=state.lang==='ar';
+  const isSaved=saved.has(i.id);
+  const inCart=cart.some(x=>x.id===i.id);
+  const sNames=serviceNames[state.lang];
+  const badges=i.services.slice(0,3);
+  if(i.packages && badges.length<3) badges.push('package');
+  const pillsHtml=badges.length
+    ?`<div class="spot-pills">${badges.map(k=>`<span class="spot-pill">${svg(serviceIcons[k]||'sparkle')}${esc(sNames[k]||k)}</span>`).join('')}</div>`
+    :`<div class="spot-pills"><span class="spot-pill">${svg('sparkle')}${esc(itemLabel(i))}</span><span class="spot-pill">${svg('check')}${ar?'تجهيز احترافي':'Pro service'}</span></div>`;
+
+  return `<article class="spot-card ${idx===0?'is-focus':''}" data-idx="${idx}">
+    <div class="spot-media" data-details="${i.id}" role="button" tabindex="0" aria-label="${esc(itemName(i))}">
+      ${artSVG(i.art)}
+      <img src="${i.image}" loading="lazy" alt="${esc(itemName(i))}" onload="this.classList.add('loaded')" onerror="this.style.display='none'">
+      <span class="spot-tag">${esc(itemLabel(i))}</span>
+      <button class="spot-heart ${isSaved?'is-saved':''}" type="button" data-favorite="${i.id}" aria-label="${ar?'المفضلة':'Save'}">${svg('heart')}</button>
+      <div class="spot-media-bottom">
+        <span class="spot-loc">${svg('map')} ${esc(locName(i.location))}</span>
+        ${i.capacity?`<span class="spot-cap">${svg('users')} ${fmtNum(i.capacity)} ${ar?'ضيف':'guests'}</span>`:''}
+      </div>
+    </div>
+    <div class="spot-body">
+      <h3>${esc(itemName(i))}</h3>
+      <p class="spot-desc">${esc(itemDesc(i))}</p>
+      ${pillsHtml}
+      <div class="spot-foot">
+        <div class="spot-price">
+          <small>${ar?'سعر افتراضي من':'Illustrative from'}</small>
+          <strong>${money(i.price)}</strong>
+        </div>
+        <div class="spot-actions">
+          <button class="spot-btn soft" type="button" data-details="${i.id}">${ar?'التفاصيل':'Details'}</button>
+          <button class="spot-btn solid" type="button" data-cart-add="${i.id}">${svg(inCart?'check':'cart')} ${inCart?(ar?'بالسلة':'Added'):(ar?'أضف':'Add')}</button>
+        </div>
+      </div>
+    </div>
+  </article>`;
+}
+
+function syncDeckFocus(trackEl,counterEl,progressEl){
+  const cards=$$('.spot-card',trackEl);
+  if(!cards.length){counterEl.textContent='00 / 00';progressEl.style.width='0%';return;}
+  const rect=trackEl.getBoundingClientRect();
+  const cx=rect.left+rect.width/2;
+  let bestIdx=0,bestDist=Infinity;
+  cards.forEach((c,idx)=>{
+    const cr=c.getBoundingClientRect();
+    const dist=Math.abs((cr.left+cr.width/2)-cx);
+    if(dist<bestDist){bestDist=dist;bestIdx=idx;}
+  });
+  cards.forEach((c,idx)=>c.classList.toggle('is-focus',idx===bestIdx));
+  const pad2=n=>String(n).padStart(2,'0');
+  counterEl.textContent=`${pad2(bestIdx+1)} / ${pad2(cards.length)}`;
+  progressEl.style.width=`${((bestIdx+1)/cards.length)*100}%`;
+}
+
+function bindDeckScroll(trackEl,counterEl,progressEl){
+  if(trackEl.dataset.bound) return;
+  trackEl.dataset.bound='1';
+  let raf=0;
+  trackEl.addEventListener('scroll',()=>{
+    cancelAnimationFrame(raf);
+    raf=requestAnimationFrame(()=>syncDeckFocus(trackEl,counterEl,progressEl));
+  },{passive:true});
+}
+
+function stepDeck(which,dir){
+  const track=which==='venues'?$('#venuesTrack'):$('#vendorsTrack');
+  const cards=$$('.spot-card',track);
+  if(!cards.length) return;
+  const cur=Math.max(0,cards.findIndex(c=>c.classList.contains('is-focus')));
+  const next=(cur+dir+cards.length)%cards.length;
+  scrollTrackHorizontallyToCard(track,cards[next]);
+}
+
+function renderDecks(){
+  const ar=state.lang==='ar';
+  const vItems=getFilteredVenues(), sItems=getFilteredVendors();
+  const vTrack=$('#venuesTrack'), sTrack=$('#vendorsTrack');
+
+  vTrack.innerHTML=vItems.length
+    ?vItems.map(spotCardHtml).join('')
+    :`<div class="deck-empty">${svg('venue')}<h4>${ar?'لا توجد قاعات مطابقة':'No matching venues'}</h4><p>${ar?'جرّب تعديل المنطقة أو التصنيف الفرعي.':'Try adjusting location or specialty.'}</p><button class="btn btn-outline" type="button" data-reset-all="1">${ar?'عرض كل القاعات':'Show All Venues'}</button></div>`;
+
+  sTrack.innerHTML=sItems.length
+    ?sItems.map(spotCardHtml).join('')
+    :`<div class="deck-empty">${svg('sparkle')}<h4>${ar?'لا توجد خدمات مطابقة':'No matching services'}</h4><p>${ar?'جرّب مسح الفلاتر لاستعراض جميع المجهزين.':'Reset filters to view all providers.'}</p><button class="btn btn-outline" type="button" data-reset-all="1">${ar?'عرض كل الخدمات':'Show All Services'}</button></div>`;
+
+  bindDeckScroll(vTrack,$('#venuesCounter'),$('#venuesProgress'));
+  bindDeckScroll(sTrack,$('#vendorsCounter'),$('#vendorsProgress'));
+  requestAnimationFrame(()=>{
+    syncDeckFocus(vTrack,$('#venuesCounter'),$('#venuesProgress'));
+    syncDeckFocus(sTrack,$('#vendorsCounter'),$('#vendorsProgress'));
+  });
+
+  const parts=[];
+  parts.push(state.searchLocation?locName(state.searchLocation):(ar?'كل المناطق':'All Areas'));
+  const pCat=primaryCategories.find(c=>c.id===state.searchCat)||primaryCategories[0];
+  parts.push(ar?pCat.ar:pCat.en);
+  if(state.searchSub!=='all'){
+    const subO=subCategoryMap[state.searchCat]?.options.find(o=>o.id===state.searchSub);
+    if(subO) parts.push(ar?subO.ar:subO.en);
+  }
+  if(state.searchDate) parts.push(fmtDate(state.searchDate));
+  if(state.searchGuests) parts.push(`${state.searchGuests}+`);
+  $('#slSummary').textContent=parts.join(' · ');
+
+  const hasFilter=Boolean(state.searchLocation||state.searchDate||state.searchCat!=='all'||state.searchSub!=='all'||state.searchGuests||state.searchKeyword||state.ribbonCat!=='all'||state.venueSub!=='all'||state.vendorCat!=='all');
+  const bar=$('#activeFilterBar');
+  if(hasFilter){
+    $('#activeFilterText').textContent=ar?`نتائج مخصّصة: ${vItems.length} قاعة · ${sItems.length} خدمة وباقة`:`Filtered: ${vItems.length} venues · ${sItems.length} services`;
+    bar.classList.remove('hide');
+  }else bar.classList.add('hide');
+}
+
+/* ========================================================================
+   CLEAN, REAL & AIRY SIDE DRAWER (ESSENTIAL APP FEATURES — NO FILTER CLUTTER)
+   ======================================================================== */
+function openSideDrawer(){
+  closeAllSheets(false);
+  state.drawerOpen=true;
+  $('#scrim').classList.add('is-open');
+  $('#sideDrawer').classList.add('is-open');
+  $('#sideDrawer').setAttribute('aria-hidden','false');
+  $('#openDrawerBtn').setAttribute('aria-expanded','true');
+  document.body.classList.add('no-scroll');
+  renderSideDrawer();
+}
+
+function closeSideDrawer(hideScrim=true){
+  state.drawerOpen=false;
+  $('#sideDrawer').classList.remove('is-open');
+  $('#sideDrawer').setAttribute('aria-hidden','true');
+  $('#openDrawerBtn').setAttribute('aria-expanded','false');
+  if(hideScrim && !state.primarySheetMode && !state.pickerOpen){
+    $('#scrim').classList.remove('is-open');
+    document.body.classList.remove('no-scroll');
+  }
+}
+
+function renderSideDrawer(){
+  const ar=state.lang==='ar';
+  const favN=saved.size, cartN=cart.reduce((s,x)=>s+x.qty,0);
+  $('#sdTitle').textContent=ar?'حسابي في مراسيم':'My MRASIM Account';
+  $('#sdSub').textContent=ar?'الحجوزات والخدمات في مكان واحد':'Bookings & services in one place';
+
+  $('#sdBody').innerHTML=`
+    <div class="sd-section">
+      <div class="sd-group-title">${ar?'حسابي وحجوزاتي':'My Account & Activity'}</div>
+      <div class="sd-list">
+        <button class="sd-item" type="button" data-sd-act="workspace">
+          <span class="sd-ico">${svg('calendar')}</span>
+          <span class="sd-txt">${ar?'حجوزاتي وطلباتي':'My Bookings & Requests'}<small>${ar?'متابعة حالة الطلبات والمواعيد':'Track active requests & dates'}</small></span>
+          ${svg('arrow','sd-arr flip-arrow')}
+        </button>
+        <button class="sd-item" type="button" data-sd-act="favorites">
+          <span class="sd-ico">${svg('heart')}</span>
+          <span class="sd-txt">${ar?'المفضلة المحفوظة':'Saved Favorites'}</span>
+          ${favN?`<span class="sd-pill-count">${favN}</span>`:svg('arrow','sd-arr flip-arrow')}
+        </button>
+        <button class="sd-item" type="button" data-sd-act="cart">
+          <span class="sd-ico">${svg('cart')}</span>
+          <span class="sd-txt">${ar?'سلة التخطيط والباقات':'Planning Basket'}</span>
+          ${cartN?`<span class="sd-pill-count">${cartN}</span>`:svg('arrow','sd-arr flip-arrow')}
+        </button>
+        <button class="sd-item" type="button" data-sd-act="notifs">
+          <span class="sd-ico">${svg('bell')}</span>
+          <span class="sd-txt">${ar?'الإشعارات والرسائل':'Notifications & Messages'}</span>
+          ${svg('arrow','sd-arr flip-arrow')}
+        </button>
+      </div>
+    </div>
+
+    <div class="sd-section">
+      <div class="sd-group-title">${ar?'الاختصارات الأساسية':'Core Shortcuts'}</div>
+      <div class="sd-list">
+        <button class="sd-item" type="button" data-sd-act="search">
+          <span class="sd-ico">${svg('search')}</span>
+          <span class="sd-txt">${ar?'البحث الذكي المتدرّج':'Smart Cascading Search'}<small>${ar?'المنطقة، التاريخ، والتخصص الدقيق':'Area, date & specialty'}</small></span>
+          ${svg('arrow','sd-arr flip-arrow')}
+        </button>
+        <button class="sd-item" type="button" data-sd-act="offers">
+          <span class="sd-ico">${svg('gift')}</span>
+          <span class="sd-txt">${ar?'العروض والباقات المميّزة':'Deals & Wedding Packages'}</span>
+          ${svg('arrow','sd-arr flip-arrow')}
+        </button>
+        <button class="sd-item" type="button" data-sd-act="partner">
+          <span class="sd-ico">${svg('store')}</span>
+          <span class="sd-txt">${ar?'بوابة الشركاء وإدارة النشاط':'Partner Portal & Business'}<small>${ar?'لأصحاب القاعات ومزوّدي الخدمات':'For venues & service providers'}</small></span>
+          ${svg('arrow','sd-arr flip-arrow')}
+        </button>
+      </div>
+    </div>
+
+    <div class="sd-section">
+      <div class="sd-group-title">${ar?'المعلومات والدعم':'Information & Support'}</div>
+      <div class="sd-list">
+        <button class="sd-item" type="button" data-sd-act="faq">
+          <span class="sd-ico">${svg('headset')}</span>
+          <span class="sd-txt">${ar?'الأسئلة الشائعة والدعم الفني':'FAQ & Customer Support'}</span>
+          ${svg('arrow','sd-arr flip-arrow')}
+        </button>
+        <button class="sd-item" type="button" data-sd-act="terms">
+          <span class="sd-ico">${svg('shield')}</span>
+          <span class="sd-txt">${ar?'الشروط وسياسة الخصوصية':'Terms & Privacy Policy'}</span>
+          ${svg('arrow','sd-arr flip-arrow')}
+        </button>
+      </div>
+    </div>
+  `;
+
+  // Bottom Icon-Only Dock: Language, Currency, Planning Guide, Support
+  $('#sdIconDock').innerHTML=`
+    <button class="dock-icon-btn" type="button" data-sd-act="lang" title="${ar?'تغيير اللغة':'Switch Language'}" aria-label="${ar?'تغيير اللغة':'Switch Language'}">
+      ${svg('globe')}
+      <span class="dock-mini-tag">${state.lang==='ar'?'EN':'AR'}</span>
+    </button>
+    <button class="dock-icon-btn" type="button" data-sd-act="pick-currency" title="${ar?'تغيير العملة':'Currency'}" aria-label="${ar?'تغيير العملة':'Currency'}">
+      ${svg('coin')}
+      <span class="dock-mini-tag">${state.currency}</span>
+    </button>
+    <button class="dock-icon-btn" type="button" data-sd-act="guide" title="${ar?'دليل التخطيط':'Planning Guide'}" aria-label="${ar?'دليل التخطيط':'Planning Guide'}">
+      ${svg('check')}
+    </button>
+    <button class="dock-icon-btn" type="button" data-sd-act="faq" title="${ar?'المساعدة والدعم':'Help & Support'}" aria-label="${ar?'المساعدة والدعم':'Help & Support'}">
+      ${svg('headset')}
+    </button>
+  `;
+}
+
+/* ========================================================================
+   CUSTOM BOTTOM SHEETS (ZERO NATIVE OS DROPDOWNS & CALENDAR)
+   ======================================================================== */
+function openPrimarySheet(mode,title,kicker,bodyHtml,footHtml=''){
+  closeSideDrawer(false);closePickerSheet(false);
+  state.primarySheetMode=mode;
+  $('#sheetTitle').textContent=title;
+  $('#sheetKicker').textContent=kicker;
+  $('#sheetBody').innerHTML=bodyHtml;
+  const foot=$('#sheetFoot');
+  if(footHtml){foot.innerHTML=footHtml;foot.classList.remove('hide');}
+  else{foot.innerHTML='';foot.classList.add('hide');}
+  $('#scrim').classList.add('is-open');
+  $('#primarySheet').classList.add('is-open');
+  $('#primarySheet').setAttribute('aria-hidden','false');
+  document.body.classList.add('no-scroll');
+}
+
+function closePrimarySheet(hideScrim=true){
+  state.primarySheetMode='';
+  $('#primarySheet').classList.remove('is-open');
+  $('#primarySheet').setAttribute('aria-hidden','true');
+  if(hideScrim && !state.drawerOpen && !state.pickerOpen){
+    $('#scrim').classList.remove('is-open');
+    document.body.classList.remove('no-scroll');
+  }
+}
+
+function openPickerSheet({title,kicker,options,value,onSelect}){
+  state.pickerOpen=true;
+  $('#pickerTitle').textContent=title;
+  $('#pickerKicker').textContent=kicker;
+  $('#pickerBody').innerHTML=`<div class="pick-list">${options.map(o=>{
+    const sel=String(o.value)===String(value);
+    return `<button class="pick-opt ${sel?'is-selected':''}" type="button" data-pick-val="${esc(o.value)}">
+      ${o.icon?`<span class="poi">${svg(o.icon)}</span>`:''}
+      <span class="pob"><strong>${esc(o.label)}</strong>${o.sub?`<small>${esc(o.sub)}</small>`:''}</span>
+      ${svg('check','chk')}
+    </button>`;
+  }).join('')}</div>`;
+  $('#scrim').classList.add('is-open');
+  $('#pickerSheet').classList.add('is-open');
+  $('#pickerSheet').setAttribute('aria-hidden','false');
+  document.body.classList.add('no-scroll');
+
+  $$('.pick-opt',$('#pickerBody')).forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      const val=btn.dataset.pickVal;
+      closePickerSheet(!state.primarySheetMode && !state.drawerOpen);
+      onSelect(val);
+    });
+  });
+}
+
+function openCalendarSheet(currentIso,onSelect){
+  state.pickerOpen=true;
+  const ar=state.lang==='ar';
+  $('#pickerTitle').textContent=ar?'اختر تاريخ المناسبة':'Select Event Date';
+  $('#pickerKicker').textContent='MRASIM CALENDAR';
+  const renderCal=()=>{
+    const y=state.calYear, m=state.calMonth, today=localToday();
+    const first=new Date(y,m,1).getDay(), dim=new Date(y,m+1,0).getDate();
+    let cells='';
+    for(let i=0;i<first;i++) cells+='<span></span>';
+    for(let d=1;d<=dim;d++){
+      const iso=isoDate(y,m,d);
+      cells+=`<button class="cal-day ${iso===currentIso?'is-selected':''} ${iso===today?'is-today':''}" type="button" data-ciso="${iso}" ${iso<today?'disabled':''}>${d}</button>`;
+    }
+    $('#pickerBody').innerHTML=`<div class="cal-box">
+      <div class="cal-top">
+        <button class="cal-nav" type="button" data-cshift="-1">${svg(ar?'next':'prev')}</button>
+        <span class="cal-month">${monthNames[state.lang][m]} ${y}</span>
+        <button class="cal-nav" type="button" data-cshift="1">${svg(ar?'prev':'next')}</button>
+      </div>
+      <div class="cal-wdays">${weekDays[state.lang].map(w=>`<span>${w}</span>`).join('')}</div>
+      <div class="cal-days">${cells}</div>
+      <div class="cal-foot">
+        <button class="btn btn-outline" type="button" data-ctoday="1">${ar?'اليوم':'Today'}</button>
+        <button class="btn btn-outline" type="button" data-cclear="1">${ar?'مسح التاريخ':'Clear'}</button>
+      </div>
+    </div>`;
+    $$('[data-cshift]',$('#pickerBody')).forEach(b=>b.addEventListener('click',()=>{
+      let nm=state.calMonth+Number(b.dataset.cshift), ny=state.calYear;
+      if(nm<0){nm=11;ny--;}else if(nm>11){nm=0;ny++;}
+      state.calMonth=nm;state.calYear=ny;renderCal();
+    }));
+    $$('[data-ciso]',$('#pickerBody')).forEach(b=>b.addEventListener('click',()=>{
+      closePickerSheet(!state.primarySheetMode && !state.drawerOpen);
+      onSelect(b.dataset.ciso);
+    }));
+    $('[data-ctoday]',$('#pickerBody')).addEventListener('click',()=>{
+      closePickerSheet(!state.primarySheetMode && !state.drawerOpen);
+      onSelect(today);
+    });
+    $('[data-cclear]',$('#pickerBody')).addEventListener('click',()=>{
+      closePickerSheet(!state.primarySheetMode && !state.drawerOpen);
+      onSelect('');
+    });
+  };
+  renderCal();
+  $('#scrim').classList.add('is-open');
+  $('#pickerSheet').classList.add('is-open');
+  $('#pickerSheet').setAttribute('aria-hidden','false');
+  document.body.classList.add('no-scroll');
+}
+
+function closePickerSheet(hideScrim=true){
+  state.pickerOpen=false;
+  $('#pickerSheet').classList.remove('is-open');
+  $('#pickerSheet').setAttribute('aria-hidden','true');
+  if(hideScrim && !state.primarySheetMode && !state.drawerOpen){
+    $('#scrim').classList.remove('is-open');
+    document.body.classList.remove('no-scroll');
+  }
+}
+
+function closeAllSheets(hideScrim=true){
+  closePickerSheet(false);closePrimarySheet(false);
+  if(hideScrim && !state.drawerOpen){
+    $('#scrim').classList.remove('is-open');
+    document.body.classList.remove('no-scroll');
+  }
+}
+
+/* ========================================================================
+   FEATURE SHEETS
+   ======================================================================== */
+function openSearchSheet(){
+  const ar=state.lang==='ar';
+  const pCat=primaryCategories.find(c=>c.id===state.searchCat)||primaryCategories[0];
+  const subKey=subCategoryMap[state.searchCat]?state.searchCat:'all';
+  const subCfg=subCategoryMap[subKey];
+  const subOpt=subCfg.options.find(o=>o.id===state.searchSub)||subCfg.options[0];
+  const sortLabels={recommended:ar?'الترتيب المقترح':'Recommended','price-asc':ar?'السعر: الأقل أولًا':'Price: Low–High','price-desc':ar?'السعر: الأعلى أولًا':'Price: High–Low',capacity:ar?'السعة: الأكبر أولًا':'Capacity: Largest',name:ar?'الاسم: أبجديًا':'Name: A–Z'};
+
+  openPrimarySheet(
+    'search',ar?'البحث الذكي المتدرّج':'Smart Cascading Search','FIND VENUES & SERVICES',
+    `<label class="m-field-lbl" for="mobKwInput">${ar?'بحث بالاسم أو الكلمة المفتاحية':'Keyword Search'}</label>
+     <input class="m-input" id="mobKwInput" type="search" value="${esc(state.searchKeyword)}" placeholder="${ar?'مثال: اللؤلؤ، بوفيه، كوشة، الحوبان...':'e.g. Pearl, Buffet, Decor...'}">
+
+     <div class="m-field-lbl">${ar?'المدينة أو المنطقة':'City or Area'}</div>
+     <button class="m-picker-btn" type="button" id="pickLocBtn"><span class="pi">${svg('map')}</span><span class="pv">${esc(locName(state.searchLocation))}</span>${svg('down','chev')}</button>
+
+     <div class="m-field-lbl">${ar?'تاريخ المناسبة':'Event Date'}</div>
+     <button class="m-picker-btn" type="button" id="pickDateBtn"><span class="pi">${svg('calendar')}</span><span class="pv">${esc(fmtDate(state.searchDate))}</span>${svg('down','chev')}</button>
+
+     <div class="m-field-lbl">${ar?'نوع الخدمة (القسم الرئيسي)':'Primary Service Category'}</div>
+     <button class="m-picker-btn" type="button" id="pickCatBtn"><span class="pi">${svg(pCat.icon)}</span><span class="pv">${esc(ar?pCat.ar:pCat.en)}</span>${svg('down','chev')}</button>
+
+     <div class="m-field-lbl"><span>${esc(ar?subCfg.labelAr:subCfg.labelEn)}</span><span class="m-field-badge">${state.searchCat==='all'?(ar?'عام':'General'):(ar?'مخصّص تلقائيًا':'Auto-Adapted')}</span></div>
+     <button class="m-picker-btn sub-highlight" type="button" id="pickSubBtn"><span class="pi">${svg(subOpt.icon||'layers')}</span><span class="pv">${esc(ar?subOpt.ar:subOpt.en)}</span>${svg('down','chev')}</button>
+
+     <div class="m-field-lbl">${ar?'عدد المدعوين':'Guest Count'}</div>
+     <button class="m-picker-btn" type="button" id="pickGuestsBtn"><span class="pi">${svg('users')}</span><span class="pv">${state.searchGuests?(state.searchGuests+'+ '+(ar?'ضيف':'guests')):(ar?'أي عدد':'Any size')}</span>${svg('down','chev')}</button>
+
+     <div class="m-field-lbl">${ar?'ترتيب النتائج':'Sort By'}</div>
+     <button class="m-picker-btn" type="button" id="pickSortBtn"><span class="pi">${svg('filter')}</span><span class="pv">${esc(sortLabels[state.sort])}</span>${svg('down','chev')}</button>`,
+    `<div style="display:grid;grid-template-columns:1fr 2fr;gap:8px">
+       <button class="btn btn-outline" type="button" id="sheetResetSearch">${ar?'مسح الكل':'Reset'}</button>
+       <button class="btn btn-green" type="button" id="sheetApplySearch">${svg('search')} ${ar?'تطبيق وعرض النتائج':'Apply & Show Deck'}</button>
+     </div>`
+  );
+
+  $('#mobKwInput').addEventListener('input',e=>{state.searchKeyword=e.target.value});
+  $('#pickLocBtn').addEventListener('click',()=>openPickerSheet({
+    title:ar?'اختر المدينة أو المنطقة':'Choose Location',kicker:'LOCATION',value:state.searchLocation,
+    options:locations.map(l=>({value:l.id,icon:'map',label:ar?l.ar:l.en,sub:ar?l.subAr:l.subEn})),
+    onSelect:v=>{state.searchLocation=v;openSearchSheet();}
+  }));
+  $('#pickDateBtn').addEventListener('click',()=>openCalendarSheet(state.searchDate,iso=>{state.searchDate=iso;openSearchSheet();}));
+  $('#pickCatBtn').addEventListener('click',()=>openPickerSheet({
+    title:ar?'اختر نوع الخدمة':'Choose Service Type',kicker:'CATEGORY',value:state.searchCat,
+    options:primaryCategories.map(c=>({value:c.id,icon:c.icon,label:ar?c.ar:c.en,sub:ar?c.subAr:c.subEn})),
+    onSelect:v=>{
+      state.searchCat=v;state.searchSub='all';
+      if(v==='venue') state.venueSub='all';
+      else if(v!=='all') state.vendorCat=v;
+      openSearchSheet();
+    }
+  }));
+  $('#pickSubBtn').addEventListener('click',()=>openPickerSheet({
+    title:ar?subCfg.labelAr:subCfg.labelEn,kicker:'SPECIALTY',value:state.searchSub,
+    options:subCfg.options.map(o=>({value:o.id,icon:o.icon,label:ar?o.ar:o.en})),
+    onSelect:v=>{state.searchSub=v;if(state.searchCat==='venue')state.venueSub=v;openSearchSheet();}
+  }));
+  $('#pickGuestsBtn').addEventListener('click',()=>openPickerSheet({
+    title:ar?'عدد المدعوين':'Guest Count',kicker:'CAPACITY',value:String(state.searchGuests),
+    options:[
+      {value:'0',icon:'users',label:ar?'أي عدد':'Any size'},
+      {value:'100',icon:'users',label:ar?'100+ ضيف':'100+ guests'},
+      {value:'200',icon:'users',label:ar?'200+ ضيف':'200+ guests'},
+      {value:'300',icon:'users',label:ar?'300+ ضيف':'300+ guests'},
+      {value:'500',icon:'users',label:ar?'500+ ضيف':'500+ guests'},
+      {value:'800',icon:'users',label:ar?'800+ ضيف':'800+ guests'}
+    ],
+    onSelect:v=>{state.searchGuests=Number(v||0);openSearchSheet();}
+  }));
+  $('#pickSortBtn').addEventListener('click',()=>openPickerSheet({
+    title:ar?'ترتيب النتائج':'Sort Results',kicker:'SORT',value:state.sort,
+    options:[
+      {value:'recommended',icon:'sparkle',label:sortLabels.recommended},
+      {value:'price-asc',icon:'check',label:sortLabels['price-asc']},
+      {value:'price-desc',icon:'check',label:sortLabels['price-desc']},
+      {value:'capacity',icon:'users',label:sortLabels.capacity},
+      {value:'name',icon:'filter',label:sortLabels.name}
+    ],
+    onSelect:v=>{state.sort=v;openSearchSheet();}
+  }));
+  $('#sheetResetSearch').addEventListener('click',()=>{resetAllFilters();openSearchSheet();});
+  $('#sheetApplySearch').addEventListener('click',()=>{
+    closeAllSheets();syncFiltersUI();renderDecks();
+    const target=(state.searchCat!=='all'&&state.searchCat!=='venue')?$('#vendorsDeckSection'):$('#venuesDeckSection');
+    target.scrollIntoView({behavior:'smooth',block:'start'});
+  });
+}
+
+function openDetailsSheet(id){
+  const i=listings.find(x=>x.id===id);if(!i)return;
+  const ar=state.lang==='ar', sNames=serviceNames[state.lang];
+  const svcs=i.services.length
+    ?`<div class="m-field-lbl">${ar?'خدمات وتجهيزات متاحة للتنسيق':'Services Available'}</div>
+      <div class="spot-pills">${i.services.map(k=>`<span class="spot-pill">${svg(serviceIcons[k])}${esc(sNames[k])}</span>`).join('')}${i.packages?`<span class="spot-pill">${svg('gift')}${ar?'باقات شاملة':'Packages'}</span>`:''}</div>`
+    :'';
+  openPrimarySheet(
+    'details:'+id,itemName(i),itemLabel(i)+' · MRASIM',
+    `<img class="det-hero" src="${i.image}" alt="${esc(itemName(i))}">
+     <p style="margin:0 0 10px;font-size:12px;color:var(--muted);line-height:1.95">${esc(itemDesc(i))}</p>
+     <div class="det-chips">
+       <span>${svg('map')} ${esc(locName(i.location))}</span>
+       <span>${svg('users')} ${i.capacity?(ar?`حتى ${fmtNum(i.capacity)} ضيف`:`Up to ${fmtNum(i.capacity)} guests`):(ar?'خدمة متخصّصة':'Event Service')}</span>
+       <span>${svg('calendar')} ${ar?'الإتاحة تتطلب التحقق':'Availability unverified'}</span>
+     </div>
+     ${svcs}
+     <div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 4px">
+       <span style="font-size:11px;color:var(--muted);font-weight:700">${ar?'سعر افتراضي من':'Illustrative from'}</span>
+       <strong style="font-size:18px;color:var(--green)">${money(i.price)}</strong>
+     </div>
+     <div class="muted-note">${ar?'بيانات توضيحية للتصميم فقط؛ لا توجد إتاحة أو حجز فعلي مرتبط.':'Illustrative preview data only.'}</div>`,
+    `<div style="display:grid;grid-template-columns:1.5fr 1fr auto;gap:7px">
+       <button class="btn btn-green" type="button" data-book="${id}">${svg('calendar')} ${ar?'اطلب الحجز':'Book'}</button>
+       <button class="btn btn-outline" type="button" data-cart-add="${id}">${svg('cart')} ${ar?'للسلة':'Basket'}</button>
+       <button class="hdr-btn" style="width:44px;height:44px" type="button" data-favorite="${id}">${svg('heart')}</button>
+     </div>`
+  );
+}
+
+function openBookingSheet(id){
+  const i=listings.find(x=>x.id===id);if(!i)return;
+  const ar=state.lang==='ar', sNames=serviceNames[state.lang];
+  state.bookDate=state.searchDate||localToday();
+  const svcs=i.services.length?i.services:['catering','photo','decor','sound'];
+  const build=()=>{
+    openPrimarySheet(
+      'booking:'+id,(ar?'طلب حجز ':'Book: ')+itemName(i),'BOOKING · 3 STEPS',
+      `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px">
+         <span class="spot-pill">${ar?'١ · اختيار':'1 · Select'}</span>
+         <span class="spot-pill" style="background:var(--green);color:#fff">${ar?'٢ · طلب الحجز':'2 · Request'}</span>
+         <span class="spot-pill">${ar?'٣ · تأكيد':'3 · Confirm'}</span>
+       </div>
+       <form id="mobBookForm">
+         <label class="m-field-lbl" for="mbName">${ar?'الاسم الكامل':'Full Name'}</label>
+         <input class="m-input" id="mbName" required placeholder="${ar?'اكتب اسمك الكامل':'Enter your full name'}">
+         <label class="m-field-lbl" for="mbPhone">${ar?'رقم الهاتف':'Phone Number'}</label>
+         <input class="m-input" id="mbPhone" type="tel" required minlength="7" placeholder="${ar?'77xxxxxxx':'Phone number'}">
+         <div class="m-field-lbl">${ar?'تاريخ المناسبة':'Event Date'}</div>
+         <button class="m-picker-btn" type="button" id="mbDateBtn">
+           <span class="pi">${svg('calendar')}</span><span class="pv">${esc(fmtDate(state.bookDate))}</span>${svg('down','chev')}
+         </button>
+         <label class="m-field-lbl" for="mbGuests">${ar?'عدد الضيوف المتوقع':'Expected Guests'}</label>
+         <input class="m-input" id="mbGuests" type="number" min="1" max="${i.capacity||1000}" value="${state.searchGuests||250}" required>
+         <div class="m-field-lbl">${ar?'تجهيزات إضافية (اختياري)':'Optional Services'}</div>
+         ${svcs.map(k=>`<label class="book-chk"><input type="checkbox" value="${k}"><span>${esc(sNames[k])}</span></label>`).join('')}
+         <label class="m-field-lbl" for="mbNotes">${ar?'ملاحظات إضافية':'Notes'}</label>
+         <textarea class="m-textarea" id="mbNotes" rows="2" placeholder="${ar?'أي تفاصيل أخرى':'Additional notes'}"></textarea>
+       </form>
+       <div class="muted-note">${ar?'نموذج عرض فقط؛ لا تُرسل البيانات ولا يُنشأ حجز فعلي.':'Demo form only — nothing is transmitted.'}</div>`,
+      `<button class="btn btn-green" style="width:100%" type="submit" form="mobBookForm">${svg('check')} ${ar?'استعراض إرسال الطلب':'Preview Submission'}</button>`
+    );
+    $('#mbDateBtn').addEventListener('click',()=>openCalendarSheet(state.bookDate,iso=>{state.bookDate=iso||localToday();build();}));
+  };
+  build();
+}
+
+function openFavoritesSheet(){
+  const ar=state.lang==='ar', ids=[...saved];
+  const body=ids.length
+    ?ids.map(id=>{
+      const i=listings.find(x=>x.id===id);if(!i)return'';
+      return `<div class="sheet-item"><img src="${i.image}" alt="${esc(itemName(i))}"><div style="flex:1;min-width:0"><strong>${esc(itemName(i))}</strong><small>${esc(locName(i.location))} · ${money(i.price)}</small><div class="si-actions"><button type="button" data-details="${id}">${ar?'التفاصيل':'Details'}</button><button type="button" data-cart-add="${id}">${ar?'للسلة':'Basket'}</button><button type="button" data-favorite="${id}">${ar?'إزالة':'Remove'}</button></div></div></div>`;
+    }).join('')
+    :`<div class="deck-empty">${svg('heart')}<h4>${ar?'لم تحفظ أي قاعة أو خدمة بعد':'No favorites yet'}</h4><p>${ar?'اضغط القلب على أي بطاقة لحفظها ومقارنتها هنا.':'Tap the heart on any card to shortlist it.'}</p></div>`;
+  openPrimarySheet('favorites',ar?'المفضلة المحفوظة':'Saved Favorites','SHORTLIST',body,`<button class="btn btn-green" style="width:100%" type="button" id="closeFavBtn">${ar?'متابعة التصفّح':'Continue Browsing'}</button>`);
+  $('#closeFavBtn').addEventListener('click',()=>closeAllSheets());
+}
+
+function openCartSheet(){
+  const ar=state.lang==='ar';
+  const total=cart.reduce((s,x)=>s+x.qty*(listings.find(i=>i.id===x.id)?.price||0),0);
+  const body=cart.length
+    ?cart.map(row=>{
+      const i=listings.find(x=>x.id===row.id);if(!i)return'';
+      return `<div class="sheet-item"><img src="${i.image}" alt="${esc(itemName(i))}"><div style="flex:1;min-width:0"><strong>${esc(itemName(i))}</strong><small>${esc(locName(i.location))} · ${money(i.price)}</small><div class="si-actions"><button type="button" data-qty="${row.id}" data-delta="-1">−</button><span style="font-size:11px;font-weight:900;padding:0 4px">${row.qty}</span><button type="button" data-qty="${row.id}" data-delta="1">+</button><button type="button" data-details="${row.id}">${ar?'التفاصيل':'Details'}</button></div></div></div>`;
+    }).join('')
+    :`<div class="deck-empty">${svg('cart')}<h4>${ar?'سلة التخطيط فارغة':'Your basket is empty'}</h4><p>${ar?'أضف القاعة والخدمات لحساب الإجمالي الاسترشادي.':'Add venues and services to estimate your total.'}</p></div>`;
+  const foot=cart.length
+    ?`<div style="display:flex;justify-content:space-between;font-weight:900;margin-bottom:10px;font-size:14px"><span>${ar?'إجمالي استرشادي':'Estimated Total'}</span><span style="color:var(--green)">${money(total)}</span></div>
+      <button class="btn btn-green" style="width:100%" type="button" id="mobCheckoutBtn">${svg('calendar')} ${ar?'فتح نموذج طلب الحجز':'Open Booking Form'}</button>`
+    :`<button class="btn btn-green" style="width:100%" type="button" id="closeCartBtn">${ar?'استكشف القاعات والخدمات':'Explore Catalog'}</button>`;
+  openPrimarySheet('cart',ar?'سلة التخطيط والحجوزات':'Planning Basket','EVENT BASKET',body,foot);
+  $('#mobCheckoutBtn')?.addEventListener('click',()=>{if(cart[0])openBookingSheet(cart[0].id)});
+  $('#closeCartBtn')?.addEventListener('click',()=>closeAllSheets());
+}
+
+function openWorkspaceSheet(){
+  const ar=state.lang==='ar';
+  const actions=ar
+    ?[['حجوزاتي وطلباتي','calendar'],['إدارة قاعاتي وخدماتي','venue'],['المفضلة','heart'],['سلة التخطيط','cart'],['الطلبات الواردة','bell'],['أضف قاعة أو خدمة','store']]
+    :[['My Bookings','calendar'],['Manage My Listings','venue'],['Favorites','heart'],['Planning Basket','cart'],['Incoming Requests','bell'],['Add Venue / Service','store']];
+  openPrimarySheet(
+    'workspace',ar?'حسابي في مراسيم':'My MRASIM Account','UNIFIED ACCOUNT',
+    `<div class="ws-head">${svg('user')}<div><strong>${ar?'مرحبًا بك في حسابك الموحّد':'Welcome to Your Unified Account'}</strong><span style="display:block;font-size:10.5px;color:var(--gold-2)">${ar?'الحجوزات والمفضلة وإدارة النشاط في مكان واحد':'Bookings, favorites & business management unified'}</span></div></div>
+     <div class="ws-metrics">
+       <div><strong>${fmtNum(saved.size)}</strong><span>${ar?'المفضلة':'Saved'}</span></div>
+       <div><strong>${fmtNum(cart.reduce((s,x)=>s+x.qty,0))}</strong><span>${ar?'السلة':'Basket'}</span></div>
+       <div><strong>${fmtNum(listings.length)}</strong><span>${ar?'العروض':'Listings'}</span></div>
+     </div>
+     <div class="ws-grid">${actions.map(([l,ic])=>`<button type="button" data-ws-opt="${esc(l)}">${svg(ic)}<span>${esc(l)}</span></button>`).join('')}</div>`,
+    `<button class="btn btn-gold" style="width:100%" type="button" id="wsAddBizBtn">${svg('store')} ${ar?'أضف قاعتك أو خدماتك':'List Your Venue or Service'}</button>`
+  );
+  $('#wsAddBizBtn').addEventListener('click',()=>openPartnerSheet('venue'));
+}
+
+function openPartnerSheet(kind='venue'){
+  const ar=state.lang==='ar';
+  state.partnerType=kind;
+  const typeMap={venue:ar?'قاعة / صالة أفراح':'Wedding Venue',catering:ar?'ضيافة وتموين':'Catering',photo:ar?'التصوير والتوثيق':'Photography',decor:ar?'الكوشة والديكور':'Floral & Decor',sound:ar?'الصوت والإضاءة':'Sound & Light',makeup:ar?'التجميل والعرائس':'Beauty'};
+  const build=()=>{
+    openPrimarySheet(
+      'partner',ar?'أضف قاعتك أو خدماتك':'List Your Business','PARTNER ONBOARDING',
+      `<form id="mobPartnerForm">
+         <label class="m-field-lbl" for="mpBiz">${ar?'اسم القاعة أو النشاط التجاري':'Venue or Business Name'}</label>
+         <input class="m-input" id="mpBiz" required placeholder="${ar?'مثال: قاعة الياسمين':'e.g. Jasmine Hall'}">
+         <div class="m-field-lbl">${ar?'نوع النشاط':'Business Type'}</div>
+         <button class="m-picker-btn" type="button" id="mpTypeBtn"><span class="pi">${svg('store')}</span><span class="pv">${esc(typeMap[state.partnerType])}</span>${svg('down','chev')}</button>
+         <div class="m-field-lbl">${ar?'المنطقة أو المدينة':'Location'}</div>
+         <button class="m-picker-btn" type="button" id="mpLocBtn"><span class="pi">${svg('map')}</span><span class="pv">${esc(locName(state.partnerLoc))}</span>${svg('down','chev')}</button>
+         <label class="m-field-lbl" for="mpCap">${ar?'السعة التقريبية (للقاعات)':'Capacity (Optional)'}</label>
+         <input class="m-input" id="mpCap" type="number" min="20" max="10000" placeholder="400">
+       </form>
+       <div class="muted-note">${ar?'نموذج عرض توضيحي فقط؛ لن تُرسل البيانات فعليًا.':'Illustrative form only — no data transmitted.'}</div>`,
+      `<button class="btn btn-green" style="width:100%" type="submit" form="mobPartnerForm">${svg('check')} ${ar?'معاينة تسجيل النشاط':'Preview Submission'}</button>`
+    );
+    $('#mpTypeBtn').addEventListener('click',()=>openPickerSheet({
+      title:ar?'نوع النشاط':'Business Type',kicker:'TYPE',value:state.partnerType,
+      options:Object.entries(typeMap).map(([k,v])=>({value:k,icon:k==='venue'?'venue':(serviceIcons[k]||'store'),label:v})),
+      onSelect:v=>{state.partnerType=v;build();}
+    }));
+    $('#mpLocBtn').addEventListener('click',()=>openPickerSheet({
+      title:ar?'موقع النشاط':'Location',kicker:'LOCATION',value:state.partnerLoc,
+      options:locations.filter(l=>l.id).map(l=>({value:l.id,icon:'map',label:ar?l.ar:l.en})),
+      onSelect:v=>{state.partnerLoc=v;build();}
+    }));
+  };
+  build();
+}
+
+function openViewAllSheet(which){
+  const ar=state.lang==='ar';
+  const items=which==='venues'?getFilteredVenues():getFilteredVendors();
+  openPrimarySheet(
+    'viewall-'+which,
+    which==='venues'?(ar?'جميع القاعات المطابقة':'All Matching Venues'):(ar?'جميع الخدمات والباقات':'All Services & Packages'),
+    `${items.length} ITEMS`,
+    items.map(i=>`<div class="sheet-item"><img src="${i.image}" alt="${esc(itemName(i))}"><div style="flex:1;min-width:0"><strong>${esc(itemName(i))}</strong><small>${esc(locName(i.location))} · ${money(i.price)}</small><div class="si-actions"><button type="button" data-details="${i.id}">${ar?'التفاصيل':'Details'}</button><button type="button" data-cart-add="${i.id}">${ar?'أضف للسلة':'Add'}</button></div></div></div>`).join('')
+  );
+}
+
+function openFaqSheet(){
+  const ar=state.lang==='ar';
+  const faqs=ar?[
+    ['كيف أحجز قاعة أو خدمة في مراسيم؟','اختر القاعة أو الخدمة من منصّات العرض أو عبر البحث الذكي المتدرّج، ثم اضغط «التفاصيل» واختر «اطلب الحجز» لتحديد التاريخ وعدد الضيوف والتجهيزات الإضافية.'],
+    ['هل يمكنني تنسيق أكثر من خدمة مع القاعة؟','نعم، يمكنك اختيار التجهيزات المرافقة عبر إدارة القاعة، أو إضافة القاعة مع أي مزوّد مستقل إلى «سلة التخطيط» لحساب التكلفة الاسترشادية معًا.'],
+    ['كيف أضيف قاعتي أو خدماتي كمزوّد؟','من بطاقة الشركاء أو عبر «بوابة الشركاء» في القائمة الجانبية يمكنك تعبئة بيانات النشاط وإدارته من نفس حسابك.']
+  ]:[
+    ['How do I request a booking?','Choose any venue or service from the spotlight decks or cascading search, tap Details, then Request Booking to set date, guests, and add-ons.'],
+    ['Can I combine multiple services?','Yes — coordinate services directly via the hall or assemble independent vendors together inside your Planning Basket.'],
+    ['How do I list my venue or service?','Open the Partner Portal from the side drawer or the partner section to register and manage your listings.']
+  ];
+  openPrimarySheet(
+    'faq',ar?'الأسئلة الشائعة والدعم':'FAQ & Support','HELP CENTER',
+    faqs.map(([q,a])=>`<div class="faq-card"><strong>${q}</strong><p>${a}</p></div>`).join('')+
+    `<div class="muted-note">${ar?'فريق دعم مراسيم متاح لمساعدة العملاء والشركاء عند الإطلاق الفعلي للمنصة.':'MRASIM support will assist clients and partners once live backend services connect.'}</div>`
+  );
+}
+
+function openTermsSheet(){
+  const ar=state.lang==='ar';
+  openPrimarySheet(
+    'terms',ar?'الشروط وسياسة الخصوصية':'Terms & Privacy','LEGAL & PRIVACY',
+    `<div class="faq-card"><strong>${ar?'شفافية البيانات والعروض':'Listing Transparency'}</strong><p>${ar?'تلتزم القاعات ومزوّدو الخدمات بتوضيح السعة والموقع والتجهيزات المشمولة في كل باقة بدقة قبل تأكيد أي حجز.':'Venues and vendors provide clear capacity, location, and package inclusions prior to confirmation.'}</p></div>
+     <div class="faq-card"><strong>${ar?'خصوصية بيانات المستخدم':'User Data Privacy'}</strong><p>${ar?'تُستخدم بيانات التواصل وتاريخ المناسبة فقط لتنسيق طلب الحجز مع الجهة التي تختارها، ولا تُشارك مع أي طرف غير مخوّل.':'Contact details and event dates are used solely to coordinate your chosen booking requests.'}</p></div>
+     <div class="muted-note">${ar?'هذه نسخة عرض تفاعلية للواجهة؛ يتم حفظ المفضلة والسلة محليًا في جهازك فقط.':'Interactive UI prototype — favorites and basket are stored locally on your device only.'}</div>`
+  );
+}
+
+/* ========================================================================
+   UI SYNC, RIBBONS, BADGES & LOCALIZATION
+   ======================================================================== */
+function updateBadges(){
+  const favN=saved.size, cartN=cart.reduce((s,x)=>s+x.qty,0);
+  const fb=$('#navFavBadge'), cb=$('#navCartBadge');
+  fb.textContent=favN;fb.classList.toggle('hide',!favN);
+  cb.textContent=cartN;cb.classList.toggle('hide',!cartN);
+}
+
+function syncFiltersUI(){
+  const ar=state.lang==='ar';
+  const ribItems=[
+    ['all','sparkle',ar?'الكل':'All'],['venue','venue',ar?'القاعات':'Venues'],
+    ['catering','food',ar?'الضيافة':'Catering'],['photo','camera',ar?'التصوير':'Photo'],
+    ['decor','flower',ar?'الديكور':'Decor'],['sound','music',ar?'الصوت':'Audio'],
+    ['makeup','sparkle',ar?'التجميل':'Beauty'],['package','gift',ar?'الباقات':'Packages'],
+    ['offers','check',ar?'العروض':'Offers']
+  ];
+  $('#catStrip').innerHTML=ribItems.map(([id,ic,lbl])=>`<button class="cat-pill ${state.ribbonCat===id?'is-active':''}" type="button" data-rib-cat="${id}"><span class="ci">${svg(ic)}</span>${lbl}</button>`).join('');
+
+  const qItems=ar
+    ?[['venue:luxury','قاعات فاخرة'],['venue:grand','قاعات كبيرة'],['venue:has_catering','قاعات مع ضيافة'],['catering:buffet','بوفيه وولائم'],['photo:female_crew','تصوير نسائي'],['package:pkg_royal','باقات ملكية']]
+    :[['venue:luxury','Luxury Venues'],['venue:grand','Grand Halls'],['venue:has_catering','Hall Catering'],['catering:buffet','Buffets'],['photo:female_crew','Female Photo'],['package:pkg_royal','Royal Bundles']];
+  $('#quickShortcuts').innerHTML=qItems.map(([pair,lbl])=>{
+    const [c,s]=pair.split(':');
+    return `<button class="q-chip ${state.searchCat===c&&state.searchSub===s?'is-active':''}" type="button" data-qpair="${pair}">${svg('sparkle')}${lbl}</button>`;
+  }).join('');
+
+  $('#venueSubFilters').innerHTML=subCategoryMap.venue.options.map(o=>`<button class="df-pill ${state.venueSub===o.id?'is-active':''}" type="button" data-vsub="${o.id}">${esc(ar?o.ar:o.en)}</button>`).join('');
+
+  const sCats=[['all',ar?'الكل':'All'],['catering',ar?'الضيافة':'Catering'],['photo',ar?'التصوير':'Photo'],['decor',ar?'الديكور':'Decor'],['sound',ar?'الصوت والإضاءة':'Audio'],['makeup',ar?'التجميل':'Beauty'],['package',ar?'الباقات':'Packages']];
+  $('#vendorCatFilters').innerHTML=sCats.map(([id,lbl])=>`<button class="df-pill ${state.vendorCat===id?'is-active':''}" type="button" data-vcat="${id}">${lbl}</button>`).join('');
+}
+
+function syncAllCopy(){
+  const ar=state.lang==='ar';
+  document.documentElement.lang=state.lang;
+  document.documentElement.dir=ar?'rtl':'ltr';
+  document.title=ar?'مراسيم | تطبيق حجز القاعات وخدمات المناسبات':'MRASIM | Mobile Wedding Venues & Events App';
+
+  $('#brandTitle').textContent=ar?'مراسيم':'MRASIM';
+  $('#slTitle').textContent=ar?'ابحث عن قاعة أو خدمة وتخصّص فرعي':'Search Venues, Services & Specialties';
+  $('#resetAllFiltersBtn').textContent=ar?'مسح':'Reset';
+  $('#vHeading').textContent=ar?'قاعات الأفراح المميّزة':'Featured Wedding Venues';
+  $('#sHeading').textContent=ar?'خدمات التجهيز والباقات':'Vendors, Services & Packages';
+  $('#vAllTxt').textContent=ar?'الكل':'All';
+  $('#sAllTxt').textContent=ar?'الكل':'All';
+  $('#gTitle').textContent=ar?'تخطيط ذكي يبدأ من جوالك':'Smart Planning From Your Phone';
+  $('#pTitle').textContent=ar?'هل تملك قاعة أو خدمة مناسبات؟':'Own a Venue or Event Service?';
+  $('#pDesc').textContent=ar?'أضف قاعتك أو خدماتك في مراسيم، واستقبل طلبات الحجز وأدر باقاتك ومواعيدك بكل سهولة من نفس حسابك.':'List your wedding hall or event services and manage incoming requests right from mobile.';
+  $('#pBtn1').textContent=ar?'أضف قاعتك':'Add Venue';
+  $('#pBtn2').textContent=ar?'أضف خدماتك':'Add Service';
+  $('#footCopy').textContent=ar?'© 2026 MRASIM · نسخة الهاتف الموحّدة':'© 2026 MRASIM · Unified Mobile App';
+  $('#footNote').textContent=ar?'جميع الصور والأسماء والأسعار المعروضة توضيحية للتصميم فقط — لا توجد حجوزات أو مدفوعات فعلية.':'Illustrative design preview only — no live bookings or payments.';
+
+  const navLabels=ar?{home:'الرئيسية',venues:'القاعات',search:'بحث',favorites:'المفضلة',cart:'السلة'}:{home:'Home',venues:'Venues',search:'Search',favorites:'Saved',cart:'Basket'};
+  $$('[data-nt]').forEach(el=>el.textContent=navLabels[el.dataset.nt]);
+
+  const vals=ar
+    ?[['layers','بحث متدرّج','تخصيص فرعي لكل خدمة'],['calendar','تقويم مخصّص','اختر يوم مناسبتك بسهولة'],['heart','مفضلة وسلة','قارن واحسب التكلفة فورًا'],['store','كل شيء موحّد','قاعات ومجهزون وباقات معًا']]
+    :[['layers','Cascading Search','Tailored sub-categories'],['calendar','Custom Calendar','Pick your date cleanly'],['heart','Saved & Basket','Compare & estimate fast'],['store','All-in-One','Venues, vendors & packages']];
+  $('#valueGrid').innerHTML=vals.map(([ic,t1,t2])=>`<div class="value-item">${svg(ic)}<div><strong>${t1}</strong><span>${t2}</span></div></div>`).join('');
+
+  const steps=ar
+    ?[['01','اسحب واكتشف','قلّب بطاقات القاعات والخدمات في منصّة العرض التفاعلية واختر الأنسب.'],['02','خصّص وقارن','استخدم البحث المتدرّج والمفضلة وسلة التخطيط لترتيب تفاصيل فرحتك.'],['03','اطلب وتابع','أرسل طلب الحجز بالتجهيزات الإضافية وتابع كل شيء من حسابك الموحّد.']]
+    :[['01','Swipe & Explore','Browse highlighted venues and vendors smoothly in spotlight decks.'],['02','Refine & Curate','Use cascading filters, favorites, and the basket to organize details.'],['03','Book & Track','Send booking requests with add-ons directly from your unified account.']];
+  $('#stepsRail').innerHTML=steps.map(([n,h,p])=>`<div class="step-card"><span class="sn">${n}</span><h4>${h}</h4><p>${p}</p></div>`).join('');
+
+  syncFiltersUI();
+  renderHeroDeck();
+  renderDecks();
+  updateBadges();
+}
+
+function resetAllFilters(){
+  state.ribbonCat='all';state.venueSub='all';state.vendorCat='all';
+  state.searchLocation='';state.searchDate='';state.searchCat='all';
+  state.searchSub='all';state.searchGuests=0;state.searchKeyword='';state.sort='recommended';
+  syncFiltersUI();renderDecks();
+  toast(state.lang==='ar'?'تم مسح جميع الفلاتر':'All filters cleared');
+}
+
+function setNavActive(name){
+  state.activeNav=name;
+  $$('.fnav-btn').forEach(b=>b.classList.toggle('is-active',b.dataset.nav===name));
+}
+
+function toggleFavorite(id){
+  if(saved.has(id)) saved.delete(id); else saved.add(id);
+  persist();renderDecks();
+  if(state.primarySheetMode==='favorites') openFavoritesSheet();
+  if(state.primarySheetMode==='details:'+id) openDetailsSheet(id);
+  toast(saved.has(id)?(state.lang==='ar'?'أُضيف إلى المفضلة':'Added to favorites'):(state.lang==='ar'?'أُزيل من المفضلة':'Removed from favorites'));
+}
+
+function addCart(id){
+  const f=cart.find(x=>x.id===id);
+  if(f) f.qty=Math.min(f.qty+1,99); else cart.push({id,qty:1});
+  persist();renderDecks();
+  if(state.primarySheetMode==='cart') openCartSheet();
+  toast(state.lang==='ar'?'أُضيف إلى السلة':'Added to basket');
+}
+
+function setQty(id,d){
+  const r=cart.find(x=>x.id===id);if(!r)return;
+  r.qty+=d;if(r.qty<=0)cart=cart.filter(x=>x.id!==id);
+  persist();renderDecks();openCartSheet();
+}
+
+/* ========================================================================
+   EVENT WIRING
+   ======================================================================== */
+$('#openDrawerBtn').addEventListener('click',openSideDrawer);
+$('#closeDrawerBtn').addEventListener('click',()=>closeSideDrawer(true));
+$('#headerAccountBtn').addEventListener('click',openWorkspaceSheet);
+$('#notifBtn').addEventListener('click',()=>toast(state.lang==='ar'?'لا توجد إشعارات جديدة حاليًا':'No new notifications'));
+$('#openSearchSheetBtn').addEventListener('click',openSearchSheet);
+$('#partnerVenueBtn').addEventListener('click',()=>openPartnerSheet('venue'));
+$('#partnerSvcBtn').addEventListener('click',()=>openPartnerSheet('catering'));
+$('#venuesViewAllBtn').addEventListener('click',()=>openViewAllSheet('venues'));
+$('#vendorsViewAllBtn').addEventListener('click',()=>openViewAllSheet('vendors'));
+$('#resetAllFiltersBtn').addEventListener('click',resetAllFilters);
+$('#closePrimarySheet').addEventListener('click',()=>closeAllSheets(true));
+$('#closePickerSheet').addEventListener('click',()=>closePickerSheet(!state.primarySheetMode && !state.drawerOpen));
+$('#scrim').addEventListener('click',()=>{
+  if(state.pickerOpen) closePickerSheet(!state.primarySheetMode && !state.drawerOpen);
+  else{closeSideDrawer(false);closeAllSheets(true);}
+});
+
+$('#floatingNav').addEventListener('click',e=>{
+  const b=e.target.closest('[data-nav]');if(!b)return;
+  const n=b.dataset.nav;
+  if(n==='home'){closeAllSheets();closeSideDrawer();setNavActive('home');window.scrollTo({top:0,behavior:'smooth'});}
+  else if(n==='venues'){closeAllSheets();closeSideDrawer();setNavActive('venues');$('#venuesDeckSection').scrollIntoView({behavior:'smooth'});}
+  else if(n==='search'){openSearchSheet();}
+  else if(n==='favorites'){setNavActive('favorites');openFavoritesSheet();}
+  else if(n==='cart'){setNavActive('cart');openCartSheet();}
+});
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('button,[role="button"]');if(!t)return;
+
+  if(t.matches('[data-inner-step]')){
+    const [ci,d]=t.dataset.innerStep.split(':').map(Number);
+    stepInnerHeroSlide(ci,d,false);return;
+  }
+  if(t.matches('[data-inner-jump]')){
+    const [ci,si]=t.dataset.innerJump.split(':').map(Number);
+    state.heroInnerIdx[ci]=si;
+    updateHeroCardInPlace(ci);
+    restartHeroAuto();return;
+  }
+  if(t.matches('[data-hero-act]')){
+    const a=t.dataset.heroAct;
+    if(a==='open-search') openSearchSheet();
+    else if(a==='open-cart'){setNavActive('cart');openCartSheet();}
+    else if(a==='go-venues'){setNavActive('venues');$('#venuesDeckSection').scrollIntoView({behavior:'smooth'});}
+    else if(a==='go-services'){$('#vendorsDeckSection').scrollIntoView({behavior:'smooth'});}
+    else if(a==='open-partner') openPartnerSheet('venue');
+    else if(a==='open-partner-svc') openPartnerSheet('catering');
+    else if(a==='open-workspace') openWorkspaceSheet();
+    else if(a==='quick-luxury'){state.venueSub='luxury';state.searchCat='venue';state.searchSub='luxury';syncFiltersUI();renderDecks();$('#venuesDeckSection').scrollIntoView({behavior:'smooth'});}
+    else if(a==='quick-grand'){state.venueSub='grand';state.searchCat='venue';state.searchSub='grand';syncFiltersUI();renderDecks();$('#venuesDeckSection').scrollIntoView({behavior:'smooth'});}
+    else if(a==='quick-garden'){state.venueSub='garden';state.searchCat='venue';state.searchSub='garden';syncFiltersUI();renderDecks();$('#venuesDeckSection').scrollIntoView({behavior:'smooth'});}
+    else if(a==='quick-catering'){state.vendorCat='catering';state.searchCat='catering';state.searchSub='all';syncFiltersUI();renderDecks();$('#vendorsDeckSection').scrollIntoView({behavior:'smooth'});}
+    else if(a==='quick-photo'){state.vendorCat='photo';state.searchCat='photo';state.searchSub='female_crew';syncFiltersUI();renderDecks();$('#vendorsDeckSection').scrollIntoView({behavior:'smooth'});}
+    else if(a==='quick-royal'){state.vendorCat='package';state.searchCat='package';state.searchSub='pkg_royal';syncFiltersUI();renderDecks();$('#vendorsDeckSection').scrollIntoView({behavior:'smooth'});}
+    return;
+  }
+
+  if(t.matches('[data-deck-prev]')){stepDeck(t.dataset.deckPrev,-1);return;}
+  if(t.matches('[data-deck-next]')){stepDeck(t.dataset.deckNext,1);return;}
+  if(t.matches('[data-rib-cat]')){
+    const c=t.dataset.ribCat;state.ribbonCat=c;
+    if(c==='venue'){state.searchCat='venue';state.searchSub='all';state.venueSub='all';syncFiltersUI();renderDecks();$('#venuesDeckSection').scrollIntoView({behavior:'smooth'});}
+    else if(c==='all'||c==='offers'){state.searchCat='all';state.searchSub='all';state.venueSub='all';state.vendorCat='all';syncFiltersUI();renderDecks();}
+    else{state.searchCat=c;state.searchSub='all';state.vendorCat=c;syncFiltersUI();renderDecks();$('#vendorsDeckSection').scrollIntoView({behavior:'smooth'});}
+    return;
+  }
+  if(t.matches('[data-qpair]')){
+    const [c,s]=t.dataset.qpair.split(':');
+    state.searchCat=c;state.searchSub=s;state.ribbonCat=c;
+    if(c==='venue'){state.venueSub=s;syncFiltersUI();renderDecks();$('#venuesDeckSection').scrollIntoView({behavior:'smooth'});}
+    else{state.vendorCat=c;syncFiltersUI();renderDecks();$('#vendorsDeckSection').scrollIntoView({behavior:'smooth'});}
+    return;
+  }
+  if(t.matches('[data-vsub]')){state.venueSub=t.dataset.vsub;state.searchCat='venue';state.searchSub=t.dataset.vsub;syncFiltersUI();renderDecks();return;}
+  if(t.matches('[data-vcat]')){state.vendorCat=t.dataset.vcat;state.searchCat=t.dataset.vcat==='all'?'all':t.dataset.vcat;state.searchSub='all';syncFiltersUI();renderDecks();return;}
+  if(t.matches('[data-reset-all]')){resetAllFilters();return;}
+  if(t.matches('[data-favorite]')){e.stopPropagation();toggleFavorite(t.dataset.favorite);return;}
+  if(t.matches('[data-cart-add]')){e.stopPropagation();addCart(t.dataset.cartAdd);return;}
+  if(t.matches('[data-details]')){openDetailsSheet(t.dataset.details);return;}
+  if(t.matches('[data-book]')){openBookingSheet(t.dataset.book);return;}
+  if(t.matches('[data-qty]')){setQty(t.dataset.qty,Number(t.dataset.delta));return;}
+
+  if(t.matches('[data-ws-opt]')){
+    const nm=t.dataset.wsOpt;
+    if(/المفضلة|Favorites/i.test(nm)) openFavoritesSheet();
+    else if(/السلة|Basket/i.test(nm)) openCartSheet();
+    else if(/أضف|Add/i.test(nm)) openPartnerSheet('venue');
+    else toast(`«${nm}» — ${state.lang==='ar'?'جاهز للربط الخلفي':'Ready for backend'}`);
+    return;
+  }
+  if(t.matches('[data-sd-act]')){
+    const a=t.dataset.sdAct;
+    if(a==='workspace'){closeSideDrawer(false);openWorkspaceSheet();}
+    else if(a==='favorites'){closeSideDrawer(false);setNavActive('favorites');openFavoritesSheet();}
+    else if(a==='cart'){closeSideDrawer(false);setNavActive('cart');openCartSheet();}
+    else if(a==='notifs'){closeSideDrawer(true);toast(state.lang==='ar'?'لا توجد إشعارات جديدة حاليًا':'No new notifications');}
+    else if(a==='search'){closeSideDrawer(false);openSearchSheet();}
+    else if(a==='offers'){closeSideDrawer(true);state.ribbonCat='offers';syncFiltersUI();renderDecks();$('#venuesDeckSection').scrollIntoView({behavior:'smooth'});}
+    else if(a==='partner'){closeSideDrawer(false);openPartnerSheet('venue');}
+    else if(a==='faq'){closeSideDrawer(false);openFaqSheet();}
+    else if(a==='terms'){closeSideDrawer(false);openTermsSheet();}
+    else if(a==='guide'){closeSideDrawer(true);$('#guideSection').scrollIntoView({behavior:'smooth'});}
+    else if(a==='lang'){state.lang=state.lang==='ar'?'en':'ar';syncAllCopy();renderSideDrawer();toast(state.lang==='ar'?'تم التبديل للعربية':'Switched to English');}
+    else if(a==='pick-currency'){
+      openPickerSheet({
+        title:state.lang==='ar'?'عملة العرض':'Currency',kicker:'CURRENCY',value:state.currency,
+        options:[{value:'YER',icon:'coin',label:'YER',sub:state.lang==='ar'?'الريال اليمني':'Yemeni Rial'},{value:'USD',icon:'globe',label:'USD',sub:state.lang==='ar'?'الدولار الأمريكي':'US Dollar'}],
+        onSelect:v=>{state.currency=v;renderSideDrawer();renderDecks();toast(`${v}`);}
+      });
+    }
+  }
+});
+
+document.addEventListener('submit',e=>{
+  if(e.target.id==='mobBookForm'){
+    e.preventDefault();
+    if(e.target.reportValidity()){closeAllSheets(true);toast(state.lang==='ar'?'تمت معاينة طلب الحجز بنجاح':'Booking request previewed');}
+  }
+  if(e.target.id==='mobPartnerForm'){
+    e.preventDefault();
+    if(e.target.reportValidity()){closeAllSheets(true);toast(state.lang==='ar'?'تمت معاينة إضافة نشاطك بنجاح':'Business listing previewed');}
+  }
+});
+
+window.addEventListener('scroll',updateScrollMetrics,{passive:true});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeAllSheets(false);closeSideDrawer(true);}});
+
+// Init
+syncAllCopy();
+initScrollReveal();
+updateScrollMetrics();
+})();
+</script>
+</body>
+</html>

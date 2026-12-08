@@ -1,0 +1,17 @@
+extension_dir="ext"
+extension=pdo_mysql
+extension=openssl
+extension=mbstring
+extension=fileinfo
+extension=sodium
+extension=zip
+expose_php=Off
+display_errors=Off
+log_errors=On
+cgi.force_redirect=0
+session.use_strict_mode=1
+session.use_only_cookies=1
+session.cookie_httponly=1
+memory_limit=256M
+post_max_size=16M
+upload_max_filesize=12M

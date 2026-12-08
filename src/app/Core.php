@@ -1,0 +1,509 @@
+<?php
+declare(strict_types=1);
+
+final class Fault extends RuntimeException
+{
+    public function __construct(public readonly int $status, string $message)
+    {
+        parent::__construct($message);
+    }
+}
+
+final class BinaryParameter
+{
+    public function __construct(public readonly string $value) {}
+}
+
+function bytes(?string $value): ?BinaryParameter
+{
+    return $value === null ? null : new BinaryParameter($value);
+}
+
+function newId(): string
+{
+    $binary = random_bytes(16);
+    $binary[6] = chr((ord($binary[6]) & 0x0f) | 0x40);
+    $binary[8] = chr((ord($binary[8]) & 0x3f) | 0x80);
+    return $binary;
+}
+
+function refId(string $hex): ?string
+{
+    return preg_match('/\A[0-9a-f]{32}\z/iD', $hex) === 1 ? hex2bin($hex) : null;
+}
+
+function requireId(mixed $value): string
+{
+    $id = is_string($value) ? refId($value) : null;
+    if ($id === null) {
+        throw new Fault(422, 'المعرّف غير صالح.');
+    }
+    return $id;
+}
+
+function hex(?string $binary): ?string
+{
+    return $binary === null ? null : bin2hex($binary);
+}
+
+function utc(?int $seconds = null): string
+{
+    if ($seconds !== null) {
+        return gmdate('Y-m-d H:i:s', $seconds) . '.000000';
+    }
+    return (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format('Y-m-d H:i:s.u');
+}
+
+function clockAt(string $dateTime, string $timezone): string
+{
+    return (new DateTimeImmutable($dateTime, new DateTimeZone('UTC')))
+        ->setTimezone(new DateTimeZone($timezone))
+        ->format('Y-m-d\TH:i');
+}
+
+function packJson(mixed $value): string
+{
+    return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+}
+
+function unpackJson(?string $value): array
+{
+    if ($value === null || $value === '') {
+        return [];
+    }
+    $decoded = json_decode($value, true);
+    return is_array($decoded) ? $decoded : [];
+}
+
+function label(mixed $value, int $max = 180, bool $required = true): string
+{
+    if ($value === null && !$required) {
+        return '';
+    }
+    if (!is_string($value) || preg_match('//u', $value) !== 1) {
+        throw new Fault(422, 'النص المدخل غير صالح.');
+    }
+    $value = trim(str_replace(["\r\n", "\r"], "\n", $value));
+    $count = function_exists('mb_strlen') ? mb_strlen($value, 'UTF-8') : preg_match_all('/./us', $value);
+    if (($required && $value === '') || $count > $max || preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/', $value)) {
+        throw new Fault(422, "أدخل نصاً صالحاً لا يتجاوز {$max} حرفاً.");
+    }
+    return $value;
+}
+
+const MRASIM_ENTITIES = [
+    'org_units' => 'T01', 'users' => 'T02', 'auth_records' => 'T03',
+    'roles' => 'T04', 'role_permissions' => 'T05', 'role_grants' => 'T06',
+    'suppliers' => 'T07', 'catalog_items' => 'T08', 'bookings' => 'T09',
+    'calendar_blocks' => 'T10', 'documents' => 'T11', 'document_lines' => 'T12',
+    'work_orders' => 'T13', 'work_order_lines' => 'T14', 'approvals' => 'T15',
+    'financial_accounts' => 'T16', 'financial_operations' => 'T17', 'ledger_entries' => 'T18',
+    'attachments' => 'T19', 'notifications' => 'T20', 'audit_events' => 'T21',
+];
+
+const MRASIM_PERMISSIONS = [
+    'org', 'users', 'roles', 'catalog', 'bookings', 'confirm', 'documents', 'operations',
+    'inspect', 'suppliers', 'finance', 'approve', 'pay', 'reports', 'audit', 'settings', 'portal',
+];
+
+const MRASIM_JSON_FIELDS = [
+    'public_contact', 'booking_policy', 'approval_policy', 'currency_policy', 'notification_preferences',
+    'public_metadata', 'service_tags', 'business_contact', 'service_hours', 'price_rules', 'policy_snapshot',
+    'party_snapshot', 'terms_snapshot', 'request_summary', 'template_data', 'before_state',
+    'after_state', 'changed_fields', 'effective_context', 'event_details',
+];
+
+const MRASIM_PRIVATE_FIELDS = [
+    'guest_contact_encrypted', 'secret_ciphertext', 'selector_digest', 'secret_digest',
+    'secret_key_version', 'beneficiary_ref', 'beneficiary_snapshot_ref', 'bank_fingerprint',
+    'provider_account_ref', 'credentials_ref', 'storage_key', 'encryption_key_ref',
+    'recipient_contact_ref', 'provider_message_id', 'lease_key', 'dedupe_key', 'command_digest',
+];
+
+function binaryField(string $field): bool
+{
+    return uuidField($field) || str_ends_with($field, '_digest') || in_array($field, [
+        'guest_contact_encrypted', 'secret_ciphertext', 'dedupe_key', 'bank_fingerprint',
+    ], true);
+}
+
+function uuidField(string $field): bool
+{
+    return in_array($field, ['id', 'lease_key', 'reversal_of_unique'], true)
+        || (str_ends_with($field, '_id') && !in_array($field, ['request_id', 'provider_message_id'], true));
+}
+
+function safeRow(string $table, array $row): array
+{
+    foreach ($row as $field => $value) {
+        if (in_array($field, MRASIM_PRIVATE_FIELDS, true)) {
+            unset($row[$field]);
+        } elseif (in_array($field, MRASIM_JSON_FIELDS, true)) {
+            $row[$field] = is_array($value) ? $value : unpackJson($value);
+        } elseif (is_string($value) && binaryField($field) && strlen($value) === (uuidField($field) ? 16 : 32)) {
+            $row[$field] = hex($value);
+        }
+    }
+    if ($table === 'users') {
+        unset($row['auth_epoch']);
+    }
+    if ($table === 'approvals') {
+        unset($row['request_summary']['beneficiary_reference_ciphertext']);
+    }
+    return $row;
+}
+
+function safeAuditState(string $table, array $row): array
+{
+    $safe = safeRow($table, $row);
+    foreach (['email_normalized', 'phone_e164', 'business_contact', 'notification_preferences',
+        'party_snapshot', 'public_metadata', 'external_reference', 'note'] as $field) {
+        unset($safe[$field]);
+    }
+    return $safe;
+}
+
+class Database
+{
+    public PDO $pdo;
+    public bool $mysql;
+    private int $depth = 0;
+
+    public function __construct(public readonly array $config)
+    {
+        $dsn = (string) ($config['db_dsn'] ?? $config['dsn'] ?? 'sqlite::memory:');
+        $this->mysql = str_starts_with($dsn, 'mysql:');
+        if (!$this->mysql && !str_starts_with($dsn, 'sqlite:')) {
+            throw new RuntimeException('Only SQLite and MySQL are supported.');
+        }
+        $this->pdo = new PDO($dsn, $config['db_user'] ?? $config['user'] ?? null,
+            $config['db_password'] ?? $config['password'] ?? null, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_STRINGIFY_FETCHES => false,
+            ]);
+        if ($this->mysql) {
+            $this->pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
+            $this->pdo->exec("SET NAMES utf8mb4");
+            $this->pdo->exec("SET time_zone = '+00:00'");
+            $this->pdo->exec('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        } else {
+            $this->pdo->exec('PRAGMA foreign_keys = ON');
+            $this->pdo->exec('PRAGMA busy_timeout = 6500');
+            if ($dsn !== 'sqlite::memory:') {
+                $this->pdo->exec('PRAGMA journal_mode = WAL');
+            }
+        }
+    }
+
+    public function execute(string $sql, array $params = []): PDOStatement
+    {
+        $statement = $this->pdo->prepare($sql);
+        $index = 0;
+        foreach ($params as $key => $value) {
+            $name = is_int($key) ? ++$index : ':' . ltrim($key, ':');
+            $type = match (true) {
+                $value === null => PDO::PARAM_NULL,
+                $value instanceof BinaryParameter => PDO::PARAM_LOB,
+                is_bool($value), is_int($value) => PDO::PARAM_INT,
+                default => PDO::PARAM_STR,
+            };
+            if ($value instanceof BinaryParameter) {
+                $value = $value->value;
+            } elseif (is_array($value)) {
+                $value = packJson($value);
+            }
+            $statement->bindValue($name, $value, $type);
+        }
+        $statement->execute();
+        return $statement;
+    }
+
+    public function all(string $sql, array $params = []): array
+    {
+        return $this->execute($sql, $params)->fetchAll();
+    }
+
+    public function one(string $sql, array $params = []): ?array
+    {
+        $row = $this->execute($sql, $params)->fetch();
+        return $row === false ? null : $row;
+    }
+
+    public function get(string $table, string $rawId): ?array
+    {
+        $this->table($table);
+        return $this->one("SELECT * FROM `$table` WHERE id = ?", [bytes($rawId)]);
+    }
+
+    public function insert(string $table, array $data, string $actor): array
+    {
+        $this->table($table);
+        $data['id'] ??= newId();
+        $data['created_at'] ??= utc();
+        $data['created_actor'] = $actor;
+        if (!in_array($table, ['ledger_entries', 'audit_events'], true)) {
+            $data['updated_at'] ??= $data['created_at'];
+            $data['updated_actor'] = $actor;
+            $data['row_version'] = 1;
+        }
+        $keys = array_keys($data);
+        $fields = implode(', ', array_map($this->identifier(...), $keys));
+        $placeholders = implode(', ', array_fill(0, count($keys), '?'));
+        $this->execute("INSERT INTO `$table` ($fields) VALUES ($placeholders)", $this->writeValues($data));
+        $row = $this->get($table, $data['id']);
+        if ($row === null) {
+            throw new RuntimeException('Inserted row could not be read.');
+        }
+        if ($table !== 'audit_events') {
+            $this->changeEvent($table, null, $row, $actor);
+        }
+        return $row;
+    }
+
+    public function update(string $table, array $old, array $values, string $actor): array
+    {
+        $this->table($table);
+        if (in_array($table, ['ledger_entries', 'audit_events'], true)) {
+            throw new Fault(409, 'السجل المثبّت لا يقبل التعديل.');
+        }
+        foreach (['id', 'org_id', 'created_at', 'created_actor', 'reversal_of_unique'] as $immutable) {
+            unset($values[$immutable]);
+        }
+        $oldVersion = (int) $old['row_version'];
+        $values['updated_at'] = utc();
+        $values['updated_actor'] = $actor;
+        $values['row_version'] = $oldVersion + 1;
+        $assignments = implode(', ', array_map(fn(string $key): string => $this->identifier($key) . ' = ?', array_keys($values)));
+        $affected = $this->execute("UPDATE `$table` SET $assignments WHERE id = ? AND row_version = ?",
+            [...$this->writeValues($values), bytes($old['id']), $oldVersion])->rowCount();
+        if ($affected !== 1) {
+            throw new Fault(409, 'تغيّر السجل أثناء العمل. حدّث الصفحة وحاول مجدداً.');
+        }
+        $row = $this->get($table, $old['id']);
+        if ($row === null) {
+            throw new RuntimeException('Updated row could not be read.');
+        }
+        $this->changeEvent($table, $old, $row, $actor);
+        return $row;
+    }
+
+    public function tx(?string $rawOrgId, callable $callable): mixed
+    {
+        $level = $this->depth;
+        $savepoint = 'mrasim_' . $level;
+        if ($level > 0) {
+            $this->pdo->exec("SAVEPOINT $savepoint");
+        } elseif ($this->mysql) {
+            $this->pdo->beginTransaction();
+        } else {
+            $this->pdo->exec('BEGIN IMMEDIATE');
+        }
+        $this->depth++;
+        try {
+            if ($this->mysql && $rawOrgId !== null) {
+                $this->one('SELECT id FROM org_units WHERE id = ? FOR UPDATE', [bytes($rawOrgId)]);
+            }
+            $result = $callable();
+            if ($level > 0) {
+                $this->pdo->exec("RELEASE SAVEPOINT $savepoint");
+            } elseif ($this->mysql) {
+                $this->pdo->commit();
+            } else {
+                $this->pdo->exec('COMMIT');
+            }
+            return $result;
+        } catch (Throwable $error) {
+            try {
+                if ($level > 0) {
+                    $this->pdo->exec("ROLLBACK TO SAVEPOINT $savepoint");
+                    $this->pdo->exec("RELEASE SAVEPOINT $savepoint");
+                } elseif ($this->mysql) {
+                    if ($this->pdo->inTransaction()) {
+                        $this->pdo->rollBack();
+                    }
+                } else {
+                    $this->pdo->exec('ROLLBACK');
+                }
+            } catch (Throwable $rollbackError) {
+                error_log('MRASIM transaction rollback failed: ' . $rollbackError->getMessage());
+            }
+            throw $error;
+        } finally {
+            $this->depth--;
+        }
+    }
+
+    public function install(): void
+    {
+        $existing = $this->mysql
+            ? $this->all('SELECT TABLE_NAME AS name FROM information_schema.tables WHERE table_schema = DATABASE()')
+            : $this->all("SELECT name FROM sqlite_master WHERE type = 'table'");
+        $count = count(array_intersect(array_keys(MRASIM_ENTITIES), array_column($existing, 'name')));
+        if ($count === count(MRASIM_ENTITIES)) {
+            return;
+        }
+        if ($count !== 0) {
+            throw new RuntimeException('MRASIM schema is incomplete. Restore the backup or install in an empty database.');
+        }
+        $sql = file_get_contents(__DIR__ . '/../database/' . ($this->mysql ? 'mysql.sql' : 'sqlite.sql'));
+        if ($sql === false) {
+            throw new RuntimeException('Schema file missing.');
+        }
+        if (!$this->mysql) {
+            $this->tx(null, fn() => $this->pdo->exec($sql));
+            return;
+        }
+        // The archive ships with a fixed database name. Installation uses the DSN schema.
+        $sql = preg_replace('/^(?:--.*|CREATE DATABASE .*|USE .*);?$/m', '', $sql);
+        foreach (preg_split('/;\s*(?:\r?\n|$)/', $sql) as $statement) {
+            if (trim($statement) !== '') {
+                $this->pdo->exec($statement);
+            }
+        }
+    }
+
+    private function changeEvent(string $table, ?array $before, array $after, string $actor): void
+    {
+        $safeBefore = $before === null ? null : safeAuditState($table, $before);
+        $safeAfter = safeAuditState($table, $after);
+        $changed = [];
+        if ($before !== null) {
+            foreach ($after as $key => $value) {
+                if (($before[$key] ?? null) !== $value) {
+                    $changed[] = array_key_exists($key, $safeAfter) ? $key : 'protected_field';
+                }
+            }
+        }
+        $unit = $table === 'org_units' ? $after['id'] : ($after['unit_id'] ?? $after['managing_unit_id'] ?? null);
+        $version = (int) ($after['row_version'] ?? 1);
+        audit($this, $before === null ? 'INSERT' : 'UPDATE', $after['org_id'] ?? null, $unit, $actor, [], [
+            'entity_code' => MRASIM_ENTITIES[$table], 'entity_id' => $after['id'], 'record_version' => $version,
+            'snapshot_schema_version' => '1', 'before_state' => $safeBefore, 'after_state' => $safeAfter,
+            'changed_fields' => array_values(array_unique($changed)),
+        ]);
+    }
+
+    private function writeValues(array $data): array
+    {
+        $values = [];
+        foreach ($data as $field => $value) {
+            $values[] = is_string($value) && binaryField($field) ? bytes($value) : $value;
+        }
+        return $values;
+    }
+
+    private function table(string $table): void
+    {
+        if (!isset(MRASIM_ENTITIES[$table])) {
+            throw new LogicException('Unknown MRASIM table.');
+        }
+    }
+
+    private function identifier(string $name): string
+    {
+        if (preg_match('/\A[a-z][a-z0-9_]*\z/', $name) !== 1) {
+            throw new LogicException('Invalid database field.');
+        }
+        return "`$name`";
+    }
+}
+
+function audit(Database $db, string $kind, ?string $org, ?string $unit, string $actor, array $details, array $additional = []): array
+{
+    $validKinds = [
+        'INSERT', 'UPDATE', 'ARCHIVE', 'PURGE', 'DOMAIN_ACTION', 'SENSITIVE_READ', 'DOWNLOAD',
+        'EXPORT', 'AUTH_RESULT', 'ACCESS_DENIED', 'GATEWAY_EVENT', 'NOTIFICATION_EVENT',
+        'COMMAND_INTAKE', 'COMMAND_RESULT', 'MIGRATION_EVENT',
+    ];
+    if (!in_array($kind, $validKinds, true)) {
+        $details = ['action' => $kind] + $details;
+        $kind = 'DOMAIN_ACTION';
+    }
+    $row = [
+        'id' => newId(), 'org_id' => $org, 'unit_id' => $unit, 'event_kind' => $kind,
+        'event_details' => $details, 'trace_id' => $GLOBALS['mrasimTrace'] ?? newId(), 'occurred_at' => utc(),
+    ];
+    $row = array_replace($row, $additional);
+    if (isset($row['entity_code'], $row['entity_id'], $row['record_version']) && $row['record_version'] > 1) {
+        $previous = $db->one(
+            'SELECT event_digest FROM audit_events WHERE entity_code = ? AND entity_id = ? AND record_version = ?',
+            [$row['entity_code'], bytes($row['entity_id']), $row['record_version'] - 1]
+        );
+        $row['previous_change_digest'] = $previous['event_digest'] ?? null;
+    }
+    $digestInput = $row;
+    foreach ($digestInput as $field => $value) {
+        if (is_string($value) && binaryField($field)) {
+            $digestInput[$field] = bin2hex($value);
+        }
+    }
+    ksort($digestInput);
+    $row['event_digest'] = hash('sha256', packJson([$actor, $digestInput]), true);
+    return $db->insert('audit_events', $row, $actor);
+}
+
+function localKey(array $config, string $purpose): string
+{
+    $secret = $config['secret'] ?? '';
+    if (!is_string($secret) || strlen($secret) < 32) {
+        throw new RuntimeException('The MRASIM application key has not been initialized.');
+    }
+    return hash_hmac('sha256', 'MRASIM:' . $purpose, $secret, true);
+}
+
+function encryptLocal(array $config, string $plaintext): string
+{
+    $nonce = random_bytes(12);
+    $tag = '';
+    $cipher = openssl_encrypt($plaintext, 'aes-256-gcm', localKey($config, 'encrypted-data'), OPENSSL_RAW_DATA,
+        $nonce, $tag, 'mrasim:v1');
+    if ($cipher === false) {
+        throw new RuntimeException('Local encryption failed.');
+    }
+    return 'v1' . $nonce . $tag . $cipher;
+}
+
+function decryptLocal(array $config, string $ciphertext): string
+{
+    if (strlen($ciphertext) < 30 || !str_starts_with($ciphertext, 'v1')) {
+        throw new RuntimeException('Encrypted value has an unsupported format.');
+    }
+    $value = openssl_decrypt(substr($ciphertext, 30), 'aes-256-gcm', localKey($config, 'encrypted-data'),
+        OPENSSL_RAW_DATA, substr($ciphertext, 2, 12), substr($ciphertext, 14, 16), 'mrasim:v1');
+    if ($value === false) {
+        throw new RuntimeException('Encrypted value could not be authenticated.');
+    }
+    return $value;
+}
+
+function ensureAccount(Database $db, string $org, string $unit, string $kind, string $currency, string $actor): array
+{
+    $names = [
+        'CASH' => 'صندوق النقد', 'BANK' => 'الحساب المصرفي',
+        'GATEWAY_CLEARING' => 'مقاصة بوابة الدفع', 'RECEIVABLE' => 'ذمم العملاء',
+        'PREPAID_REVENUE' => 'إيراد مقدم', 'REVENUE' => 'إيرادات المناسبات',
+        'CUSTOMER_FUNDS_HELD' => 'مقبوضات غير مطبقة', 'DEPOSIT_LIABILITY' => 'أمانات التأمين',
+        'DAMAGE_RECOVERY' => 'تعويض أضرار', 'SUPPLIER_PAYABLE' => 'مستحقات الموردين',
+        'SUPPLIER_ADVANCE' => 'دفعات الموردين المقدمة', 'SUPPLIER_COST' => 'تكاليف الموردين',
+        'OPERATING_EXPENSE' => 'مصروفات التشغيل', 'COLLECTION_FEE' => 'رسوم التحصيل', 'FX_BRIDGE' => 'تسوية العملات',
+    ];
+    if (!isset($names[$kind]) || preg_match('/\A[A-Z0-9-]{2,12}\z/', $currency) !== 1) {
+        throw new Fault(422, 'نوع الحساب أو العملة غير صالح.');
+    }
+    $params = [bytes($org), bytes($unit), $kind, $currency];
+    $account = $db->one("SELECT * FROM financial_accounts WHERE org_id = ? AND unit_id = ? AND account_kind = ?
+        AND currency_code = ? AND state = 'ACTIVE' ORDER BY created_at, id LIMIT 1", $params);
+    if ($account !== null) {
+        return $account;
+    }
+    $code = "$kind-$currency";
+    if ($db->one('SELECT id FROM financial_accounts WHERE org_id = ? AND unit_id = ? AND account_code = ?',
+        [bytes($org), bytes($unit), $code]) !== null) {
+        throw new Fault(409, 'الحساب المحدد غير نشط.');
+    }
+    return $db->insert('financial_accounts', [
+        'org_id' => $org, 'unit_id' => $unit, 'account_code' => $code, 'account_name' => $names[$kind],
+        'account_kind' => $kind, 'currency_code' => $currency, 'state' => 'ACTIVE',
+    ], $actor);
+}

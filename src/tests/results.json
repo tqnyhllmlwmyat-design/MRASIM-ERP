@@ -1,0 +1,227 @@
+[
+  {
+    "kind": "php-lint",
+    "path": "app/Auth.php",
+    "passed": true,
+    "output": "No syntax errors detected in app/Auth.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "app/Backup.php",
+    "passed": true,
+    "output": "No syntax errors detected in app/Backup.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "app/Booking.php",
+    "passed": true,
+    "output": "No syntax errors detected in app/Booking.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "app/Core.php",
+    "passed": true,
+    "output": "No syntax errors detected in app/Core.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "app/Finance.php",
+    "passed": true,
+    "output": "No syntax errors detected in app/Finance.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "app/Manage.php",
+    "passed": true,
+    "output": "No syntax errors detected in app/Manage.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "app/Operations.php",
+    "passed": true,
+    "output": "No syntax errors detected in app/Operations.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "app/PrintData.php",
+    "passed": true,
+    "output": "No syntax errors detected in app/PrintData.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "app/Read.php",
+    "passed": true,
+    "output": "No syntax errors detected in app/Read.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "app/Seed.php",
+    "passed": true,
+    "output": "No syntax errors detected in app/Seed.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "app/bootstrap.php",
+    "passed": true,
+    "output": "No syntax errors detected in app/bootstrap.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "app/config.php",
+    "passed": true,
+    "output": "No syntax errors detected in app/config.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "bin/backup.php",
+    "passed": true,
+    "output": "No syntax errors detected in bin/backup.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "bin/install.php",
+    "passed": true,
+    "output": "No syntax errors detected in bin/install.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "bin/local-certificate.php",
+    "passed": true,
+    "output": "No syntax errors detected in bin/local-certificate.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "bin/restore.php",
+    "passed": true,
+    "output": "No syntax errors detected in bin/restore.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "bin/windows-provision.php",
+    "passed": true,
+    "output": "No syntax errors detected in bin/windows-provision.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "config/local.example.php",
+    "passed": true,
+    "output": "No syntax errors detected in config/local.example.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "public/api.php",
+    "passed": true,
+    "output": "No syntax errors detected in public/api.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "public/index.php",
+    "passed": true,
+    "output": "No syntax errors detected in public/index.php\n"
+  },
+  {
+    "kind": "php-lint",
+    "path": "public/print.php",
+    "passed": true,
+    "output": "No syntax errors detected in public/print.php\n"
+  },
+  {
+    "kind": "javascript-syntax",
+    "path": "public/js/admin-governance.js",
+    "passed": true,
+    "output": ""
+  },
+  {
+    "kind": "javascript-syntax",
+    "path": "public/js/admin-screens.js",
+    "passed": true,
+    "output": ""
+  },
+  {
+    "kind": "javascript-syntax",
+    "path": "public/js/admin.js",
+    "passed": true,
+    "output": ""
+  },
+  {
+    "kind": "javascript-syntax",
+    "path": "public/js/main.js",
+    "passed": true,
+    "output": ""
+  },
+  {
+    "kind": "javascript-syntax",
+    "path": "public/js/offline.js",
+    "passed": true,
+    "output": ""
+  },
+  {
+    "kind": "javascript-syntax",
+    "path": "public/js/portal-common.js",
+    "passed": true,
+    "output": ""
+  },
+  {
+    "kind": "javascript-syntax",
+    "path": "public/js/portal-identity.js",
+    "passed": true,
+    "output": ""
+  },
+  {
+    "kind": "javascript-syntax",
+    "path": "public/js/portal-private.js",
+    "passed": true,
+    "output": ""
+  },
+  {
+    "kind": "javascript-syntax",
+    "path": "public/js/portal-public.js",
+    "passed": true,
+    "output": ""
+  },
+  {
+    "kind": "javascript-syntax",
+    "path": "public/js/portals.js",
+    "passed": true,
+    "output": ""
+  },
+  {
+    "kind": "javascript-syntax",
+    "path": "public/js/print.js",
+    "passed": true,
+    "output": ""
+  },
+  {
+    "kind": "javascript-syntax",
+    "path": "public/js/shared.js",
+    "passed": true,
+    "output": ""
+  },
+  {
+    "kind": "php-unit",
+    "path": "username normalization and Argon2id verification",
+    "passed": true,
+    "output": "OK"
+  },
+  {
+    "kind": "certificate",
+    "path": "local TLS certificate creation",
+    "passed": true,
+    "output": "subject=CN=MRASIM Local Server\n"
+  },
+  {
+    "kind": "archive-crc",
+    "path": "MRASIM_ERP_Responsive.zip",
+    "passed": true
+  },
+  {
+    "kind": "archive-crc",
+    "path": "MRASIM_Complete_Final_Package_AR(1).zip",
+    "passed": true
+  },
+  {
+    "kind": "schema-static",
+    "path": "database/mysql.sql",
+    "passed": true
+  }
+]

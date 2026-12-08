@@ -1,0 +1,5 @@
+Options -Indexes
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule ^(?:app|bin|config|database|native|deployment|docs|references|tests|var|storage)(?:/|$) - [F,L,NC]
+</IfModule>

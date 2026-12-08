@@ -1,0 +1,14 @@
+{
+    "$schema": "https://schema.tauri.app/config/2",
+    "productName": "MRASIM",
+    "version": "1.0.0",
+    "identifier": "org.mrasim.desktop",
+    "build": {"frontendDist": "../bootstrap"},
+    "app": {"windows": [], "withGlobalTauri": false, "security": {"capabilities": []}},
+    "bundle": {
+        "active": true,
+        "targets": "all",
+        "resources": {"bundle/mrasim/": "mrasim/"},
+        "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"]
+    }
+}

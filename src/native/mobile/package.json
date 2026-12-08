@@ -1,0 +1,19 @@
+{
+    "name": "mrasim-mobile-preview",
+    "version": "1.0.0",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "android": "cap add android",
+        "ios": "cap add ios",
+        "sync": "cap sync"
+    },
+    "dependencies": {
+        "@capacitor/android": "^8",
+        "@capacitor/core": "^8",
+        "@capacitor/ios": "^8"
+    },
+    "devDependencies": {
+        "@capacitor/cli": "^8"
+    }
+}

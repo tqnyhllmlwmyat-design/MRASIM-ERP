@@ -1,0 +1,18 @@
+{
+    "id": "./",
+    "name": "مراسيم | صالة اللؤلؤة",
+    "short_name": "مراسيم",
+    "description": "حجز القاعات وإدارة مناسبات صالة اللؤلؤة",
+    "lang": "ar",
+    "dir": "rtl",
+    "start_url": "./",
+    "scope": "./",
+    "display": "standalone",
+    "background_color": "#fffdf9",
+    "theme_color": "#0c2f27",
+    "icons": [
+        {"src": "./icons/icon-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any"},
+        {"src": "./icons/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any"},
+        {"src": "./icons/maskable-512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable"}
+    ]
+}

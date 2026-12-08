@@ -1,0 +1,15 @@
+{
+    "name": "mrasim-desktop",
+    "version": "1.0.0",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "prepare:runtime": "node prepare-runtime.mjs",
+        "icons": "tauri icon ../../public/icons/icon-512.png --output src-tauri/icons",
+        "dev": "tauri dev",
+        "build": "tauri build"
+    },
+    "devDependencies": {
+        "@tauri-apps/cli": "^2"
+    }
+}
