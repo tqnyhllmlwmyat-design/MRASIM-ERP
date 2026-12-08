@@ -1,0 +1,65 @@
+name: MRASIM Branch Transport QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/sync/**'
+      - '.github/workflows/branch-transport-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  independent-mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      branch-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports:
+          - 33306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+      branch-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports:
+          - 33307:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify PHP dependencies
+        run: |
+          php -v
+          php -r 'exit(extension_loaded("pdo_mysql") && extension_loaded("sodium") ? 0 : 1);'
+          php -l src/sync/BranchTransport.php
+          php -l src/sync/test.php
+      - name: Test durable transport across two independent database servers
+        env:
+          SYNC_QA_PASSWORD: qa-transport-only
+        run: |
+          set -o pipefail
+          mkdir -p reports
+          php src/sync/test.php | tee reports/branch-transport.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: branch-transport-qa
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7
