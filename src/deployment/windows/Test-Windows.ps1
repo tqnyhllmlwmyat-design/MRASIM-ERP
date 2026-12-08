@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$Installer,[Parameter(Mandatory=$true)
 $ErrorActionPreference='Stop'
 $install=Join-Path $env:RUNNER_TEMP 'mrasim-clean-install'
 $data=Join-Path $env:RUNNER_TEMP 'mrasim-clean-data'
-$checks=[ordered]@{syntheticData=$true;installer=$false;mysqlProvision=$false;tableCount=0;guestSession=$false;ownerLogin=$false;unauthorizedActionRejected=$false;organizationVerified=$false;installedApkExport=$false}
+$checks=[ordered]@{syntheticData=$true;installer=$false;mysqlProvision=$false;tableCount=0;guestSession=$false;ownerLogin=$false;unauthorizedActionRejected=$false;organizationVerified=$false;installedApkExport=$false;localDraftIdempotency=$false;requestMismatchRejected=$false;encryptedBackup=$false;wrongPassphraseRejected=$false;restoreIsolatedSchema=$false;signingKeyRecovered=$false}
 try {
  $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$install") -PassThru -Wait
  if($p.ExitCode -ne 0 -or !(Test-Path "$install\deployment\windows\Launch.ps1")){throw "Installer failed: $($p.ExitCode)"}
@@ -49,6 +49,52 @@ try {
  & "$install\deployment\windows\Export-Android.ps1" -InstallRoot $install -Settings $settings -Destination $apk
  if(!(Test-Path $apk) -or (Get-Content -Raw $settings|ConvertFrom-Json).nextVersion -ne 2){throw 'Installed APK export failed'}
  $checks.installedApkExport=$true
+ # Local-sync requests must be idempotent; a reused request key with altered content must fail.
+ $branch=@($owner.data.units|Where-Object {$_ -ne $id})[0]
+ $command=@{action='booking.create';requestId=[guid]::NewGuid().ToString();scope=@{account=$owner.data.user.id;org=$id};data=@{unit_id=$branch;draft=$true;source_channel='LOCAL_SYNC';note='QA offline draft'}}
+ $json=$command|ConvertTo-Json -Depth 8 -Compress
+ $hdr=@{'X-CSRF-Token'=$owner.data.csrf}
+ $first=Invoke-RestMethod $actionUrl -Method Post -WebSession $cookie -Headers $hdr -ContentType 'application/json' -Body $json
+ $again=Invoke-RestMethod $actionUrl -Method Post -WebSession $cookie -Headers $hdr -ContentType 'application/json' -Body $json
+ if(!$first.ok -or !$again.ok -or $first.data.id -ne $again.data.id){throw 'Local sync idempotency failed'}
+ $checks.localDraftIdempotency=$true
+ $command.data.note='Different payload'
+ try{Invoke-RestMethod $actionUrl -Method Post -WebSession $cookie -Headers $hdr -ContentType 'application/json' -Body ($command|ConvertTo-Json -Depth 8 -Compress)|Out-Null;throw 'Reused request accepted different payload'}catch{if(!$_.Exception.Response -or [int]$_.Exception.Response.StatusCode -ne 409){throw}}
+ $checks.requestMismatchRejected=$true
+ # Portable encrypted database and identity recovery; no customer data in CI.
+ $backup=Join-Path $data 'qa.mrasim.enc'
+ $recovery=('QA-backup-'+[guid]::NewGuid().ToString('N'))|ConvertTo-SecureString -AsPlainText -Force
+ $script="$install\deployment\windows\Local-Backup.ps1"
+ & $script -InstallRoot $install -DataRoot $data -Action Create -BackupFile $backup -Passphrase $recovery
+ if(!(Test-Path $backup)){throw 'Encrypted backup missing'}
+ $checks.encryptedBackup=$true
+ $bad=('QA-wrong-'+[guid]::NewGuid().ToString('N'))|ConvertTo-SecureString -AsPlainText -Force
+ $rejected=$false
+ try{& $script -InstallRoot $install -DataRoot $data -Action Extract -BackupFile $backup -RestoreName 'restore-wrong' -Passphrase $bad}catch{$rejected=$true}
+ if(!$rejected -or (Test-Path "$data\restore-wrong")){throw 'Wrong backup passphrase was not rejected'}
+ $checks.wrongPassphraseRejected=$true
+ & $script -InstallRoot $install -DataRoot $data -Action Extract -BackupFile $backup -RestoreName 'restore-qa' -Passphrase $recovery
+ $restored="$data\restore-qa"
+ if(!(Test-Path "$restored\database.sql") -or !(Test-Path "$restored\signing\password.dpapi") -or (Test-Path "$restored\signing\recovery.txt")){throw 'Restore inventory incomplete'}
+ if((Get-FileHash "$data\signing\release.p12").Hash -ne (Get-FileHash "$restored\signing\release.p12").Hash){throw 'Restored signing key mismatch'}
+ $original=[Net.NetworkCredential]::new('',(Get-Content "$data\signing\password.dpapi"|ConvertTo-SecureString)).Password
+ $copy=[Net.NetworkCredential]::new('',(Get-Content "$restored\signing\password.dpapi"|ConvertTo-SecureString)).Password
+ if($original -ne $copy){throw 'Restored signing credential mismatch'}
+ $original=$null;$copy=$null;$checks.signingKeyRecovered=$true
+ $env:MYSQL_PWD=[Net.NetworkCredential]::new('',(Get-Content "$data\root.dpapi"|ConvertTo-SecureString)).Password
+ try{
+  $mysql="$install\runtime\mysql\bin\mysql.exe"
+  & $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -e 'CREATE DATABASE mrasim_qa_restore CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci'
+  if($LASTEXITCODE -ne 0){throw 'Could not create isolated restore database'}
+  $p=Start-Process $mysql -ArgumentList '--protocol=TCP -h 127.0.0.1 -P 43306 -u root --binary-mode --local-infile=0 mrasim_qa_restore' -RedirectStandardInput "$restored\database.sql" -RedirectStandardOutput "$restored\restore-out.txt" -RedirectStandardError "$restored\restore-err.txt" -Wait -PassThru
+  if($p.ExitCode -ne 0){throw 'MySQL isolated restore failed'}
+  $count=& $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -D mrasim_qa_restore -N -B -e 'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()'
+  $org=& $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -D mrasim_qa_restore -N -B -e "SELECT LOWER(HEX(id)) FROM org_units WHERE unit_kind='ORG'"
+  $drafts=& $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -D mrasim_qa_restore -N -B -e 'SELECT COUNT(*) FROM bookings'
+  if([int]$count -ne 21 -or $org -ne $id -or [int]$drafts -ne 1){throw 'Restored data validation failed'}
+  $checks.restoreIsolatedSchema=$true
+ }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
+
  Write-Host 'Windows install and local MySQL/API smoke checks passed'
 }finally{
  $checks|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 $Report

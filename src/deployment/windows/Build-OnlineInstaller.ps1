@@ -6,7 +6,7 @@ New-Item -ItemType Directory $stage|Out-Null
 foreach($dir in @('app','bin','database','public','config')){Copy-Item "$root\$dir" $stage -Recurse}
 New-Item -ItemType Directory "$stage\deployment\windows" -Force|Out-Null
 Copy-Item "$root\deployment\android" "$stage\deployment" -Recurse
-foreach($script in @('Launch.ps1','Export-Android.ps1','Server.ps1','Invoke-Provision.ps1','Provision-Runtime.ps1','php.ini.template')){Copy-Item "$PSScriptRoot\$script" "$stage\deployment\windows"}
+foreach($script in @('Launch.ps1','Export-Android.ps1','Server.ps1','Invoke-Provision.ps1','Local-Backup.ps1','Provision-Runtime.ps1','php.ini.template')){Copy-Item "$PSScriptRoot\$script" "$stage\deployment\windows"}
 Copy-Item $Manifest "$stage\deployment\windows\runtime-manifest.json"
 & $InnoCompiler "$PSScriptRoot\setup-online.iss"
 if($LASTEXITCODE -ne 0){throw 'Online QA installer build failed'}

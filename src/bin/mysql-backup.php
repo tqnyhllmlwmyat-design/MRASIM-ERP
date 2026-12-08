@@ -84,7 +84,7 @@ function runDump(array $config,string $path): void {
     unset($env);if(!is_resource($proc))failBackup('Could not start mysqldump');fclose($pipes[0]);
     if(proc_close($proc)!==0||!is_file($path)||filesize($path)<100)failBackup('MySQL dump failed; check local database permissions');
 }
-function createEncryptedBackup(array $config,string $root,string $stage,string $dest,string $password): array {
+function createEncryptedBackup(array $config,string $root,string $stage,string $dest,string $password,?string $sign): array {
     $lock=fopen($config['storage'].'/.maintenance.lock','c+b');
     if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))failBackup('Busy server; retry backup after active requests finish');
     try{
@@ -113,7 +113,6 @@ function createEncryptedBackup(array $config,string $root,string $stage,string $
                 if($size===false||$hash===false||($total+=$size)>BACKUP_LIMIT||!$zip->addFile($p,$name))failBackup('Cannot add backup file');
                 $manifest['entries'][$name]=['size'=>$size,'sha256'=>$hash];
             }
-            $sign=getenv('MRASIM_BACKUP_SIGNING_B64');putenv('MRASIM_BACKUP_SIGNING_B64');
             if(isset($files['signing/release.p12'])){
                 $raw=is_string($sign)?base64_decode($sign,true):false;
                 if(!is_string($raw)||strlen($raw)<16||strlen($raw)>256)failBackup('Signing key recovery password required');
@@ -154,7 +153,8 @@ function extractEncryptedBackup(string $source,string $stage,string $target,stri
     return ['extracted'=>true,'entries'=>count($entries)];
 }
 
-$stage=null;$password='';
+$stage=null;$password='';$status=0;$sign=getenv('MRASIM_BACKUP_SIGNING_B64');putenv('MRASIM_BACKUP_SIGNING_B64');
+unset($_ENV['MRASIM_BACKUP_SIGNING_B64'],$_SERVER['MRASIM_BACKUP_SIGNING_B64']);
 try{
     if($argc!==4||!in_array($argv[1],['create','extract'],true))failBackup('Usage: mysql-backup.php create|extract BACKUP_FILE DATA_ROOT_OR_NEW_SUBFOLDER');
     $enc=getenv('MRASIM_BACKUP_PASSPHRASE_B64');putenv('MRASIM_BACKUP_PASSPHRASE_B64');
@@ -166,11 +166,12 @@ try{
     $stage=newStage($root);
     if($argv[1]==='create'){
         if(strcasecmp(realpath($argv[3])?:'', $root)!==0)failBackup('Invalid data root');
-        $result=createEncryptedBackup($config,$root,$stage,$argv[2],$password);
+        $result=createEncryptedBackup($config,$root,$stage,$argv[2],$password,is_string($sign)?$sign:null);
     }else{
         $name=$argv[3];if(!preg_match('/\Arestore-[a-zA-Z0-9_-]{1,64}\z/D',$name))failBackup('Use a new restore-* subfolder inside private data root');
         $result=extractEncryptedBackup($argv[2],$stage,$root.'/'.$name,$password);
     }
     echo json_encode($result,JSON_THROW_ON_ERROR).PHP_EOL;
-}catch(Throwable $e){fwrite(STDERR,$e->getMessage().PHP_EOL);exit(1);}
-finally{if(is_string($password)&&$password!=='')sodium_memzero($password);if($stage!==null)removeStage($stage);}
+}catch(Throwable $e){fwrite(STDERR,$e->getMessage().PHP_EOL);$status=1;}
+finally{if(is_string($password)&&$password!=='')sodium_memzero($password);if(is_string($sign)&&$sign!=='')sodium_memzero($sign);if($stage!==null)removeStage($stage);}
+exit($status);
