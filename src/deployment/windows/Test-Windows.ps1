@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$Installer,[Parameter(Mandatory=$true)
 $ErrorActionPreference='Stop'
 $install=Join-Path $env:RUNNER_TEMP 'mrasim-clean-install'
 $data=Join-Path $env:RUNNER_TEMP 'mrasim-clean-data'
-$checks=[ordered]@{syntheticData=$true;installer=$false;mysqlProvision=$false;tableCount=0;guestSession=$false;ownerLogin=$false;unauthorizedActionRejected=$false;organizationVerified=$false;installedApkExport=$false;localDraftIdempotency=$false;requestMismatchRejected=$false;encryptedBackup=$false;wrongPassphraseRejected=$false;restoreIsolatedSchema=$false;signingKeyRecovered=$false;sharedServerBranchIsolation=$false;overlapRejected=$false;mixedBranchRejected=$false;localDiscovery=$false;ddlRejected=$false;replacementServerRecovery=$false;replacementOwnerLogin=$false;replacementApkSigning=$false}
+$checks=[ordered]@{syntheticData=$true;installer=$false;mysqlProvision=$false;tableCount=0;guestSession=$false;ownerLogin=$false;unauthorizedActionRejected=$false;organizationVerified=$false;installedApkExport=$false;localDraftIdempotency=$false;requestMismatchRejected=$false;encryptedBackup=$false;wrongPassphraseRejected=$false;restoreIsolatedSchema=$false;signingKeyRecovered=$false;sharedServerBranchIsolation=$false;overlapRejected=$false;mixedBranchRejected=$false;localDiscovery=$false;ddlRejected=$false;replacementServerRecovery=$false;replacementOwnerLogin=$false;replacementApkSigning=$false;scheduledBackupRegistration=$false;scheduledBackupRun=$false}
 try {
  $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$install") -PassThru -Wait
  if($p.ExitCode -ne 0 -or !(Test-Path "$install\deployment\windows\Launch.ps1")){throw "Installer failed: $($p.ExitCode)"}
@@ -118,6 +118,19 @@ try {
  & $script -InstallRoot $install -DataRoot $data -Action Create -BackupFile $backup -Passphrase $recovery
  if(!(Test-Path $backup)){throw 'Encrypted backup missing'}
  $checks.encryptedBackup=$true
+ $scheduledFolder=Join-Path $env:RUNNER_TEMP 'mrasim-qa-scheduled'
+ New-Item -ItemType Directory -Path $scheduledFolder|Out-Null
+ $scheduleScript="$install\deployment\windows\Scheduled-Backup.ps1"
+ try{
+  & $scheduleScript -InstallRoot $install -DataRoot $data -Mode Configure -Destination $scheduledFolder -DailyAt '23:59' -Passphrase $recovery
+  $config=Get-Content -Raw "$data\backup-schedule.json"|ConvertFrom-Json
+  if(!$config.passphraseDpapi -or $config.destination -ne $scheduledFolder){throw 'Schedule config invalid'}
+  $checks.scheduledBackupRegistration=$true
+  & $scheduleScript -InstallRoot $install -DataRoot $data -Mode Run
+  if(@(Get-ChildItem $scheduledFolder -Filter '*.mrasim.enc').Count -ne 1){throw 'Scheduled backup run failed'}
+  $checks.scheduledBackupRun=$true
+ }finally{& $scheduleScript -InstallRoot $install -DataRoot $data -Mode Disable}
+
  $bad=('QA-wrong-'+[guid]::NewGuid().ToString('N'))|ConvertTo-SecureString -AsPlainText -Force
  $rejected=$false
  try{& $script -InstallRoot $install -DataRoot $data -Action Extract -BackupFile $backup -RestoreName 'restore-wrong' -Passphrase $bad}catch{$rejected=$true}
