@@ -23,7 +23,7 @@ try{
  Run "$bt\aapt2.exe" @('link','-I',$jar,'--manifest',"$work\AndroidManifest.xml",'-A',"$work\assets",'--java',"$work\gen",'-o',"$work\base.apk","$work\compiled.zip")
  $java=Join-Path $InstallRoot 'deployment\android\src\org\mrasim\app\MainActivity.java';Run "$jdk\bin\javac.exe" @('-encoding','UTF-8','-source','8','-target','8','-classpath',$jar,'-d',"$work\classes",$java)
  $classes=@(Get-ChildItem "$work\classes" -Recurse -Filter *.class | ForEach-Object FullName);Run "$bt\d8.bat" (@('--min-api','23','--lib',$jar,'--output',"$work\dex")+$classes)
- Add-Type -AssemblyName System.IO.Compression.FileSystem; $zip=[IO.Compression.ZipFile]::Open("$work\base.apk",[IO.Compression.ZipArchiveMode]::Update);try{foreach($dex in (Get-ChildItem "$work\dex" -Filter *.dex)){[IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$dex.FullName,$dex.Name)|Out-Null}}finally{$zip.Dispose()}
+ Add-Type -AssemblyName System.IO.Compression; Add-Type -AssemblyName System.IO.Compression.FileSystem; $zip=[IO.Compression.ZipFile]::Open("$work\base.apk",[IO.Compression.ZipArchiveMode]::Update);try{foreach($dex in (Get-ChildItem "$work\dex" -Filter *.dex)){[IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$dex.FullName,$dex.Name)|Out-Null}}finally{$zip.Dispose()}
  Run "$bt\zipalign.exe" @('-f','4',"$work\base.apk","$work\aligned.apk")
  $keyDir=Join-Path (Split-Path $Settings) 'signing';New-Item -ItemType Directory -Force $keyDir|Out-Null;$keystore="$keyDir\release.p12";$passwordFile="$keyDir\password.dpapi"
  if((Test-Path $keystore) -xor (Test-Path $passwordFile)){throw 'Signing key incomplete; restore the original key before exporting'}
