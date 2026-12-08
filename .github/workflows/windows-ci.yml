@@ -138,6 +138,13 @@ jobs:
           Copy-Item (Join-Path $sdk 'build-tools\35.0.0') (Join-Path $root 'android\build-tools') -Recurse
           "MRASIM_RUNTIME=$root" >> $env:GITHUB_ENV
           Get-FileHash $php,$mysql,$caddy -Algorithm SHA256 | ConvertTo-Json | Set-Content -Encoding UTF8 reports\download-sha256.json
+          $manifest=@{
+            php=@{url='https://downloads.php.net/~windows/releases/php-8.4.28-nts-Win32-vs17-x64.zip';sha256=(Get-FileHash $php -Algorithm SHA256).Hash}
+            mysql=@{url='https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip';sha256=(Get-FileHash $mysql -Algorithm SHA256).Hash}
+            caddy=@{url=$asset.browser_download_url;sha256=(Get-FileHash $caddy -Algorithm SHA256).Hash}
+            androidCommandLine=@{url='https://dl.google.com/android/repository/commandlinetools-win-15859902_latest.zip';sha256='90ae805d20434428bffcb699c290860f19bb5f66a67e6b330067e3de801fb04a'}
+          }
+          $manifest|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 reports\runtime-manifest.json
       - name: Validate source and runtime
         if: env.HAS_SOURCE == 'true'
         run: |
@@ -175,6 +182,21 @@ jobs:
           Copy-Item $env:MRASIM_RUNTIME (Join-Path $project 'runtime') -Recurse
           & (Join-Path $project 'deployment\windows\Export-Android.ps1') -InstallRoot $project -Settings $settings -Destination (Join-Path (Resolve-Path reports).Path 'MRASIM-QA.apk')
           Get-FileHash reports\MRASIM-QA.apk -Algorithm SHA256 | ConvertTo-Json | Set-Content reports\apk-sha256.json
+      - name: Compile installer with direct vendor provisioning
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          $iscc=Join-Path $([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
+          & .\src\deployment\windows\Build-OnlineInstaller.ps1 -Manifest (Resolve-Path reports\runtime-manifest.json).Path -InnoCompiler $iscc
+          $exe='src\deployment\windows\output\MRASIM_Setup_Online_QA.exe'
+          if(!(Test-Path $exe)){throw 'Installer missing'}
+          Copy-Item $exe reports\MRASIM_Setup_Online_QA.exe
+          Get-FileHash $exe -Algorithm SHA256|ConvertTo-Json|Set-Content reports\online-installer-sha256.json
+      - name: Install EXE and test MySQL provisioning and owner login
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\src\deployment\windows\Test-Windows.ps1 -Installer (Resolve-Path reports\MRASIM_Setup_Online_QA.exe).Path -Runtime $env:MRASIM_RUNTIME -Report (Join-Path (Resolve-Path reports).Path 'windows-smoke.json')
       - name: Build internal installer after license review
         if: env.HAS_SOURCE == 'true' && env.PACKAGE_FULL == 'true'
         run: |

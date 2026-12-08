@@ -4,7 +4,7 @@ Add-Type -AssemblyName System.Drawing
 function Run([string]$exe,[string[]]$argv){ & $exe @argv; if($LASTEXITCODE -ne 0){throw "Build failed: $exe ($LASTEXITCODE)"} }
 $c=Get-Content -Raw -Encoding UTF8 $Settings | ConvertFrom-Json
 if($c.orgId -notmatch '^[a-f0-9]{32}$' -or $c.endpoint -notmatch '^https://[^?#]+/$'){throw 'Invalid organization configuration'}
-$rt=Join-Path $InstallRoot 'runtime';$jdk=Join-Path $rt 'jdk';$bt=Join-Path $rt 'android\build-tools';$jar=Join-Path $rt 'android\android.jar';$env:JAVA_HOME=$jdk;$env:PATH="$jdk\bin;$env:PATH"
+$rt=Join-Path $InstallRoot 'runtime';$jdk=Join-Path $rt 'jdk';$bt=Join-Path $rt 'android\build-tools';$jar=Join-Path $rt 'android\android.jar';if(Test-Path "$rt\android\platforms\android-35\android.jar"){$jar="$rt\android\platforms\android-35\android.jar";$bt="$rt\android\build-tools\35.0.0"};$env:JAVA_HOME=$jdk;$env:PATH="$jdk\bin;$env:PATH"
 foreach($p in @("$jdk\bin\javac.exe","$jdk\bin\keytool.exe","$bt\aapt2.exe","$bt\d8.bat","$bt\apksigner.bat","$bt\zipalign.exe",$jar)){if(!(Test-Path $p)){throw "Missing build dependency: $p"}}
 $work=Join-Path ([IO.Path]::GetTempPath()) ('MRASIM-'+[guid]::NewGuid()); New-Item -ItemType Directory -Path $work | Out-Null
 try{

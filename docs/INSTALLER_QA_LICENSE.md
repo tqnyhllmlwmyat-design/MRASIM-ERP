@@ -1,0 +1,3 @@
+# Installer 2.1 QA — first-time direct provisioning
+Alternative to fully bundled offline installer; does not redistribute vendor binaries. Downloads from official vendors once; SDK license acceptance is interactive. Subsequent operation and APK builds use local tools. CI tests silent installation and MySQL/API with pre-provisioned binaries, not interactive download or real Android. This deviation requires approval before production. No live financial data.
+References: https://developer.android.com/studio/terms ; https://developer.android.com/tools/sdkmanager ; https://www.mysql.com/about/legal/licensing/oem/ ; https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist ; https://adoptium.net/installation/ci-scripts/
