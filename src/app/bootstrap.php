@@ -11,13 +11,17 @@ function bootContext(): Context
 {
     $config=require __DIR__.'/config.php';
     // A local MySQL backup excludes application writes while capturing the SQL and attachments.
-    if (PHP_OS_FAMILY==='Windows' && str_starts_with($config['db_dsn'],'mysql:')) {
+    if (str_starts_with($config['db_dsn'],'mysql:')) {
         $lock=@fopen($config['storage'].'/.maintenance.lock','c+b');
         if (!$lock || !flock($lock,LOCK_SH|LOCK_NB)) {
             if (is_resource($lock)) fclose($lock);
             throw new Fault(503,'تجري صيانة قاعدة البيانات. أعد المحاولة بعد قليل.');
         }
         register_shutdown_function(static function()use($lock){flock($lock,LOCK_UN);fclose($lock);});
+        // A staged destination never accepts writes until a separate authority cutover.
+        if (file_exists($config['storage'].'/.migration-quarantine')) {
+            throw new Fault(503,'هذا الخادم معزول أثناء ترحيل البيانات.');
+        }
     }
     startAppSession($config);
     $slug=$_GET['org'] ?? null;

@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'qa/api_security.py'
+      - 'src/app/bootstrap.php'
+      - 'src/app/Deployment.php'
+      - 'src/app/Read.php'
       - '.github/workflows/api-security-qa.yml'
   workflow_dispatch:
 permissions:
