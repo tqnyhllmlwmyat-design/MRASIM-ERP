@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'src/sync/**'
+      - 'src/database/mysql.sql'
+      - 'src/app/Core.php'
       - '.github/workflows/branch-transport-ci.yml'
   workflow_dispatch:
 permissions:

@@ -5,10 +5,12 @@ declare(strict_types=1);
  * Each node has a separate MySQL store and signing identity, with explicitly
  * provisioned peers. A receipt proves persistence, never approval or payment.
  */
+require_once __DIR__.'/../app/Core.php';
+
 final class BranchTransport
 {
     private const MAX_WIRE=32768;
-    public function __construct(private PDO $db,private string $org,private string $node,
+    public function __construct(private Database $db,private string $org,private string $node,
         private string $branch,private string $secret,private array $peers)
     {
         foreach([$org,$node,$branch] as $id) self::id($id);
@@ -17,9 +19,9 @@ final class BranchTransport
             self::id($id);self::id($p['branch']??'');
             if($id===$node||$p['branch']===$branch||strlen($p['key']??'')!==SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES)throw new InvalidArgumentException('Invalid peer');
         }
-        $db->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);
-        $db->setAttribute(PDO::ATTR_EMULATE_PREPARES,false);
-        if($db->getAttribute(PDO::ATTR_DRIVER_NAME)!=='mysql')throw new InvalidArgumentException('MySQL transport store required');
+        $db->pdo->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);
+        $db->pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES,false);
+        if($db->pdo->getAttribute(PDO::ATTR_DRIVER_NAME)!=='mysql')throw new InvalidArgumentException('MySQL transport store required');
     }
     private static function id(mixed $id):string{
         if(!is_string($id)||!preg_match('/\A[a-f0-9]{32}\z/D',$id))throw new InvalidArgumentException('Invalid identifier');return $id;
@@ -60,43 +62,69 @@ final class BranchTransport
         self::id($a['message_id']??null);self::id($a['request_id']??null);
         return $a;
     }
-    private function execute(string $q,array $p=[]):PDOStatement{$s=$this->db->prepare($q);$s->execute($p);return $s;}
+
     private function tx(callable $f):mixed{
-        $this->db->beginTransaction();
-        try{$r=$f();$this->db->commit();return $r;}catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+        return $this->db->tx(hex2bin($this->org),function()use($f){
+            $org=$this->db->get('org_units',hex2bin($this->org));
+            $branch=$this->db->get('org_units',hex2bin($this->branch));
+            if(!$org||$org['unit_kind']!=='ORG'||!$branch||$branch['unit_kind']!=='BRANCH'||hex($branch['org_id'])!==$this->org||$branch['state']!=='ACTIVE')throw new RuntimeException('Unrecognized local branch');
+            return $f();
+        });
+    }
+    private function actor():string{return 'sync:'.$this->node;}
+    private function key(string $kind,string ...$parts):string{
+        return hash('sha256',implode('|',['MRASIM:transport:v2',$this->org,$this->node,$kind,...$parts]),true);
+    }
+    private function event(string $kind,string $key):?array{
+        $r=$this->db->one("SELECT event_details FROM audit_events WHERE org_id=? AND created_actor=? AND event_kind=? AND dedupe_key=?",
+            [bytes(hex2bin($this->org)),$this->actor(),$kind,bytes($key)]);
+        return $r?unpackJson($r['event_details']):null;
+    }
+    private function record(string $kind,string $key,string $messageId,string $code,array $details):void{
+        audit($this->db,$kind,hex2bin($this->org),hex2bin($this->branch),$this->actor(),$details,
+            ['entity_id'=>hex2bin($messageId),'dedupe_key'=>$key,'result_code'=>$code]);
     }
     public function enqueue(string $peerId,string $requestId,array $payload):string{
         $peer=$this->peer($peerId);self::id($requestId);$payload=self::request($payload);
-        $hash=hash('sha256',self::json($payload),true);
+        $hash=hash('sha256',self::json($payload));
         return $this->tx(function()use($peerId,$requestId,$payload,$peer,$hash){
+            $key=$this->key('out',$peerId,$requestId);
+            $old=$this->event('COMMAND_INTAKE',$key);
+            if($old){if(!hash_equals($old['command_hash'],$hash))throw new RuntimeException('Request id reused with different payload');return $old['wire'];}
             $id=bin2hex(random_bytes(16));
             $wire=$this->signed(['v'=>1,'kind'=>'BOOKING_REQUEST','org'=>$this->org,'sender'=>$this->node,'recipient'=>$peerId,
                 'source_branch'=>$this->branch,'target_branch'=>$peer['branch'],'message_id'=>$id,'request_id'=>$requestId,
                 'created_utc'=>gmdate('Y-m-d\TH:i:s\Z'),'payload'=>$payload]);
-            $this->execute('INSERT INTO sync_outbox(message_id,peer_id,request_id,command_hash,wire,wire_hash) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE message_id=message_id',[$id,$peerId,$requestId,$hash,$wire,hash('sha256',$wire,true)]);
-            $r=$this->execute('SELECT * FROM sync_outbox WHERE peer_id=? AND request_id=? FOR UPDATE',[$peerId,$requestId])->fetch(PDO::FETCH_ASSOC);
-            if(!$r||!hash_equals($r['command_hash'],$hash))throw new RuntimeException('Request id reused with different payload');
-            return $r['wire'];
+            $this->record('COMMAND_INTAKE',$key,$id,'SYNC_OUT_PENDING',['peer'=>$peerId,'request_id'=>$requestId,
+                'message_id'=>$id,'command_hash'=>$hash,'wire_hash'=>hash('sha256',$wire),'wire'=>$wire]);
+            return $wire;
         });
     }
     public function pending(int $limit=100):array{
         if($limit<1||$limit>1000)throw new InvalidArgumentException('Invalid page size');
-        return $this->execute("SELECT wire FROM sync_outbox WHERE state='PENDING' ORDER BY created_at,message_id LIMIT ".$limit)->fetchAll(PDO::FETCH_COLUMN);
+        $rows=$this->db->all("SELECT p.event_details FROM audit_events p WHERE p.org_id=? AND p.created_actor=? AND p.event_kind='COMMAND_INTAKE' AND p.result_code='SYNC_OUT_PENDING'
+            AND NOT EXISTS(SELECT 1 FROM audit_events a WHERE a.org_id=p.org_id AND a.created_actor=p.created_actor AND a.entity_id=p.entity_id AND a.event_kind='COMMAND_RESULT' AND a.result_code='SYNC_OUT_DELIVERED')
+            ORDER BY p.created_at,p.id LIMIT ".$limit,[bytes(hex2bin($this->org)),$this->actor()]);
+        return array_map(fn($r)=>unpackJson($r['event_details'])['wire'],$rows);
     }
     public function receive(string $wire):string{
         $a=$this->verified($wire,'BOOKING_REQUEST');
         self::fields($a,['v','kind','org','sender','recipient','source_branch','target_branch','message_id','request_id','created_utc','payload']);
         self::datetime($a['created_utc']);self::request($a['payload']);
-        $digest=hash('sha256',$wire,true);
+        $digest=hash('sha256',$wire);
         return $this->tx(function()use($wire,$a,$digest){
+            $key=$this->key('in',$a['sender'],$a['request_id']);
+            $old=$this->event('COMMAND_INTAKE',$key);
+            if($old){if($old['message_id']!==$a['message_id']||!hash_equals($old['wire_hash'],$digest))throw new RuntimeException('Conflicting message replay');return $old['receipt'];}
+            $collision=$this->db->one("SELECT id FROM audit_events WHERE org_id=? AND created_actor=? AND entity_id=? AND result_code='SYNC_IN_PENDING_REVIEW'",
+                [bytes(hex2bin($this->org)),$this->actor(),bytes(hex2bin($a['message_id']))]);
+            if($collision)throw new RuntimeException('Message id already used');
             $receipt=$this->signed(['v'=>1,'kind'=>'RECEIPT','org'=>$this->org,'sender'=>$this->node,'recipient'=>$a['sender'],
                 'source_branch'=>$this->branch,'target_branch'=>$a['source_branch'],'message_id'=>$a['message_id'],'request_id'=>$a['request_id'],
-                'wire_sha256'=>bin2hex($digest),'status'=>'PERSISTED_PENDING_REVIEW']);
-            $this->execute('INSERT INTO sync_inbox(message_id,sender_id,request_id,wire_hash,wire,receipt) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE message_id=message_id',
-                [$a['message_id'],$a['sender'],$a['request_id'],$digest,$wire,$receipt]);
-            $r=$this->execute('SELECT * FROM sync_inbox WHERE message_id=? FOR UPDATE',[$a['message_id']])->fetch(PDO::FETCH_ASSOC);
-            if(!$r||$r['sender_id']!==$a['sender']||$r['request_id']!==$a['request_id']||!hash_equals($r['wire_hash'],$digest))throw new RuntimeException('Conflicting message replay');
-            return $r['receipt'];
+                'wire_sha256'=>$digest,'status'=>'PERSISTED_PENDING_REVIEW']);
+            $this->record('COMMAND_INTAKE',$key,$a['message_id'],'SYNC_IN_PENDING_REVIEW',
+                ['sender'=>$a['sender'],'request_id'=>$a['request_id'],'message_id'=>$a['message_id'],'wire_hash'=>$digest,'wire'=>$wire,'receipt'=>$receipt]);
+            return $receipt;
         });
     }
     public function acknowledge(string $wire):void{
@@ -104,10 +132,12 @@ final class BranchTransport
         self::fields($a,['v','kind','org','sender','recipient','source_branch','target_branch','message_id','request_id','wire_sha256','status']);
         if($a['status']!=='PERSISTED_PENDING_REVIEW'||!is_string($a['wire_sha256'])||!preg_match('/\A[a-f0-9]{64}\z/D',$a['wire_sha256']))throw new InvalidArgumentException('Invalid receipt');
         $this->tx(function()use($a,$wire){
-            $r=$this->execute('SELECT * FROM sync_outbox WHERE message_id=? FOR UPDATE',[$a['message_id']])->fetch(PDO::FETCH_ASSOC);
-            if(!$r||$r['peer_id']!==$a['sender']||$r['request_id']!==$a['request_id']||!hash_equals(bin2hex($r['wire_hash']),$a['wire_sha256']))throw new RuntimeException('Receipt does not bind to pending message');
-            if($r['state']==='DELIVERED'){if(!hash_equals($r['receipt'],$wire))throw new RuntimeException('Receipt mismatch');return;}
-            $this->execute("UPDATE sync_outbox SET state='DELIVERED',receipt=?,delivered_at=UTC_TIMESTAMP(6) WHERE message_id=?",[$wire,$a['message_id']]);
+            $out=$this->event('COMMAND_INTAKE',$this->key('out',$a['sender'],$a['request_id']));
+            if(!$out||$out['message_id']!==$a['message_id']||$out['peer']!==$a['sender']||!hash_equals($out['wire_hash'],$a['wire_sha256']))throw new RuntimeException('Receipt does not bind to pending message');
+            $key=$this->key('ack',$a['message_id']);
+            $old=$this->event('COMMAND_RESULT',$key);
+            if($old){if(!hash_equals($old['receipt'],$wire))throw new RuntimeException('Receipt mismatch');return;}
+            $this->record('COMMAND_RESULT',$key,$a['message_id'],'SYNC_OUT_DELIVERED',['receipt'=>$wire,'wire_sha256'=>$a['wire_sha256']]);
         });
     }
 }
