@@ -4,7 +4,8 @@ $install=Join-Path $env:RUNNER_TEMP ('mrasim-clean-install'+$TestSuffix)
 $data=Join-Path $env:RUNNER_TEMP ('mrasim-clean-data'+$TestSuffix)
 $checks=[ordered]@{syntheticData=$true;installer=$false;mysqlProvision=$false;tableCount=0;guestSession=$false;ownerLogin=$false;unauthorizedActionRejected=$false;organizationVerified=$false;installedApkExport=$false;localDraftIdempotency=$false;requestMismatchRejected=$false;encryptedBackup=$false;wrongPassphraseRejected=$false;restoreIsolatedSchema=$false;signingKeyRecovered=$false;sharedServerBranchIsolation=$false;overlapRejected=$false;mixedBranchRejected=$false;localDiscovery=$false;ddlRejected=$false;replacementServerRecovery=$false;replacementOwnerLogin=$false;replacementApkSigning=$false;scheduledBackupRegistration=$false;scheduledBackupRun=$false}
 try {
- $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$install") -PassThru -Wait
+ $setupLog=Join-Path (Split-Path $Report) ('installer'+$TestSuffix+'.log')
+ $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$install`"","/LOG=`"$setupLog`"") -PassThru -Wait
  if($p.ExitCode -ne 0 -or !(Test-Path "$install\deployment\windows\Launch.ps1")){throw "Installer failed: $($p.ExitCode)"}
  $checks.installer=$true
  if($BundledRuntime){
@@ -188,6 +189,7 @@ try {
  $checks.replacementApkSigning=$true
  Write-Host 'Windows install, local MySQL/API and replacement recovery checks passed'
 }finally{
+ foreach($name in @('offline-setup.log','offline-setup-error.txt')){if(Test-Path "$install\$name"){Copy-Item "$install\$name" (Join-Path (Split-Path $Report) $name);Get-Content "$install\$name"|Write-Host}}
  $checks|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 $Report
  Get-CimInstance Win32_Process|Where-Object {($_.ExecutablePath -and $_.ExecutablePath.StartsWith($install+'\',[StringComparison]::OrdinalIgnoreCase)) -or ($_.Name -eq 'powershell.exe' -and $_.CommandLine -and $_.CommandLine.Contains($install+'\deployment\windows\Discovery.ps1') -and $_.CommandLine.Contains('-Listen'))}|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue}
  if(Test-Path "$install\unins000.exe"){Start-Process "$install\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait}

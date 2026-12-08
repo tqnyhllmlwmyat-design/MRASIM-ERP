@@ -36,6 +36,7 @@ begin
       '-NoProfile -ExecutionPolicy RemoteSigned -File "' + ExpandConstant('{app}\deployment\windows\Prepare-Offline.ps1') + '" -InstallRoot "' + ExpandConstant('{app}') + '"',
       ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       RaiseException('Offline prerequisite validation could not start.');
+    Log(Format('Offline validation exit code: %d', [ResultCode]));
     if ResultCode <> 0 then
       RaiseException('Offline prerequisites invalid or missing Visual C++ runtime. See MRASIM setup log.');
   end;
