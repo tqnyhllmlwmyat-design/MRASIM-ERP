@@ -1,12 +1,12 @@
 [Setup]
 AppId=MRASIM-ERP-LOCAL
-AppName=MRASIM
-AppVersion=2.0
+AppName=MRASIM - Academic Offline QA
+AppVersion=2.2
 DefaultDirName={autopf}\MRASIM
 DefaultGroupName=MRASIM
 OutputDir=output
-OutputBaseFilename=MRASIM_Setup
-Compression=lzma2
+OutputBaseFilename=MRASIM_Setup_Offline_QA
+Compression=lzma2/fast
 SolidCompression=yes
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
@@ -19,8 +19,24 @@ Name: "{group}\MRASIM"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe";
 [Run]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=MRASIM-LAN dir=in action=allow protocol=TCP localport=43790 remoteip=localsubnet profile=private"; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=MRASIM-DISCOVERY dir=in action=allow protocol=UDP localport=43791 remoteip=localsubnet profile=private"; Flags: runhidden skipifsilent
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy RemoteSigned -File ""{app}\deployment\windows\Launch.ps1"""; Description: "Start MRASIM"; Flags: postinstall nowait skipifsilent
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy RemoteSigned -File ""{app}\deployment\windows\Launch.ps1"""; Description: "Start MRASIM"; Flags: postinstall nowait skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=MRASIM-LAN"; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=MRASIM-DISCOVERY"; Flags: runhidden
+
+[Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -ExecutionPolicy RemoteSigned -File "' + ExpandConstant('{app}\deployment\windows\Prepare-Offline.ps1') + '" -InstallRoot "' + ExpandConstant('{app}') + '"',
+      ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      RaiseException('Offline prerequisite validation could not start.');
+    if ResultCode <> 0 then
+      RaiseException('Offline prerequisites invalid or missing Visual C++ runtime. See MRASIM setup log.');
+  end;
+end;

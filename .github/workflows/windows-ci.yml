@@ -72,7 +72,7 @@ jobs:
   windows:
     needs: import
     runs-on: windows-2025
-    timeout-minutes: 55
+    timeout-minutes: 90
     env:
       HAS_SOURCE: ${{ needs.import.outputs.ready }}
       PACKAGE_FULL: ${{ inputs.package_full || false }}
@@ -197,16 +197,22 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           & .\src\deployment\windows\Test-Windows.ps1 -Installer (Resolve-Path reports\MRASIM_Setup_Online_QA.exe).Path -Runtime $env:MRASIM_RUNTIME -Report (Join-Path (Resolve-Path reports).Path 'windows-smoke.json')
-      - name: Build internal installer after license review
-        if: env.HAS_SOURCE == 'true' && env.PACKAGE_FULL == 'true'
+      - name: Inventory academic offline runtime and license evidence
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\src\deployment\windows\Inventory-Offline.ps1 -Runtime $env:MRASIM_RUNTIME -ReportDirectory (Join-Path (Resolve-Path reports).Path 'offline-review')
+      - name: Build and test internal academic offline candidate (no binary publication)
+        if: env.HAS_SOURCE == 'true'
         run: |
           $ErrorActionPreference='Stop'
           $iscc=Join-Path $([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
           & .\src\deployment\windows\Build-Installer.ps1 -RuntimeDirectory $env:MRASIM_RUNTIME -InnoCompiler $iscc
-          $exe='src\deployment\windows\output\MRASIM_Setup.exe'
-          if(!(Test-Path $exe)){throw 'Installer missing'}
-          Copy-Item $exe reports\MRASIM_Setup-INTERNAL-QA.exe
-          Get-FileHash $exe -Algorithm SHA256 | ConvertTo-Json | Set-Content reports\installer-sha256.json
+          $exe=(Resolve-Path 'src\deployment\windows\output\MRASIM_Setup_Offline_QA.exe').Path
+          $r=Join-Path (Resolve-Path reports).Path 'offline-review'
+          @{bytes=(Get-Item $exe).Length;sha256=(Get-FileHash $exe -Algorithm SHA256).Hash;distributionApproved=$false;published=$false}|ConvertTo-Json|Set-Content (Join-Path $r 'offline-installer-build.json')
+          & .\src\deployment\windows\Test-Offline.ps1 -Installer $exe -ReportDirectory $r
+          Remove-Item $exe -Force
       - name: Upload reports and QA outputs
         if: always()
         uses: actions/upload-artifact@v4

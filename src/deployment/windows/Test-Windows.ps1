@@ -1,15 +1,20 @@
-param([Parameter(Mandatory=$true)][string]$Installer,[Parameter(Mandatory=$true)][string]$Runtime,[Parameter(Mandatory=$true)][string]$Report)
+param([Parameter(Mandatory=$true)][string]$Installer,[string]$Runtime,[Parameter(Mandatory=$true)][string]$Report,[switch]$BundledRuntime,[string]$TestSuffix='')
 $ErrorActionPreference='Stop'
-$install=Join-Path $env:RUNNER_TEMP 'mrasim-clean-install'
-$data=Join-Path $env:RUNNER_TEMP 'mrasim-clean-data'
+$install=Join-Path $env:RUNNER_TEMP ('mrasim-clean-install'+$TestSuffix)
+$data=Join-Path $env:RUNNER_TEMP ('mrasim-clean-data'+$TestSuffix)
 $checks=[ordered]@{syntheticData=$true;installer=$false;mysqlProvision=$false;tableCount=0;guestSession=$false;ownerLogin=$false;unauthorizedActionRejected=$false;organizationVerified=$false;installedApkExport=$false;localDraftIdempotency=$false;requestMismatchRejected=$false;encryptedBackup=$false;wrongPassphraseRejected=$false;restoreIsolatedSchema=$false;signingKeyRecovered=$false;sharedServerBranchIsolation=$false;overlapRejected=$false;mixedBranchRejected=$false;localDiscovery=$false;ddlRejected=$false;replacementServerRecovery=$false;replacementOwnerLogin=$false;replacementApkSigning=$false;scheduledBackupRegistration=$false;scheduledBackupRun=$false}
 try {
  $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$install") -PassThru -Wait
  if($p.ExitCode -ne 0 -or !(Test-Path "$install\deployment\windows\Launch.ps1")){throw "Installer failed: $($p.ExitCode)"}
  $checks.installer=$true
+ if($BundledRuntime){
+  if(!(Test-Path "$install\runtime\ready.json") -or !(Test-Path "$install\runtime\php\php.exe")){throw 'Offline installer did not provision bundled runtime'}
+ }else{
+ if(!$Runtime){throw 'Online test requires prepared runtime'}
  Copy-Item $Runtime "$install\runtime" -Recurse
  $ini=[IO.File]::ReadAllText("$install\deployment\windows\php.ini.template").Replace('extension_dir="ext"','extension_dir="'+("$install\runtime\php\ext").Replace('\','/')+'"')
  [IO.File]::WriteAllText("$install\runtime\php\php.ini",$ini,[Text.UTF8Encoding]::new($false))
+ }
  & "$install\deployment\windows\Server.ps1" -InstallRoot $install -DataRoot $data -Initialize
  $pass='QA-'+[guid]::NewGuid().ToString('N')+'!'
  $payload=@{name=([string][char]0x0645+[char]0x0631+[char]0x0627+[char]0x0633+[char]0x064A+[char]0x0645+' QA');branch='QA Branch';owner='QA Owner';username='qaowner';password=$pass}|ConvertTo-Json -Compress
@@ -118,7 +123,7 @@ try {
  & $script -InstallRoot $install -DataRoot $data -Action Create -BackupFile $backup -Passphrase $recovery
  if(!(Test-Path $backup)){throw 'Encrypted backup missing'}
  $checks.encryptedBackup=$true
- $scheduledFolder=Join-Path $env:RUNNER_TEMP 'mrasim-qa-scheduled'
+ $scheduledFolder=Join-Path $env:RUNNER_TEMP ('mrasim-qa-scheduled'+$TestSuffix)
  New-Item -ItemType Directory -Path $scheduledFolder|Out-Null
  $scheduleScript="$install\deployment\windows\Scheduled-Backup.ps1"
  try{
@@ -166,7 +171,7 @@ try {
   if($LASTEXITCODE -ne 0){throw 'Original QA database shutdown failed'}
  }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
  Get-CimInstance Win32_Process|Where-Object {($_.ExecutablePath -and $_.ExecutablePath.StartsWith($install+'\',[StringComparison]::OrdinalIgnoreCase) -and $_.Name -in @('php-cgi.exe','caddy.exe')) -or ($_.Name -eq 'powershell.exe' -and $_.CommandLine -and $_.CommandLine.Contains($install+'\deployment\windows\Discovery.ps1') -and $_.CommandLine.Contains('-Listen'))}|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop}
- $replacement=Join-Path $env:RUNNER_TEMP 'mrasim-replacement-data'
+ $replacement=Join-Path $env:RUNNER_TEMP ('mrasim-replacement-data'+$TestSuffix)
  & "$install\deployment\windows\Restore-NewServer.ps1" -InstallRoot $install -DataRoot $replacement -BackupFile $backup -LanIPv4 '127.0.0.1' -Passphrase $recovery -OriginalServerRetired
  $newSettings=Get-Content -Raw -Encoding UTF8 "$replacement\installation.json"|ConvertFrom-Json
  if($newSettings.orgId -ne $id -or $newSettings.pin -ne $pin -or (Test-Path "$replacement\recovery.pending")){throw 'Replacement identity mismatch'}
