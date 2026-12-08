@@ -99,5 +99,6 @@ if(!globalThis.MrasimNative)registerOffline().catch(()=>{});
 let refreshing=false;
 async function tick(){if(refreshing||document.hidden||document.querySelector('dialog[open]')||document.activeElement?.matches('input,textarea,select'))return;refreshing=true;try{await updateData(true);await sendDrafts();render();}catch(e){state.online=false;}finally{refreshing=false;}}
 setInterval(tick,60000);
+window.addEventListener('mrasim:resume',()=>{void tick();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void tick();});
 void boot();

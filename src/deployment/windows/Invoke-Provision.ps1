@@ -22,5 +22,14 @@ try{
  $output=$out.GetAwaiter().GetResult()
  $errorText=$err.GetAwaiter().GetResult()
  if($p.ExitCode -ne 0){throw ('Database provisioning failed: '+$errorText.Trim())}
+ # Remove installation-only schema privileges after the atomic seed succeeds.
+ $dataRoot=Split-Path $env:MRASIM_STORAGE
+ $rootPassFile=Join-Path $dataRoot 'root.dpapi'
+ if(!(Test-Path $rootPassFile)){throw 'Root credential missing for privilege finalization'}
+ $env:MYSQL_PWD=[Net.NetworkCredential]::new('',(Get-Content $rootPassFile|ConvertTo-SecureString)).Password
+ try{
+  & "$InstallRoot\runtime\mysql\bin\mysql.exe" --protocol=TCP -h 127.0.0.1 -P 43306 -u root -e "REVOKE CREATE, ALTER, INDEX, REFERENCES ON mrasim.* FROM 'mrasim_app'@'localhost';"
+  if($LASTEXITCODE -ne 0){throw 'Could not finalize least-privilege database permissions'}
+ }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
  $output.Trim()
 }finally{$psi.EnvironmentVariables.Remove('MRASIM_PROVISION_B64');if($bytes){[Array]::Clear($bytes,0,$bytes.Length)};$p.Dispose()}

@@ -6,6 +6,14 @@ function RandomHex{ $b=New-Object byte[] 32;[Security.Cryptography.RandomNumberG
 function Run([string]$exe,[string[]]$argv){& $exe @argv;if($LASTEXITCODE -ne 0){throw "Failed: $exe ($LASTEXITCODE)"}}
 function WriteUtf8([string]$path,[string]$text){[IO.File]::WriteAllText($path,$text,[Text.UTF8Encoding]::new($false))}
 function PortOpen([int]$port){$t=New-Object Net.Sockets.TcpClient;try{$t.Connect('127.0.0.1',$port);return $true}catch{return $false}finally{$t.Dispose()}}
+function AssertPortOwner([int]$port,[string]$expected){
+ $listeners=@(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
+ if(!$listeners.Count){throw "Cannot verify port $port"}
+ foreach($l in $listeners){
+  $proc=Get-CimInstance Win32_Process -Filter "ProcessId=$($l.OwningProcess)"
+  if(!$proc.ExecutablePath -or ![string]::Equals([IO.Path]::GetFullPath($proc.ExecutablePath),[IO.Path]::GetFullPath($expected),[StringComparison]::OrdinalIgnoreCase)){throw "Port $port belongs to an unexpected process"}
+ }
+}
 function WaitPort([int]$port,$process){for($i=0;$i -lt 100;$i++){if($process.HasExited){throw "Server process exited on port $port"};if(PortOpen $port){return};Start-Sleep -Milliseconds 300};throw "Port $port not ready"}
 New-Item -ItemType Directory -Force $DataRoot,"$DataRoot\storage"|Out-Null
 $secretFile="$DataRoot\database.dpapi";$ini="$DataRoot\mysql.ini";$db="$DataRoot\mysql-data"
@@ -20,11 +28,13 @@ if($Initialize){
  $p=Start-Process $mysqld -ArgumentList @("--defaults-file=`"$ini`"","--init-file=`"$init`"",'--console') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\mysql-start.log"
  WaitPort 43306 $p
  # Confirm the app credential works before deleting initialization data.
+ AssertPortOwner 43306 $mysqld
  $env:MYSQL_PWD=$pass;try{Run $mysql @('--protocol=TCP','-h','127.0.0.1','-P','43306','-u','mrasim_app','-D','mrasim','-e','SELECT 1')}finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue};Remove-Item $init -Force
 }else{
  if(!(Test-Path $secretFile) -or !(Test-Path $ini)){throw 'Installation has not been initialized'}
  if(!(PortOpen 43306)){$p=Start-Process $mysqld -ArgumentList @("--defaults-file=`"$ini`"",'--console') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\mysql-start.log";WaitPort 43306 $p}
 }
+AssertPortOwner 43306 $mysqld
 $env:MRASIM_DB_PASSWORD=[Net.NetworkCredential]::new('',(Get-Content $secretFile|ConvertTo-SecureString)).Password
 # Pin the local server certificate to each exported APK. Loopback browser uses HTTP only.
 $cert="$DataRoot\server.crt";if(!(Test-Path $cert)){Run $php @("$InstallRoot\bin\local-certificate.php",$DataRoot)}
@@ -48,4 +58,7 @@ https://:43790 {
 }
 "@
 if(!(PortOpen 43900)){$cgi=Start-Process "$rt\php\php-cgi.exe" -ArgumentList @('-b','127.0.0.1:43900') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\php-cgi.log";WaitPort 43900 $cgi}
+AssertPortOwner 43900 "$rt\php\php-cgi.exe"
 if(!(PortOpen 43789)){$caddy=Start-Process "$rt\caddy\caddy.exe" -ArgumentList @('run','--config',"`"$cfg`"",'--adapter','caddyfile') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\caddy.log";WaitPort 43789 $caddy}
+
+AssertPortOwner 43789 "$rt\caddy\caddy.exe"

@@ -64,6 +64,60 @@ public final class MainActivity extends Activity {
     private SecretKey secret()throws Exception{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);String alias="mrasim-local-v1";if(!ks.containsAlias(alias)){KeyGenerator g=KeyGenerator.getInstance("AES","AndroidKeyStore");g.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());g.generateKey();}return (SecretKey)ks.getKey(alias,null);}
     private String protect(String k,String value)throws Exception{Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,secret());c.updateAAD(k.getBytes(StandardCharsets.UTF_8));return Base64.encodeToString(c.getIV(),Base64.NO_WRAP)+":"+Base64.encodeToString(c.doFinal(value.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);}
     private String unprotect(String k,String value)throws Exception{String[] a=value.split(":",2);Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,secret(),new GCMParameterSpec(128,Base64.decode(a[0],Base64.DEFAULT)));c.updateAAD(k.getBytes(StandardCharsets.UTF_8));return new String(c.doFinal(Base64.decode(a[1],Base64.DEFAULT)),StandardCharsets.UTF_8);}
+
+    // Broadcast discovery carries no credentials. Every candidate must prove the existing
+    // pinned certificate AND the organization id over HTTPS before it can receive requests.
+    private long lastDiscovery = -10000;
+    private boolean localAddress(InetAddress address) {
+        return address instanceof Inet4Address && (address.isSiteLocalAddress() || address.isLinkLocalAddress());
+    }
+    private boolean probeEndpoint(String candidate) {
+        HttpsURLConnection c=null;
+        try {
+            c=(HttpsURLConnection)new URL(candidate+"api.php?r=session").openConnection();
+            c.setSSLSocketFactory(tls.getSocketFactory());c.setHostnameVerifier((h,s)->true);
+            c.setInstanceFollowRedirects(false);c.setConnectTimeout(1400);c.setReadTimeout(1800);
+            c.setRequestProperty("Accept","application/json");
+            if(c.getResponseCode()!=200)return false;
+            JSONObject response=new JSONObject(new String(read(c.getInputStream(),262144),StandardCharsets.UTF_8));
+            return response.optBoolean("ok") && config.getString("orgId").equals(response.getJSONObject("data").getJSONObject("org").getString("id"));
+        }catch(Exception ignored){return false;}finally{if(c!=null)c.disconnect();}
+    }
+    private boolean discoverEndpoint() {
+        if(tls==null || android.os.SystemClock.elapsedRealtime()-lastDiscovery<10000)return false;
+        lastDiscovery=android.os.SystemClock.elapsedRealtime();
+        try(DatagramSocket socket=new DatagramSocket()){
+            socket.setBroadcast(true);socket.setSoTimeout(250);
+            byte[] nonceBytes=new byte[16];new SecureRandom().nextBytes(nonceBytes);
+            StringBuilder nonce=new StringBuilder();for(byte b:nonceBytes)nonce.append(String.format(java.util.Locale.ROOT,"%02x",b & 255));
+            String request="MRASIM/1 "+config.getString("orgId")+" "+nonce;
+            byte[] wire=request.getBytes(StandardCharsets.US_ASCII);
+            java.util.Set<InetAddress> targets=new java.util.LinkedHashSet<>();
+            java.util.Enumeration<NetworkInterface> interfaces=NetworkInterface.getNetworkInterfaces();
+            while(interfaces!=null&&interfaces.hasMoreElements()&&targets.size()<8){
+                NetworkInterface ni=interfaces.nextElement();if(!ni.isUp()||ni.isLoopback())continue;
+                for(InterfaceAddress ia:ni.getInterfaceAddresses()){
+                    if(localAddress(ia.getAddress())&&ia.getBroadcast()!=null)targets.add(ia.getBroadcast());
+                }
+            }
+            targets.add(InetAddress.getByName("255.255.255.255"));
+            for(InetAddress target:targets){try{socket.send(new DatagramPacket(wire,wire.length,target,43791));}catch(IOException ignored){}}
+            long deadline=android.os.SystemClock.elapsedRealtime()+1200;
+            int candidates=0;
+            while(android.os.SystemClock.elapsedRealtime()<deadline&&candidates<3){
+                byte[] buffer=new byte[128];DatagramPacket packet=new DatagramPacket(buffer,buffer.length);
+                try{socket.receive(packet);}catch(SocketTimeoutException e){continue;}
+                if(packet.getPort()!=43791||!localAddress(packet.getAddress()))continue;
+                if(!request.equals(new String(packet.getData(),0,packet.getLength(),StandardCharsets.US_ASCII)))continue;
+                String candidate="https://"+packet.getAddress().getHostAddress()+":43790/";
+                if(candidate.equals(endpoint))continue;
+                candidates++;
+                if(probeEndpoint(candidate)){endpoint=candidate;return true;}
+            }
+        }catch(Exception ignored){}
+        return false;
+    }
+
     public final class Bridge {
         @JavascriptInterface public String installation(){return config.toString();}
         @JavascriptInterface public synchronized String get(String k){try(Cursor c=db.rawQuery("SELECT v FROM kv WHERE k=?",new String[]{k})){return c.moveToFirst()?unprotect(k,c.getString(0)):"";}catch(Exception e){return "";}}
@@ -76,8 +130,9 @@ public final class MainActivity extends Activity {
                 c.setInstanceFollowRedirects(false);c.setConnectTimeout(4500);c.setReadTimeout(10000);c.setRequestProperty("Accept","application/json");URI uri=url.toURI();for(java.util.Map.Entry<String,java.util.List<String>> e:cookies.get(uri,java.util.Collections.emptyMap()).entrySet())for(String v:e.getValue())c.addRequestProperty(e.getKey(),v);
                 if(!payload.isEmpty()){if(!"action".equals(r))throw new Exception();c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");c.setRequestProperty("X-CSRF-Token",csrf);try(OutputStream o=c.getOutputStream()){o.write(payload.getBytes(StandardCharsets.UTF_8));}}
                 int status=c.getResponseCode();cookies.put(uri,c.getHeaderFields());InputStream in=status>=400?c.getErrorStream():c.getInputStream();result.put("status",status);result.put("body",in==null?"":new String(read(in,24_000_000),StandardCharsets.UTF_8));
-            }catch(Exception e){try{result.put("status",0);result.put("body","");}catch(Exception ignored){}}finally{if(c!=null)c.disconnect();}return result.toString();
+            }catch(Exception e){if(c!=null){c.disconnect();c=null;}if(payload.isEmpty()&&discoverEndpoint())return request(query,payload,csrf);try{result.put("status",0);result.put("body","");}catch(Exception ignored){}}finally{if(c!=null)c.disconnect();}return result.toString();
         }
     }
+    @Override protected void onResume(){super.onResume();if(web!=null)web.evaluateJavascript("window.dispatchEvent(new Event('mrasim:resume'))",null);}
     @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
 }

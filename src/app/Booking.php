@@ -243,8 +243,16 @@ function bookingServiceHours(array $item, string $from, string $to, string $time
     return false;
 }
 
+function bookingAssertSingleBranch(array $items): void
+{
+    if (!$items) return;
+    $unit=$items[0]['unit_id'];
+    foreach($items as $item) if($item['unit_id']!==$unit) throw new Fault(422,'يجب أن تتبع الموارد المخصصة للحجز فرعاً واحداً. أرسل طلباً مستقلاً للفرع الآخر.');
+}
+
 function bookingSlots(Context $ctx, array $items, string $from, string $to, ?int $guests, bool $blackout = false, array $stored = []): array
 {
+    bookingAssertSingleBranch($items);
     $slots = [];
     foreach ($items as $item) {
         $count = in_array($item['item_kind'], ['HALL', 'HALL_SECTION'], true) ? $guests : null;
@@ -498,6 +506,7 @@ function bookingDraft(Context $ctx, array $data, ?array $previous = null): array
         : ($meta['resource_ids'] ?? []);
     $ids = bookingResourceIds($data, $oldIds);
     $items = array_map(static fn($id) => bookingItem($ctx, $id, 'bookings'), $ids);
+    bookingAssertSingleBranch($items);
     $unitId = $items[0]['unit_id'] ?? $previous['unit_id'] ?? requireId($data['unit_id'] ?? null);
     $unit = $ctx->unit($unitId);
     $isStaff = $ctx->can('bookings', $unitId);

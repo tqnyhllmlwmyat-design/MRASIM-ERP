@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$Installer,[Parameter(Mandatory=$true)
 $ErrorActionPreference='Stop'
 $install=Join-Path $env:RUNNER_TEMP 'mrasim-clean-install'
 $data=Join-Path $env:RUNNER_TEMP 'mrasim-clean-data'
-$checks=[ordered]@{syntheticData=$true;installer=$false;mysqlProvision=$false;tableCount=0;guestSession=$false;ownerLogin=$false;unauthorizedActionRejected=$false;organizationVerified=$false;installedApkExport=$false;localDraftIdempotency=$false;requestMismatchRejected=$false;encryptedBackup=$false;wrongPassphraseRejected=$false;restoreIsolatedSchema=$false;signingKeyRecovered=$false}
+$checks=[ordered]@{syntheticData=$true;installer=$false;mysqlProvision=$false;tableCount=0;guestSession=$false;ownerLogin=$false;unauthorizedActionRejected=$false;organizationVerified=$false;installedApkExport=$false;localDraftIdempotency=$false;requestMismatchRejected=$false;encryptedBackup=$false;wrongPassphraseRejected=$false;restoreIsolatedSchema=$false;signingKeyRecovered=$false;sharedServerBranchIsolation=$false;overlapRejected=$false;mixedBranchRejected=$false;localDiscovery=$false;ddlRejected=$false}
 try {
  $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$install") -PassThru -Wait
  if($p.ExitCode -ne 0 -or !(Test-Path "$install\deployment\windows\Launch.ps1")){throw "Installer failed: $($p.ExitCode)"}
@@ -49,6 +49,28 @@ try {
  & "$install\deployment\windows\Export-Android.ps1" -InstallRoot $install -Settings $settings -Destination $apk
  if(!(Test-Path $apk) -or (Get-Content -Raw $settings|ConvertFrom-Json).nextVersion -ne 2){throw 'Installed APK export failed'}
  $checks.installedApkExport=$true
+ $env:MYSQL_PWD=$env:MRASIM_DB_PASSWORD
+ try{
+  & "$install\runtime\mysql\bin\mysql.exe" --protocol=TCP -h 127.0.0.1 -P 43306 -u mrasim_app -D mrasim -e 'SHOW GRANTS'
+  if($LASTEXITCODE -ne 0){throw 'Could not inspect application DB grants'}
+  # Attempt a harmless DDL action; must be denied after setup.
+  $ddl=[Diagnostics.ProcessStartInfo]::new();$ddl.FileName="$install\runtime\mysql\bin\mysql.exe";$ddl.Arguments='--protocol=TCP -h 127.0.0.1 -P 43306 -u mrasim_app -D mrasim -e "CREATE TABLE qa_forbidden (id INT)"';$ddl.UseShellExecute=$false;$ddl.RedirectStandardError=$true;$ddl.CreateNoWindow=$true
+  $dp=[Diagnostics.Process]::Start($ddl);$derr=$dp.StandardError.ReadToEnd();$dp.WaitForExit()
+  if($dp.ExitCode -eq 0 -or $derr -notmatch 'denied'){throw 'Application account was not restricted'}
+  $checks.ddlRejected=$true
+ }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
+ & "$install\deployment\windows\Discovery.ps1" -Settings $settings
+ $sock=[Net.Sockets.UdpClient]::new();$sock.Client.ReceiveTimeout=3000
+ try{
+  $msg="MRASIM/1 $id $([guid]::NewGuid().ToString('N'))"
+  $wire=[Text.Encoding]::ASCII.GetBytes($msg)
+  [void]$sock.Send($wire,$wire.Length,'127.0.0.1',43791)
+  $remote=[Net.IPEndPoint]::new([Net.IPAddress]::Any,0)
+  $reply=[Text.Encoding]::ASCII.GetString($sock.Receive([ref]$remote))
+  if($reply -cne $msg -or $remote.Port -ne 43791){throw 'Local discovery handshake failed'}
+  $checks.localDiscovery=$true
+ }finally{$sock.Close()}
+
  # Local-sync requests must be idempotent; a reused request key with altered content must fail.
  $branch=@($owner.data.units|Where-Object {$_ -ne $id})[0]
  $command=@{action='booking.create';requestId=[guid]::NewGuid().ToString();scope=@{account=$owner.data.user.id;org=$id};data=@{unit_id=$branch;draft=$true;source_channel='LOCAL_SYNC';note='QA offline draft'}}
@@ -61,6 +83,34 @@ try {
  $command.data.note='Different payload'
  try{Invoke-RestMethod $actionUrl -Method Post -WebSession $cookie -Headers $hdr -ContentType 'application/json' -Body ($command|ConvertTo-Json -Depth 8 -Compress)|Out-Null;throw 'Reused request accepted different payload'}catch{if(!$_.Exception.Response -or [int]$_.Exception.Response.StatusCode -ne 409){throw}}
  $checks.requestMismatchRejected=$true
+ # Two branches sharing one authoritative server: independent resources, common transaction lock.
+ function QaAction($action,$payload,$record='',$version=$null){
+  $body=@{action=$action;requestId=[guid]::NewGuid().ToString();data=$payload}
+  if($record){$body.id=$record};if($null -ne $version){$body.version=$version}
+  $response=Invoke-RestMethod $actionUrl -Method Post -WebSession $cookie -Headers $hdr -ContentType 'application/json' -Body ($body|ConvertTo-Json -Depth 12 -Compress)
+  if(!$response.ok){throw "QA action failed: $action"};return $response.data
+ }
+ $second=QaAction 'branch.save' @{display_name='QA Branch 2';unit_code='QA2'}
+ $h1=QaAction 'catalog.save' @{unit_id=$branch;name='QA Hall 1';item_code='QH1';item_kind='HALL';capacity=100;base_price=100}
+ $h2=QaAction 'catalog.save' @{unit_id=$second.id;name='QA Hall 2';item_code='QH2';item_kind='HALL';capacity=100;base_price=100}
+ $from=[DateTime]::UtcNow.AddDays(3).ToString("yyyy-MM-ddTHH:mm:ssZ")
+ $to=[DateTime]::UtcNow.AddDays(3).AddHours(3).ToString("yyyy-MM-ddTHH:mm:ssZ")
+ $form=@{resource_id=$h1.id;start=$from;end=$to;draft=$false;source_channel='DESK';customer_name='QA Client';phone='777000000';event_type='WEDDING'}
+ $b1=QaAction 'booking.create' $form
+ $b2=QaAction 'booking.create' $form
+ $hold=QaAction 'booking.hold' @{} $b1.id $b1.row_version
+ if($hold.state -ne 'ON_HOLD'){throw 'First booking hold failed'}
+ try{QaAction 'booking.hold' @{} $b2.id $b2.row_version|Out-Null;throw 'Overlapping hold succeeded'}catch{if(!$_.Exception.Response -or [int]$_.Exception.Response.StatusCode -ne 409){throw}}
+ $checks.overlapRejected=$true
+ $form.resource_id=$h2.id
+ $b3=QaAction 'booking.create' $form
+ $h3=QaAction 'booking.hold' @{} $b3.id $b3.row_version
+ if($h3.state -ne 'ON_HOLD'){throw 'Different branch resource not available'}
+ $checks.sharedServerBranchIsolation=$true
+ $form.resource_ids=@($h1.id,$h2.id)
+ try{QaAction 'booking.create' $form|Out-Null;throw 'Mixed branch reservation accepted'}catch{if(!$_.Exception.Response -or [int]$_.Exception.Response.StatusCode -ne 422){throw}}
+ $checks.mixedBranchRejected=$true
+
  # Portable encrypted database and identity recovery; no customer data in CI.
  $backup=Join-Path $data 'qa.mrasim.enc'
  $recovery=('QA-backup-'+[guid]::NewGuid().ToString('N'))|ConvertTo-SecureString -AsPlainText -Force
@@ -91,13 +141,13 @@ try {
   $count=& $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -D mrasim_qa_restore -N -B -e 'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()'
   $org=& $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -D mrasim_qa_restore -N -B -e "SELECT LOWER(HEX(id)) FROM org_units WHERE unit_kind='ORG'"
   $drafts=& $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -D mrasim_qa_restore -N -B -e 'SELECT COUNT(*) FROM bookings'
-  if([int]$count -ne 21 -or $org -ne $id -or [int]$drafts -ne 1){throw 'Restored data validation failed'}
+  if([int]$count -ne 21 -or $org -ne $id -or [int]$drafts -ne 4){throw 'Restored data validation failed'}
   $checks.restoreIsolatedSchema=$true
  }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
 
  Write-Host 'Windows install and local MySQL/API smoke checks passed'
 }finally{
  $checks|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 $Report
- Get-CimInstance Win32_Process|Where-Object {$_.ExecutablePath -and $_.ExecutablePath.StartsWith($install+'\',[StringComparison]::OrdinalIgnoreCase)}|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue}
+ Get-CimInstance Win32_Process|Where-Object {($_.ExecutablePath -and $_.ExecutablePath.StartsWith($install+'\',[StringComparison]::OrdinalIgnoreCase)) -or ($_.Name -eq 'powershell.exe' -and $_.CommandLine -and $_.CommandLine.Contains($install+'\deployment\windows\Discovery.ps1') -and $_.CommandLine.Contains('-Listen'))}|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue}
  if(Test-Path "$install\unins000.exe"){Start-Process "$install\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait}
 }
