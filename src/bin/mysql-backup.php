@@ -79,7 +79,7 @@ function runDump(array $config,string $path): void {
     if($config['db_dsn']!=='mysql:host=127.0.0.1;port=43306;dbname=mrasim;charset=utf8mb4'||$config['db_user']!=='mrasim_app')failBackup('Only the managed local database is supported');
     $env=getenv();$env['MYSQL_PWD']=$config['db_password'];unset($env['MRASIM_DB_PASSWORD']);
     $err=dirname($path).'/dump-error.txt';
-    $cmd=[$exe,'--protocol=TCP','--host=127.0.0.1','--port=43306','--user=mrasim_app','--default-character-set=utf8mb4','--single-transaction','--quick','--no-tablespaces','--skip-triggers','--set-gtid-purged=OFF','--hex-blob','--skip-add-drop-table','--result-file='.$path,'mrasim'];
+    $cmd=[$exe,'--protocol=TCP','--host=127.0.0.1','--port=43306','--user=mrasim_app','--default-character-set=utf8mb4','--single-transaction','--quick','--no-tablespaces','--skip-triggers','--set-gtid-purged=OFF','--hex-blob','--skip-add-drop-table','--skip-add-locks','--result-file='.$path,'mrasim'];
     $proc=proc_open($cmd,[0=>['pipe','r'],1=>['file',dirname($path).'/dump-out.txt','w'],2=>['file',$err,'w']],$pipes,null,$env,['bypass_shell'=>true]);
     unset($env);if(!is_resource($proc))failBackup('Could not start mysqldump');fclose($pipes[0]);
     if(proc_close($proc)!==0||!is_file($path)||filesize($path)<100)failBackup('MySQL dump failed; check local database permissions');

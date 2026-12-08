@@ -37,11 +37,21 @@ try{
  $cert=[Security.Cryptography.X509Certificates.X509Certificate2]::new("$stage\server.crt")
  $pin=[Convert]::ToBase64String([Security.Cryptography.SHA256]::Create().ComputeHash($cert.RawData))
  if($pin -cne $settings.pin -or $cert.NotAfter -le [DateTime]::Now){throw 'Invalid restored certificate or pin'}
+ # Compatibility with existing mysqldump snapshots that include LOCK TABLES.
+ $env:MYSQL_PWD=[Net.NetworkCredential]::new('',(Get-Content "$root\root.dpapi"|ConvertTo-SecureString)).Password
+ try{
+  & $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -e "GRANT LOCK TABLES ON mrasim.* TO 'mrasim_app'@'localhost';"
+  if($LASTEXITCODE -ne 0){throw 'Could not grant schema-only restore privilege'}
+ }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
  $env:MYSQL_PWD=$env:MRASIM_DB_PASSWORD
  try{
   # Import as the schema-scoped installation account, not root. No local infile or client commands.
   $p=Start-Process $mysql -ArgumentList '--protocol=TCP -h 127.0.0.1 -P 43306 -u mrasim_app --binary-mode --local-infile=0 --default-character-set=utf8mb4 mrasim' -RedirectStandardInput "$stage\database.sql" -RedirectStandardOutput "$root\restore-out.log" -RedirectStandardError "$root\restore-error.log" -Wait -PassThru
-  if($p.ExitCode -ne 0){throw 'Database import failed; recovery directory is quarantined'}
+  if($p.ExitCode -ne 0){
+   $detail=Get-Content -Raw "$root\restore-error.log"
+   $codes=@([regex]::Matches($detail,'ERROR [0-9]+ \([A-Z0-9]+\) at line [0-9]+')|ForEach-Object Value)
+   throw ('Database import failed; recovery directory quarantined. '+($codes -join '; '))
+  }
  }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
  Copy-Item "$stage\storage\*" "$root\storage" -Recurse
  foreach($name in @('server.crt','server.key','logo.png')){Copy-Item (Join-Path $stage $name) (Join-Path $root $name)}
@@ -52,7 +62,7 @@ try{
  if($LASTEXITCODE -ne 0){throw 'Restored database or identity failed validation'}
  $env:MYSQL_PWD=[Net.NetworkCredential]::new('',(Get-Content "$root\root.dpapi"|ConvertTo-SecureString)).Password
  try{
-  & $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -e "REVOKE CREATE, ALTER, INDEX, REFERENCES ON mrasim.* FROM 'mrasim_app'@'localhost';"
+  & $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -e "REVOKE CREATE, ALTER, INDEX, REFERENCES, LOCK TABLES ON mrasim.* FROM 'mrasim_app'@'localhost';"
   if($LASTEXITCODE -ne 0){throw 'Could not finalize recovered database permissions'}
  }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
  Move-Item "$root\installation.json.pending" "$root\installation.json"
