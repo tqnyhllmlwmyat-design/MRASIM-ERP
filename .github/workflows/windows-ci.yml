@@ -145,6 +145,15 @@ jobs:
             androidCommandLine=@{url='https://dl.google.com/android/repository/commandlinetools-win-15859902_latest.zip';sha256='90ae805d20434428bffcb699c290860f19bb5f66a67e6b330067e3de801fb04a'}
           }
           $manifest|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 reports\runtime-manifest.json
+      - name: Parse every Windows deployment script before packaging
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          Get-ChildItem src\deployment\windows -Filter *.ps1 | ForEach-Object {
+            $tokens=$null;$errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)|Out-Null
+            if($errors.Count){$errors|ForEach-Object {Write-Host $_.Message};throw "PowerShell syntax invalid: $($_.Name)"}
+          }
       - name: Validate source and runtime
         if: env.HAS_SOURCE == 'true'
         run: |

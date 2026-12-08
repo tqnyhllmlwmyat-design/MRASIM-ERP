@@ -15,4 +15,7 @@ if(Test-Path $stage){throw 'Remove old staging directory manually after confirmi
 foreach($dir in @('app','bin','database','public','config')){Copy-Item "$root\$dir" $stage -Recurse};New-Item -ItemType Directory "$stage\deployment\windows" -Force|Out-Null;Copy-Item "$root\deployment\android" "$stage\deployment" -Recurse;foreach($script in @('Launch.ps1','Export-Android.ps1','Server.ps1','Invoke-Provision.ps1','Local-Backup.ps1','Restore-NewServer.ps1','Scheduled-Backup.ps1','Discovery.ps1','Prepare-Offline.ps1','Check-Offline.php','php.ini.template')){Copy-Item "$PSScriptRoot\$script" "$stage\deployment\windows"};Copy-Item $RuntimeDirectory "$stage\runtime" -Recurse; Copy-Item "$PSScriptRoot\php.ini.template" "$stage\runtime\php\php.ini" -Force
 Copy-Item "$root\docs\ACADEMIC_OFFLINE_AR.md" "$stage\ACADEMIC_OFFLINE_AR.md"
 if(Test-Path "$RuntimeDirectory\third-party-notices"){Copy-Item "$RuntimeDirectory\third-party-notices" "$stage\third-party-notices" -Recurse}
+# Ensure the installer never contains a prebuilt APK or signing identity.
+$bad=@(Get-ChildItem $stage -Recurse -File | Where-Object {$_.Extension -in @('.apk','.p12','.jks','.dpapi')})
+if($bad.Count){throw 'Prebuilt APK or private signing material found in stage'}
 & $InnoCompiler "$PSScriptRoot\setup.iss";if($LASTEXITCODE -ne 0){throw 'Installer build failed'}

@@ -189,7 +189,7 @@ try {
  $checks.replacementApkSigning=$true
  Write-Host 'Windows install, local MySQL/API and replacement recovery checks passed'
 }finally{
- foreach($name in @('offline-setup.log','offline-setup-error.txt')){if(Test-Path "$install\$name"){Copy-Item "$install\$name" (Join-Path (Split-Path $Report) $name);Get-Content "$install\$name"|Write-Host}}
+ foreach($name in @('offline-setup.log','offline-setup-error.txt','vc-redist-install.log')){if(Test-Path "$install\$name"){Copy-Item "$install\$name" (Join-Path (Split-Path $Report) $name);Get-Content "$install\$name"|Write-Host}}
  $checks|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 $Report
  Get-CimInstance Win32_Process|Where-Object {($_.ExecutablePath -and $_.ExecutablePath.StartsWith($install+'\',[StringComparison]::OrdinalIgnoreCase)) -or ($_.Name -eq 'powershell.exe' -and $_.CommandLine -and $_.CommandLine.Contains($install+'\deployment\windows\Discovery.ps1') -and $_.CommandLine.Contains('-Listen'))}|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue}
  if(Test-Path "$install\unins000.exe"){Start-Process "$install\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait}

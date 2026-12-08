@@ -25,20 +25,7 @@ try{
  if((Test-Path $vc) -or (Test-Path $vcMeta)){
   if(!(Test-Path $vc -PathType Leaf) -or !(Test-Path $vcMeta -PathType Leaf)){throw 'Incomplete Visual C++ prerequisite'}
   $m=Get-Content -Raw -Encoding UTF8 $vcMeta|ConvertFrom-Json
-  if($m.sha256 -notmatch '^[a-fA-F0-9]{64}
- $ini=[IO.File]::ReadAllText("$PSScriptRoot\php.ini.template").Replace('extension_dir="ext"','extension_dir="'+("$rt\php\ext").Replace('\','/')+'"')
- [IO.File]::WriteAllText("$rt\php\php.ini",$ini,[Text.UTF8Encoding]::new($false))
- $env:PHPRC="$rt\php"
- Probe 'PHP' "$rt\php\php.exe" ('"'+$PSScriptRoot+'\Check-Offline.php"')
- Probe 'MySQL' "$rt\mysql\bin\mysqld.exe" '--version'
- Probe 'Caddy' "$rt\caddy\caddy.exe" 'version'
- Probe 'JDK' "$rt\jdk\bin\java.exe" '-version'
- foreach($p in @('android\android.jar','android\build-tools\aapt2.exe','android\build-tools\d8.bat','android\build-tools\zipalign.exe','android\build-tools\apksigner.bat')){if(!(Test-Path (Join-Path $rt $p) -PathType Leaf)){throw "Missing $p"}}
- @{source='bundled offline QA runtime';installedAt=[DateTime]::UtcNow.ToString('o');networkDownload=$false;vcRuntimeBundled=$vcBundled;vcInstallerExitCode=$vcExit;restartRequested=($vcExit -eq 3010)}|ConvertTo-Json|Set-Content -Encoding UTF8 "$rt\ready.json"
- Log 'Offline initialization complete'
- exit 0
-}catch{Log ('FAILED '+$_.Exception.Message);[IO.File]::WriteAllText("$InstallRoot\offline-setup-error.txt",$_.Exception.Message);exit 1}
- -or (Get-FileHash $vc -Algorithm SHA256).Hash -ne $m.sha256){throw 'Visual C++ prerequisite SHA-256 mismatch'}
+  if($m.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash $vc -Algorithm SHA256).Hash -ne $m.sha256){throw 'Visual C++ prerequisite SHA-256 mismatch'}
   Log 'Installing locally bundled Microsoft Visual C++ redistributable'
   $vcLog=Join-Path $InstallRoot 'vc-redist-install.log'
   $proc=Start-Process $vc -ArgumentList @('/install','/quiet','/norestart','/log',('"' + $vcLog + '"')) -PassThru
@@ -48,7 +35,6 @@ try{
   if($vcExit -notin @(0,1638,3010)){throw "Visual C++ installation failed: $vcExit"}
   $vcBundled=$true
  }
-
  $ini=[IO.File]::ReadAllText("$PSScriptRoot\php.ini.template").Replace('extension_dir="ext"','extension_dir="'+("$rt\php\ext").Replace('\','/')+'"')
  [IO.File]::WriteAllText("$rt\php\php.ini",$ini,[Text.UTF8Encoding]::new($false))
  $env:PHPRC="$rt\php"
@@ -57,7 +43,7 @@ try{
  Probe 'Caddy' "$rt\caddy\caddy.exe" 'version'
  Probe 'JDK' "$rt\jdk\bin\java.exe" '-version'
  foreach($p in @('android\android.jar','android\build-tools\aapt2.exe','android\build-tools\d8.bat','android\build-tools\zipalign.exe','android\build-tools\apksigner.bat')){if(!(Test-Path (Join-Path $rt $p) -PathType Leaf)){throw "Missing $p"}}
- @{source='bundled offline QA runtime';installedAt=[DateTime]::UtcNow.ToString('o');networkDownload=$false;vcRuntimeBundled=$false}|ConvertTo-Json|Set-Content -Encoding UTF8 "$rt\ready.json"
+ @{source='bundled offline QA runtime';installedAt=[DateTime]::UtcNow.ToString('o');networkDownload=$false;vcRuntimeBundled=$vcBundled;vcInstallerExitCode=$vcExit;restartRequested=($vcExit -eq 3010)}|ConvertTo-Json|Set-Content -Encoding UTF8 "$rt\ready.json"
  Log 'Offline initialization complete'
  exit 0
 }catch{Log ('FAILED '+$_.Exception.Message);[IO.File]::WriteAllText("$InstallRoot\offline-setup-error.txt",$_.Exception.Message);exit 1}
