@@ -16,7 +16,7 @@ try{
   $logo="$data\logo.png";$im=[Drawing.Image]::FromFile($dlg.FileName);try{$im.Save($logo,[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}
   & "$PSScriptRoot\Server.ps1" -InstallRoot $root -DataRoot $data -Initialize
   $payload=@{name=$name;branch=$branch;owner=$owner;username=$username;password=$password}|ConvertTo-Json -Compress
-  $oldEncoding=$OutputEncoding;$OutputEncoding=[Text.UTF8Encoding]::new($false);try{$result=$payload|& "$root\runtime\php\php.exe" "$root\bin\windows-provision.php";if($LASTEXITCODE -ne 0){throw 'Database provisioning failed'}}finally{$OutputEncoding=$oldEncoding;$password=$null;$payload=$null}
+  try{$result=& "$PSScriptRoot\Invoke-Provision.ps1" -InstallRoot $root -Payload $payload}finally{$password=$null;$payload=$null}
   $org=($result|ConvertFrom-Json).id;$crt=[Security.Cryptography.X509Certificates.X509Certificate2]::new("$data\server.crt");$sha=[Security.Cryptography.SHA256]::Create();$pin=[Convert]::ToBase64String($sha.ComputeHash($crt.RawData));$c=@{orgId=$org;name=$name;logo=$logo;endpoint="https://$($ip):43790/";pin=$pin;nextVersion=1};$c|ConvertTo-Json|Set-Content -Encoding UTF8 $settings
  }else{& "$PSScriptRoot\Server.ps1" -InstallRoot $root -DataRoot $data}
  Start-Process 'http://127.0.0.1:43789/'

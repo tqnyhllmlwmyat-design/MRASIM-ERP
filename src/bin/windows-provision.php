@@ -3,7 +3,10 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli')exit(1);
 require_once __DIR__.'/../app/Seed.php';
 try{
- $in=json_decode(stream_get_contents(STDIN),true,10,JSON_THROW_ON_ERROR);
+ $input = stream_get_contents(STDIN);
+ try { $in=json_decode($input,true,10,JSON_THROW_ON_ERROR); } catch(JsonException $e) { throw new RuntimeException('Invalid provisioning JSON ('.strlen($input).' bytes).',0,$e); }
+ if(!is_array($in))throw new RuntimeException('Invalid provisioning input structure.');
+ unset($input);
  $c=require __DIR__.'/../app/config.php';
  if(!str_starts_with($c['db_dsn'],'mysql:'))throw new RuntimeException('MySQL required');
  $dir=$c['storage'];if(!is_dir($dir)&&!mkdir($dir,0700,true))throw new RuntimeException('storage');

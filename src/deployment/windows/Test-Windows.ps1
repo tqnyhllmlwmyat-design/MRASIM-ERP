@@ -13,8 +13,7 @@ try {
  & "$install\deployment\windows\Server.ps1" -InstallRoot $install -DataRoot $data -Initialize
  $pass='QA-'+[guid]::NewGuid().ToString('N')+'!'
  $payload=@{name='MRASIM QA';branch='QA Branch';owner='QA Owner';username='qaowner';password=$pass}|ConvertTo-Json -Compress
- $old=$OutputEncoding;$OutputEncoding=[Text.UTF8Encoding]::new($false)
- try{$result=$payload|& "$install\runtime\php\php.exe" "$install\bin\windows-provision.php";if($LASTEXITCODE -ne 0){throw 'Provisioning failed'}}finally{$OutputEncoding=$old}
+ try{$result=& "$install\deployment\windows\Invoke-Provision.ps1" -InstallRoot $install -Payload $payload}finally{$payload=$null}
  $id=($result|ConvertFrom-Json).id
  if($id -notmatch '^[a-f0-9]{32}$'){throw 'No organization ID'}
  $checks.mysqlProvision=$true
