@@ -19,6 +19,7 @@ function Probe([string]$name,[string]$exe,[string]$arguments){
 try{
  Log 'Offline initialization started'
  $rt=Join-Path $InstallRoot 'runtime'
+ Remove-Item "$rt\ready.json" -Force -ErrorAction SilentlyContinue
  $vc=Join-Path $rt 'prerequisites\vc_redist.x64.exe'
  $vcMeta=Join-Path $rt 'prerequisites\vc-redist.json'
  $vcBundled=$false;$vcExit=$null
@@ -43,7 +44,8 @@ try{
  Probe 'Caddy' "$rt\caddy\caddy.exe" 'version'
  Probe 'JDK' "$rt\jdk\bin\java.exe" '-version'
  foreach($p in @('android\android.jar','android\build-tools\aapt2.exe','android\build-tools\d8.bat','android\build-tools\zipalign.exe','android\build-tools\apksigner.bat')){if(!(Test-Path (Join-Path $rt $p) -PathType Leaf)){throw "Missing $p"}}
- @{source='bundled offline QA runtime';installedAt=[DateTime]::UtcNow.ToString('o');networkDownload=$false;vcRuntimeBundled=$vcBundled;vcInstallerExitCode=$vcExit;restartRequested=($vcExit -eq 3010)}|ConvertTo-Json|Set-Content -Encoding UTF8 "$rt\ready.json"
+ @{source='bundled offline QA runtime';installedAt=[DateTime]::UtcNow.ToString('o');networkDownload=$false;vcRuntimeBundled=$vcBundled;vcInstallerExitCode=$vcExit;restartRequested=($vcExit -eq 3010)}|ConvertTo-Json|Set-Content -Encoding UTF8 "$rt\ready.pending.json"
+ Move-Item "$rt\ready.pending.json" "$rt\ready.json" -Force
  Log 'Offline initialization complete'
  exit 0
 }catch{Log ('FAILED '+$_.Exception.Message);[IO.File]::WriteAllText("$InstallRoot\offline-setup-error.txt",$_.Exception.Message);exit 1}

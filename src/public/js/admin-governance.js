@@ -153,7 +153,7 @@ export const governanceScreens={
 export const governanceActions={
     'gov-enrollment':async()=>{
         const {formDialog}=await import('./shared.js');
-        const units=list('units').filter(u=>['ORG','BRANCH'].includes(u.unit_kind)&&u.state==='ACTIVE');
+        const units=list('branches').filter(u=>['ORG','BRANCH'].includes(u.unit_kind)&&u.state==='ACTIVE');
         const opts=[{id:session().org.id,display_name:session().org.display_name},...units.filter(u=>u.id!==session().org.id)];
         const choices=opts.map(u=>'<option value="'+esc(u.id)+'">'+esc(u.display_name)+'</option>').join('');
         formDialog({title:'مفتاح ربط جهاز بمنشأة قائمة',body:'<p>صالح 30 دقيقة ولمرة واحدة. لا يمنح المفتاح صلاحية الدخول أو مرجعية كتابة مستقلة.</p>'+formGrid('<label class="field"><span>المؤسسة أو الفرع</span><select name="unit_id">'+choices+'</select></label>'),onSubmit:async v=>{
