@@ -29,8 +29,9 @@ try{
     $b->pdo->exec('SET FOREIGN_KEY_CHECKS=1');
     $key=bin2hex(random_bytes(32));file_put_contents($s.'/app.key',$key);
     $src=$tmp.'/0.json';$dst=$tmp.'/1.json';$bin=__DIR__.'/../bin/';
-    $plan=['revision'=>1,'active_mode'=>'LOCAL','requested_mode'=>'CLOUD','status'=>'AWAITING_MIGRATION_VERIFICATION','cloud_url'=>'https://example.invalid/mrasim/','sync_seconds'=>60];
-    audit($a,'MIGRATION_EVENT',$org,$org,'qa:owner',$plan,['result_code'=>'DEPLOYMENT_PLAN','reason_code'=>'0000000001']);
+    $revision=migrationPlan($a,$org)['revision']+1;
+    $plan=['revision'=>$revision,'active_mode'=>'LOCAL','requested_mode'=>'CLOUD','status'=>'AWAITING_MIGRATION_VERIFICATION','cloud_url'=>'https://example.invalid/mrasim/','sync_seconds'=>60];
+    audit($a,'MIGRATION_EVENT',$org,$org,'qa:owner',$plan,['result_code'=>'DEPLOYMENT_PLAN','reason_code'=>sprintf('%010d',$revision)]);
     $r=cmd([$bin.'migrate-initial.php','stage',$src,$dst]);
     ck($r['table_count']===21&&$r['target_quarantined']&&file_exists($t.'/.standby-manifest.json'),'operator staging creates verified standby manifest and quarantine');
     ck(hash_equals($key,file_get_contents($t.'/app.key')),'application key copied without alteration');
@@ -50,7 +51,7 @@ try{
     ck($b->get('org_units',$org)['display_name']==='Final source change','last source write included before cutover');
     try{migrationAssertActive($a);throw new LogicException('Retired source authorized');}catch(Fault $e){ck($e->status===503,'database fence rejects retired source independently of marker');}
     migrationAssertActive($b);
-    ck(migrationPlan($b,$org)['active_mode']==='CLOUD'&&migrationPlan($b,$org)['revision']===2,'active mode and revision recorded on target');
+    ck(migrationPlan($b,$org)['active_mode']==='CLOUD'&&migrationPlan($b,$org)['revision']===$revision+1,'active mode and revision recorded on target');
     cmd([$bin.'standby.php','cutover',$src,$dst,'RETIRE_SOURCE'],false);
     ck(true,'duplicate cutover rejected');
     // Real RSA signature; synthetic certificate only.
@@ -62,7 +63,7 @@ try{
     $r=cmd([$bin.'publish-connection.php',$src,$dst,$cert,$priv,'https://example.invalid/mrasim/']);
     $wire=migrationReadManifest($t.'/mobile-connection.json');$pin=openssl_x509_fingerprint($x,'sha256',true);
     $p=MobileConnectionProfile::verify($wire,$pin,$orgHex);
-    ck($r['published']&&$p['mode']==='CLOUD'&&$p['revision']===2,'signed active connection published to both servers');
+    ck($r['published']&&$p['mode']==='CLOUD'&&$p['revision']===$revision+1,'signed active connection published to both servers');
     ck(file_get_contents($s.'/mobile-connection.json')===file_get_contents($t.'/mobile-connection.json'),'retired and active server publish identical profile');
     $tamper=$wire;$payload=json_decode(base64_decode($wire['body']),true);$payload['endpoint']='https://wrong.invalid/';$tamper['body']=base64_encode(packJson($payload));
     try{MobileConnectionProfile::verify($tamper,$pin,$orgHex);throw new LogicException('Tampered profile accepted');}catch(RuntimeException $e){ck(str_contains($e->getMessage(),'signature'),'tampered mobile endpoint rejected');}

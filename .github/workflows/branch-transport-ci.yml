@@ -15,6 +15,10 @@ on:
       - 'src/public/sync.php'
       - 'src/bin/sync-node.php'
       - 'qa/transport_tls.py'
+      - 'qa/hybrid_gateway.py'
+      - 'src/app/HybridGateway.php'
+      - 'src/bin/hybrid.php'
+      - 'src/bin/standby-worker.php'
       - '.github/workflows/branch-transport-ci.yml'
   workflow_dispatch:
 permissions:
@@ -76,6 +80,7 @@ jobs:
           php src/sync/test.php | tee reports/branch-transport.txt
           php src/sync/test-migration.php | tee reports/initial-migration.txt
           python qa/transport_tls.py | tee reports/transport-tls.txt
+          python qa/hybrid_gateway.py | tee reports/hybrid-gateway.txt
           php src/sync/test-authority.php | tee reports/authority-transition.txt
       - uses: actions/upload-artifact@v4
         if: always()
