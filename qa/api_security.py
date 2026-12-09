@@ -1,4 +1,7 @@
 import concurrent.futures
+import hashlib
+import secrets
+import subprocess
 import datetime as dt
 import http.cookiejar
 import json
@@ -66,6 +69,28 @@ check(staff.session["staff"] and set(staff.session["units"])=={branch},"branch-s
 check(staff.action("catalog.save",{"unit_id":other,"name":"Forbidden Hall","item_code":"DENIED","item_kind":"HALL"})[0]==403,"cross-branch writes rejected")
 check(staff.action("role.save",{"label":"Escalation","permissions":["roles"]})[0]==403,"privilege escalation rejected")
 check(staff.action("backup.create")[0]==403,"non-owner backup rejected")
+token=secrets.token_hex(32)
+digest=hashlib.sha256(token.encode()).hexdigest()
+check(staff.action("settings.enrollment",{"unit_id":branch,"digest":digest})[0]==403,"non-owner enrollment issuance rejected")
+ticket=owner.require("settings.enrollment",{"unit_id":branch,"digest":digest})
+check(ticket["unit_id"]==branch and token not in json.dumps(ticket),"owner issues scoped ticket without returning plaintext key")
+# Test redemption against the same real DB from a trusted QA CLI, separate from TLS tests.
+def redeem(k,rid):
+    p=subprocess.run(["php","-r",'require "src/app/Enrollment.php"; try{echo packJson(Enrollment::redeem(new Database(require "src/app/config.php"),$argv[1],$argv[2]));}catch(Fault $e){fwrite(STDERR,(string)$e->status);exit(1);}',k,rid],capture_output=True,text=True,timeout=15)
+    return (p.returncode,json.loads(p.stdout) if p.returncode==0 else p.stderr)
+rid=uuid.uuid4().hex
+code,profile=redeem(token,rid)
+check(code==0 and profile["org_id"]==org and profile["unit_id"]==branch and profile["login_required"],"enrollment imports only branch identity, not session or authority")
+check(redeem(token,rid)==(0,profile),"same request can resume after lost response")
+check(redeem(token,uuid.uuid4().hex)==(1,"409"),"used enrollment ticket rejected for different device request")
+check(redeem(secrets.token_hex(32),uuid.uuid4().hex)==(1,"403"),"unknown enrollment ticket rejected")
+req=urllib.request.Request("http://127.0.0.1:18081/enroll.php",json.dumps({"key":token,"request_id":rid}).encode(),{"Content-Type":"application/json"})
+try:
+    urllib.request.urlopen(req,timeout=5)
+    raise AssertionError("plaintext enrollment accepted")
+except urllib.error.HTTPError as e:
+    check(e.code==403,"plaintext enrollment rejected")
+
 check(staff.action("settings.deployment",{"revision":0,"mode":"HYBRID","cloud_url":"https://example.invalid/","sync_seconds":60})[0]==403,"only owner can stage deployment changes")
 check(owner.action("settings.deployment",{"revision":0,"mode":"CLOUD","cloud_url":"http://example.invalid/","sync_seconds":60})[0]==422,"insecure cloud endpoint rejected")
 check(owner.action("settings.deployment",{"revision":0,"mode":"CLOUD","cloud_url":"https://user:password@example.invalid/","sync_seconds":60})[0]==422,"credentials in URL rejected")

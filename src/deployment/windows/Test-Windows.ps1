@@ -8,6 +8,8 @@ try {
  $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$install`"","/LOG=`"$setupLog`"") -PassThru -Wait
  if($p.ExitCode -ne 0 -or !(Test-Path "$install\deployment\windows\Launch.ps1")){throw "Installer failed: $($p.ExitCode)"}
  $checks.installer=$true
+ & "$install\deployment\windows\First-Run.ps1" -SelfTest
+ $checks.firstRunValidation=$true
  if($BundledRuntime){
   if(!(Test-Path "$install\runtime\ready.json") -or !(Test-Path "$install\runtime\php\php.exe")){throw 'Offline installer did not provision bundled runtime'}
  }else{
@@ -23,6 +25,15 @@ try {
  $id=($result|ConvertFrom-Json).id
  if($id -notmatch '^[a-f0-9]{32}$'){throw 'No organization ID'}
  $checks.mysqlProvision=$true
+ # Retry after the seed transaction committed, without rewriting the institution.
+ $retry=@{name=([string][char]0x0645+[char]0x0631+[char]0x0627+[char]0x0633+[char]0x064A+[char]0x0645+' QA');branch='QA Branch';owner='QA Owner';username='qaowner';password=$pass;resume=$true}
+ $resume=& "$install\deployment\windows\Invoke-Provision.ps1" -InstallRoot $install -Payload ($retry|ConvertTo-Json -Compress)
+ if(($resume|ConvertFrom-Json).id -ne $id -or !($resume|ConvertFrom-Json).resumed){throw 'Resume created or changed identity'}
+ $checks.provisionResume=$true
+ $retry.password='wrong-QA-password';$rejected=$false
+ try{& "$install\deployment\windows\Invoke-Provision.ps1" -InstallRoot $install -Payload ($retry|ConvertTo-Json -Compress)|Out-Null}catch{$rejected=$true}
+ if(!$rejected){throw 'Resume accepted wrong credentials'};$checks.resumeCredentialRejected=$true
+ $retry=$null
  $env:MYSQL_PWD=$env:MRASIM_DB_PASSWORD
  try{
  $count=& "$install\runtime\mysql\bin\mysql.exe" --protocol=TCP -h 127.0.0.1 -P 43306 -u mrasim_app -D mrasim -N -B -e 'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()'
@@ -172,6 +183,24 @@ try {
   if($LASTEXITCODE -ne 0){throw 'Original QA database shutdown failed'}
  }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
  Get-CimInstance Win32_Process|Where-Object {($_.ExecutablePath -and $_.ExecutablePath.StartsWith($install+'\',[StringComparison]::OrdinalIgnoreCase) -and $_.Name -in @('php-cgi.exe','caddy.exe')) -or ($_.Name -eq 'powershell.exe' -and $_.CommandLine -and $_.CommandLine.Contains($install+'\deployment\windows\Discovery.ps1') -and $_.CommandLine.Contains('-Listen'))}|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop}
+ # In-place reinstall with the exact same bundle; live data is outside Program Files.
+ if($BundledRuntime){
+  $before=@{}
+  foreach($name in @('installation.json','storage\app.key','database.dpapi','root.dpapi','signing\release.p12','server.crt')){$before[$name]=(Get-FileHash (Join-Path $data $name)).Hash}
+  $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="'+$install+'"')) -PassThru -Wait
+  if($p.ExitCode -ne 0){throw 'In-place reinstall failed'}
+  foreach($name in $before.Keys){if((Get-FileHash (Join-Path $data $name)).Hash -ne $before[$name]){throw "Reinstall changed persistent $name"}}
+  & "$install\deployment\windows\Server.ps1" -InstallRoot $install -DataRoot $data
+  $guest=Invoke-RestMethod $sessionUrl -SessionVariable updateCookie
+  $r=Invoke-RestMethod $actionUrl -Method Post -WebSession $updateCookie -Headers @{'X-CSRF-Token'=$guest.data.csrf} -ContentType 'application/json' -Body $login
+  if(!$r.ok -or (Invoke-RestMethod $sessionUrl -WebSession $updateCookie).data.org.id -ne $id){throw 'Owner identity lost on reinstall'}
+  $env:MYSQL_PWD=$env:MRASIM_DB_PASSWORD
+  try{$n=& "$install\runtime\mysql\bin\mysql.exe" --protocol=TCP -h 127.0.0.1 -P 43306 -u mrasim_app -D mrasim -N -B -e 'SELECT COUNT(*) FROM bookings';if($LASTEXITCODE -ne 0 -or [int]$n -ne 4){throw 'Bookings lost on reinstall'}}finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
+  $env:MYSQL_PWD=[Net.NetworkCredential]::new('',(Get-Content "$data\root.dpapi"|ConvertTo-SecureString)).Password
+  try{& "$install\runtime\mysql\bin\mysqladmin.exe" --protocol=TCP -h 127.0.0.1 -P 43306 -u root shutdown;if($LASTEXITCODE -ne 0){throw 'QA shutdown failed'}}finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
+  Get-CimInstance Win32_Process|Where-Object {$_.ExecutablePath -and $_.ExecutablePath.StartsWith($install+'\',[StringComparison]::OrdinalIgnoreCase) -and $_.Name -in @('php-cgi.exe','caddy.exe')}|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop}
+  $checks.reinstallPreservedData=$true
+ }
  $replacement=Join-Path $env:RUNNER_TEMP ('mrasim-replacement-data'+$TestSuffix)
  & "$install\deployment\windows\Restore-NewServer.ps1" -InstallRoot $install -DataRoot $replacement -BackupFile $backup -LanIPv4 '127.0.0.1' -Passphrase $recovery -OriginalServerRetired
  $newSettings=Get-Content -Raw -Encoding UTF8 "$replacement\installation.json"|ConvertFrom-Json

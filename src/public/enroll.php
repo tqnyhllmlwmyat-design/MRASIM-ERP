@@ -8,6 +8,7 @@ try{
     if(($_SERVER['REQUEST_METHOD']??'')!=='POST')throw new Fault(405,'Method not allowed');
     $c=require __DIR__.'/../app/config.php';
     if(!HybridGateway::tls($c))throw new Fault(403,'HTTPS required');
+    HybridGateway::forwardIfConfigured($c,'enroll.php');
     if(!str_starts_with(strtolower((string)($_SERVER['CONTENT_TYPE']??'')),'application/json'))throw new Fault(415,'JSON required');
     if((int)($_SERVER['CONTENT_LENGTH']??0)>2048)throw new Fault(413,'Request too large');
     $body=file_get_contents('php://input',false,null,0,2049);

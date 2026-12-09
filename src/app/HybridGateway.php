@@ -22,7 +22,7 @@ final class HybridGateway {
     public static function open(array $c,string $path,string $method,string $body='',string $cookie='',string $csrf=''){
         $origin=MobileConnectionProfile::endpoint($c['origin']??'');
         if(!is_string($c['pin']??null)||!preg_match('/\A[a-f0-9]{64}\z/D',$c['pin']))throw new Fault(503,'Invalid origin pin');
-        if(!preg_match('~\A(?:api|print|hybrid-proof)\.php(?:\?[^\r\n#]*)?\z~D',$path)||strlen($path)>16384)throw new Fault(422,'Invalid relay route');
+        if(!preg_match('~\A(?:api|print|hybrid-proof|enroll)\.php(?:\?[^\r\n#]*)?\z~D',$path)||strlen($path)>16384)throw new Fault(422,'Invalid relay route');
         if(!in_array($method,['GET','POST'],true)||strlen($body)>12000000)throw new Fault(422,'Invalid relay method/body');
         if($cookie!==''&&!preg_match('/\Amrasim_session=[a-zA-Z0-9,-]{16,256}\z/D',$cookie))throw new Fault(422,'Invalid session cookie');
         if($csrf!==''&&!preg_match('/\A[a-f0-9]{64}\z/D',$csrf))throw new Fault(422,'Invalid CSRF value');
@@ -86,6 +86,7 @@ final class HybridGateway {
         // executes the original business action, authentication and audit path.
         if(!file_exists($config['storage'].'/.migration-quarantine')||!self::tls($config)||isset($_SERVER['HTTP_X_MRASIM_RELAY']))throw new Fault(503,'Hybrid gateway not available');
         $method=(string)($_SERVER['REQUEST_METHOD']??'GET');
+        if($script==='enroll.php'&&$method!=='POST')throw new Fault(405,'Method not allowed');
         if($script==='print.php'&&$method!=='GET')throw new Fault(405,'Method not allowed');
         if($script==='api.php'&&$method==='POST'&&($_GET['r']??null)!=='action')throw new Fault(405,'Method not allowed');
         $body=$method==='POST'?self::requestBody():'';

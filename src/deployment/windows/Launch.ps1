@@ -9,7 +9,10 @@ try{
  $remoteFile="$data\connected-workstation.json";$journal="$data\first-run.pending.json"
  if(Test-Path $remoteFile){
   $remote=Get-Content -Raw -Encoding UTF8 $remoteFile|ConvertFrom-Json
-  Start-Process (Normalize-SetupUrl $remote.endpoint)
+  $url=Normalize-SetupUrl $remote.endpoint
+  $s=Invoke-RestMethod ($url+'api.php?r=session') -TimeoutSec 20 -MaximumRedirection 0
+  if(!$s.ok -or $s.data.org.id -ne $remote.orgId){throw 'هوية الخادم غير مطابقة لإعدادات الربط.'}
+  Start-Process $url
   return
  }
  if(!(Test-Path $settings)){

@@ -154,6 +154,10 @@ jobs:
             [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)|Out-Null
             if($errors.Count){$errors|ForEach-Object {Write-Host $_.Message};throw "PowerShell syntax invalid: $($_.Name)"}
           }
+      - name: First-run wizard validation and state journal QA
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          & .\src\deployment\windows\First-Run.ps1 -SelfTest
       - name: Validate source and runtime
         if: env.HAS_SOURCE == 'true'
         run: |
