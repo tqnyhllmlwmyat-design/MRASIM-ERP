@@ -6,7 +6,7 @@ function Write-SetupState([string]$Path,$Value){
  $tmp=$Path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
  try{
   [IO.File]::WriteAllText($tmp,($Value|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))
-  if(Test-Path $Path){[IO.File]::Replace($tmp,$Path,$null)}else{[IO.File]::Move($tmp,$Path)}
+  if(Test-Path $Path){[IO.File]::Replace($tmp,$Path,($tmp+'.previous'));Remove-Item -LiteralPath ($tmp+'.previous') -Force -ErrorAction SilentlyContinue}else{[IO.File]::Move($tmp,$Path)}
  }finally{if(Test-Path $tmp){Remove-Item -LiteralPath $tmp -Force}}
 }
 function Get-SetupAddresses {
