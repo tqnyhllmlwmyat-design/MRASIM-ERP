@@ -7,6 +7,11 @@ on:
       - 'src/database/mysql.sql'
       - 'src/app/Core.php'
       - 'src/app/InitialMigration.php'
+      - 'src/app/MigrationControl.php'
+      - 'src/app/MobileConnectionProfile.php'
+      - 'src/bin/standby.php'
+      - 'src/bin/migrate-initial.php'
+      - 'src/bin/publish-connection.php'
       - 'src/public/sync.php'
       - 'src/bin/sync-node.php'
       - 'qa/transport_tls.py'
@@ -61,9 +66,17 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p reports
+          for port in 33306 33307; do
+            for i in $(seq 1 30); do
+              if php -r 'new PDO("mysql:host=127.0.0.1;port=".$argv[1].";dbname=transport","qa",getenv("SYNC_QA_PASSWORD"));' "$port" 2>/dev/null; then break; fi
+              sleep 2
+            done
+            php -r 'new PDO("mysql:host=127.0.0.1;port=".$argv[1].";dbname=transport","qa",getenv("SYNC_QA_PASSWORD"));' "$port"
+          done
           php src/sync/test.php | tee reports/branch-transport.txt
           php src/sync/test-migration.php | tee reports/initial-migration.txt
           python qa/transport_tls.py | tee reports/transport-tls.txt
+          php src/sync/test-authority.php | tee reports/authority-transition.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
