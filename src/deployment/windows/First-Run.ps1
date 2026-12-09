@@ -28,14 +28,14 @@ function Confirm-SetupData($v){
  if($v.remote){
   $v.endpoint=Normalize-SetupUrl $v.endpoint
   if($v.key -notmatch '^[a-f0-9]{64}$'){throw 'أدخل مفتاح الربط المكوّن من 64 رمزًا.'}
-  return
+  if(!$v.cloudNew){return}
  }
  if(!$v.name.Trim() -or !$v.branch.Trim() -or !$v.owner.Trim() -or $v.name.Length -gt 180 -or $v.branch.Length -gt 180 -or $v.owner.Length -gt 160){throw 'أكمل بيانات المؤسسة والفرع والمالك.'}
  if($v.username -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]{2,63}$'){throw 'اسم المستخدم يجب أن يكون بالحروف الإنجليزية والأرقام.'}
  $n=[Text.Encoding]::UTF8.GetByteCount($v.password)
  if($n -lt 12 -or $n -gt 72 -or $v.password -cne $v.confirm){throw 'كلمة المرور وتأكيدها يجب أن يتطابقا (12–72 بايت).'}
- if(!(Test-Path $v.logo -PathType Leaf)){throw 'اختر شعار المنشأة.'}
- if($v.ip -notin @(Get-SetupAddresses)){throw 'اختر عنوانًا موجودًا على الجهاز أو 127.0.0.1.'}
+ if(!$v.cloudNew -and !(Test-Path $v.logo -PathType Leaf)){throw 'اختر شعار المنشأة.'}
+ if(!$v.cloudNew -and $v.ip -notin @(Get-SetupAddresses)){throw 'اختر عنوانًا موجودًا على الجهاز أو 127.0.0.1.'}
  if($v.mode -eq 'HYBRID'){$v.endpoint=Normalize-SetupUrl $v.endpoint;if(([Uri]$v.endpoint).Port -ne 443){throw 'رابط السحابة يجب أن يستخدم المنفذ 443.'}}
 }
 function Show-FirstRun($prior){
@@ -49,10 +49,11 @@ function Show-FirstRun($prior){
  function Choice($p,$text,$y,$values){TextLabel $p $text $y;$t=[Windows.Forms.ComboBox]::new();$t.DropDownStyle='DropDownList';$t.SetBounds(28,($y+27),660,30);$t.Items.AddRange([object[]]$values);$t.SelectedIndex=0;$p.Controls.Add($t);return $t}
  $kind=Choice $pages.TabPages[0] 'ما الذي تريد تهيئته؟' 30 @('مؤسسة','فرع تابع لمؤسسة قائمة')
  $mode=Choice $pages.TabPages[0] 'نمط الاتصال المطلوب' 120 @('محلي فقط','سحابي فقط','محلي وسحابي')
- $hint=[Windows.Forms.Label]::new();$hint.SetBounds(28,210,660,130);$hint.Text='المؤسسة المحلية تُنشأ على هذا الجهاز. الفرع المرتبط يستورد هويته من خادم قائم؛ لا يصبح خادمًا مستقلاً تلقائيًا.';$pages.TabPages[0].Controls.Add($hint)
+ $cloudNew=[Windows.Forms.CheckBox]::new();$cloudNew.Text='إنشاء مؤسسة سحابية جديدة على خادم مُجهز';$cloudNew.SetBounds(28,196,660,32);$pages.TabPages[0].Controls.Add($cloudNew)
+ $hint=[Windows.Forms.Label]::new();$hint.SetBounds(28,245,660,115);$hint.Text='المؤسسة المحلية تُنشأ على هذا الجهاز. الفرع المرتبط يستورد هويته من خادم قائم؛ لا يصبح خادمًا مستقلاً تلقائيًا.';$pages.TabPages[0].Controls.Add($hint)
  $address=Choice $pages.TabPages[1] 'عنوان الشبكة المحلية (اكتشاف تلقائي)' 20 @(Get-SetupAddresses)
  $endpoint=Field $pages.TabPages[1] 'رابط مراسيم HTTPS عند الربط أو اختيار السحابة' 98 ''
- $key=Field $pages.TabPages[1] 'مفتاح الربط الصادر عن المالك (للخادم القائم فقط)' 176 '' -secret
+ $key=Field $pages.TabPages[1] 'مفتاح الربط أو تهيئة السحابة الصادر من الخادم' 176 '' -secret
  TextLabel $pages.TabPages[1] 'الربط يحتاج اتصالاً بالخادم الموثوق. لا تُدخل كلمة مرور MySQL.' 258
  $name=Field $pages.TabPages[2] 'اسم المؤسسة' 8 ''
  $branch=Field $pages.TabPages[2] 'اسم الفرع الأول' 69 ''
@@ -72,26 +73,26 @@ function Show-FirstRun($prior){
  function Collect {
   $k=@('INSTITUTION','BRANCH')[$kind.SelectedIndex];$m=@('LOCAL','CLOUD','HYBRID')[$mode.SelectedIndex]
   $remote=($k -eq 'BRANCH' -or $m -eq 'CLOUD')
-  return @{kind=$k;mode=$m;remote=$remote;ip=[string]$address.SelectedItem;endpoint=$endpoint.Text.Trim();key=$key.Text.Trim().ToLowerInvariant();name=$name.Text.Trim();branch=$branch.Text.Trim();owner=$owner.Text.Trim();username=$username.Text.Trim();password=$password.Text;confirm=$confirm.Text;logo=$logo.Text}
+  return @{kind=$k;mode=$m;remote=$remote;cloudNew=($k -eq 'INSTITUTION' -and $m -eq 'CLOUD' -and $cloudNew.Checked);ip=[string]$address.SelectedItem;endpoint=$endpoint.Text.Trim();key=$key.Text.Trim().ToLowerInvariant();name=$name.Text.Trim();branch=$branch.Text.Trim();owner=$owner.Text.Trim();username=$username.Text.Trim();password=$password.Text;confirm=$confirm.Text;logo=$logo.Text}
  }
  function UpdatePage {
-  $v=Collect;$address.Enabled=!$v.remote;$endpoint.Enabled=($v.remote -or $v.mode -eq 'HYBRID');$key.Enabled=$v.remote;$back.Enabled=$state.tab -gt 0
+  $v=Collect;$cloudNew.Enabled=($v.kind -eq 'INSTITUTION' -and $v.mode -eq 'CLOUD' -and !$prior);$address.Enabled=!$v.remote;$endpoint.Enabled=($v.remote -or $v.mode -eq 'HYBRID');$key.Enabled=$v.remote;$back.Enabled=$state.tab -gt 0
   $next.Text=if($state.tab -eq 4){'بدء التهيئة'}else{'التالي'}
  }
  function MovePage([int]$n){$state.allowed=$true;$state.tab=$n;$pages.SelectedIndex=$n;$state.allowed=$false;UpdatePage}
  $pages.Add_Selecting({param($sender,$e)if(!$state.allowed -and $e.TabPageIndex -ne $state.tab){$e.Cancel=$true}})
- $kind.Add_SelectedIndexChanged({UpdatePage});$mode.Add_SelectedIndexChanged({UpdatePage})
- $back.Add_Click({if($state.tab -gt 0){$n=$state.tab-1;if($n -eq 2 -and (Collect).remote){$n=1};MovePage $n}})
+ $kind.Add_SelectedIndexChanged({UpdatePage});$mode.Add_SelectedIndexChanged({UpdatePage});$cloudNew.Add_CheckedChanged({UpdatePage})
+ $back.Add_Click({if($state.tab -gt 0){$n=$state.tab-1;if($n -eq 2 -and (Collect).remote -and !(Collect).cloudNew){$n=1};MovePage $n}})
  $next.Add_Click({
   try{
    $v=Collect
-   if($state.tab -eq 2 -or ($state.tab -eq 1 -and $v.remote)){
+   if($state.tab -eq 2 -or ($state.tab -eq 1 -and $v.remote -and !$v.cloudNew)){
     Confirm-SetupData $v
-    if($v.remote){$review.Text=@('ربط جهاز بخادم قائم',"الرابط: $($v.endpoint)",'تُستورد الهوية من الخادم بعد التحقق. لا ينشأ خادم كتابة مستقل.') -join [Environment]::NewLine}
-    else{$review.Text=@("المؤسسة: $($v.name)","الفرع: $($v.branch)","المالك: $($v.owner)","العنوان: $($v.ip)","النمط المطلوب: $($v.mode)",'يبدأ التشغيل محليًا. السحابة لا تُفعّل قبل اعتماد الربط.') -join [Environment]::NewLine}
+    if($v.remote -and !$v.cloudNew){$review.Text=@('ربط جهاز بخادم قائم',"الرابط: $($v.endpoint)",'تُستورد الهوية من الخادم بعد التحقق. لا ينشأ خادم كتابة مستقل.') -join [Environment]::NewLine}
+    else{$review.Text=@("المؤسسة: $($v.name)","الفرع: $($v.branch)","المالك: $($v.owner)","العنوان: $($v.ip)","النمط المطلوب: $($v.mode)",$(if($v.cloudNew){'تهيئة مؤسسة جديدة على قاعدة سحابية فارغة.'}else{'يبدأ التشغيل محليًا. السحابة لا تُفعّل قبل اعتماد الربط.'})) -join [Environment]::NewLine}
    }
    if($state.tab -eq 4){Confirm-SetupData $v;$state.value=$v;$f.DialogResult='OK';$f.Close();return}
-   $n=$state.tab+1;if($n -eq 2 -and $v.remote){$n=3};MovePage $n
+   $n=$state.tab+1;if($n -eq 2 -and $v.remote -and !$v.cloudNew){$n=3};MovePage $n
   }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'مراسيم')}
  })
  if($prior){
@@ -99,6 +100,7 @@ function Show-FirstRun($prior){
   $mode.SelectedIndex=[array]::IndexOf(@('LOCAL','CLOUD','HYBRID'),[string]$prior.mode)
   $endpoint.Text=[string]$prior.endpoint;$name.Text=[string]$prior.name;$branch.Text=[string]$prior.branch;$owner.Text=[string]$prior.owner;$username.Text=[string]$prior.username;$logo.Text=[string]$prior.logo
   if($address.Items.Contains([string]$prior.ip)){$address.SelectedItem=[string]$prior.ip}
+  $cloudNew.Checked=[bool]$prior.cloudNew;$cloudNew.Enabled=$false
   $kind.Enabled=$false;$mode.Enabled=$false
   foreach($control in @($endpoint,$name,$branch,$owner,$username,$logo)){$control.ReadOnly=$true}
   if(!$prior.remote){$browse.Enabled=$false}

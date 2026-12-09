@@ -24,10 +24,12 @@ try{
   if($v.remote){
    if($prior -and (!$prior.remote -or $prior.endpoint -ne $v.endpoint)){throw 'لا تغيّر هوية عملية الربط غير المكتملة.'}
    $request=if($prior){[string]$prior.request_id}else{[guid]::NewGuid().ToString('N')}
-   Write-SetupState $journal @{kind=$v.kind;mode=$v.mode;remote=$true;endpoint=$v.endpoint;request_id=$request}
+   Write-SetupState $journal @{kind=$v.kind;mode=$v.mode;remote=$true;cloudNew=$v.cloudNew;endpoint=$v.endpoint;request_id=$request;name=$v.name;branch=$v.branch;owner=$v.owner;username=$v.username}
    [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
-   $body=@{key=$v.key;request_id=$request}|ConvertTo-Json -Compress
-   try{$r=Invoke-RestMethod ($v.endpoint+'enroll.php') -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 20 -MaximumRedirection 0}catch{throw 'تعذر استيراد إعدادات الربط. تحقق من الرابط والمفتاح وشهادة HTTPS. يمكنك إعادة المحاولة دون إنشاء مؤسسة أخرى.'}finally{$body=$null;$v.key=$null}
+   $route='enroll.php';$requestBody=@{key=$v.key;request_id=$request}
+   if($v.cloudNew){$route='cloud-setup.php';$requestBody.endpoint=$v.endpoint;$requestBody.name=$v.name;$requestBody.branch=$v.branch;$requestBody.owner=$v.owner;$requestBody.username=$v.username;$requestBody.password=$v.password}
+   $body=$requestBody|ConvertTo-Json -Compress
+   try{$r=Invoke-RestMethod ($v.endpoint+$route) -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 20 -MaximumRedirection 0}catch{throw 'تعذر استيراد إعدادات الربط. تحقق من الرابط والمفتاح وشهادة HTTPS. يمكنك إعادة المحاولة دون إنشاء مؤسسة أخرى.'}finally{$body=$null;$requestBody=$null;$v.key=$null;$v.password=$null;$v.confirm=$null}
    $p=$r.data;$expected=if($v.kind -eq 'BRANCH'){'BRANCH'}else{'ORG'}
    if(!$r.ok -or $p.unit_kind -ne $expected -or $p.org_id -notmatch '^[a-f0-9]{32}$' -or $p.unit_id -notmatch '^[a-f0-9]{32}$' -or $p.scope -ne 'CONNECTED_WORKSTATION' -or !$p.login_required){throw 'استجابة الربط غير مطابقة؛ لا توجد صلاحية دخول تلقائية.'}
    Write-SetupState $remoteFile @{endpoint=$v.endpoint;orgId=$p.org_id;orgName=$p.org_name;unitId=$p.unit_id;unitName=$p.unit_name;serverMode=$p.mode;requestedMode=$v.mode;kind=$p.unit_kind;scope=$p.scope}
