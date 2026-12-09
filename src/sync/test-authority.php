@@ -45,7 +45,9 @@ try{
     ck($b->get('org_units',$org)['display_name']==='Independent change','independent standby changes preserved and rejected');
     $b->execute('UPDATE org_units SET display_name=? WHERE id=?',['Changed after staging',bytes($org)]);
     $u=$a->get('org_units',$org);$a->update('org_units',$u,['display_name'=>'Final source change'],'qa:owner');
+    file_put_contents($t.'/hybrid-gateway.json','{"old_relay":true}');
     $r=cmd([$bin.'standby.php','cutover',$src,$dst,'RETIRE_SOURCE']);
+    ck(!file_exists($t.'/hybrid-gateway.json'),'old hybrid relay removed before new primary opens');
     ck($r['activated']&&$r['source_retired']&&$r['active_mode']==='CLOUD','single authority cutover completed');
     ck(file_exists($s.'/.migration-quarantine')&&!file_exists($t.'/.migration-quarantine'),'persistent source fence precedes destination activation');
     ck($b->get('org_units',$org)['display_name']==='Final source change','last source write included before cutover');

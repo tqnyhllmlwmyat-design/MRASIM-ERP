@@ -47,6 +47,9 @@ try{
         audit($b,'MIGRATION_EVENT',$org,$org,'server:cutover',$active,['result_code'=>'DEPLOYMENT_PLAN','reason_code'=>sprintf('%010d',$active['revision'])]);
     });
     // The database fence remains even if somebody removes the source marker.
+    // Decommission a previous hybrid relay before opening the new primary.
+    $relay=$t['storage'].'/hybrid-gateway.json';
+    if((file_exists($relay)||is_link($relay))&&!unlink($relay))throw new RuntimeException('Cannot remove retired relay configuration');
     if(!unlink($t['storage'].'/.migration-quarantine'))throw new RuntimeException('Could not release verified destination');
     echo packJson(['activated'=>true,'active_mode'=>$plan['requested_mode'],'source_retired'=>true,'reauthentication_required'=>true,'tables'=>count($verified)]).PHP_EOL;
 }catch(Throwable $e){fwrite(STDERR,'Standby operation failed; preserve state and check the private server logs. Never remove a fence manually.'.PHP_EOL);error_log(get_class($e).': '.$e->getMessage());exit(1);}
