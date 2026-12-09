@@ -38,11 +38,19 @@ function Confirm-SetupData($v){
  if(!$v.cloudNew -and $v.ip -notin @(Get-SetupAddresses)){throw 'اختر عنوانًا موجودًا على الجهاز أو 127.0.0.1.'}
  if($v.mode -eq 'HYBRID'){$v.endpoint=Normalize-SetupUrl $v.endpoint;if(([Uri]$v.endpoint).Port -ne 443){throw 'رابط السحابة يجب أن يستخدم المنفذ 443.'}}
 }
-function Show-FirstRun($prior){
- $f=[Windows.Forms.Form]::new();$f.Text='مراسيم | معالج التشغيل الأول';$f.Size=[Drawing.Size]::new(800,700);$f.MinimumSize=$f.Size;$f.StartPosition='CenterScreen'
+function Show-FirstRun($prior,[switch]$LayoutTest){
+ $f=[Windows.Forms.Form]::new();$f.Text='مراسيم | معالج التشغيل الأول';$f.Size=[Drawing.Size]::new(1060,740);$f.MinimumSize=$f.Size;$f.StartPosition='CenterScreen'
  $f.RightToLeft='Yes';$f.RightToLeftLayout=$true;$f.Font=[Drawing.Font]::new('Segoe UI',11);$f.BackColor=[Drawing.Color]::FromArgb(247,249,248)
- $header=[Windows.Forms.Label]::new();$header.Text='مراسيم  |  إعداد المؤسسة والاتصال';$header.ForeColor=[Drawing.Color]::White;$header.BackColor=[Drawing.Color]::FromArgb(12,47,39);$header.Font=[Drawing.Font]::new('Segoe UI',17,[Drawing.FontStyle]::Bold);$header.TextAlign='MiddleCenter';$header.Dock='Top';$header.Height=66;$f.Controls.Add($header)
- $pages=[Windows.Forms.TabControl]::new();$pages.Location=[Drawing.Point]::new(18,78);$pages.Size=[Drawing.Size]::new(745,490);$pages.Anchor='Top,Bottom,Left,Right';$f.Controls.Add($pages)
+ $header=[Windows.Forms.Label]::new();$header.Text='مراسيم  |  إعداد المؤسسة والاتصال';$header.ForeColor=[Drawing.Color]::White;$header.BackColor=[Drawing.Color]::FromArgb(12,47,39);$header.Font=[Drawing.Font]::new('Segoe UI',17,[Drawing.FontStyle]::Bold);$header.TextAlign='MiddleCenter';$header.SetBounds(18,12,1005,62);$header.Anchor='Top,Left,Right';$f.Controls.Add($header)
+ $rail=[Windows.Forms.Panel]::new();$rail.BackColor=[Drawing.Color]::FromArgb(21,61,52);$rail.SetBounds(778,88,245,520);$rail.Anchor='Top,Bottom,Right';$f.Controls.Add($rail)
+ $railTitle=[Windows.Forms.Label]::new();$railTitle.Text='مراحل التشغيل الأول';$railTitle.ForeColor=[Drawing.Color]::White;$railTitle.Font=[Drawing.Font]::new('Segoe UI',13,[Drawing.FontStyle]::Bold);$railTitle.SetBounds(15,20,215,35);$rail.Controls.Add($railTitle)
+ $railProgress=[Windows.Forms.ProgressBar]::new();$railProgress.Minimum=0;$railProgress.Maximum=5;$railProgress.Value=1;$railProgress.SetBounds(20,65,205,9);$rail.Controls.Add($railProgress)
+ $railSteps=@()
+ $n=0
+ foreach($step in @('نوع التثبيت','الاتصال','الهوية والحساب','المراجعة والتهيئة','الدخول الموحّد')){
+  $label=[Windows.Forms.Label]::new();$label.Text=('{0:00}  {1}' -f ($n+1),$step);$label.SetBounds(12,(100+$n*65),220,48);$label.TextAlign='MiddleCenter';$label.ForeColor=[Drawing.Color]::White;$rail.Controls.Add($label);$railSteps+=@($label);$n++
+ }
+ $pages=[Windows.Forms.TabControl]::new();$pages.Location=[Drawing.Point]::new(18,88);$pages.Size=[Drawing.Size]::new(745,520);$pages.Anchor='Top,Bottom,Left,Right';$f.Controls.Add($pages)
  foreach($title in @('نوع التثبيت','الاتصال','الهوية والحساب','المراجعة والتهيئة','الدخول الموحّد')){$p=[Windows.Forms.TabPage]::new($title);$p.AutoScroll=$true;$p.BackColor=[Drawing.Color]::White;$pages.TabPages.Add($p)}
  function TextLabel($p,$text,$y){$l=[Windows.Forms.Label]::new();$l.Text=$text;$l.SetBounds(26,$y,660,25);$p.Controls.Add($l)}
  function Field($p,$text,$y,$value='',[switch]$secret){TextLabel $p $text $y;$t=[Windows.Forms.TextBox]::new();$t.SetBounds(28,($y+27),660,29);$t.Text=$value;if($secret){$t.UseSystemPasswordChar=$true};$p.Controls.Add($t);return $t}
@@ -66,9 +74,12 @@ function Show-FirstRun($prior){
  $review=[Windows.Forms.TextBox]::new();$review.Multiline=$true;$review.ReadOnly=$true;$review.SetBounds(28,25,660,315);$pages.TabPages[3].Controls.Add($review)
  TextLabel $pages.TabPages[4] 'بعد التهيئة تفتح واجهة مراسيم؛ ادخل بحسابك المعتمد.' 35
  TextLabel $pages.TabPages[4] 'لن يُنشأ حساب أو فرع جديد عند الربط بخادم قائم.' 85
- $next=[Windows.Forms.Button]::new();$next.Text='التالي';$next.SetBounds(590,585,155,38);$next.Anchor='Bottom,Right';$f.Controls.Add($next)
- $back=[Windows.Forms.Button]::new();$back.Text='السابق';$back.SetBounds(425,585,150,38);$back.Anchor='Bottom,Right';$f.Controls.Add($back)
- $cancel=[Windows.Forms.Button]::new();$cancel.Text='إلغاء';$cancel.SetBounds(22,585,120,38);$cancel.Anchor='Bottom,Left';$cancel.DialogResult='Cancel';$f.Controls.Add($cancel)
+ $next=[Windows.Forms.Button]::new();$next.Text='التالي';$next.SetBounds(608,627,155,43);$next.Anchor='Bottom,Right';$f.Controls.Add($next)
+ $back=[Windows.Forms.Button]::new();$back.Text='السابق';$back.SetBounds(438,627,150,43);$back.Anchor='Bottom,Right';$f.Controls.Add($back)
+ $cancel=[Windows.Forms.Button]::new();$cancel.Text='إلغاء';$cancel.SetBounds(22,627,120,43);$cancel.Anchor='Bottom,Left';$cancel.DialogResult='Cancel';$f.Controls.Add($cancel)
+ $next.FlatStyle='Flat';$next.BackColor=[Drawing.Color]::FromArgb(21,61,52);$next.ForeColor=[Drawing.Color]::White
+ foreach($b in @($back,$cancel,$browse)){$b.FlatStyle='Flat';$b.BackColor=[Drawing.Color]::White;$b.ForeColor=[Drawing.Color]::FromArgb(21,61,52)}
+ $footer=[Windows.Forms.Label]::new();$footer.Text='تهيئة آمنة | لا تُحفظ كلمات المرور في سجل الإعداد';$footer.SetBounds(778,627,245,45);$footer.ForeColor=[Drawing.Color]::FromArgb(73,94,82);$footer.Anchor='Bottom,Right';$f.Controls.Add($footer)
  $state=@{value=$null;tab=0;allowed=$false}
  function Collect {
   $k=@('INSTITUTION','BRANCH')[$kind.SelectedIndex];$m=@('LOCAL','CLOUD','HYBRID')[$mode.SelectedIndex]
@@ -77,6 +88,11 @@ function Show-FirstRun($prior){
  }
  function UpdatePage {
   $v=Collect;$cloudNew.Enabled=($v.kind -eq 'INSTITUTION' -and $v.mode -eq 'CLOUD' -and !$prior);$address.Enabled=!$v.remote;$endpoint.Enabled=($v.remote -or $v.mode -eq 'HYBRID');$key.Enabled=$v.remote;$back.Enabled=$state.tab -gt 0
+  $railProgress.Value=$state.tab+1
+  for($idx=0;$idx -lt 5;$idx++){
+   $railSteps[$idx].BackColor=if($idx -eq $state.tab){[Drawing.Color]::FromArgb(46,100,80)}else{[Drawing.Color]::FromArgb(21,61,52)}
+   $railSteps[$idx].Font=[Drawing.Font]::new('Segoe UI',11,$(if($idx -eq $state.tab){[Drawing.FontStyle]::Bold}else{[Drawing.FontStyle]::Regular}))
+  }
   $next.Text=if($state.tab -eq 4){'بدء التهيئة'}else{'التالي'}
  }
  function MovePage([int]$n){$state.allowed=$true;$state.tab=$n;$pages.SelectedIndex=$n;$state.allowed=$false;UpdatePage}
@@ -106,6 +122,7 @@ function Show-FirstRun($prior){
   if(!$prior.remote){$browse.Enabled=$false}
  }
  UpdatePage
+ if($LayoutTest){try{$f.PerformLayout();if($pages.TabPages.Count -ne 5 -or $railSteps.Count -ne 5 -or $railProgress.Value -ne 1){throw 'Wizard layout invalid'};MovePage 4;if($railProgress.Value -ne 5 -or $next.Text -ne 'بدء التهيئة'){throw 'Wizard step progression failed'};return $true}finally{$f.Dispose()}}
  try{if($f.ShowDialog() -ne 'OK'){return $null};return $state.value}finally{$f.Dispose()}
 }
 if($SelfTest){
@@ -116,5 +133,6 @@ if($SelfTest){
  $bad=$v.Clone();$bad.endpoint='http://example.invalid/';$rejected=$false;try{Confirm-SetupData $bad}catch{$rejected=$true};if(!$rejected){throw 'Insecure URL accepted'}
  $p=Join-Path $env:TEMP ('mrasim-state-'+[guid]::NewGuid().ToString('N')+'.json')
  try{Write-SetupState $p @{phase='started'};Write-SetupState $p @{phase='resumed'};if((Get-Content -Raw $p|ConvertFrom-Json).phase -ne 'resumed'){throw 'Atomic journal failed'}}finally{Remove-Item $p -ErrorAction SilentlyContinue}
- Write-Output 'First-run validation and journal checks passed'
+ if(!(Show-FirstRun $null -LayoutTest)){throw 'Wizard control construction failed'}
+ Write-Output 'First-run validation, journal and five-step layout checks passed'
 }
