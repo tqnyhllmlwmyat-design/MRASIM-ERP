@@ -21,6 +21,11 @@ try{
   $org=($result|ConvertFrom-Json).id;$crt=[Security.Cryptography.X509Certificates.X509Certificate2]::new("$data\server.crt");$sha=[Security.Cryptography.SHA256]::Create();$pin=[Convert]::ToBase64String($sha.ComputeHash($crt.RawData));$c=@{orgId=$org;name=$name;logo=$logo;endpoint="https://$($ip):43790/";pin=$pin;nextVersion=1};$c|ConvertTo-Json|Set-Content -Encoding UTF8 $settings
  }else{& "$PSScriptRoot\Server.ps1" -InstallRoot $root -DataRoot $data}
  try{& "$PSScriptRoot\Discovery.ps1" -Settings $settings}catch{[Windows.Forms.MessageBox]::Show('Local discovery unavailable: '+$_.Exception.Message)|Out-Null}
+ # Start the configured standby worker only after the managed server is available.
+ $worker="$data\storage\standby-worker.json"
+ if((Test-Path $worker -PathType Leaf) -and !(Test-Path "$data\storage\.migration-quarantine") -and !(Test-Path "$data\storage\.standby-worker-stop")){
+  Start-Process "$root\runtime\php\php.exe" -ArgumentList @('"'+"$root\bin\standby-worker.php"+'"','loop','"'+$worker+'"') -WindowStyle Hidden
+ }
  Start-Process 'http://127.0.0.1:43789/'
  $form=New-Object Windows.Forms.Form;$form.Text='MRASIM';$form.Width=460;$form.Height=360;$form.StartPosition='CenterScreen';$label=New-Object Windows.Forms.Label;$label.Text='MRASIM server is running. Export an Android APK when needed.';$label.SetBounds(20,20,410,45);$form.Controls.Add($label)
  $button=New-Object Windows.Forms.Button;$button.Text='Export Android APK';$button.SetBounds(20,85,200,35);$button.Add_Click({try{$save=New-Object Windows.Forms.SaveFileDialog;$save.Filter='Android application (*.apk)|*.apk';$save.FileName='MRASIM.apk';$save.InitialDirectory=[Environment]::GetFolderPath('MyDocuments');if($save.ShowDialog() -eq 'OK'){$button.Enabled=$false;& "$PSScriptRoot\Export-Android.ps1" -InstallRoot $root -Settings $settings -Destination $save.FileName;[Windows.Forms.MessageBox]::Show('APK exported successfully.')|Out-Null}}catch{[Windows.Forms.MessageBox]::Show($_.Exception.Message)|Out-Null}finally{$button.Enabled=$true}});$form.Controls.Add($button)

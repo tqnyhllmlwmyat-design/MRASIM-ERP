@@ -19,6 +19,11 @@ try{
  [IO.File]::WriteAllText("$work\res\values\strings.xml",'<resources><string name="app_name">'+$name+'</string></resources>',[Text.UTF8Encoding]::new($false))
  $logo=[Drawing.Image]::FromFile([string]$c.logo);try{$bitmap=[Drawing.Bitmap]::new(512,512);$g=[Drawing.Graphics]::FromImage($bitmap);$g.Clear([Drawing.Color]::Transparent);$g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic;$scale=[Math]::Min(512/$logo.Width,512/$logo.Height);$w=[int]($logo.Width*$scale);$h=[int]($logo.Height*$scale);$g.DrawImage($logo,[int]((512-$w)/2),[int]((512-$h)/2),$w,$h);$g.Dispose();$bitmap.Save("$work\res\drawable\logo.png",[Drawing.Imaging.ImageFormat]::Png);$bitmap.Dispose()}finally{$logo.Dispose()}
  Copy-Item "$work\res\drawable\logo.png" "$site\icons\organization.png"; $mobile=@{name=$c.name;orgId=$c.orgId;endpoint=$c.endpoint;pin=$c.pin};[IO.File]::WriteAllText("$site\installation.json",($mobile|ConvertTo-Json -Compress),[Text.UTF8Encoding]::new($false))
+ $profile=Join-Path (Split-Path $Settings) 'storage\mobile-connection.json'
+ if(Test-Path $profile -PathType Leaf){
+  if((Get-Item $profile).Length -gt 32768){throw 'Connection profile exceeds limit'}
+  Copy-Item $profile "$site\connection-profile.json"
+ }
  Run "$bt\aapt2.exe" @('compile','--dir',"$work\res",'-o',"$work\compiled.zip")
  Run "$bt\aapt2.exe" @('link','-I',$jar,'--manifest',"$work\AndroidManifest.xml",'-A',"$work\assets",'--java',"$work\gen",'-o',"$work\base.apk","$work\compiled.zip")
  $java=Join-Path $InstallRoot 'deployment\android\src\org\mrasim\app\MainActivity.java';Run "$jdk\bin\javac.exe" @('-encoding','UTF-8','-source','8','-target','8','-classpath',$jar,'-d',"$work\classes",$java)

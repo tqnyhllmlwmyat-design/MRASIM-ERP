@@ -2,8 +2,9 @@
 declare(strict_types=1);
 if(PHP_SAPI!=='cli'||$argc!==2)exit(2);
 require_once __DIR__.'/../app/Core.php';
+require_once __DIR__.'/../app/MigrationControl.php';
 try{
- $config=require __DIR__.'/../app/config.php';$db=new Database($config);
+ $config=require __DIR__.'/../app/config.php';$db=new Database($config);migrationAssertActive($db);
  if(!$db->mysql||strlen($config['secret'])<32)throw new RuntimeException('Invalid database or encryption key');
  $settings=json_decode(preg_replace('/^\xEF\xBB\xBF/','',file_get_contents($argv[1])),true,20,JSON_THROW_ON_ERROR);
  $orgs=$db->all("SELECT * FROM org_units WHERE unit_kind='ORG'");

@@ -53,7 +53,10 @@ public final class MainActivity extends Activity {
             }},null);
         }
         db=openOrCreateDatabase("mrasim.db",MODE_PRIVATE,null);db.execSQL("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
-        try { String saved=new Bridge().get("verified-connection-profile");if(!saved.isEmpty())applyProfile(saved,false); }catch(Exception ignored){}
+        try {
+            String saved=new Bridge().get("verified-connection-profile");if(!saved.isEmpty())applyProfile(saved,false);
+            try{applyProfile(new String(read(getAssets().open("site/connection-profile.json"),32768),StandardCharsets.UTF_8),true);}catch(Exception ignored){}
+        }catch(Exception ignored){}
         web=new WebView(this);setContentView(web);WebView.setWebContentsDebuggingEnabled(false);
         WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.addJavascriptInterface(new Bridge(),"MrasimNative");
@@ -121,7 +124,12 @@ public final class MainActivity extends Activity {
     private void refreshConnectionProfile(){
         long now=android.os.SystemClock.elapsedRealtime();
         if(now-lastProfileCheck<60000)return;lastProfileCheck=now;
-        fetchProfile(endpoint,endpointIsLocal);
+        String current=endpoint;
+        fetchProfile(current,endpointIsLocal);
+        if("HYBRID".equals(activeMode)){
+            if(!current.equals(localEndpoint))fetchProfile(localEndpoint,true);
+            if("HYBRID".equals(activeMode)&&cloudEndpoint!=null&&!current.equals(cloudEndpoint))fetchProfile(cloudEndpoint,false);
+        }
     }
 
     private long lastDiscovery = -10000;
