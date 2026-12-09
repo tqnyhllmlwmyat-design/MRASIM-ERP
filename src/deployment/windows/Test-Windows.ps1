@@ -177,18 +177,18 @@ try {
 
 
  # Retire the original synthetic authority; recover into a wholly new MySQL data directory.
- $env:MYSQL_PWD=[Net.NetworkCredential]::new('',(Get-Content "$data\root.dpapi"|ConvertTo-SecureString)).Password
- try{
-  & "$install\runtime\mysql\bin\mysqladmin.exe" --protocol=TCP -h 127.0.0.1 -P 43306 -u root shutdown
-  if($LASTEXITCODE -ne 0){throw 'Original QA database shutdown failed'}
- }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
- Get-CimInstance Win32_Process|Where-Object {($_.ExecutablePath -and $_.ExecutablePath.StartsWith($install+'\',[StringComparison]::OrdinalIgnoreCase) -and $_.Name -in @('php-cgi.exe','caddy.exe')) -or ($_.Name -eq 'powershell.exe' -and $_.CommandLine -and $_.CommandLine.Contains($install+'\deployment\windows\Discovery.ps1') -and $_.CommandLine.Contains('-Listen'))}|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop}
+ & "$install\deployment\windows\Stop-ManagedServer.ps1" -InstallRoot $install -DataRoot $data
+ $checks.gracefulMaintenanceStop=$true
  # In-place reinstall with the exact same bundle; live data is outside Program Files.
  if($BundledRuntime){
   $before=@{}
   foreach($name in @('installation.json','storage\app.key','database.dpapi','root.dpapi','signing\release.p12','server.crt')){$before[$name]=(Get-FileHash (Join-Path $data $name)).Hash}
-  $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="'+$install+'"')) -PassThru -Wait
-  if($p.ExitCode -ne 0){throw 'In-place reinstall failed'}
+  $upgradeLog=Join-Path (Split-Path $Report) ('reinstall'+$TestSuffix+'.log')
+  $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="'+$install+'"'),('/LOG="'+$upgradeLog+'"')) -PassThru -Wait
+  if($p.ExitCode -ne 0){
+   if(Test-Path $upgradeLog){Get-Content $upgradeLog -Tail 70|Write-Host}
+   throw "In-place reinstall failed (exit $($p.ExitCode))"
+  }
   foreach($name in $before.Keys){if((Get-FileHash (Join-Path $data $name)).Hash -ne $before[$name]){throw "Reinstall changed persistent $name"}}
   & "$install\deployment\windows\Server.ps1" -InstallRoot $install -DataRoot $data
   $guest=Invoke-RestMethod $sessionUrl -SessionVariable updateCookie

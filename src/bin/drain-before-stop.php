@@ -1,0 +1,14 @@
+<?php
+declare(strict_types=1);
+if(PHP_SAPI!=='cli')exit(2);
+$dir=getenv('MRASIM_STORAGE');
+if(!is_string($dir)||!is_dir($dir))exit(1);
+$f=fopen($dir.'/.maintenance.lock','c+b');
+if(!$f)exit(1);
+try{
+    for($i=0;$i<60;$i++){
+        if(flock($f,LOCK_EX|LOCK_NB)){flock($f,LOCK_UN);exit(0);}
+        usleep(500000);
+    }
+    exit(1);
+}finally{fclose($f);}

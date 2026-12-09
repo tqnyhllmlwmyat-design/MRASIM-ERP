@@ -8,7 +8,7 @@ New-Item -ItemType Directory "$stage\deployment\windows" -Force|Out-Null
 Copy-Item "$root\deployment\android" "$stage\deployment" -Recurse
 New-Item -ItemType Directory "$stage\sync" -Force|Out-Null
 Copy-Item "$root\sync\BranchTransport.php","$root\sync\TransportNetwork.php" "$stage\sync"
-foreach($script in @('Launch.ps1','First-Run.ps1','Export-Android.ps1','Server.ps1','Invoke-Provision.ps1','Local-Backup.ps1','Restore-NewServer.ps1','Scheduled-Backup.ps1','Discovery.ps1','Provision-Runtime.ps1','php.ini.template')){Copy-Item "$PSScriptRoot\$script" "$stage\deployment\windows"}
+foreach($script in @('Launch.ps1','First-Run.ps1','Stop-ManagedServer.ps1','Export-Android.ps1','Server.ps1','Invoke-Provision.ps1','Local-Backup.ps1','Restore-NewServer.ps1','Scheduled-Backup.ps1','Discovery.ps1','Provision-Runtime.ps1','php.ini.template')){Copy-Item "$PSScriptRoot\$script" "$stage\deployment\windows"}
 Copy-Item $Manifest "$stage\deployment\windows\runtime-manifest.json"
 & $InnoCompiler "$PSScriptRoot\setup-online.iss"
 if($LASTEXITCODE -ne 0){throw 'Online QA installer build failed'}

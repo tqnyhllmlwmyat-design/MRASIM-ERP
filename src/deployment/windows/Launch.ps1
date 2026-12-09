@@ -57,7 +57,7 @@ try{
   Start-Process "$root\runtime\php\php.exe" -ArgumentList @('"'+"$root\bin\standby-worker.php"+'"','loop','"'+$worker+'"') -WindowStyle Hidden
  }
  Start-Process 'http://127.0.0.1:43789/'
- $form=New-Object Windows.Forms.Form;$form.Text='MRASIM';$form.Width=460;$form.Height=360;$form.StartPosition='CenterScreen';$label=New-Object Windows.Forms.Label;$label.Text='MRASIM server is running. Export an Android APK when needed.';$label.SetBounds(20,20,410,45);$form.Controls.Add($label)
+ $form=New-Object Windows.Forms.Form;$form.Text='MRASIM';$form.Width=460;$form.Height=415;$form.StartPosition='CenterScreen';$label=New-Object Windows.Forms.Label;$label.Text='MRASIM server is running. Export an Android APK when needed.';$label.SetBounds(20,20,410,45);$form.Controls.Add($label)
  $button=New-Object Windows.Forms.Button;$button.Text='Export Android APK';$button.SetBounds(20,85,200,35);$button.Add_Click({try{$save=New-Object Windows.Forms.SaveFileDialog;$save.Filter='Android application (*.apk)|*.apk';$save.FileName='MRASIM.apk';$save.InitialDirectory=[Environment]::GetFolderPath('MyDocuments');if($save.ShowDialog() -eq 'OK'){$button.Enabled=$false;& "$PSScriptRoot\Export-Android.ps1" -InstallRoot $root -Settings $settings -Destination $save.FileName;[Windows.Forms.MessageBox]::Show('APK exported successfully.')|Out-Null}}catch{[Windows.Forms.MessageBox]::Show($_.Exception.Message)|Out-Null}finally{$button.Enabled=$true}});$form.Controls.Add($button)
  $backupButton=New-Object Windows.Forms.Button;$backupButton.Text='Encrypted backup';$backupButton.SetBounds(20,130,200,35)
  $backupButton.Add_Click({try{
@@ -86,5 +86,15 @@ try{
  $form.Controls.Add($scheduleButton)
  $disableButton=New-Object Windows.Forms.Button;$disableButton.Text='Disable scheduled backup';$disableButton.SetBounds(20,220,240,35)
  $disableButton.Add_Click({try{if([Windows.Forms.MessageBox]::Show('Disable scheduled backups? Existing backups will be kept.','MRASIM','YesNo') -eq 'Yes'){& "$PSScriptRoot\Scheduled-Backup.ps1" -InstallRoot $root -DataRoot $data -Mode Disable}}catch{[Windows.Forms.MessageBox]::Show($_.Exception.Message)|Out-Null}})
- $form.Controls.Add($disableButton);$form.ShowDialog()|Out-Null
+ $form.Controls.Add($disableButton)
+ $stopButton=New-Object Windows.Forms.Button;$stopButton.Text='إيقاف الخادم بأمان للتحديث';$stopButton.SetBounds(20,265,300,35)
+ $stopButton.Add_Click({try{
+  if([Windows.Forms.MessageBox]::Show('أغلق جلسات العمل أولاً. هل تريد إيقاف الخدمات للتحديث؟','مراسيم','YesNo') -ne 'Yes'){return}
+  # Prevent the standby worker from launching more refreshes during shutdown.
+  if(Test-Path "$data\storage\standby-worker.json"){[IO.File]::WriteAllText("$data\storage\.standby-worker-stop",'Stopped for maintenance')}
+  & "$PSScriptRoot\Stop-ManagedServer.ps1" -InstallRoot $root -DataRoot $data
+  [void][Windows.Forms.MessageBox]::Show('تم إيقاف الخادم. يمكنك تشغيل المثبّت الجديد.')
+  $form.Close()
+ }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'مراسيم')}})
+ $form.Controls.Add($stopButton);$form.ShowDialog()|Out-Null
 }catch{[Windows.Forms.MessageBox]::Show($_.Exception.Message,'MRASIM error')|Out-Null;exit 1}
