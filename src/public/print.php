@@ -2,9 +2,11 @@
 declare(strict_types=1);
 require __DIR__.'/../app/bootstrap.php';
 require __DIR__.'/../app/PrintData.php';
+require_once __DIR__.'/../app/HybridGateway.php';
 webHeaders('text/html');
 function hprint(mixed $text): string {return htmlspecialchars((string)$text,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
 try {
+    HybridGateway::forwardIfConfigured(require __DIR__.'/../app/config.php','print.php');
     ensureMethod('GET');
     $ctx=bootContext();
     $ctx->signedIn();
