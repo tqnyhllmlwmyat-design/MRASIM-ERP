@@ -34,7 +34,8 @@ final class BranchNodeRegistration {
         $result=['org'=>$org,'branch'=>$branch,'node'=>$node,'public_key'=>$public,'state'=>'STAGED','write_authority'=>false,'replication_enabled'=>false];
         $existing=$db->one("SELECT event_details FROM audit_events WHERE dedupe_key=? AND result_code='BRANCH_NODE_STAGED'",[bytes($dedupe)]);
         if($existing){
-            if(unpackJson($existing['event_details'])!==$result)throw new Fault(409,'Node identity already registered differently');
+            $saved=unpackJson($existing['event_details']);$expected=$result;ksort($saved);ksort($expected);
+            if($saved!==$expected)throw new Fault(409,'Node identity already registered differently');
             return $result;
         }
         audit($db,'MIGRATION_EVENT',$ctx->org['id'],$unit['id'],$ctx->actor,$result,['dedupe_key'=>$dedupe,'result_code'=>'BRANCH_NODE_STAGED','entity_id'=>requireId($node)]);
