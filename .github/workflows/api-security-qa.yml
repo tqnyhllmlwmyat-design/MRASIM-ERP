@@ -7,6 +7,8 @@ on:
       - 'src/app/bootstrap.php'
       - 'src/app/Deployment.php'
       - 'src/app/Enrollment.php'
+      - 'src/app/BranchNodeRegistration.php'
+      - 'src/bin/prepare-branch-node.php'
       - 'src/public/enroll.php'
       - 'src/bin/windows-provision.php'
       - 'src/app/Read.php'

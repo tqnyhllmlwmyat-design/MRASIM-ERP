@@ -69,6 +69,20 @@ check(staff.session["staff"] and set(staff.session["units"])=={branch},"branch-s
 check(staff.action("catalog.save",{"unit_id":other,"name":"Forbidden Hall","item_code":"DENIED","item_kind":"HALL"})[0]==403,"cross-branch writes rejected")
 check(staff.action("role.save",{"label":"Escalation","permissions":["roles"]})[0]==403,"privilege escalation rejected")
 check(staff.action("backup.create")[0]==403,"non-owner backup rejected")
+import tempfile
+with tempfile.TemporaryDirectory() as nd:
+    p=subprocess.run(["php","src/bin/prepare-branch-node.php",org,branch,nd],capture_output=True,text=True,check=True,timeout=15)
+    node=json.loads(p.stdout)
+    check("secret" not in node,"node enrollment exports only public identity and proof")
+    check(staff.action("settings.branchNode",node)[0]==403,"non-owner branch node registration rejected")
+    bad=dict(node,branch=other)
+    check(owner.action("settings.branchNode",bad)[0]==403,"proof bound to exact branch")
+    staged=owner.require("settings.branchNode",node)
+    check(staged["state"]=="STAGED" and not staged["write_authority"] and not staged["replication_enabled"],"branch node staged without granting duplicate writer")
+    check(owner.require("settings.branchNode",node)==staged,"branch registration retry preserves node identity")
+    p=subprocess.run(["php","src/bin/prepare-branch-node.php",org,branch,nd],capture_output=True,text=True,timeout=15)
+    check(p.returncode!=0,"existing private branch key never overwritten")
+
 token=secrets.token_hex(32)
 digest=hashlib.sha256(token.encode()).hexdigest()
 check(staff.action("settings.enrollment",{"unit_id":branch,"digest":digest})[0]==403,"non-owner enrollment issuance rejected")
