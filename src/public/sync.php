@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/../app/Core.php';
 require_once __DIR__.'/../sync/TransportNetwork.php';
+require_once __DIR__.'/../app/MigrationControl.php';
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
@@ -19,7 +20,7 @@ try{
         if(file_exists($config['storage'].'/.migration-quarantine'))throw new Fault(503,'Migration quarantine');
         $wire=file_get_contents('php://input',false,null,0,32769);
         if(!is_string($wire)||strlen($wire)>32768)throw new Fault(413,'Message too large');
-        $service=new TransportNetwork(new Database($config));
+        $db=new Database($config);migrationAssertActive($db);$service=new TransportNetwork($db);
         echo $service->accept($wire);
     }finally{flock($lock,LOCK_UN);fclose($lock);}
 }catch(Throwable $e){

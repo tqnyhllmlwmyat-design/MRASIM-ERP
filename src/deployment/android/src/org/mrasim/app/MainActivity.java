@@ -29,6 +29,10 @@ public final class MainActivity extends Activity {
     private SSLContext tls;
     private String endpoint;
     private byte[] pin;
+    private String activeMode = "LOCAL";
+    private long connectionRevision = 0;
+    private String localEndpoint;
+    private long lastProfileCheck = -60000;
     private static byte[] read(InputStream input, int limit) throws IOException {
         try (InputStream in=input; ByteArrayOutputStream out=new ByteArrayOutputStream()) {
             byte[] buf=new byte[8192]; int n; while((n=in.read(buf))!=-1){if(out.size()+n>limit)throw new IOException("response limit");out.write(buf,0,n);} return out.toByteArray();
@@ -36,7 +40,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle b){super.onCreate(b);try{
         config=new JSONObject(new String(read(getAssets().open("site/installation.json"),65536),StandardCharsets.UTF_8));
-        endpoint=config.getString("endpoint"); URL u=new URL(endpoint);
+        endpoint=config.getString("endpoint"); localEndpoint=endpoint; URL u=new URL(endpoint);
         if(!"https".equals(u.getProtocol())||u.getUserInfo()!=null||u.getQuery()!=null||u.getRef()!=null||!endpoint.endsWith("/"))throw new Exception("invalid endpoint");
         String p=config.optString("pin"); if(!p.isEmpty()){
             pin=Base64.decode(p,Base64.DEFAULT); if(pin.length!=32)throw new Exception("invalid certificate pin");
@@ -47,6 +51,7 @@ public final class MainActivity extends Activity {
             }},null);
         }
         db=openOrCreateDatabase("mrasim.db",MODE_PRIVATE,null);db.execSQL("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+        try { String saved=new Bridge().get("verified-connection-profile");if(!saved.isEmpty())applyProfile(saved,false); }catch(Exception ignored){}
         web=new WebView(this);setContentView(web);WebView.setWebContentsDebuggingEnabled(false);
         WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.addJavascriptInterface(new Bridge(),"MrasimNative");
@@ -67,6 +72,50 @@ public final class MainActivity extends Activity {
 
     // Broadcast discovery carries no credentials. Every candidate must prove the existing
     // pinned certificate AND the organization id over HTTPS before it can receive requests.
+
+    private void configureConnection(HttpsURLConnection c, boolean pinnedLocal) {
+        if(pinnedLocal && tls!=null){c.setSSLSocketFactory(tls.getSocketFactory());c.setHostnameVerifier((h,s)->true);}
+        c.setInstanceFollowRedirects(false);
+    }
+    private synchronized boolean applyProfile(String wire, boolean save) throws Exception {
+        if(pin==null || wire.length()>32768)return false;
+        JSONObject f=new JSONObject(wire);
+        byte[] body=Base64.decode(f.getString("body"),Base64.DEFAULT);
+        byte[] sig=Base64.decode(f.getString("signature"),Base64.DEFAULT);
+        byte[] certBytes=Base64.decode(f.getString("certificate"),Base64.DEFAULT);
+        if(!MessageDigest.isEqual(pin,MessageDigest.getInstance("SHA-256").digest(certBytes)))return false;
+        X509Certificate cert=(X509Certificate)java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(certBytes));
+        Signature signer=Signature.getInstance("SHA256withRSA");signer.initVerify(cert.getPublicKey());signer.update(body);
+        if(!signer.verify(sig))return false;
+        JSONObject p=new JSONObject(new String(body,StandardCharsets.UTF_8));
+        if(p.getInt("v")!=1 || !config.getString("orgId").equals(p.getString("org")))return false;
+        long revision=p.getLong("revision");
+        if(revision<=connectionRevision)return false;
+        String mode=p.getString("mode"),url=p.getString("endpoint");
+        URL u=new URL(url);
+        if(!java.util.Arrays.asList("LOCAL","CLOUD").contains(mode)||!"https".equals(u.getProtocol())||u.getUserInfo()!=null||u.getQuery()!=null||u.getRef()!=null||!url.endsWith("/")||url.contains("\\")||url.contains("%")||u.getHost().isEmpty())return false;
+        if("CLOUD".equals(mode)&&u.getPort()!=-1&&u.getPort()!=443)return false;
+        if(save&&!new Bridge().put("verified-connection-profile",wire))return false;
+        if(!endpoint.equals(url)||!activeMode.equals(mode))cookies.getCookieStore().removeAll();
+        endpoint=url;activeMode=mode;connectionRevision=revision;
+        if("LOCAL".equals(mode))localEndpoint=url;
+        return true;
+    }
+    private boolean fetchProfile(String base,boolean pinnedLocal) {
+        HttpsURLConnection c=null;
+        try{
+            c=(HttpsURLConnection)new URL(base+"connection.php").openConnection();
+            configureConnection(c,pinnedLocal);c.setConnectTimeout(1500);c.setReadTimeout(2500);
+            if(c.getResponseCode()!=200)return false;
+            return applyProfile(new String(read(c.getInputStream(),32768),StandardCharsets.UTF_8),true);
+        }catch(Exception ignored){return false;}finally{if(c!=null)c.disconnect();}
+    }
+    private void refreshConnectionProfile(){
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(now-lastProfileCheck<60000)return;lastProfileCheck=now;
+        fetchProfile(endpoint,"LOCAL".equals(activeMode));
+    }
+
     private long lastDiscovery = -10000;
     private boolean localAddress(InetAddress address) {
         return address instanceof Inet4Address && (address.isSiteLocalAddress() || address.isLinkLocalAddress());
@@ -84,7 +133,7 @@ public final class MainActivity extends Activity {
         }catch(Exception ignored){return false;}finally{if(c!=null)c.disconnect();}
     }
     private boolean discoverEndpoint() {
-        if(tls==null || android.os.SystemClock.elapsedRealtime()-lastDiscovery<10000)return false;
+        if(!"LOCAL".equals(activeMode)||tls==null || android.os.SystemClock.elapsedRealtime()-lastDiscovery<10000)return false;
         lastDiscovery=android.os.SystemClock.elapsedRealtime();
         try(DatagramSocket socket=new DatagramSocket()){
             socket.setBroadcast(true);socket.setSoTimeout(250);
@@ -112,7 +161,8 @@ public final class MainActivity extends Activity {
                 String candidate="https://"+packet.getAddress().getHostAddress()+":43790/";
                 if(candidate.equals(endpoint))continue;
                 candidates++;
-                if(probeEndpoint(candidate)){endpoint=candidate;return true;}
+                if(probeEndpoint(candidate)){endpoint=candidate;localEndpoint=candidate;cookies.getCookieStore().removeAll();return true;}
+                if(fetchProfile(candidate,true))return true;
             }
         }catch(Exception ignored){}
         return false;
@@ -126,7 +176,8 @@ public final class MainActivity extends Activity {
             JSONObject result=new JSONObject(); HttpsURLConnection c=null;
             try{if(query.length()>8192||!query.startsWith("?")||query.contains("#")||payload.length()>12_000_000)throw new Exception();
                 Uri q=Uri.parse("https://x/"+query);String r=q.getQueryParameter("r");if(!java.util.Arrays.asList("session","public","state","availability","action").contains(r))throw new Exception();
-                URL url=new URL(endpoint+"api.php"+query);c=(HttpsURLConnection)url.openConnection();if(tls!=null){c.setSSLSocketFactory(tls.getSocketFactory());c.setHostnameVerifier((h,s)->true); /* exact organization certificate is verified by trust manager */}
+                if(payload.isEmpty()&&"session".equals(r))refreshConnectionProfile();
+                URL url=new URL(endpoint+"api.php"+query);c=(HttpsURLConnection)url.openConnection();configureConnection(c,"LOCAL".equals(activeMode));
                 c.setInstanceFollowRedirects(false);c.setConnectTimeout(4500);c.setReadTimeout(10000);c.setRequestProperty("Accept","application/json");URI uri=url.toURI();for(java.util.Map.Entry<String,java.util.List<String>> e:cookies.get(uri,java.util.Collections.emptyMap()).entrySet())for(String v:e.getValue())c.addRequestProperty(e.getKey(),v);
                 if(!payload.isEmpty()){if(!"action".equals(r))throw new Exception();c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");c.setRequestProperty("X-CSRF-Token",csrf);try(OutputStream o=c.getOutputStream()){o.write(payload.getBytes(StandardCharsets.UTF_8));}}
                 int status=c.getResponseCode();cookies.put(uri,c.getHeaderFields());InputStream in=status>=400?c.getErrorStream():c.getInputStream();result.put("status",status);result.put("body",in==null?"":new String(read(in,24_000_000),StandardCharsets.UTF_8));

@@ -2,13 +2,14 @@
 declare(strict_types=1);
 if(PHP_SAPI!=='cli')exit(2);
 require_once __DIR__.'/../sync/TransportNetwork.php';
+require_once __DIR__.'/../app/MigrationControl.php';
 try{
     $c=require __DIR__.'/../app/config.php';
     $lock=fopen($c['storage'].'/.maintenance.lock','c+b');
     if(!$lock||!flock($lock,LOCK_SH|LOCK_NB))throw new RuntimeException('Maintenance in progress');
     try{
         if(file_exists($c['storage'].'/.migration-quarantine'))throw new RuntimeException('Migration quarantine');
-        $n=new TransportNetwork(new Database($c));
+        $db=new Database($c);migrationAssertActive($db);$n=new TransportNetwork($db);
         $r=match($argv[1]??''){
             'flush'=>$n->flush(),
             'status'=>['pending'=>count($n->pending())],
