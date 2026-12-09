@@ -12,9 +12,9 @@ try{
         $r=match($argv[1]??''){
             'flush'=>$n->flush(),
             'status'=>['pending'=>count($n->pending())],
-            'enqueue'=>['wire'=>$n->queue($argv[2]??'',$argv[3]??'',json_decode(stream_get_contents(STDIN,false,null,32769),true,12,JSON_THROW_ON_ERROR))],
+            'enqueue'=>['wire'=>$n->queue($argv[2]??'',$argv[3]??'',json_decode(stream_get_contents(STDIN,32769),true,12,JSON_THROW_ON_ERROR))],
             default=>throw new RuntimeException('Use flush, status, or enqueue PEER_ID REQUEST_ID with JSON on stdin')
         };
         echo packJson($r).PHP_EOL;
     }finally{flock($lock,LOCK_UN);fclose($lock);}
-}catch(Throwable $e){fwrite(STDERR,'Sync operation rejected or unavailable.'.PHP_EOL);exit(1);}
+}catch(Throwable $e){error_log('MRASIM sync: '.get_class($e));fwrite(STDERR,'Sync operation rejected or unavailable.'.PHP_EOL);exit(1);}
