@@ -115,7 +115,7 @@ function deploymentPanel(){
     if(!d)return '';
     return panel('إعدادات نمط التشغيل', '<p>النمط الفعلي: '+esc(d.active_mode)+' — الحالة: '+esc(d.status)+'</p>'
         +'<p>النمط المطلوب: '+esc(d.requested_mode)+' — '+esc(d.cloud_url||'محلي')+'</p>'
-        +action('gov-deployment','تعديل خطة الربط','','settings')
+        +action('gov-deployment','تعديل خطة الربط','','settings')+action('gov-enrollment','إصدار مفتاح ربط جهاز','','lock')
         +'<p>لا يتم تفعيل السحابة قبل التحقق من ترحيل البيانات والمزامنة.</p>');
 }
 function syncPage(route) {
@@ -151,6 +151,20 @@ export const governanceScreens={
     backups:['النسخ الاحتياطي',['settings'],backups],
 };
 export const governanceActions={
+    'gov-enrollment':async()=>{
+        const {formDialog}=await import('./shared.js');
+        const units=list('units').filter(u=>['ORG','BRANCH'].includes(u.unit_kind)&&u.state==='ACTIVE');
+        const opts=[{id:session().org.id,display_name:session().org.display_name},...units.filter(u=>u.id!==session().org.id)];
+        const choices=opts.map(u=>'<option value="'+esc(u.id)+'">'+esc(u.display_name)+'</option>').join('');
+        formDialog({title:'مفتاح ربط جهاز بمنشأة قائمة',body:'<p>صالح 30 دقيقة ولمرة واحدة. لا يمنح المفتاح صلاحية الدخول أو مرجعية كتابة مستقلة.</p>'+formGrid('<label class="field"><span>المؤسسة أو الفرع</span><select name="unit_id">'+choices+'</select></label>'),onSubmit:async v=>{
+            if(!crypto.subtle)throw new Error('استخدم اتصال HTTPS موثوقاً أو واجهة الخادم المحلية.');
+            const raw=crypto.getRandomValues(new Uint8Array(32));
+            const key=Array.from(raw,x=>x.toString(16).padStart(2,'0')).join('');
+            const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))),x=>x.toString(16).padStart(2,'0')).join('');
+            await act('settings.enrollment',{unit_id:v.unit_id,digest});
+            window.prompt('انسخ مفتاح الربط الآن. لا يُحفظ المفتاح الصريح على الخادم.',key);
+        }});
+    },
     'gov-deployment':async()=>{
         const d=state.data.deployment;if(!d)return;
         const {formDialog}=await import('./shared.js');

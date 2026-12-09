@@ -7,6 +7,7 @@ require_once __DIR__.'/Read.php';
 require_once __DIR__.'/Manage.php';
 require_once __DIR__.'/Deployment.php';
 require_once __DIR__.'/MigrationControl.php';
+require_once __DIR__.'/Enrollment.php';
 
 function bootContext(): Context
 {
@@ -116,6 +117,7 @@ function handleBusiness(Context $ctx, string $name, ?string $id, ?int $version, 
             ? opsAction($ctx,$name,$id,$version,$data)
             : financeAction($ctx,$name,$id,$version,$data);
     }
+    if ($name==='settings.enrollment') return Enrollment::issue($ctx,$data);
     if ($name==='settings.deployment') return deploymentPlan($ctx,$data);
     return manageAction($ctx,$name,$id,$version,$data);
 }
