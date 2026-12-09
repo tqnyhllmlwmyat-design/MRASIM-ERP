@@ -32,6 +32,8 @@ public final class MainActivity extends Activity {
     private String activeMode = "LOCAL";
     private long connectionRevision = 0;
     private String localEndpoint;
+    private String cloudEndpoint;
+    private boolean endpointIsLocal=true;
     private long lastProfileCheck = -60000;
     private static byte[] read(InputStream input, int limit) throws IOException {
         try (InputStream in=input; ByteArrayOutputStream out=new ByteArrayOutputStream()) {
@@ -93,12 +95,18 @@ public final class MainActivity extends Activity {
         if(revision<=connectionRevision)return false;
         String mode=p.getString("mode"),url=p.getString("endpoint");
         URL u=new URL(url);
-        if(!java.util.Arrays.asList("LOCAL","CLOUD").contains(mode)||!"https".equals(u.getProtocol())||u.getUserInfo()!=null||u.getQuery()!=null||u.getRef()!=null||!url.endsWith("/")||url.contains("\\")||url.contains("%")||u.getHost().isEmpty())return false;
-        if("CLOUD".equals(mode)&&u.getPort()!=-1&&u.getPort()!=443)return false;
+        if(!java.util.Arrays.asList("LOCAL","CLOUD","HYBRID").contains(mode)||!"https".equals(u.getProtocol())||u.getUserInfo()!=null||u.getQuery()!=null||u.getRef()!=null||!url.endsWith("/")||url.contains("\\")||url.contains("%")||u.getHost().isEmpty())return false;
+        if(!"LOCAL".equals(mode)&&u.getPort()!=-1&&u.getPort()!=443)return false;
+        String declaredLocal=localEndpoint;
+        if("HYBRID".equals(mode)){
+            declaredLocal=p.getString("local_endpoint");URL l=new URL(declaredLocal);
+            if(!"https".equals(l.getProtocol())||l.getUserInfo()!=null||l.getQuery()!=null||l.getRef()!=null||!declaredLocal.endsWith("/")||declaredLocal.contains("\\")||declaredLocal.contains("%"))return false;
+        }
         if(save&&!new Bridge().put("verified-connection-profile",wire))return false;
         if(!endpoint.equals(url)||!activeMode.equals(mode))cookies.getCookieStore().removeAll();
-        endpoint=url;activeMode=mode;connectionRevision=revision;
-        if("LOCAL".equals(mode))localEndpoint=url;
+        activeMode=mode;connectionRevision=revision;
+        if("HYBRID".equals(mode)){cloudEndpoint=url;localEndpoint=declaredLocal;endpoint=localEndpoint;endpointIsLocal=true;}
+        else{endpoint=url;endpointIsLocal="LOCAL".equals(mode);if(endpointIsLocal)localEndpoint=url;else cloudEndpoint=url;}
         return true;
     }
     private boolean fetchProfile(String base,boolean pinnedLocal) {
@@ -113,19 +121,20 @@ public final class MainActivity extends Activity {
     private void refreshConnectionProfile(){
         long now=android.os.SystemClock.elapsedRealtime();
         if(now-lastProfileCheck<60000)return;lastProfileCheck=now;
-        fetchProfile(endpoint,"LOCAL".equals(activeMode));
+        fetchProfile(endpoint,endpointIsLocal);
     }
 
     private long lastDiscovery = -10000;
     private boolean localAddress(InetAddress address) {
         return address instanceof Inet4Address && (address.isSiteLocalAddress() || address.isLinkLocalAddress());
     }
-    private boolean probeEndpoint(String candidate) {
+    private boolean probeEndpoint(String candidate) {return probeEndpoint(candidate,true);}
+    private boolean probeEndpoint(String candidate,boolean local) {
         HttpsURLConnection c=null;
         try {
             c=(HttpsURLConnection)new URL(candidate+"api.php?r=session").openConnection();
-            c.setSSLSocketFactory(tls.getSocketFactory());c.setHostnameVerifier((h,s)->true);
-            c.setInstanceFollowRedirects(false);c.setConnectTimeout(1400);c.setReadTimeout(1800);
+            configureConnection(c,local);
+            c.setConnectTimeout(1400);c.setReadTimeout(1800);
             c.setRequestProperty("Accept","application/json");
             if(c.getResponseCode()!=200)return false;
             JSONObject response=new JSONObject(new String(read(c.getInputStream(),262144),StandardCharsets.UTF_8));
@@ -133,7 +142,7 @@ public final class MainActivity extends Activity {
         }catch(Exception ignored){return false;}finally{if(c!=null)c.disconnect();}
     }
     private boolean discoverEndpoint() {
-        if(!"LOCAL".equals(activeMode)||tls==null || android.os.SystemClock.elapsedRealtime()-lastDiscovery<10000)return false;
+        if("CLOUD".equals(activeMode)||tls==null || android.os.SystemClock.elapsedRealtime()-lastDiscovery<10000)return false;
         lastDiscovery=android.os.SystemClock.elapsedRealtime();
         try(DatagramSocket socket=new DatagramSocket()){
             socket.setBroadcast(true);socket.setSoTimeout(250);
@@ -161,13 +170,23 @@ public final class MainActivity extends Activity {
                 String candidate="https://"+packet.getAddress().getHostAddress()+":43790/";
                 if(candidate.equals(endpoint))continue;
                 candidates++;
-                if(probeEndpoint(candidate)){endpoint=candidate;localEndpoint=candidate;cookies.getCookieStore().removeAll();return true;}
+                if(probeEndpoint(candidate)){endpoint=candidate;localEndpoint=candidate;endpointIsLocal=true;cookies.getCookieStore().removeAll();return true;}
                 if(fetchProfile(candidate,true))return true;
             }
         }catch(Exception ignored){}
         return false;
     }
 
+    private void chooseHybridEndpoint(){
+        if(!"HYBRID".equals(activeMode))return;
+        String selected=null;boolean local=false;
+        if(probeEndpoint(localEndpoint,true)){selected=localEndpoint;local=true;}
+        else if(discoverEndpoint()&&endpointIsLocal){selected=endpoint;local=true;}
+        else if(cloudEndpoint!=null&&probeEndpoint(cloudEndpoint,false)){selected=cloudEndpoint;}
+        if(selected!=null&&(!endpoint.equals(selected)||endpointIsLocal!=local)){
+            cookies.getCookieStore().removeAll();endpoint=selected;endpointIsLocal=local;
+        }
+    }
     public final class Bridge {
         @JavascriptInterface public String installation(){return config.toString();}
         @JavascriptInterface public synchronized String get(String k){try(Cursor c=db.rawQuery("SELECT v FROM kv WHERE k=?",new String[]{k})){return c.moveToFirst()?unprotect(k,c.getString(0)):"";}catch(Exception e){return "";}}
@@ -176,8 +195,8 @@ public final class MainActivity extends Activity {
             JSONObject result=new JSONObject(); HttpsURLConnection c=null;
             try{if(query.length()>8192||!query.startsWith("?")||query.contains("#")||payload.length()>12_000_000)throw new Exception();
                 Uri q=Uri.parse("https://x/"+query);String r=q.getQueryParameter("r");if(!java.util.Arrays.asList("session","public","state","availability","action").contains(r))throw new Exception();
-                if(payload.isEmpty()&&"session".equals(r))refreshConnectionProfile();
-                URL url=new URL(endpoint+"api.php"+query);c=(HttpsURLConnection)url.openConnection();configureConnection(c,"LOCAL".equals(activeMode));
+                if(payload.isEmpty()&&"session".equals(r)){refreshConnectionProfile();chooseHybridEndpoint();}
+                URL url=new URL(endpoint+"api.php"+query);c=(HttpsURLConnection)url.openConnection();configureConnection(c,endpointIsLocal);
                 c.setInstanceFollowRedirects(false);c.setConnectTimeout(4500);c.setReadTimeout(10000);c.setRequestProperty("Accept","application/json");URI uri=url.toURI();for(java.util.Map.Entry<String,java.util.List<String>> e:cookies.get(uri,java.util.Collections.emptyMap()).entrySet())for(String v:e.getValue())c.addRequestProperty(e.getKey(),v);
                 if(!payload.isEmpty()){if(!"action".equals(r))throw new Exception();c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");c.setRequestProperty("X-CSRF-Token",csrf);try(OutputStream o=c.getOutputStream()){o.write(payload.getBytes(StandardCharsets.UTF_8));}}
                 int status=c.getResponseCode();cookies.put(uri,c.getHeaderFields());InputStream in=status>=400?c.getErrorStream():c.getInputStream();result.put("status",status);result.put("body",in==null?"":new String(read(in,24_000_000),StandardCharsets.UTF_8));
