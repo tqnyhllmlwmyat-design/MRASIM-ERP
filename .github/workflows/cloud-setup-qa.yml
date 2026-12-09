@@ -1,0 +1,66 @@
+name: MRASIM Cloud Bootstrap QA
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/app/CloudSetup.php'
+      - 'src/public/cloud-setup.php'
+      - 'src/bin/arm-cloud.php'
+      - 'qa/cloud_setup.php'
+      - '.github/workflows/cloud-setup-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: mrasim_cloud
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-test-only
+        ports:
+          - 33318:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      MRASIM_DB_DSN: mysql:host=127.0.0.1;port=33318;dbname=mrasim_cloud;charset=utf8mb4
+      MRASIM_DB_USER: qa
+      MRASIM_DB_PASSWORD: qa-test-only
+      MRASIM_PUBLIC_SLUG: mrasim
+      MRASIM_BASE_URL: https://cloud.example.invalid/mrasim/
+      MRASIM_DEMO: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test prepared cloud provisioning and protected idempotent bootstrap
+        run: |
+          set -euo pipefail
+          export MRASIM_STORAGE="$RUNNER_TEMP/mrasim-cloud-qa"
+          mkdir -m 700 "$MRASIM_STORAGE"
+          mkdir -p reports
+          php -l src/app/CloudSetup.php
+          php -l src/public/cloud-setup.php
+          php qa/cloud_setup.php | tee reports/cloud-setup.txt
+          php -S 127.0.0.1:18098 -t src/public > reports/http.log 2>&1 &
+          p=$!
+          trap 'kill "$p" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do
+            if curl -s "http://127.0.0.1:18098/api.php?r=session" >/dev/null; then break; fi
+            sleep 1
+          done
+          status=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:18098/cloud-setup.php)
+          test "$status" = 403
+          echo 'PASS plaintext cloud setup blocked' | tee -a reports/cloud-setup.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mrasim-cloud-setup-qa
+          path: reports/
+          retention-days: 7
