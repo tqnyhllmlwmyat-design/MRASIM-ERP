@@ -6,7 +6,7 @@ function mcheck(bool $ok,string $name):void{if(!$ok)throw new RuntimeException('
 function mdb(int $port):Database{return new Database(['db_dsn'=>"mysql:host=127.0.0.1;port=$port;dbname=transport;charset=utf8mb4",'db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD'),'secret'=>str_repeat('a',64)]);}
 $a=mdb(33306);$b=mdb(33307);
 $org=$a->one("SELECT * FROM org_units WHERE unit_kind='ORG'");
-$owner=mrasimSeedUser($a,'migration-qa','QA Owner','Synthetic-QA-Password-1986',false,'qa:seed');
+$owner=mrasimSeedUser($a,authNormalizedEmail('migration-qa'),'QA Owner','Synthetic-QA-Password-1986',false,'qa:seed');
 $role=mrasimSeedRole($a,$org['id'],'OWNER','Owner','STAFF',['*'],'qa:seed',true);
 mrasimSeedGrant($a,$org['id'],$org['id'],$owner['id'],$role,'qa:seed');
 // Only synthetic CI data: empty the disposable receiver fixture.
