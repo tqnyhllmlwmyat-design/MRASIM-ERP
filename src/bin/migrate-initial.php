@@ -6,23 +6,7 @@ require_once __DIR__.'/../app/InitialMigration.php';
 // Operator-only staging. Both configurations must be private JSON files. Remote
 // MySQL must be accessed via an independently authenticated encrypted tunnel to loopback.
 // Source remains authoritative. Destination remains quarantined; never auto-activate.
-function migrationConfig(string $file):array{
-    if(!is_file($file)||is_link($file)||filesize($file)>65536)throw new RuntimeException('Private configuration required');
-    $c=json_decode(file_get_contents($file),true,8,JSON_THROW_ON_ERROR);
-    foreach(['db_dsn','db_user','db_password','storage'] as $k)if(!is_string($c[$k]??null))throw new RuntimeException('Incomplete configuration');
-    if(!preg_match('/\Amysql:host=127\.0\.0\.1;port=[0-9]{1,5};dbname=[a-zA-Z0-9_]+;charset=utf8mb4\z/D',$c['db_dsn']))throw new RuntimeException('Use a loopback MySQL endpoint or authenticated local tunnel');
-    $dir=realpath($c['storage']);if(!$dir||!is_dir($dir)||is_link($c['storage']))throw new RuntimeException('Invalid private storage directory');
-    $public=realpath(__DIR__.'/../public');if($public&&($dir===$public||str_starts_with($dir,$public.DIRECTORY_SEPARATOR)))throw new RuntimeException('Storage must not be under public');
-    $c['storage']=$dir;return $c;
-}
-function copyVerified(string $from,string $to,string $sha,int $size):void{
-    if(!is_file($from)||is_link($from)||filesize($from)!==$size||!hash_equals($sha,hash_file('sha256',$from)))throw new RuntimeException('Source attachment/key mismatch');
-    if(file_exists($to)||is_link($to))throw new RuntimeException('Target already contains a file');
-    $i=fopen($from,'rb');$o=fopen($to,'xb');if(!$i||!$o)throw new RuntimeException('Cannot open migration file');
-    try{if(stream_copy_to_stream($i,$o)!==$size||!fflush($o))throw new RuntimeException('File copy failed');}finally{fclose($i);fclose($o);}
-    @chmod($to,0600);
-    if(!hash_equals($sha,hash_file('sha256',$to)))throw new RuntimeException('Destination file mismatch');
-}
+require_once __DIR__.'/../app/MigrationControl.php';
 $locks=[];$created=[];$marker=null;
 try{
     if($argc!==4||$argv[1]!=='stage')throw new RuntimeException('Usage: migrate-initial.php stage SOURCE_PRIVATE_JSON TARGET_PRIVATE_JSON');
@@ -38,7 +22,7 @@ try{
     if(file_exists($marker)||is_link($marker))throw new RuntimeException('Target already quarantined; investigate previous migration');
     $m=fopen($marker,'xb');if(!$m)throw new RuntimeException('Cannot isolate target');
     fwrite($m,"Migration staged; do not remove until authority cutover.\n");fclose($m);
-    $source=new Database($s);$target=new Database($t);
+    $source=new Database($s);$target=new Database($t);migrationAssertActive($source);
     if((int)$source->pdo->query("SELECT COUNT(*) FROM org_units WHERE unit_kind='ORG'")->fetchColumn()!==1)throw new RuntimeException('Expected one institution');
     $key=$s['storage'].'/app.key';$destKey=$t['storage'].'/app.key';
     if(!is_file($key)||filesize($key)<32||filesize($key)>4096||file_exists($destKey))throw new RuntimeException('Missing source key or nonempty destination storage');
@@ -57,6 +41,9 @@ try{
         $created[]=$to;copyVerified($from,$to,hex($r['sha256_digest']),(int)$r['size_bytes']);$n++;
     }
     $result=InitialMigration::copy($source,$target);
+    $created=[]; // committed rows reference copied files; never clean those on report failure.
+    $manifest=['source'=>InitialMigration::identity($source->pdo),'target'=>InitialMigration::identity($target->pdo),'org'=>hex(migrationRoot($source)['id']),'tables'=>$result['tables'],'files'=>migrationCheckFiles($source,$s['storage'])];
+    migrationAtomicFile($t['storage'].'/.standby-manifest.json',$manifest);
     $result['attachments_verified']=$n;$result['source_remains_authoritative']=true;$result['target_quarantined']=true;
     echo packJson($result).PHP_EOL;
 }catch(Throwable $e){

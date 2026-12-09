@@ -19,7 +19,7 @@ final class InitialMigration {
         $rules=$p->query("SELECT TABLE_NAME,CONSTRAINT_NAME,REFERENCED_TABLE_NAME,UPDATE_RULE,DELETE_RULE FROM information_schema.referential_constraints WHERE CONSTRAINT_SCHEMA=DATABASE() ORDER BY TABLE_NAME,CONSTRAINT_NAME")->fetchAll(PDO::FETCH_ASSOC);
         return ['columns'=>$columns,'keys'=>$keys,'indexes'=>$indexes,'checks'=>$checks,'rules'=>$rules];
     }
-    private static function identity(PDO $p):string{
+    public static function identity(PDO $p):string{
         return (string)$p->query("SELECT CONCAT(@@server_uuid,'/',DATABASE())")->fetchColumn();
     }
     private static function records(PDO $p,string $table):Generator{
@@ -55,7 +55,19 @@ final class InitialMigration {
             if($p->query($sql)->fetchColumn()!==false)throw new RuntimeException('Foreign key validation failed: '.$rows[0]['CONSTRAINT_NAME']);
         }
     }
-    public static function copy(Database $source,Database $target):array{
+    public static function verify(Database $source,Database $target):array{
+        if(!$source->mysql||!$target->mysql||self::identity($source->pdo)===self::identity($target->pdo))throw new RuntimeException('Distinct MySQL databases required');
+        if(self::schema($source->pdo)!==self::schema($target->pdo))throw new RuntimeException('Schema mismatch');
+        $report=[];
+        foreach(array_keys(MRASIM_ENTITIES) as $table){
+            $a=self::digest($source->pdo,$table);$b=self::digest($target->pdo,$table);
+            if($a!==$b)throw new RuntimeException('Source changed after staging: '.$table);
+            $report[$table]=$a;
+        }
+        self::validateForeignKeys($target->pdo,self::schema($target->pdo)['keys']);
+        return $report;
+    }
+    public static function copy(Database $source,Database $target,?array $priorReplica=null):array{
         if(!$source->mysql||!$target->mysql)throw new RuntimeException('MySQL required');
         $s=$source->pdo;$t=$target->pdo;
         if($s->inTransaction()||$t->inTransaction()||self::identity($s)===self::identity($t))throw new RuntimeException('Distinct idle source and destination required');
@@ -67,9 +79,17 @@ final class InitialMigration {
         $disabled=false;
         try{
             $t->beginTransaction();
-            foreach(array_keys(MRASIM_ENTITIES) as $table)
-                if($t->query('SELECT 1 FROM '.self::ident($table).' LIMIT 1')->fetchColumn()!==false)throw new RuntimeException('Destination must be empty; no existing rows will be overwritten');
+            if($priorReplica===null){
+                foreach(array_keys(MRASIM_ENTITIES) as $table)
+                    if($t->query('SELECT 1 FROM '.self::ident($table).' LIMIT 1')->fetchColumn()!==false)throw new RuntimeException('Destination must be empty; no existing rows will be overwritten');
+            }else{
+                if(array_keys($priorReplica)!==array_keys(MRASIM_ENTITIES))throw new RuntimeException('Invalid prior replica inventory');
+                foreach(array_keys(MRASIM_ENTITIES) as $table)
+                    if(self::digest($t,$table)!==$priorReplica[$table])throw new RuntimeException('Standby has independent changes; refusing refresh: '.$table);
+            }
             $t->exec('SET SESSION FOREIGN_KEY_CHECKS=0');$disabled=true;
+            // Only replace a quarantined standby matching its previously verified manifest.
+            if($priorReplica!==null)foreach(array_reverse(array_keys(MRASIM_ENTITIES)) as $table)$t->exec('DELETE FROM '.self::ident($table));
             $report=[];
             foreach(array_keys(MRASIM_ENTITIES) as $table){
                 $cols=$columns[$table];$fields=implode(',',array_map(self::ident(...),$cols));

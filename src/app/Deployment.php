@@ -25,7 +25,7 @@ function deploymentPlan(Context $ctx,array $data):array{
         $url=rtrim($url,'/').'/';
     }
     $seconds=boundedInt($data['sync_seconds']??60,15,300);
-    $next=['revision'=>$version+1,'active_mode'=>$old['active_mode'],'requested_mode'=>$mode,'status'=>$mode===$old['active_mode']?'LOCAL_ACTIVE':'AWAITING_MIGRATION_VERIFICATION','cloud_url'=>$url,'sync_seconds'=>$seconds];
+    $next=['revision'=>$version+1,'active_mode'=>$old['active_mode'],'requested_mode'=>$mode,'status'=>$mode===$old['active_mode']?($mode==='LOCAL'?'LOCAL_ACTIVE':'ACTIVE'):'AWAITING_MIGRATION_VERIFICATION','cloud_url'=>$url,'sync_seconds'=>$seconds];
     audit($ctx->db,'MIGRATION_EVENT',$ctx->org['id'],$ctx->org['id'],$ctx->actor,$next,['result_code'=>'DEPLOYMENT_PLAN','reason_code'=>sprintf('%010d',$next['revision'])]);
     return $next+['message'=>$mode==='LOCAL'?'تم حفظ التشغيل المحلي.':'حُفظت خطة الربط؛ التشغيل المحلي باقٍ حتى اعتماد نقل البيانات.'];
 }

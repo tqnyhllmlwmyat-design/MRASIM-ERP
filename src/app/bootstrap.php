@@ -6,6 +6,7 @@ require_once __DIR__.'/Auth.php';
 require_once __DIR__.'/Read.php';
 require_once __DIR__.'/Manage.php';
 require_once __DIR__.'/Deployment.php';
+require_once __DIR__.'/MigrationControl.php';
 
 function bootContext(): Context
 {
@@ -28,7 +29,8 @@ function bootContext(): Context
     if ($slug !== null && (!is_string($slug) || !preg_match('/\A[a-z0-9][a-z0-9-]{0,79}\z/', $slug))) {
         throw new Fault(404,'لم يُعثر على صفحة المنشأة.');
     }
-    return new Context(new Database($config),$slug);
+    $db=new Database($config);migrationAssertActive($db);
+    return new Context($db,$slug);
 }
 
 function webHeaders(string $type): void
