@@ -46,6 +46,17 @@ function bookingPayload(payload) {
         }
         result[field] = typeof value === 'string' ? value.trim() : value;
     }
+    if (payload?.requirements != null) {
+        if (typeof payload.requirements !== 'string' || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(payload.requirements)) {
+            throw storageError('أدخل نصًا صالحًا لمتطلبات التنفيذ.', 'INVALID_DRAFT');
+        }
+        const requirements = payload.requirements.replace(/\r\n?/g, '\n').trim();
+        const lines = requirements.split(/[\n\u0085\u2028\u2029]/u);
+        if (Array.from(requirements).length > 3000 || lines.length > 80 || lines.some(line => Array.from(line.trim()).length > 500)) {
+            throw storageError('اكتب حتى 80 مطلبًا وفي حدود 500 حرف لكل سطر و3000 حرف إجمالًا.', 'INVALID_DRAFT');
+        }
+        if (requirements) result.requirements = requirements;
+    }
     if (payload?.resource_ids != null) {
         if (!Array.isArray(payload.resource_ids) || payload.resource_ids.length > 16
             || payload.resource_ids.some(id => !/^[0-9a-f]{32}$/i.test(id))) {

@@ -34,7 +34,8 @@ const localViews = {desk,bookings,'booking-new':bookingNew,'booking-client':book
 for (const [name,title,...permissions] of [...bookingRoutes,...documentRoutes]) localScreens[name] = [title,permissions,localViews[name]];
 const routes = {...localScreens,...adminScreens};
 export const adminRoutes = Object.keys(routes);
-const allowed = name => !!routes[name] && (!routes[name][1].length || can(...routes[name][1]));
+const supplierRoutesHidden=new Set(['suppliers','supplier','beneficiaries','work-orders','work-receive','supplier-accruals','report-suppliers']);
+const allowed = name => !(name==='booking-client' && !session().modules?.customers) && !(supplierRoutesHidden.has(name) && !session().modules?.suppliers && !(['supplier-accruals','report-suppliers'].includes(name)&&list('operations').some(x=>x.supplier_id))) && !!routes[name] && (!routes[name][1].length || can(...routes[name][1]));
 const rowTitle = row => row.customer_name || row.booking_ref;
 const eventTitle = value => eventTypes[value] || value || '—';
 const currency = row => row.currency_code || row.settlement_currency || row.source_currency || org().default_currency;
@@ -95,8 +96,8 @@ function sidebar(route) {
       return accessible.length ? `<div class="erp-nav-group"><div class="erp-nav-label">${esc(title)}</div>${accessible.map(([name, navTitle, glyph, children, entry])=>
         `<a href="${routeHref(entry)}"${groupRoute(name,children,route.name)?' aria-current="page"':''}>${icon(glyph,19)}<span>${esc(navTitle)}</span>${groupRoute(name,children,route.name)?icon('chevron-left',14):''}</a>`).join('')}</div>` : '';
     }).join('')}</nav>
-    <div class="erp-side-bottom"><a href="${routeHref('home')}">${icon('arrow-up-right',17)}<span>واجهة العملاء</span></a>
-    <span class="erp-connection ${state.online === false ? 'offline' : ''}"><i></i>${state.online === false ? 'دون اتصال' : 'متصل'}</span></div>
+    <div class="erp-side-bottom">${session().modules?.customers?`<a href="${routeHref('home')}" target="_blank" rel="noopener">${icon('arrow-up-right',17)}<span>بوابة عملاء المنشأة</span></a>`:''}
+    <span class="erp-connection ${state.online === false ? 'offline' : ''}" data-server-status><i></i><span>${state.online === false ? 'دون اتصال' : 'متصل'}</span></span></div>
   </aside>`;
 }
 function topbar(route) {
@@ -121,13 +122,14 @@ export function renderAdmin(route) {
   return `<div class="erp-shell" data-erp-shell dir="rtl">
     ${sidebar(route)}<button class="erp-scrim" type="button" data-erp-do="toggle-nav" aria-label="إغلاق القائمة" hidden></button>
     <div class="erp-workspace">${topbar(route)}<div class="erp-content">
-      ${state.online === false ? `<div class="erp-offline">${icon('wifi-off',17)} يعمل في وضع عدم الاتصال ${allowed('sync') ? textLink('sync','','مسودات الجهاز') : ''}</div>` : ''}
+      <div class="erp-offline" data-server-offline${state.online ? ' hidden' : ''}>${icon('wifi-off',17)} تعذر الاتصال بالخادم ${allowed('sync') ? textLink('sync','','مسودات الجهاز') : ''}</div>
       ${adminTabs(route)}${body}
     </div></div>
   </div>`;
 }
 let bound = false;
 export function afterAdmin(route) {
+  if(route.name==='booking-new') filterBookingServices();
   if (!bound) {
     document.addEventListener('click', handleAdminClick);
     document.addEventListener('submit', handleAdminSubmit);
@@ -163,7 +165,7 @@ async function handleAdminClick(event) {
   if (name === 'toggle-nav') {toggleNav();return;}
   if (name === 'attach') {openAttachment(button);return;}
   if (name === 'log-out') {
-    try { await act('auth.logout'); go('home'); } catch(error) { flash(error); }
+    try { await act('auth.logout'); go('login','',{mode:'staff'}); } catch(error) { flash(error); }
     return;
   }
   const handler = localActions[name] || screenActions[name];
@@ -191,6 +193,7 @@ async function handleAdminSubmit(event) {
   } finally { controls.forEach(button=>button.disabled = false); }
 }
 function handleAdminChange(event) {
+  if(event.target?.name==='resource_id') filterBookingServices();
   const target = event.target;
   if (target.matches('[data-erp-branch]')) {
     state.branch = target.value;
@@ -363,7 +366,12 @@ function bookingDraftFields(route) {
   const current = row?.resource_id || wanted || '';
   const resources = resourceOptions().filter(([id])=>['HALL','HALL_SECTION'].includes(get('items',id)?.item_kind));
   const resource = get('items',current);
-  const client = get('users',defaults.get('customer_user_id'));
+  const client = session().modules?.customers?get('users',defaults.get('customer_user_id')):null;
+  const meta=row?.policy_snapshot || {};
+  const selected=new Map((meta.selected_extras||[]).map(x=>[x.id,x.quantity]));
+  if(meta.selected_package) selected.set(meta.selected_package.id,meta.selected_package.quantity);
+  const services=list('items').filter(x=>['SERVICE','AMENITY'].includes(x.item_kind)&&x.state==='ACTIVE');
+  const serviceFields=services.map(x=>`<label class="erp-field" data-booking-service data-unit="${esc(x.unit_id)}"><span>${esc(x.name)} · ${esc(branchName(x.unit_id))}</span><input type="number" name="service_${esc(x.id)}" min="0" max="1000000" step="0.001" value="${esc(selected.get(x.id)||0)}"><small>الكمية (صفر = غير مختارة)</small></label>`).join('');
   const event = row?.event_type || 'WEDDING';
   const eventOptions = Object.entries(eventTypes);
   if (!Object.hasOwn(eventTypes,event)) eventOptions.push([event,event]);
@@ -372,23 +380,32 @@ function bookingDraftFields(route) {
     field('start','من',defaults.get('start') || (row ? localInput(row.event_start_at) : `${day}T17:00`),'datetime-local',{required:true})+
     field('end','إلى',defaults.get('end') || (row ? localInput(row.event_end_at) : `${day}T22:00`),'datetime-local',{required:true})+
     field('expected_guests','عدد الضيوف',row?.expected_guests || '','number',{required:true,min:1,step:1})+
-    (row ? '' : select('source_channel','مصدر الطلب',pairOptions(['DESK','PHONE','WEB']),'DESK',{required:true}))+
+    (row ? '' : select('source_channel','مصدر الطلب',pairOptions(session().modules?.customers?['DESK','PHONE','WEB']:['DESK','PHONE']),'DESK',{required:true}))+
     `<span class="erp-form-note erp-field-wide" data-erp-capacity>${resource?.capacity ? `السعة ${count(resource.capacity)} ضيف` : ''}</span>`+
     field('customer_name','اسم العميل',row?.customer_name || client?.display_name || '','text',{required:true,maxlength:160})+
-    field('phone','الهاتف',row?.customer_phone || client?.phone_e164 || '','tel',{maxlength:30,dir:'ltr'})+
-    field('email','البريد الإلكتروني',row?.customer_email || client?.email_normalized || '','email',{maxlength:254,dir:'ltr'})+
+    field('phone','الهاتف',row?.customer_phone || row?.phone || client?.phone_e164 || '','tel',{maxlength:30,dir:'ltr'})+
+    field('email','البريد الإلكتروني',row?.customer_email || row?.email || client?.email_normalized || '','email',{maxlength:254,dir:'ltr'})+
     (client ? `<input type="hidden" name="customer_user_id" value="${esc(client.id)}">` : '')+
+    `<div class="erp-field-wide"><strong>خدمات وتجهيزات المناسبة</strong><p class="erp-form-note">حدد كمية الخدمات المطلوبة من كتالوج الفرع. صفر يعني عدم الاختيار.</p></div>`+serviceFields+
+    area('requirements','متطلبات خاصة (كل مطلب في سطر)',meta.requirements||'',{maxlength:3000})+
     area('note','ملاحظات المناسبة',row?.note || '',{maxlength:1500});
+}
+function filterBookingServices() {
+  const form=document.querySelector('[data-erp-submit="booking-save"]'); if(!form)return;
+  const unit=get('items',form.elements.resource_id?.value)?.unit_id;
+  for(const field of form.querySelectorAll('[data-booking-service]')) {
+    const visible=!!unit && (field.dataset.unit===unit || field.dataset.unit===org().id);
+    field.hidden=!visible;field.querySelector('input').disabled=!visible;
+  }
 }
 function bookingNew(route) {
   const row = route.id ? get('bookings',route.id) : null;
   if (route.id && (!row || row.state!=='DRAFT')) return missing(['bookings','الحجوزات']);
-  if (row && state.online === false) return pageHead('تعديل مسودة حجز',{back:['booking','ملف الحجز',row.id]})+panel('',empty('يلزم الاتصال لتعديل مسودة محفوظة على الخادم'));
   return pageHead(row ? 'تعديل مسودة حجز' : 'تسجيل طلب حجز',{back:['bookings','الحجوزات'],actions:allowed('booking-client')?jump('booking-client',row?.id || '','اختيار حساب عميل','user-round'):''})+
     panel('بيانات الموعد والعميل',`<form class="erp-inline-form" data-erp-submit="booking-save" data-id="${esc(row?.id||'')}">
       ${formGrid(bookingDraftFields(route))}<div data-erp-message></div>
-      <div class="erp-actions">${state.online === false ? '' : `<button type="submit" name="mode" value="${row ? 'edit' : 'submit'}" class="erp-btn erp-primary">${icon('check',17)}${row?'حفظ التعديل':'إرسال للمراجعة'}</button>`}
-      ${row ? '' : `<button type="submit" name="mode" value="draft" class="erp-btn">${icon('file-text',17)}${state.online === false ? 'حفظ مسودة على الجهاز' : 'حفظ مسودة'}</button>`}</div></form>`);
+      <div class="erp-actions"><button type="submit" name="mode" value="${row ? 'edit' : 'submit'}" class="erp-btn erp-primary" data-server-online${state.online ? '' : ' hidden'}>${icon('check',17)}${row?'حفظ التعديل':'إرسال للمراجعة'}</button>
+      ${row ? `<p data-server-offline${state.online ? ' hidden' : ''}>يمكن حفظ تعديلات هذه المسودة عند عودة الاتصال بالخادم.</p>` : `<button type="submit" name="mode" value="draft" class="erp-btn">${icon('file-text',17)}<span data-server-online${state.online ? '' : ' hidden'}>حفظ مسودة</span><span data-server-offline${state.online ? ' hidden' : ''}>حفظ مسودة على الجهاز</span></button>`}</div></form>`);
 }
 function bookingClient(route) {
   const bookingRow = get('bookings',route.id);
@@ -473,6 +490,9 @@ function booking(route) {
       ['نوع المناسبة',esc(eventTitle(row.event_type))],['عدد الضيوف',count(row.expected_guests)],['موعد البداية',esc(rowDate(row))],['نهاية الموعد',esc(displayDate(row.event_end_at,true))],
       ['اسم العميل',esc(rowTitle(row))],['الهاتف',ident(row.customer_phone || row.phone)],['البريد الإلكتروني',ident(row.customer_email || row.email)],
       ['المصدر',esc(channelLabel(row))],['مسؤول المراجعة',esc(userName(row.owner_user_id))],['العربون المطلوب',esc(money(row.deposit_required,row.deposit_currency))],
+      ...(row.policy_snapshot?.selected_package ? [['الباقة',esc(row.policy_snapshot.selected_package.name)]] : []),
+      ...((row.policy_snapshot?.selected_extras || []).map(x=>['خدمة',esc(`${x.name} × ${x.quantity || 1}`)])),
+      ...(row.policy_snapshot?.requirements ? [['متطلبات التنفيذ',esc(row.policy_snapshot.requirements)]] : []),
       ...(row.note ? [['ملاحظات',esc(row.note)]] : [])
     ]),(can('bookings','users') && !row.customer_user_id && allowed('booking-client')) ? jump('booking-client',row.id,'ربط حساب','user-round') : '')}
     ${panel('تاريخ الحجز',visits.length ? `<ol class="erp-timeline">${visits.map(([key,title])=>`<li><i></i><div><strong>${esc(title)}</strong><time>${esc(displayDate(row[key],true))}</time></div></li>`).join('')}</ol>` : empty('لا توجد مراحل مسجلة'))}</div>`+
@@ -597,7 +617,7 @@ function bookingTime(button) {
   const title = command === 'move' ? 'نقل الموعد' : 'اقتراح موعد بديل';
   transaction(`booking.${command}`,row,title,select('resource_id','المورد',resourceOptions({all:true}),row.resource_id,{wide:true,required:true})+
     field('start','بداية الفترة',localInput(row.event_start_at),'datetime-local',{required:true})+
-    field('end','نهاية الفترة',localInput(row.event_end_at),'datetime-local',{required:true})+reasonField(),v=>v,()=>go('booking',row.id));
+    field('end','نهاية الفترة',localInput(row.event_end_at),'datetime-local',{required:true})+(command==='move'&&row.state==='CONFIRMED'&&(!row.customer_user_id||!session().modules?.customers)?check('customer_consent','تم توثيق موافقة العميل خارج البوابة',false):'')+reasonField(),v=>({...v,customer_consent:v.customer_consent==='1'}),()=>go('booking',row.id));
 }
 function bookingAnswer(button) {
   const row = get('bookings',button.dataset.id);
@@ -645,6 +665,9 @@ const localSubmits = {
     const mode = submitter?.value || 'draft';
     const {mode:_, ...payload} = values;
     payload.expected_guests = payload.expected_guests ? Number(payload.expected_guests) : undefined;
+    payload.extras=Object.entries(payload).filter(([k,v])=>k.startsWith('service_')&&Number(v)>0).map(([k,v])=>({item_id:k.slice(8),quantity:v}));
+    for(const k of Object.keys(payload)) if(k.startsWith('service_')) delete payload[k];
+    payload.package_id=null;
     payload.draft = mode!=='submit';
     if (state.online === false) {
       if (!session().user?.id || !org().id || row) throw new Error('يتطلب تعديل السجل اتصالًا بالخادم.');

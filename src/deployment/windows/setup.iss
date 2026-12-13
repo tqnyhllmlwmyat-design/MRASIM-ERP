@@ -1,7 +1,7 @@
-[Setup]
+﻿[Setup]
 AppId=MRASIM-ERP-LOCAL
-AppName=MRASIM - Academic Offline QA
-AppVersion=2.2
+AppName=مراسيم ERP
+AppVersion=2.3
 DefaultDirName={autopf}\MRASIM
 DefaultGroupName=MRASIM
 OutputDir=output
@@ -15,11 +15,11 @@ Uninstallable=yes
 [Files]
 Source: "stage\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 [Icons]
-Name: "{group}\MRASIM"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy RemoteSigned -File ""{app}\deployment\windows\Launch.ps1"""; WorkingDir: "{app}"
+Name: "{group}\MRASIM"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File ""{app}\deployment\windows\Launch.ps1"""; WorkingDir: "{app}"
 [Run]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=MRASIM-LAN dir=in action=allow protocol=TCP localport=43790 remoteip=localsubnet profile=private"; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=MRASIM-DISCOVERY dir=in action=allow protocol=UDP localport=43791 remoteip=localsubnet profile=private"; Flags: runhidden skipifsilent
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy RemoteSigned -File ""{app}\deployment\windows\Launch.ps1"""; Description: "Start MRASIM"; Flags: postinstall nowait skipifsilent runasoriginaluser
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File ""{app}\deployment\windows\Launch.ps1"""; Description: "فتح مراسيم"; Flags: postinstall nowait skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=MRASIM-LAN"; Flags: runhidden

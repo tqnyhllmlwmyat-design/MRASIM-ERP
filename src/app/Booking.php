@@ -78,6 +78,7 @@ function bookingPolicy(Context $ctx, array $unit): array
 
 function bookingOpenUnit(Context $ctx, array $unit, bool $public): void
 {
+    if ($public) requireModule($ctx,'customers');
     foreach (bookingUnits($ctx, $unit) as $ancestor) {
         if ($ancestor['state'] !== 'ACTIVE' || ($public && !(bool) $ancestor['public_listing'])) {
             throw new Fault(404, 'المورد غير متاح.');
@@ -401,7 +402,7 @@ function bookingNotify(Context $ctx, array $booking, array $event, string $key, 
     if ($booking['owner_user_id'] && $booking['owner_user_id'] !== $booking['customer_user_id']) {
         $recipients['STAFF'] = $booking['owner_user_id'];
     }
-    if ($booking['customer_user_id']) {
+    if (moduleFlags($ctx->org)['customers'] && $booking['customer_user_id']) {
         $recipients['CUSTOMER'] = $booking['customer_user_id'];
     }
     $payload = $details + [
@@ -494,6 +495,11 @@ function bookingSelections(Context $ctx, array $unit, array $data, array $meta, 
         }
         $meta['selected_extras'] = array_values($extras);
     }
+    if (array_key_exists('requirements',$data)) {
+        $meta['requirements']=label($data['requirements'],3000,false);
+        foreach (preg_split('/\\R/u',$meta['requirements']) as $line) label($line,500,false);
+        if (count(preg_split('/\\R/u',$meta['requirements']))>80) throw new Fault(422,'اكتب حتى 80 مطلبًا خاصًا.');
+    }
     return $meta;
 }
 
@@ -511,6 +517,7 @@ function bookingDraft(Context $ctx, array $data, ?array $previous = null): array
     $unit = $ctx->unit($unitId);
     $isStaff = $ctx->can('bookings', $unitId);
     if (!$isStaff) {
+        requireModule($ctx,'customers');
         bookingOpenUnit($ctx, $unit, true);
     }
     if ($items && !in_array($items[0]['item_kind'], ['HALL', 'HALL_SECTION'], true)) {
@@ -545,6 +552,7 @@ function bookingDraft(Context $ctx, array $data, ?array $previous = null): array
     $origin = $previous['source_origin'] ?? ($source === 'LOCAL_SYNC' ? ($isStaff ? 'DESK' : 'WEB') : null);
     $customer = $previous['customer_user_id'] ?? (!$isStaff ? $user['id'] : null);
     if ($isStaff && !$previous && !empty($data['customer_user_id'])) {
+        requireModule($ctx,'customers');
         $linked = $ctx->db->get('users', requireId($data['customer_user_id']));
         if (!$linked || $linked['state'] !== 'ACTIVE') {
             throw new Fault(422, 'حساب العميل المختار غير متاح.');
@@ -1069,6 +1077,8 @@ function bookingConfirm(Context $ctx, array $booking): array
         'state' => 'CONFIRMED', 'confirmed_at' => $booking['confirmed_at'] ?? $now,
         'deposit_required' => $deposit, 'deposit_currency' => $currency,
     ], $ctx->actor);
+    require_once __DIR__.'/Operations.php';
+    if (workAutoInternal($ctx,$booking)) workRequirements($ctx,$booking);
     bookingEvent($ctx, $booking, 'booking.confirm', ['start' => $booking['event_start_at'], 'end' => $booking['event_end_at']], 'تأكد حجز المناسبة');
     return bookingResult($booking);
 }
@@ -1121,7 +1131,7 @@ function bookingMove(Context $ctx, array $booking, array $data): array
     }
     if (!$held) {
         $consented = ($proposal['status'] ?? '') === 'ACCEPTED' && ($proposal['expires_at'] ?? '') > $stamp && bookingMovesMatch($plan, $proposal);
-        $verifiedGuest = !$booking['customer_user_id'] && filter_var($data['customer_consent'] ?? false, FILTER_VALIDATE_BOOL);
+        $verifiedGuest = (!$booking['customer_user_id'] || !moduleFlags($ctx->org)['customers']) && filter_var($data['customer_consent'] ?? false, FILTER_VALIDATE_BOOL);
         if (!$consented && !$verifiedGuest) {
             throw new Fault(409, 'اعرض الموعد الجديد وسجّل موافقة العميل قبل نقل الحجز المؤكد.');
         }
@@ -1137,10 +1147,13 @@ function bookingMove(Context $ctx, array $booking, array $data): array
     unset($meta['move_request'], $meta['cancellation_request']);
     $meta['primary_resource_id'] = $plan['ids'][0];
     $meta['resource_ids'] = $plan['ids'];
+    $oldEnd=$booking['event_end_at'];
     $booking = $ctx->db->update('bookings', $booking, [
         'event_start_at' => $plan['from'], 'event_end_at' => $plan['to'], 'display_timezone' => $plan['timezone'],
         'policy_snapshot' => $meta,
     ], $ctx->actor);
+    $checklist=$ctx->db->one("SELECT * FROM work_orders WHERE org_id=? AND order_no=? AND state NOT IN ('CLOSED','CANCELLED','DELIVERED')",[bytes($ctx->org['id']),'REQ-'.strtoupper(hex($booking['id']))]);
+    if ($checklist && $checklist['due_at']===$oldEnd) $ctx->db->update('work_orders',$checklist,['due_at'=>$plan['to']],$ctx->actor);
     bookingEvent($ctx, $booking, 'booking.move', [
         'reason' => $reason, 'start' => $plan['from'], 'end' => $plan['to'],
     ], 'تغيّر موعد المناسبة');
@@ -1181,6 +1194,12 @@ function bookingCancel(Context $ctx, array $booking, array $data): array
         'state' => 'CANCELLED', 'outcome_code' => $settlement ? 'CANCELLED_SETTLEMENT_REQUIRED' : 'CANCELLED',
         'cancelled_at' => $now, 'policy_snapshot' => $meta,
     ], $ctx->actor);
+    $checklist=$ctx->db->one("SELECT * FROM work_orders WHERE org_id=? AND order_no=? AND state NOT IN ('CLOSED','CANCELLED','DELIVERED')",[bytes($ctx->org['id']),'REQ-'.strtoupper(hex($booking['id']))]);
+    if ($checklist) {
+        require_once __DIR__.'/Operations.php';
+        $checklist=$ctx->db->update('work_orders',$checklist,['state'=>'CANCELLED','closed_at'=>$now],$ctx->actor);
+        workAudit($ctx,$checklist,'work.cancelled.withBooking',['reason'=>$reason]);
+    }
     bookingEvent($ctx, $booking, 'booking.cancel', ['reason' => $reason, 'financial_review' => $settlement], 'أُلغي الحجز');
     return bookingResult($booking);
 }
@@ -1224,6 +1243,7 @@ function bookingRunEvent(Context $ctx, array $booking, bool $closing): array
 
 function bookingLinkClient(Context $ctx, array $booking, array $data): array
 {
+    requireModule($ctx,'customers');
     bookingState($booking, 'DRAFT', 'UNDER_REVIEW', 'AWAITING_ALTERNATIVE', 'ON_HOLD', 'CONFIRMED');
     if ($booking['customer_user_id']) {
         throw new Fault(409, 'الحجز مرتبط بحساب عميل بالفعل.');

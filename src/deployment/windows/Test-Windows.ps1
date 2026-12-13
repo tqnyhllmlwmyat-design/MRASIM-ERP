@@ -18,11 +18,20 @@ try {
  $ini=[IO.File]::ReadAllText("$install\deployment\windows\php.ini.template").Replace('extension_dir="ext"','extension_dir="'+("$install\runtime\php\ext").Replace('\','/')+'"')
  [IO.File]::WriteAllText("$install\runtime\php\php.ini",$ini,[Text.UTF8Encoding]::new($false))
  }
- & "$install\deployment\windows\Server.ps1" -InstallRoot $install -DataRoot $data -Initialize
  $pass='QA-'+[guid]::NewGuid().ToString('N')+'!'
+ $preparedSetup=$null
+ if($BundledRuntime){
+  $input=@{kind='INSTITUTION';mode='LOCAL';remote=$false;cloudNew=$false;ip='127.0.0.1';endpoint='';name=([string][char]0x0645+[char]0x0631+[char]0x0627+[char]0x0633+[char]0x064A+[char]0x0645+' QA');branch='QA Branch';owner='QA Owner';username='qaowner';password=$pass;confirm=$pass;logo='';modules=@{customers=$false;suppliers=$false}}
+  $preparedSetup=@(& "$install\deployment\windows\Complete-Setup.ps1" -InstallRoot $install -DataRoot $data -Setup $input -OutputDirectory (Split-Path $Report) | Where-Object {$_.Kind -eq 'Complete'})[0].Result
+  if(!$preparedSetup.login_url -or !(Test-Path $preparedSetup.apk -PathType Leaf)){throw 'First run did not produce the automatic Android APK'}
+  $id=(Get-Content -Raw (Join-Path $data 'installation.json')|ConvertFrom-Json).orgId
+  $checks.singlePageSetupEngine=$true
+ }else{
+ & "$install\deployment\windows\Server.ps1" -InstallRoot $install -DataRoot $data -Initialize
  $payload=@{name=([string][char]0x0645+[char]0x0631+[char]0x0627+[char]0x0633+[char]0x064A+[char]0x0645+' QA');branch='QA Branch';owner='QA Owner';username='qaowner';password=$pass}|ConvertTo-Json -Compress
  try{$result=& "$install\deployment\windows\Invoke-Provision.ps1" -InstallRoot $install -Payload $payload}finally{$payload=$null}
  $id=($result|ConvertFrom-Json).id
+ }
  if($id -notmatch '^[a-f0-9]{32}$'){throw 'No organization ID'}
  $checks.mysqlProvision=$true
  # Retry after the seed transaction committed, without rewriting the institution.
@@ -57,6 +66,25 @@ try {
  $checks.ownerLogin=$true
  if($owner.data.org.id -ne $id -or @($owner.data.units).Count -ne 2){throw 'Organization or first branch not visible to owner'}
  $checks.organizationVerified=$true
+ if($preparedSetup){
+  if(!$owner.data.mustChangePassword -or $owner.data.modules.customers -or $owner.data.modules.suppliers){throw 'First-run settings not persisted'}
+  try{
+   Invoke-RestMethod 'http://127.0.0.1:43789/api.php?r=state' -WebSession $cookie | Out-Null
+   throw 'Owner data opened before changing temporary password'
+  }catch{if(!$_.Exception.Response -or [int]$_.Exception.Response.StatusCode -ne 403){throw}}
+  $newPass='QA-'+[guid]::NewGuid().ToString('N')+'!'
+  $body=@{action='auth.password';data=@{current_password=$pass;password=$newPass}} | ConvertTo-Json -Compress
+  Invoke-RestMethod $actionUrl -Method Post -WebSession $cookie -Headers @{'X-CSRF-Token'=$owner.data.csrf} -ContentType 'application/json' -Body $body|Out-Null
+  $pass=$newPass
+  $login=@{action='auth.login';data=@{email='qaowner';password=$pass}}|ConvertTo-Json -Depth 5
+  $owner=Invoke-RestMethod $sessionUrl -WebSession $cookie
+  if($owner.data.mustChangePassword){throw 'Temporary password flag was not cleared'}
+  $checks.firstPasswordChange=$true
+  $checks.optionalModulesPersisted=$true
+  $settings=Join-Path $data 'installation.json'
+  $apk=$preparedSetup.apk
+  $pin=(Get-Content -Raw $settings | ConvertFrom-Json).pin
+ }else{
  $logo=Join-Path $data 'logo.png';Copy-Item "$install\public\icons\icon-512.png" $logo
  $cert=[Security.Cryptography.X509Certificates.X509Certificate2]::new("$data\server.crt")
  $pin=[Convert]::ToBase64String([Security.Cryptography.SHA256]::Create().ComputeHash($cert.RawData))
@@ -65,6 +93,7 @@ try {
  $apk=Join-Path (Split-Path $Report) 'MRASIM-Installed-QA.apk'
  & "$install\deployment\windows\Export-Android.ps1" -InstallRoot $install -Settings $settings -Destination $apk
  if(!(Test-Path $apk) -or (Get-Content -Raw $settings|ConvertFrom-Json).nextVersion -ne 2){throw 'Installed APK export failed'}
+ }
  $checks.installedApkExport=$true
  $env:MYSQL_PWD=$env:MRASIM_DB_PASSWORD
  try{

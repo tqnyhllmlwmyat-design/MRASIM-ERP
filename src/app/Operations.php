@@ -18,6 +18,7 @@ function workScope(Context $ctx, array $order, bool $allowSupplier = false, stri
 
 function workSupplier(Context $ctx, array $booking, mixed $id): array
 {
+    requireModule($ctx,'suppliers');
     $supplier = $ctx->record('suppliers', $id);
     if ($supplier['managing_unit_id'] !== $booking['unit_id'] && $supplier['managing_unit_id'] !== $ctx->org['id'] &&
         !$ctx->can('suppliers', $supplier['managing_unit_id']) && !$ctx->can('operations', $supplier['managing_unit_id'])) {
@@ -142,6 +143,7 @@ function workNewLines(Context $ctx, array $order, array $input, array $booking):
 function workSave(Context $ctx, array $data, bool $complaint = false, ?array $previous = null): array
 {
     $user = $ctx->signedIn();
+    if ($previous && str_starts_with($previous['order_no'],'REQ-')) throw new Fault(409,'القائمة مولدة من متطلبات الحجز؛ استخدم إعادة الإسناد وتسجيل إنجاز البنود.');
     $booking = $ctx->record('bookings', $previous ? hex($previous['booking_id']) : ($data['booking_id'] ?? ''));
     if (!$complaint || !$ctx->owns($booking)) {
         $ctx->must('operations', $booking['unit_id']);
@@ -155,6 +157,7 @@ function workSave(Context $ctx, array $data, bool $complaint = false, ?array $pr
     } else {
         finState($booking, ['UNDER_REVIEW', 'AWAITING_ALTERNATIVE', 'ON_HOLD', 'CONFIRMED', 'IN_PROGRESS']);
     }
+    if ($kind==='SUPPLIER_ORDER') requireModule($ctx,'suppliers');
     $supplier = $kind === 'SUPPLIER_ORDER' ? workSupplier($ctx, $booking, $data['supplier_id'] ?? hex($previous['supplier_id'] ?? null)) : null;
     if ($previous && $previous['state'] === 'ISSUED' && ($supplier['id'] ?? null) !== $previous['supplier_id']) {
         throw new Fault(409, 'لتغيير مورد أمر صادر، استخدم إجراء إعادة الإسناد.');
@@ -177,7 +180,7 @@ function workSave(Context $ctx, array $data, bool $complaint = false, ?array $pr
     }
     $limit = $data['advance_limit'] ?? $previous['advance_limit'] ?? '';
     $advanceLimit = $supplier && $limit !== '' ? finMoney($limit, true) : 0;
-    $advanceCondition = label($data['advance_condition'] ?? $previous['advance_condition'] ?? null, 500, $advanceLimit > 0);
+    $advanceCondition = $supplier ? label($data['advance_condition'] ?? $previous['advance_condition'] ?? null, 500, $advanceLimit > 0) : null;
     $assignee = $complaint ? $booking['owner_user_id'] : workAssignee($ctx, $booking['unit_id'], $data['assignee_user_id'] ?? hex($previous['assignee_user_id'] ?? null));
     $values = [
         'supplier_id' => $supplier['id'] ?? null, 'assignee_user_id' => $assignee,
@@ -745,6 +748,56 @@ function workReturn(Context $ctx, array $order, array $data): array
     return $result;
 }
 
+function workAutoInternal(Context $ctx,array $booking): bool {
+    if (!moduleFlags($ctx->org)['suppliers']) return true;
+    return !$ctx->db->one("SELECT id FROM suppliers WHERE org_id=? AND state='ACTIVE' AND managing_unit_id IN (?,?) LIMIT 1",[bytes($booking['org_id']),bytes($booking['unit_id']),bytes($booking['org_id'])]);
+}
+function workRequirementLines(array $meta, ?array $commercialLines=null): array {
+    $lines=[['description'=>'تجهيز القاعة وفق الموعد والسعة المعتمدة','quantity'=>1,'line_kind'=>'TASK','is_required'=>true]];
+    $items=$meta['selected_extras']??[];
+    if (!empty($meta['selected_package'])) array_unshift($items,$meta['selected_package']);
+    if ($commercialLines!==null) {
+        foreach ($commercialLines as $line) if ($line['line_kind']==='SERVICE') $lines[]=['description'=>label($line['description_snapshot'],500),'quantity'=>$line['quantity'],'unit_code'=>$line['unit_code'],'source_document_line_id'=>hex($line['id']),'line_kind'=>'TASK','is_required'=>true];
+    } else foreach ($items as $item) {
+        $lines[]=['description'=>label($item['name']??'',500),'quantity'=>$item['quantity']??1,'line_kind'=>'TASK','is_required'=>true];
+    }
+    foreach (preg_split('/\R/u',(string)($meta['requirements']??'')) as $line) {
+        if (trim($line)!=='') $lines[]=['description'=>label(trim($line),500),'quantity'=>1,'line_kind'=>'TASK','is_required'=>true];
+    }
+    if (count($lines)>120) throw new Fault(422,'قائمة المتطلبات تتجاوز 120 بندًا.');
+    return $lines;
+}
+function workRequirements(Context $ctx,array $booking): array {
+    $ref='REQ-'.strtoupper(hex($booking['id']));
+    $existing=$ctx->db->one('SELECT * FROM work_orders WHERE org_id=? AND order_no=?',[bytes($ctx->org['id']),$ref]);
+    if ($existing) return workflowResult($existing);
+    require_once __DIR__.'/Booking.php';
+    $document=bookingDocument($ctx,$booking,'CONTRACT');
+    if (!$document || !bookingAcceptance($ctx,$document)) $document=bookingDocument($ctx,$booking,'QUOTE');
+    $commercial=$document && bookingAcceptance($ctx,$document)?bookingDocLines($ctx,$document):null;
+    $lines=workRequirementLines(bookingMeta($booking),$commercial);
+    $order=$ctx->db->insert('work_orders',[
+        'org_id'=>$booking['org_id'],'unit_id'=>$booking['unit_id'],'booking_id'=>$booking['id'],
+        'order_no'=>$ref,'work_kind'=>'INTERNAL_TASK','title'=>'قائمة تنفيذ متطلبات المناسبة',
+        'specification'=>'متطلبات الحجز المعتمدة؛ التنفيذ بواسطة فريق المنشأة.',
+        'supplier_id'=>null,'assignee_user_id'=>null,'state'=>'ISSUED','issued_at'=>utc(),
+        'due_at'=>$booking['event_end_at'],
+    ],$ctx->actor);
+    workNewLines($ctx,$order,$lines,$booking);
+    workAudit($ctx,$order,'work.requirements.created',['count'=>count($lines)]);
+    return workflowResult($order);
+}
+function workInternalLine(Context $ctx,array $order,array $data): array {
+    if ($order['work_kind']!=='INTERNAL_TASK') throw new Fault(422,'الإجراء للمهام الداخلية فقط.');
+    finState($order,['ISSUED','ACCEPTED','IN_PROGRESS','PART_ACCEPTED','RETURNED','DELIVERED']);
+    $line=workLine($ctx,$order,$data['line_id']??null);
+    finState($line,['OPEN','IN_PROGRESS','RETURNED','PART_ACCEPTED','ACCEPTED']);
+    $done=moduleBool($data['done']??null);
+    $ctx->db->update('work_order_lines',$line,['state'=>$done?'ACCEPTED':'OPEN','checked_at'=>$done?utc():null,'check_result'=>$done?'PASS':null],$ctx->actor);
+    $order=workRecalculate($ctx,$order);
+    workAudit($ctx,$order,'work.internalLine',['line_id'=>hex($line['id']),'done'=>$done]);
+    return workflowResult($order);
+}
 function workComplete(Context $ctx, array $order, array $data): array
 {
     $kind = $order['work_kind'];
@@ -752,7 +805,7 @@ function workComplete(Context $ctx, array $order, array $data): array
     finState($order, $quick ? ['ISSUED', 'ACCEPTED', 'IN_PROGRESS', 'PART_ACCEPTED', 'DELIVERED', 'RETURNED'] : ['DELIVERED']);
     $note = label($data['note'] ?? $data['reason'] ?? null, 700, false);
     foreach (workLines($ctx, $order) as $line) {
-        if ($line['state'] === 'SUBMITTED' || (!$quick && $line['is_required'] && $line['state'] !== 'ACCEPTED')) {
+        if ($line['state'] === 'SUBMITTED' || ((!$quick || $kind==='INTERNAL_TASK') && $line['is_required'] && !in_array($line['state'],['ACCEPTED','CLOSED'],true))) {
             throw new Fault(409, 'احسم قرارات الاستلام والفحص قبل إغلاق الأمر.');
         }
         if ($line['state'] !== 'CLOSED') {
@@ -778,6 +831,10 @@ function workCancel(Context $ctx, array $order, array $data): array
 {
     finState($order, ['DRAFT', 'ISSUED', 'ACCEPTED', 'DECLINED', 'IN_PROGRESS', 'SUBMITTED', 'PART_ACCEPTED', 'RETURNED']);
     $reason = label($data['reason'] ?? $data['note'] ?? null, 700);
+    if (str_starts_with($order['order_no'],'REQ-')) {
+        $booking=$ctx->db->get('bookings',$order['booking_id']);
+        if ($booking && in_array($booking['state'],['CONFIRMED','IN_PROGRESS'],true)) throw new Fault(409,'لا تُلغى قائمة المتطلبات الإلزامية أثناء نشاط المناسبة.');
+    }
     workInvalidateDecisions($ctx, $order, $reason);
     $order = $ctx->db->update('work_orders', $order, ['state' => 'CANCELLED', 'closed_at' => utc()], $ctx->actor);
     $event = workAudit($ctx, $order, 'work.cancelled', ['reason' => $reason]);
@@ -794,6 +851,13 @@ function opsAction(Context $ctx, string $name, ?string $idHex, ?int $version, ar
     $ctx->signedIn();
     if (str_starts_with($name, 'operation.')) {
         $name = 'work.' . substr($name, strlen('operation.'));
+    }
+    if ($name==='work.requirements') {
+        $booking=$ctx->record('bookings',$idHex??($data['booking_id']??''));
+        $ctx->must('operations',$booking['unit_id']);
+        finState($booking,['CONFIRMED','IN_PROGRESS']);
+        require_once __DIR__.'/Booking.php';
+        return workRequirements($ctx,$booking);
     }
     if ($name === 'work.create' || $name === 'work.complaint') {
         return workSave($ctx, $data, $name === 'work.complaint');
@@ -819,6 +883,7 @@ function opsAction(Context $ctx, string $name, ?string $idHex, ?int $version, ar
         'work.issue' => workIssue($ctx, $order, $data),
         'work.respond' => workRespond($ctx, $order, $data),
         'work.progress' => workProgress($ctx, $order, $data),
+        'work.internalLine' => workInternalLine($ctx,$order,$data),
         'work.submit' => workSubmit($ctx, $order, $data),
         'work.inspect' => workInspect($ctx, $order, $data),
         'work.check' => workCheck($ctx, $order, $data),

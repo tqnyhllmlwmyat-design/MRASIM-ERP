@@ -7,7 +7,7 @@ import {itemPhoto} from './portal-common.js';
 
 const returnRoutes = new Set([...clientRoutes,'context','profile','security','sessions','notification-prefs','notifications']);
 const signedRoutes = new Set(['context','profile','security','sessions','notification-prefs','notifications']);
-const loginTitles = {staff:'دخول لوحة الإدارة',supplier:'دخول الموردين'};
+const loginTitles = {staff:'دخول لوحة الإدارة',supplier:'دخول الموردين',customer:'دخول عملاء المنشأة'};
 const notificationTitles = {BOOKING_CONFIRMED:'تأكيد حجز',BOOKING_ALTERNATIVES:'مواعيد بديلة',BOOKING_REQUESTED:'طلب حجز جديد',DOCUMENT_ISSUED:'صدور مستند',PAYMENT_POSTED:'ترحيل دفعة',SUPPLIER_PAYOUT_CONFIRMED:'تأكيد صرف مستحقات',WORK_ASSIGNED:'أمر عمل جديد'};
 let pendingTotp = null;
 let revealCredentials = false;
@@ -26,6 +26,7 @@ export function returnFromLogin(route) {
     return {name:next,id:/^[0-9a-f]{32}$/i.test(target) ? target : '',query:out};
 }
 function continueLogin(route) {
+    if (state.session.mustChangePassword) {go('security');return;}
     const next=returnFromLogin(route);
     go(next.name,next.id,next.query);
 }
@@ -35,13 +36,15 @@ function keepQuery(route,keys=['next','target','date','period','guests','package
 const authEmail = (value='')=>field('اسم المستخدم','email',{type:'text',value,required:true,placeholder:'username',autocomplete:'username',max:254,full:true});
 const authPassword = (name='password',label='كلمة المرور',create=false)=>field(label,name,{type:'password',required:true,autocomplete:create ? 'new-password' : 'current-password',min:create ? 12 : null,max:500,full:true,hint:create ? '١٢ حرفًا على الأقل.' : ''});
 const authCode = (label='رمز المصادقة')=>field(label,'code',{type:'text',required:true,autocomplete:'one-time-code',max:40,full:true,placeholder:'أدخل الرمز'});
-const modeOf = route=>Object.hasOwn(loginTitles,route.query.get('mode')) ? route.query.get('mode') : '';
+const modeOf = route=>Object.hasOwn(loginTitles,route.query.get('mode')) ? route.query.get('mode') : clientRoutes.includes(route.query.get('next'))?'customer':'staff';
 const ownRecords = () => rows('authRecords').filter(row=>!row.user_id || row.user_id===currentUser()?.id);
 const personName = () => currentUser()?.display_name || '';
 const isTwoFactorEnabled = () => Boolean(state.session?.totpEnabled) || ownRecords().some(row=>row.credential_kind==='TOTP' && row.state==='ACTIVE');
 
 function authCard({title,subtitle='',body,route='login',photo='',glyph='lock'}) {
-    return `<div class="p-wrap p-page p-auth-page"><div class="p-auth-card"><div class="p-auth-content"><a class="p-back" href="${htmlLink(route)}">${icon('chevron-right',16)}${route==='home' ? 'الرئيسية' : 'تسجيل الدخول'}</a><div class="p-auth-icon">${icon(glyph,24)}</div><h1>${esc(title)}</h1>${subtitle ? `<p class="p-auth-intro">${esc(subtitle)}</p>` : ''}${body}</div><div class="p-auth-photo"><img src="${attr(itemPhoto({photo:photo || 'assets/royal.webp'}))}" alt="" width="850" height="900"><span>${esc(orgName())}</span></div></div></div>`;
+    const internal=!state.session.modules?.customers || (state.route?.name==='login' && modeOf(state.route)!=='customer') || state.session.mustChangePassword;
+    const logo=state.session.org?.public_contact?.logo;
+    return `<div class="p-wrap p-page p-auth-page"><div class="p-auth-card"><div class="p-auth-content"><a class="p-back" href="${htmlLink(internal?'login':route,'',internal?{mode:'staff'}:{})}">${icon('chevron-right',16)}${!internal&&route==='home' ? 'الرئيسية' : 'تسجيل الدخول'}</a><div class="p-auth-icon">${icon(glyph,24)}</div><h1>${esc(title)}</h1>${subtitle ? `<p class="p-auth-intro">${esc(subtitle)}</p>` : ''}${body}</div><div class="p-auth-photo${internal?' p-auth-internal':''}">${internal?`<div class="p-internal-identity">${logo?`<img src="${attr(logo)}" alt="شعار المنشأة">`:icon('building',64)}<strong>${esc(orgName())}</strong><small>إدارة المنشأة والفروع والقاعات</small></div>`:`<img src="${attr(itemPhoto({photo:photo || 'assets/royal.webp'}))}" alt="" width="850" height="900"><span>${esc(orgName())}</span>`}</div></div></div>`;
 }
 function login(route) {
     const mode=modeOf(route);
@@ -54,8 +57,8 @@ function login(route) {
         return authCard({title:'مرحبًا '+personName(),subtitle:'حسابك متصل بمراسيم.',route:'home',glyph:'user',body:`<div class="p-form-actions">${actionBtn('logout','تسجيل الخروج','log-out','secondary')}${returnRoutes.has(route.query.get('next')) ? nextLink : contextLink}</div>`});
     }
     const demo=state.session?.demo ? `<details class="p-demo-credentials"${revealCredentials?' open':''}><summary>حسابات التجربة</summary><div class="p-demo-users">${[['admin','الإدارة'],['client','العميل'],['supplier','المورد'],['finance','المالية'],['reviewer','المراجع']].map(([role,label])=>actionBtn('fill-demo',label,'','secondary',{role})).join('')}</div><small>كلمة المرور المشتركة <b dir="ltr">Mrasim-demo-2026!</b></small></details>` : '';
-    const navigation=mode ? `<a href="${htmlLink('login')}">دخول العملاء</a>` : `<a href="${htmlLink('signup','',keepQuery(route))}">إنشاء حساب جديد</a>`;
-    return authCard({title,subtitle:mode==='supplier'?'استخدم الحساب الذي دعته إدارة صالة اللؤلؤة.':'',route:'home',glyph:'user',body:`${form('login',authEmail()+authPassword()+check('البقاء متصلًا على هذا الجهاز','remember'),'تسجيل الدخول')}${demo}<div class="p-auth-links"><span>استعادة الحساب عبر الإدارة</span>${navigation}</div>${!mode ? `<div class="p-auth-workspaces"><a href="${htmlLink('login','',{mode:'staff'})}">${icon('layout',17)}دخول الإدارة</a><a href="${htmlLink('login','',{mode:'supplier'})}">${icon('briefcase',17)}دخول الموردين</a></div>` : ''}`});
+    const navigation=(mode==='customer' && state.session.modules?.customers ? `<a href="${htmlLink('signup','',keepQuery(route))}">إنشاء حساب جديد</a>` : '')+(mode!=='staff'?`<a href="${htmlLink('login','',{mode:'staff'})}">دخول الإدارة</a>`:'')+(mode!=='customer'&&state.session.modules?.customers?`<a href="${htmlLink('login','',{mode:'customer'})}">دخول العملاء</a>`:'')+(mode!=='supplier'&&state.session.modules?.suppliers?`<a href="${htmlLink('login','',{mode:'supplier'})}">دخول الموردين</a>`:'');
+    return authCard({title,subtitle:mode==='supplier'?'استخدم الحساب الذي أنشأته إدارة المنشأة.':'',route:'home',glyph:'user',body:`${form('login',authEmail()+authPassword()+check('البقاء متصلًا على هذا الجهاز','remember'),'تسجيل الدخول')}${demo}<div class="p-auth-links">${state.session.demo?`<a href="${htmlLink('forgot')}">نسيت كلمة المرور؟</a>`:'<span>لاستعادة الحساب تواصل مع الإدارة</span>'}${navigation}</div>${!mode ? `<div class="p-auth-workspaces"><a href="${htmlLink('login','',{mode:'staff'})}">${icon('layout',17)}دخول الإدارة</a><a href="${htmlLink('login','',{mode:'supplier'})}">${icon('briefcase',17)}دخول الموردين</a></div>` : ''}`});
 }
 function signup(route) {
     return authCard({title:'إنشاء حساب عميل',subtitle:'تابع طلبات حجزك وعروض الأسعار والعقود من حسابك.',glyph:'user-plus',body:`${form('signup',field('الاسم الكامل','display_name',{required:true,full:true,max:160,autocomplete:'name'})+authEmail()+field('رقم الهاتف الدولي','phone',{type:'tel',full:true,placeholder:'+967…',autocomplete:'tel',max:16})+authPassword('password','كلمة المرور',true),'إنشاء الحساب')}<div class="p-auth-links"><a href="${htmlLink('login','',keepQuery(route))}">لديك حساب؟ تسجيل الدخول</a></div>`});
@@ -244,7 +247,7 @@ export async function identityAction(key,button) {
     if(key==='logout') {
         await act('auth.logout');
         pendingTotp=null;
-        go('home');
+        go('login','',{mode:modeOf(state.route||{query:new URLSearchParams()})});
         return;
     }
     if(key==='fill-demo') {

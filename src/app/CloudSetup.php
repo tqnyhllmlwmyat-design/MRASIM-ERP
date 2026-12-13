@@ -42,6 +42,11 @@ final class CloudSetup {
             $name=label($in['name']??'',180);$branch=label($in['branch']??'',180);
             $owner=['email'=>authNormalizedEmail($in['username']??null),'name'=>label($in['owner']??'',160),'password'=>authNewPassword($in['password']??null)];
             if($name===''||$branch===''||$owner['name']===''||strlen($c['secret'])<32)throw new Fault(422,'Missing setup data or server identity');
+            $setup=['branch'=>$branch,'branch_code'=>'MAIN','mode'=>'cloud','force_password'=>($in['force_password']??false)===true];
+            if (isset($in['modules'])) {
+                if (!is_array($in['modules'])) throw new Fault(422,'خيارات الوحدات غير صالحة.');
+                $setup['modules']=moduleChoices($in['modules'],['customers'=>false,'suppliers'=>false]);
+            }
             $db=new Database($c);$tables=$db->all('SELECT TABLE_NAME AS name FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type=\'BASE TABLE\'');
             $actual=array_column($tables,'name');$expected=array_keys(MRASIM_ENTITIES);sort($actual);sort($expected);
             if($actual!==$expected||count($actual)!==21)throw new Fault(503,'Prepared 21-table schema required');
@@ -50,14 +55,14 @@ final class CloudSetup {
                 $record=$db->one("SELECT event_details FROM audit_events WHERE org_id=? AND result_code='CLOUD_BOOTSTRAPPED' AND event_kind='MIGRATION_EVENT'",[bytes($existing['id'])]);
                 $u=$db->one('SELECT * FROM users WHERE email_normalized=?',[$owner['email']]);
                 $b=$db->one("SELECT * FROM org_units WHERE org_id=? AND unit_kind='BRANCH' AND unit_code='MAIN'",[bytes($existing['id'])]);
-                if(!$record||unpackJson($record['event_details'])['request_id']!==$rid||!$u||$u['state']!=='ACTIVE'||!authPasswordMatches($db,$u,$owner['password'])||$existing['display_name']!==$name||!$b||$b['display_name']!==$branch||$u['display_name']!==$owner['name'])throw new Fault(409,'Cloud already initialized; existing data unchanged');
+                if((isset($setup['modules']) && moduleFlags($existing)!==$setup['modules'])||!$record||unpackJson($record['event_details'])['request_id']!==$rid||!$u||$u['state']!=='ACTIVE'||!authPasswordMatches($db,$u,$owner['password'])||$existing['display_name']!==$name||!$b||$b['display_name']!==$branch||$u['display_name']!==$owner['name'])throw new Fault(409,'Cloud already initialized; existing data unchanged');
                 migrationAssertActive($db);
                 return self::result($existing,$b);
             }
             foreach($expected as $table)if($db->pdo->query('SELECT 1 FROM '.$table.' LIMIT 1')->fetchColumn()!==false)throw new Fault(409,'Database is not empty');
-            return $db->tx(null,function()use($db,$owner,$name,$branch,$url,$rid){
-                $id=initializeMrasim($db,$owner,$name,false);$org=requireId($id['id']);
-                $b=$db->insert('org_units',['org_id'=>$org,'parent_id'=>$org,'unit_kind'=>'BRANCH','unit_code'=>'MAIN','display_name'=>$branch,'state'=>'ACTIVE','public_listing'=>0],'setup:cloud');
+            return $db->tx(null,function()use($db,$owner,$name,$setup,$url,$rid){
+                $id=initializeMrasim($db,$owner,$name,false,$setup);$org=requireId($id['id']);
+                $b=$db->one("SELECT * FROM org_units WHERE org_id=? AND unit_kind='BRANCH' AND unit_code='MAIN'",[bytes($org)]);
                 $plan=['revision'=>1,'active_mode'=>'CLOUD','requested_mode'=>'CLOUD','status'=>'ACTIVE','cloud_url'=>$url,'sync_seconds'=>60];
                 audit($db,'MIGRATION_EVENT',$org,$org,'setup:cloud',$plan,['result_code'=>'DEPLOYMENT_PLAN','reason_code'=>'0000000001']);
                 audit($db,'MIGRATION_EVENT',$org,$b['id'],'setup:cloud',['request_id'=>$rid],['result_code'=>'CLOUD_BOOTSTRAPPED']);

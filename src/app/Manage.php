@@ -43,6 +43,12 @@ function orgSave(Context $ctx, array $data): array
     if (array_key_exists('deposit_percent', $data)) $policy['deposit_percent'] = boundedInt($data['deposit_percent'], 0, 100);
     if (array_key_exists('contract_required', $data)) $policy['contract_required'] = (bool) $data['contract_required'];
     if (!empty($data['max_days'])) $policy['max_days'] = boundedInt($data['max_days'], 1, 1800);
+    $flags=moduleFlags($org);
+    $next=moduleChoices($data,$flags);
+    if ($flags['suppliers'] && !$next['suppliers'] && $ctx->db->one("SELECT id FROM work_orders WHERE org_id=? AND work_kind='SUPPLIER_ORDER' AND state NOT IN ('CLOSED','CANCELLED') LIMIT 1",[bytes($org['id'])])) {
+        throw new Fault(409,'أغلق أو ألغِ تكليفات الموردين القائمة قبل تعطيل الوحدة؛ لن تُحذف الالتزامات السابقة.');
+    }
+    $policy['modules']=$next;
     $contact = unpackJson($org['public_contact']);
     foreach (['address'=>250,'phone'=>40,'email'=>254,'map_url'=>250] as $field=>$length) {
         if (!array_key_exists($field, $data)) continue;
@@ -54,7 +60,7 @@ function orgSave(Context $ctx, array $data): array
         'display_name'=>label($data['display_name'] ?? $org['display_name']),
         'legal_name'=>label($data['legal_name'] ?? $org['legal_name'] ?? $org['display_name']),
         'public_contact'=>$contact, 'booking_policy'=>$policy,
-        'public_listing'=>array_key_exists('public_listing', $data) ? (int) (bool) $data['public_listing'] : $org['public_listing'],
+        'public_listing'=>(int)$next['customers'],
         'hold_minutes'=>boundedInt($data['hold_minutes'] ?? $org['hold_minutes'], 5, 2880),
     ], $ctx->actor);
     return ['id'=>hex($updated['id']), 'message'=>'تم حفظ إعدادات المنشأة.'];
@@ -177,6 +183,7 @@ function saveCatalog(Context $ctx, ?string $id, ?int $version, array $data): arr
 
 function saveSupplier(Context $ctx, ?string $id, ?int $version, array $data): array
 {
+    requireModule($ctx,'suppliers');
     $old = $id ? $ctx->record('suppliers', $id) : null;
     if ($old) {
         $ctx->must('suppliers', $old['managing_unit_id']);
@@ -262,6 +269,7 @@ function saveRole(Context $ctx, ?string $id, ?int $version, array $data): array
         'seat_limit'=>!empty($data['seat_limit']) ? boundedInt($data['seat_limit'],1,1000) : null,
         'state'=>choiceValue($data['state'] ?? $old['state'] ?? 'ACTIVE',['ACTIVE','DISABLED','ARCHIVED']),
     ];
+    if (!$old && ($data['audience']??'STAFF')==='SUPPLIER') requireModule($ctx,'suppliers');
     $role=$old ? $ctx->db->update('roles',$old,$fields,$ctx->actor) : $ctx->db->insert('roles',[
         'org_id'=>$ctx->org['id'],'role_code'=>resourceCode($data['role_code'] ?? '', 'ROLE'),
         'audience'=>choiceValue($data['audience'] ?? 'STAFF',['STAFF','SUPPLIER']),
@@ -304,6 +312,7 @@ function grantSave(Context $ctx, ?string $id, ?int $version, array $data, bool $
     }
     $supplier=null;
     if ($role['audience']==='SUPPLIER') {
+        requireModule($ctx,'suppliers');
         $supplier=$ctx->record('suppliers',$data['supplier_id'] ?? '')['id'];
         $ctx->must('suppliers',$unit['id']);
     }

@@ -268,13 +268,14 @@ function lineMarkup(kind, row = {}) {
   return `<div class="erp-line-row" data-erp-line="${esc(JSON.stringify(metadata))}">
     ${field('line_description','الوصف',row.description || row.description_snapshot || '','text',{required:true,maxlength:300})}
     ${field('line_quantity','الكمية',row.quantity || row.quantity_ordered || 1,'number',{required:true,min:'0.001',step:'0.001'})}
-    ${field('line_price',work ? 'تكلفة الوحدة' : 'سعر الوحدة',row.unit_price ?? row.agreed_unit_cost ?? 0,'number',{min:'0',step:'0.0001',required:true})}
+    ${work?`<div data-supplier-only>${field('line_price','تكلفة الوحدة',row.agreed_unit_cost ?? 0,'number',{min:'0',step:'0.0001',required:true})}</div>`:field('line_price','سعر الوحدة',row.unit_price ?? 0,'number',{min:'0',step:'0.0001',required:true})}
     <button class="erp-icon-button" type="button" data-erp-form="remove-line" aria-label="حذف البند" title="حذف البند">${icon('x',17)}</button>
   </div>`;
 }
 export function collectLines(form, kind='doc') {
   return [...form.querySelectorAll('[data-erp-line]')].map(row => {
-    const price = Number(row.querySelector('[name=line_price]').value);
+    const priceInput=row.querySelector('[name=line_price]');
+    const price = priceInput?.disabled?null:Number(priceInput?.value||0);
     return {...JSON.parse(row.dataset.erpLine),description:row.querySelector('[name=line_description]').value.trim(),
       quantity:Number(row.querySelector('[name=line_quantity]').value), [kind === 'work' ? 'unit_cost' : 'unit_price']:price};
   });
@@ -286,6 +287,7 @@ export function handleLineClick(button) {
   const rows = editor.querySelectorAll('[data-erp-line]');
   if (button.dataset.erpForm === 'add-line' && rows.length < Number(editor.dataset.limit)) {
     editor.insertAdjacentHTML('beforeend',lineMarkup(editor.dataset.erpLines));
+    refreshWorkMode(editor.closest('form'));
     editor.lastElementChild.querySelector('input').focus();
   } else if (button.dataset.erpForm === 'remove-line' && (rows.length > 1 || editor.dataset.erpLines==='doc')) {
     button.closest('[data-erp-line]').remove();
@@ -344,7 +346,9 @@ function orgFields(row) {
     field('hold_minutes','مدة الاحتفاظ بالدقائق',row.hold_minutes || 120,'number',{required:true,min:1,max:43200,step:1})+
     field('deposit_percent','نسبة العربون المئوية',policy.deposit_mode==='PERCENT' ? policy.deposit_value : policy.deposit_percent ?? 0,'number',{required:true,min:0,max:100,step:'0.01'})+
     check('contract_required','اشتراط عقد معتمد قبل التأكيد',Boolean(policy.confirm_with_contract || policy.contract_required))+
-    check('public_listing','نشر واجهة المنشأة',Number(row.public_listing)===1);
+    check('customers','تفعيل بوابة العملاء وحساباتهم',!!session().modules?.customers)+
+    check('suppliers','تفعيل إدارة الموردين وحساباتهم',!!session().modules?.suppliers)+
+    '<p class="erp-form-note erp-field-wide">تعطيل العملاء لا يحذف سجلات الحجوزات؛ تعطيل الموردين يحول التنفيذ إلى مهام داخلية بعد إغلاق التكليفات المفتوحة.</p>';
 }
 function setup(route) {
   const units = list('branches');
@@ -366,7 +370,7 @@ function policies() {
   return pageHead('سياسة الحجز وهوية المنشأة',{actions:action('org-policy','تعديل الإعدادات',row.id,'pencil','erp-primary')})+
     `<div class="erp-two">${panel('بيانات المنشأة',details([['الاسم الرسمي',esc(row.legal_name || row.display_name)],['هاتف التواصل',ident(contact.display_phone || contact.phone)],
       ['عنوان المنشأة',esc(contact.address_text || contact.address || '—')],['بريد التواصل',ident(contact.display_email)],['المنطقة الزمنية',ident(row.timezone_name)],
-      ['حالة النشر',badge(row.public_listing ? 'ACTIVE' : 'INACTIVE',row.public_listing?'منشور':'غير منشور')]]))}
+      ['بوابة العملاء',esc(session().modules?.customers?'مفعلة':'الحجز داخلي فقط')],['تنفيذ الخدمات',esc(session().modules?.suppliers?'داخلي أو موردون':'داخلي فقط')]]))}
       ${panel('ضوابط الحجز',details([['مدة الاحتفاظ',`${count(row.hold_minutes)} دقيقة`],['العربون',policy.deposit_mode==='FIXED' ?
         esc(money(policy.deposit_value,policy.deposit_currency)) : `${count(policy.deposit_value ?? policy.deposit_percent ?? 0)}٪`],
         ['اشتراط العقد',esc(policy.confirm_with_contract || policy.contract_required ? 'مطلوب' : 'اختياري')],['عملة العرض',ident(row.default_currency)],
@@ -439,14 +443,14 @@ function accountUser(route) {
       ['توثيق البريد',esc(displayDate(row.email_verified_at,true))],['توثيق الهاتف',esc(displayDate(row.phone_verified_at,true))],['تسجيل الحساب',esc(displayDate(row.created_at,true))]]))+
       panel('إسنادات الحساب',grantTable(grants)):panel('دعوة حساب جديد',empty('أدخل معلومات الشخص وسياق الوصول','','users',inviteAction)));
 }
-const roleOptions = () => list('roles').filter(row=>row.state==='ACTIVE' && !row.is_protected).map(row=>[row.id,row.label]);
+const roleOptions = () => list('roles').filter(row=>row.state==='ACTIVE' && !row.is_protected && (session().modules?.suppliers||row.audience!=='SUPPLIER')).map(row=>[row.id,row.label]);
 const roleName = id => get('roles',id)?.label || '—';
 const rolePermissionRows = id => list('rolePermissions').filter(row=>row.role_id===id);
 function roles(route) {
   const rows = list('roles');
   const result = queryRows(ordered(rows,'role_code',true),route,{search:r=>[r.label,r.role_code,r.description],extra:[['audience','audience']]});
   return pageHead('الأدوار الوظيفية',{actions:can('roles')?action('role-save','إضافة دور','','plus','erp-primary'):''})+
-    panel('',filterBar(route,{status:filterStates(rows),extra:[['audience','الجمهور',pairOptions(['STAFF','SUPPLIER'])]]})+
+    panel('',filterBar(route,{status:filterStates(rows),extra:[['audience','الجمهور',pairOptions(session().modules?.suppliers?['STAFF','SUPPLIER']:['STAFF'])]]})+
       table(['الدور','رمز الدور','الجمهور','النطاق','المقاعد','الحالة',''],result.map(row=>[
         txt(row.label,row.description),ident(row.role_code),esc(label(row.audience)),esc(label(row.scope_allowed)),
         row.seat_limit ? count(row.seat_limit) : 'مفتوحة',badge(row.state),jump('role-permissions',row.id,'الأذونات','chevron-left',{},'erp-subtle')
@@ -539,7 +543,7 @@ function saveOrg(button,setupMode) {
   const row = thisOrg();
   transaction(setupMode?'settings.setup':'org.update',row,setupMode?'حفظ إعدادات المنشأة':'حفظ سياسة المنشأة',orgFields(row),values=>({
     ...values,deposit_percent:Number(values.deposit_percent),hold_minutes:Number(values.hold_minutes),
-    contract_required:values.contract_required==='1',public_listing:values.public_listing==='1'
+    contract_required:values.contract_required==='1',customers:values.customers==='1',suppliers:values.suppliers==='1'
   }));
 }
 function saveBranch(button) {
@@ -572,8 +576,8 @@ function inviteUser() {
   const fields = field('display_name','الاسم','','text',{required:true,maxlength:160})+
     field('email','اسم المستخدم','','text',{required:true,dir:'ltr',maxlength:254})+
     select('unit_id','الوحدة',branchOptions({root:true}),state.branch || org().id,{required:true})+
-    (can('roles') ? select('role_id','الدور',[option('دون دور'),...activeRoles])+
-      select('supplier_id','ملف المورد',[option('لإسناد المورد فقط'),...supplierOptions()])+
+    (can('roles') ? select('role_id','الدور',[option('اختر دورًا'),...activeRoles],'',{required:!session().modules?.customers})+
+      (session().modules?.suppliers?select('supplier_id','ملف المورد',[option('لإسناد المورد فقط'),...supplierOptions()]):'')+
       select('scope_mode','النطاق',pairOptions(['UNIT','SUBTREE']),'UNIT',{required:true,wide:true}) : '');
   transaction('auth.invite',null,'إنشاء الدعوة',fields,v=>v,(result,values)=>{
     const id = result.user_id || result.user?.id || result.id || '';
@@ -605,7 +609,7 @@ function saveGrant(button) {
     select('role_id','الدور',[option('اختر دورًا'),...roleOptions()],'',{required:true})+
     select('unit_id','الوحدة',branchOptions({root:true}),state.branch||org().id,{required:true})+
     select('scope_mode','النطاق',pairOptions(['UNIT','SUBTREE']),'UNIT',{required:true})+
-    select('supplier_id','المورد',[option('لإسناد المورد فقط'),...supplierOptions()])+
+    (session().modules?.suppliers?select('supplier_id','المورد',[option('لإسناد المورد فقط'),...supplierOptions()]):'')+
     field('valid_to','ينتهي في','','datetime-local')+reasonField('',false),v=>v);
 }
 function catalogDefinition(row, kind, pricingOnly = false) {
@@ -705,14 +709,14 @@ function workBoard() {
     cards([
       ['مناسبات قادمة',count(upcoming.length),'calendar-days','green',link('readiness')],
       ['أعمال جارية',count(open.length),'clipboard-list','blue',link('tasks')],
-      ['بانتظار الفحص',count(inspections.length),'circle-check','gold',link('work-receive')],
+      ['بانتظار الفحص',count(inspections.length),'circle-check','gold',link(session().modules?.suppliers?'work-receive':'readiness')],
       ['أعمال تجاوزت الموعد',count(late.length),'clock','violet',link('tasks','',{to:addDays(today,-1)})]
     ])+
     panel('المناسبات القادمة',eventTable(upcoming.slice(0,12)))+
     panel('الأعمال حسب الموعد',workTable(ordered(open,'due_at',true).slice(0,12)))+
     (can('operations','inspect')?panel('تجهيز المناسبة',directory([
       ['readiness','الجاهزية','check'],['handover','التسليم والاستلام','clipboard-list'],['event-close','الإقفال','lock'],
-      ['complaints','الشكاوى','alert-circle'],['work-receive','الاستلام والفحص','package']
+      ['complaints','الشكاوى','alert-circle'],...(session().modules?.suppliers?[['work-receive','الاستلام والفحص','package']]:[])
     ])):'');
 }
 function eventTable(rows, target = 'event') {
@@ -729,7 +733,7 @@ function eventFile(route) {
   const handover = schedules.filter(row=>row.work_kind==='HANDOVER_CHECK');
   const completed = schedules.filter(row=>successfulWork.includes(row.state)).length;
   return pageHead(event.event_type || 'ملف المناسبة',{desc:event.booking_ref,tag:badge(event.state),back:['operations','التشغيل'],
-    actions:jump('booking',event.id,'ملف الحجز','file-text')+(can('operations')?action('work-new','إسناد عمل','','plus','erp-primary',{booking:event.id}):'')})+
+    actions:jump('booking',event.id,'ملف الحجز','file-text')+(can('operations')?action('work-new','إسناد عمل','','plus','erp-primary',{booking:event.id})+(['CONFIRMED','IN_PROGRESS'].includes(event.state)?action('requirements-build','قائمة المتطلبات الداخلية',event.id,'clipboard-list'):''):'')})+
     panel('توقيت المناسبة',details([
       ['القاعة',esc(event.hall_name)],['الفرع',esc(branchName(event.unit_id))],['البدء',stamp(event.event_start_at)],['النهاية',stamp(event.event_end_at)],
       ['عدد الضيوف',count(event.expected_guests)],['العميل',esc(event.customer_name || '—')],['الأعمال المحسومة',`${count(completed)} / ${count(schedules.length)}`]
@@ -759,21 +763,22 @@ function workItemTable(row) {
       ['OPEN','IN_PROGRESS','RETURNED','PART_ACCEPTED'].includes(line.state);
     return [
       count(line.line_no),txt(line.description,line.is_required ? 'إلزامي' : ''),count(line.quantity_ordered),
-      ['READINESS_CHECK','HANDOVER_CHECK'].includes(row.work_kind)?esc(label(line.check_result)):count(line.accepted_quantity),
-      hasMoneyRow(line.agreed_unit_cost)?esc(money(line.agreed_unit_cost,row.currency_code)):'—',badge(line.state),
+      ['READINESS_CHECK','HANDOVER_CHECK','INTERNAL_TASK'].includes(row.work_kind)?esc(label(line.check_result)):count(line.accepted_quantity),
+      ...(row.supplier_id?[hasMoneyRow(line.agreed_unit_cost)?esc(money(line.agreed_unit_cost,row.currency_code)):'—']:[]),badge(line.state),
       `${approved?.decision_kind==='DELIVERY_ACCEPT' && approved.requested_by_user_id!==session().user?.id && inspect ? action('line-inspect','فحص الكمية',row.id,'check','',{line:line.id,approval:approved.id}) : ''}
+      ${row.work_kind==='INTERNAL_TASK' && can('operations') && !workClosed.includes(row.state) && row.state!=='DRAFT' ? action('internal-line',line.state==='ACCEPTED'?'إعادة فتح':'تم الإنجاز',row.id,'check','',{line:line.id,done:line.state==='ACCEPTED'?'0':'1'}):''}
       ${canCheck && !approved && inspect ? action('line-check','تسجيل نتيجة',row.id,'check','',{line:line.id}) : ''}
       ${canCheck && !approved && line.check_result==='FAIL' && can('operations') ? action('line-exception','طلب استثناء',row.id,'alert','',{line:line.id}) : ''}
       ${approved ? jump('approval',approved.id,'القرار','chevron-left',{},'erp-subtle') : ''}`
     ];
   });
-  return table(['م','البند','الكمية','المقبول / النتيجة','تكلفة الوحدة','الحالة','الإجراء'],rows,{empty:'لا توجد بنود في الأمر'});
+  return table(['م','البند','الكمية','المقبول / النتيجة',...(row.supplier_id?['تكلفة الوحدة']:[]),'الحالة','الإجراء'],rows,{empty:'لا توجد بنود في الأمر'});
 }
 function workDetail(route) {
   const row = get('workOrders',route.id);
   if (!row && !route.id) return pageHead('إنشاء أمر عمل',{back:['work-orders','أوامر الموردين']})+
     panel('تفاصيل التكليف',empty('حدد المناسبة ونوع الأمر وبنود العمل','','clipboard-list',
-      action('work-new','إدخال أمر العمل','','plus','erp-primary',{kind:route.query.get('kind') || 'SUPPLIER_ORDER',booking:route.query.get('booking_id') || ''})));
+      action('work-new','إدخال أمر العمل','','plus','erp-primary',{kind:route.query.get('kind') || (session().modules?.suppliers?'SUPPLIER_ORDER':'INTERNAL_TASK'),booking:route.query.get('booking_id') || ''})));
   if (!row) return missing(['work-orders','أوامر الموردين']);
   const actions = [...workActions(row)];
   const trip = row.work_kind==='SUPPLIER_ORDER' ? ['work-orders','أوامر الموردين'] : ['operations','التشغيل'];
@@ -781,9 +786,8 @@ function workDetail(route) {
     (actions.length ? `<div class="erp-record-actions">${actions.join('')}</div>` : '')+
     panel('تفاصيل أمر العمل',details([
       ['نوع الأمر',esc(label(row.work_kind))],['المناسبة',textLink('event',row.booking_id,bookingRef(row))],['الفرع',esc(branchName(row.unit_id))],
-      ['المورد',row.supplier_id?textLink('supplier',row.supplier_id,supplierName(row.supplier_id)):'—'],['الموظف',esc(userName(row.assignee_user_id))],
-      ['موعد التسليم',stamp(row.due_at)],['رد المورد',esc(label(row.response_code))],['ملاحظة الرد',esc(row.response_note || '—')],
-      ['حد المقدم',hasMoneyRow(row.advance_limit)?esc(money(row.advance_limit,row.currency_code)):'—'],['المواصفات',esc(row.specification || '—')]
+      ...(row.supplier_id?[['المورد',textLink('supplier',row.supplier_id,supplierName(row.supplier_id))],['رد المورد',esc(label(row.response_code))],['ملاحظة الرد',esc(row.response_note || '—')],['حد المقدم',hasMoneyRow(row.advance_limit)?esc(money(row.advance_limit,row.currency_code)):'—']]:[]),['الموظف',esc(userName(row.assignee_user_id))],
+      ['موعد التسليم',stamp(row.due_at)],['المواصفات',esc(row.specification || '—')]
     ]))+
     panel('بنود التنفيذ',workItemTable(row))+
     attachmentPanel('work',row.id,can('operations','inspect'),row.work_kind==='HANDOVER_CHECK'?'HANDOVER_PROOF':'DELIVERY_PROOF');
@@ -795,12 +799,12 @@ function workActions(row) {
   const actions = [];
   if (can('operations')) {
     if (row.state==='DRAFT') actions.push(action('work-issue','إصدار أمر العمل',row.id,'check','erp-primary'));
-    if (['DRAFT','ISSUED'].includes(row.state)) actions.push(action('work-edit','تعديل الأمر',row.id,'pencil'));
+    if (['DRAFT','ISSUED'].includes(row.state) && !row.order_no?.startsWith('REQ-')) actions.push(action('work-edit','تعديل الأمر',row.id,'pencil'));
     if (working || (!row.supplier_id && row.state==='ISSUED')) actions.push(action('work-progress','تحديث التنفيذ',row.id,'pencil'));
     if (row.work_kind==='SUPPLIER_ORDER' && working) actions.push(action('work-submit','تقديم عمل للفحص',row.id,'package'));
     if (row.state==='DELIVERED' || (quick && (working || row.state==='ISSUED'))) actions.push(action('work-complete','إقفال أمر العمل',row.id,'check','erp-primary'));
     if (working || ['DRAFT','ISSUED','SUBMITTED'].includes(row.state)) actions.push(action('work-reassign','إعادة الإسناد',row.id,'users'));
-    if (working || ['DRAFT','ISSUED','SUBMITTED'].includes(row.state)) actions.push(action('work-cancel','إلغاء الأمر',row.id,'x','erp-danger'));
+    if ((working || ['DRAFT','ISSUED','SUBMITTED'].includes(row.state)) && !row.order_no?.startsWith('REQ-')) actions.push(action('work-cancel','إلغاء الأمر',row.id,'x','erp-danger'));
   }
   if (can('inspect') && inspectionStates.includes(row.state)) actions.push(jump('work-receive',row.id,'فحص التسليم','check',{},'erp-primary'));
   if (can('finance') && row.supplier_id && Number(row.advance_limit)>0 && ['ISSUED','ACCEPTED','IN_PROGRESS'].includes(row.state)) {
@@ -980,20 +984,29 @@ function changeBeneficiary(button) {
     reasonField('',false),v=>v,goTo('approval'));
 }
 
+function refreshWorkMode(form) {
+  if(!form?.querySelector('[data-work-mode]'))return;
+  const kind=form.elements.work_kind?.value || form.querySelector('[data-work-mode]').dataset.workMode;
+  const supplier=!!session().modules?.suppliers && kind==='SUPPLIER_ORDER';
+  for(const field of form.querySelectorAll('[data-supplier-only]')) {
+    field.hidden=!supplier;
+    for(const el of field.querySelectorAll('input,select,textarea')) el.disabled=!supplier;
+  }
+}
+document.addEventListener('change',e=>{if(e.target?.name==='work_kind')refreshWorkMode(e.target.form);});
 function workEditor(button, edit = false) {
   const row = edit ? get('workOrders',button.dataset.id) : null;
-  const kind = row?.work_kind || button.dataset.kind || 'INTERNAL_TASK';
+  const kind = row?.work_kind || (button.dataset.kind==='SUPPLIER_ORDER'&&!session().modules?.suppliers?'INTERNAL_TASK':button.dataset.kind) || 'INTERNAL_TASK';
   const booking = row?.booking_id || button.dataset.booking || '';
   const orderBookings = bookingOptions().filter(([id])=>['UNDER_REVIEW','AWAITING_ALTERNATIVE','ON_HOLD','CONFIRMED','IN_PROGRESS'].includes(get('bookings',id)?.state));
   const fields = (edit?'':select('booking_id','الحجز',[option('اختر حجزًا'),...orderBookings],booking,{required:true})+
-    select('work_kind','نوع الأمر',pairOptions(workKinds.filter(value=>value!=='COMPLAINT')),kind,{required:true}))+
+    select('work_kind','نوع الأمر',pairOptions(workKinds.filter(value=>value!=='COMPLAINT'&&(session().modules?.suppliers||value!=='SUPPLIER_ORDER'))),kind,{required:true}))+
     field('title','عنوان أمر العمل',row?.title,'text',{required:true,maxlength:180,wide:true})+
-    select('supplier_id','المورد',[option('دون مورد'),...supplierOptions()],row?.supplier_id)+
+    `<div data-work-mode="${esc(kind)}" hidden></div>`+
+    (session().modules?.suppliers?`<div data-supplier-only>${select('supplier_id','المورد',[option('اختر المورد'),...supplierOptions()],row?.supplier_id,{required:true})}</div>`:'')+
     select('assignee_user_id','الموظف',[option('دون موظف محدد'),...list('users').filter(row=>row.state==='ACTIVE').map(item=>[item.id,item.display_name])],row?.assignee_user_id)+
     field('due_at','موعد التسليم',row?.due_at ? localInput(row.due_at) : '','datetime-local',{required:true})+
-    field('response_due_at','مهلة رد المورد',row?.response_due_at ? localInput(row.response_due_at) : '','datetime-local')+
-    amountField('advance_limit','حد مقدم المورد',row?.advance_limit,false)+
-    field('advance_condition','شرط صرف المقدم',row?.advance_condition,'text',{maxlength:500,hint:'يُطلب عند تحديد حد للمقدم'})+
+    (session().modules?.suppliers?`<div data-supplier-only>${field('response_due_at','مهلة رد المورد',row?.response_due_at ? localInput(row.response_due_at) : '','datetime-local')}${amountField('advance_limit','حد مقدم المورد',row?.advance_limit,false)}${field('advance_condition','شرط صرف المقدم',row?.advance_condition,'text',{maxlength:500,hint:'يُطلب عند تحديد حد للمقدم'})}</div>`:'')+
     area('specification','المواصفات',row?.specification,{maxlength:4000})+
     lineEditor('work',linesFor(row?.id))+
     (!edit ? check('draft','حفظ كمسودة قبل الإصدار',false) : '');
@@ -1003,6 +1016,7 @@ function workEditor(button, edit = false) {
       ...line
     }))
   }),result=>go('work',result.id || row?.id));
+  refreshWorkMode(document.querySelector('#dialog form'));
 }
 function workSubmit(button) {
   const row = get('workOrders',button.dataset.id);
@@ -1051,10 +1065,10 @@ const matchingStates = ['PENDING_VERIFICATION','REQUIRES_REVIEW'];
 const disbursementKinds = ['CUSTOMER_REFUND','DEPOSIT_REFUND','DEPOSIT_DEDUCT','SUPPLIER_PAYOUT','SUPPLIER_ADVANCE','DIRECT_EXPENSE','INTERNAL_TRANSFER','ADVANCE_OFFSET','APPLY_UNAPPLIED','CREDIT_ADJUST','REVERSAL'];
 const moneyChannels = ['CASH','BANK'];
 const isMaker = row => row.created_actor === `user:${session().user?.id}`;
-const financeRoutes = [['accounts','الحسابات والصناديق','banknote'],['cash-close','إقفال الصندوق','lock'],['balances','الفواتير والأرصدة','file-text'],
+const financeRoutes = () => [['accounts','الحسابات والصناديق','banknote'],['cash-close','إقفال الصندوق','lock'],['balances','الفواتير والأرصدة','file-text'],
   ['expenses','الحركات والمصروفات','wallet'],['receipts','تسجيل القبض','plus'],['reconciliation','مطابقة المقبوضات','check'],
   ['unapplied','المبالغ غير المطبقة','clipboard-list'],['deposits','التأمين','shield'],['refunds','الاستردادات','sync'],
-  ['supplier-accruals','مستحقات المورد','package'],['payouts','طلبات الصرف','banknote'],['payout-execution','تنفيذ الصرف','check'],['ledger','دفتر القيود','list']];
+  ...(session().modules?.suppliers||list('operations').some(x=>x.supplier_id)?[['supplier-accruals','مستحقات المورد','package']]:[]),['payouts','طلبات الصرف','banknote'],['payout-execution','تنفيذ الصرف','check'],['ledger','دفتر القيود','list']];
 const payDirection = row => row.direction==='DEBIT' ? 1 : -1;
 const valueOf = (rows,kind) => rows.filter(row=>row.op_kind===kind).reduce((total,row)=>total+operationAmount(row),0);
 const finAction = (command,title,row,glyph = 'check') => action('finance-source',title,row.id,glyph,'',{command});
@@ -1114,7 +1128,7 @@ function financeOverview() {
       ['بانتظار الاعتماد',count(waits.filter(row=>row.state==='AWAITING_APPROVAL').length),'shield','violet',link('payouts')]
     ])+
     panel('الحركات المعلقة',financeTable(waits.slice(0,8),{controls:true}))+
-    panel('إجراءات المالية',directory(financeRoutes.filter(([name])=>['finance','approve','pay','audit'].some(permission=>can(permission) && adminScreens[name][1].includes(permission)))));
+    panel('إجراءات المالية',directory(financeRoutes().filter(([name])=>['finance','approve','pay','audit'].some(permission=>can(permission) && adminScreens[name][1].includes(permission)))));
 }
 function accounts(route) {
   const rows = scoped('accounts');
@@ -1534,6 +1548,8 @@ export const screenActions = {
   'complaint-new': recordComplaint,
   'event-end': recordAction('bookings','booking.close','إقفال المناسبة'),
   'line-inspect': inspectLine,
+  'internal-line': button=>{const row=get('workOrders',button.dataset.id);if(row) transaction('work.internalLine',row,button.dataset.done==='1'?'تأكيد إنجاز البند':'إعادة فتح البند','',()=>({line_id:button.dataset.line,done:button.dataset.done==='1'}));},
+  'requirements-build': button=>{const row=get('bookings',button.dataset.id);if(row) transaction('work.requirements',row,'إنشاء قائمة المتطلبات الداخلية','<p>تُنشأ القائمة من متطلبات الحجز؛ راجع الأعمال المسندة سابقًا لتجنب تكرار التكليفات. إذا وجدت القائمة بالفعل ستُفتح دون إنشاء نسخة أخرى.</p>',()=>({booking_id:row.id}),result=>{if(result.id)go('work',result.id);});},
   'line-check': recordAction('workOrders','work.check','تسجيل نتيجة الفحص',checkWorkLine),
   'line-exception': recordAction('workOrders','work.exception','طلب استثناء الفحص',(row,button)=>
     `<input type="hidden" name="line_id" value="${esc(button.dataset.line)}">`+reasonField()),

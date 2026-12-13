@@ -347,7 +347,7 @@ function canReadFile(Context $ctx, array $file): bool
     if ($file['state'] !== 'CLEAN') return false;
     $unit = $file['unit_id'];
     $cls = $file['access_class'];
-    if ($cls === 'PUBLIC_ASSET' && $file['target_item_id']) {
+    if (moduleFlags($ctx->org)['customers'] && $cls === 'PUBLIC_ASSET' && $file['target_item_id']) {
         $item = $ctx->db->get('catalog_items', $file['target_item_id']);
         $branch = $item ? $ctx->db->get('org_units', $item['unit_id']) : null;
         if ($item && $branch && $item['is_public'] && $item['state'] === 'ACTIVE' && $branch['public_listing'] && $branch['state'] === 'ACTIVE' && $ctx->org['public_listing']) return true;

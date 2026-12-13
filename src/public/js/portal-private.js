@@ -137,7 +137,7 @@ function clientBooking(route) {
     const recent=documents.length ? panel('المستندات',dataList(documents,docRow),routeBtn('client-docs','عرض المستندات','chevron-left','secondary','',{booking:row.id})) : '';
     const cancelRequest=row.policy_snapshot?.cancellation_request || row.policy_snapshot?.cancel_request;
     const actions=`<div class="p-booking-actions">${row.state==='DRAFT' ? `${routeBtn('client-request','تعديل المسودة','edit','secondary',row.id,{edit:'1'})}${actionBtn('submit-draft','إرسال المسودة','send','primary',{id:row.id})}` : ''}${canPayBooking(row) ? routeBtn('client-payments','المدفوعات','wallet','secondary','',{booking:row.id}) : ''}${row.state==='CONFIRMED' ? routeBtn('client-change','طلب تغيير الموعد','calendar','secondary',row.id) : ''}${canCancelBooking(row) && !cancelRequest ? actionBtn('booking-cancel',row.state==='CONFIRMED'?'طلب إلغاء':'إلغاء الطلب','x','secondary',{id:row.id}) : ''}${row.state!=='DRAFT' ? routeBtn('client-complaint','إرسال شكوى','message','secondary',row.id) : ''}${printLink('booking',row.id,'طباعة ملخص الحجز')}</div>`;
-    return page(toBookingName(row),{back:'client-bookings',backLabel:'حجوزاتي',sub:bookingRef(row),side:status(row.state)},`${actions}<div class="p-panel-grid">${panel('تفاصيل المناسبة',`${fields}${row.note ? `<div class="p-note"><strong>ملاحظات الطلب</strong><p>${esc(row.note)}</p></div>` : ''}${cancelRequest ? `<p class="p-form-message" data-kind="info">سُجّل طلب الإلغاء للإدارة.</p>` : ''}${attachmentLinks('target_booking_id',row.id)}`)}${panel('سجل الحالة',detailTimeline(row))}${bookingAlternative(row)}${bookingSelection(row)}${recent}</div>`);
+    return page(toBookingName(row),{back:'client-bookings',backLabel:'حجوزاتي',sub:bookingRef(row),side:status(row.state)},`${actions}<div class="p-panel-grid">${panel('تفاصيل المناسبة',`${fields}${row.policy_snapshot?.requirements ? `<div class="p-note"><strong>متطلبات التنفيذ</strong><p>${esc(row.policy_snapshot.requirements)}</p></div>` : ''}${row.note ? `<div class="p-note"><strong>ملاحظات الطلب</strong><p>${esc(row.note)}</p></div>` : ''}${cancelRequest ? `<p class="p-form-message" data-kind="info">سُجّل طلب الإلغاء للإدارة.</p>` : ''}${attachmentLinks('target_booking_id',row.id)}`)}${panel('سجل الحالة',detailTimeline(row))}${bookingAlternative(row)}${bookingSelection(row)}${recent}</div>`);
 }
 function useType(item) { return String(item.offering || '').toUpperCase(); }
 function matchingPackages(item,publicItems) {
@@ -181,7 +181,7 @@ function requestSource(route) {
         start:payload.start || zoneInput(draft?.event_start_at,draft?.display_timezone) || (date ? `${date}T${start}` : ''),
         end:payload.end || zoneInput(draft?.event_end_at,draft?.display_timezone) || (date ? `${date}T${end}` : ''),
         event:payload.event_type || draft?.event_type || 'WEDDING',guests:payload.expected_guests || draft?.expected_guests || query.get('guests') || '',
-        note:payload.note || draft?.note || ''};
+        note:payload.note || draft?.note || '',requirements:payload.requirements || draft?.policy_snapshot?.requirements || ''};
 }
 function clientRequest(route) {
     const bits=requestSource(route);
@@ -189,16 +189,17 @@ function clientRequest(route) {
     const online=isOnline();
     const onDevice=Boolean(bits.deviceId);
     const options=selectHalls(bits.allowedHalls);
-    const ws=field('القاعة','resource_id',{options,value:bits.selected?.id || '',required:true,full:true})+field('نوع المناسبة','event_type',{options:Object.entries(eventTypes),value:bits.event,required:true})+field('عدد الضيوف','expected_guests',{type:'number',min:1,max:bits.selected?.capacity || 9999,value:bits.guests,placeholder:'مثال: ٢٥٠'})+field('بداية المناسبة','start',{type:'datetime-local',value:bits.start,required:true})+field('نهاية المناسبة','end',{type:'datetime-local',value:bits.end,required:true})+`<div class="p-full" data-p-package-field>${packageChoices(bits.selected,bits.packageId)}</div><div class="p-full" data-p-extras-field>${extraChoices(bits.selected,bits.extraSelection)}</div>`+field('احتياجات المناسبة','note',{type:'textarea',value:bits.note,max:2500,full:true,placeholder:'الترتيب أو التجهيزات المطلوبة'});
-    const availability=actionBtn('request-check','تحقّق من الموعد','clock','secondary',{}, {disabled:!online});
+    const ws=field('القاعة','resource_id',{options,value:bits.selected?.id || '',required:true,full:true})+field('نوع المناسبة','event_type',{options:Object.entries(eventTypes),value:bits.event,required:true})+field('عدد الضيوف','expected_guests',{type:'number',min:1,max:bits.selected?.capacity || 9999,value:bits.guests,placeholder:'مثال: ٢٥٠'})+field('بداية المناسبة','start',{type:'datetime-local',value:bits.start,required:true})+field('نهاية المناسبة','end',{type:'datetime-local',value:bits.end,required:true})+`<div class="p-full" data-p-package-field>${packageChoices(bits.selected,bits.packageId)}</div><div class="p-full" data-p-extras-field>${extraChoices(bits.selected,bits.extraSelection)}</div>`+field('متطلبات تنفيذ إضافية (كل بند في سطر)','requirements',{type:'textarea',value:bits.requirements,max:2500,full:true,placeholder:'متطلبات خاصة أو تجهيزات إضافية'})+field('ملاحظات الطلب','note',{type:'textarea',value:bits.note,max:2500,full:true});
+    const connected=online ? '' : ' hidden';
+    const availability=`<span data-server-online${connected}>${actionBtn('request-check','تحقّق من الموعد','clock','secondary')}</span>`;
     const localButton=!bits.draft ? `<button class="btn secondary" type="submit" data-mode="local">${icon('save',17)}${onDevice?'تحديث المسودة المحلية':'حفظ على الجهاز'}</button>` : '';
-    const serverDraft=online && !onDevice ? `<button class="btn secondary" type="submit" data-mode="draft">${icon('file',17)}حفظ مسودة${bits.draft?' الحجز':''}</button>` : '';
-    const onlyDevice=onDevice || !online;
-    const inApp=`<form class="p-form" data-p-form="booking-request" data-id="${attr(bits.draft?.id || '')}" data-local="${attr(bits.deviceId || '')}"><div class="p-form-grid">${ws}</div><p class="p-form-message" data-p-message hidden role="status"></p><div class="p-form-actions">${availability}${localButton}${serverDraft}${onlyDevice ? '' : `<button class="btn primary" type="submit" data-mode="send">${icon('send',18)}إرسال الطلب</button>`}</div></form>`;
-    const readState=online ? '' : '<p class="p-form-message" data-kind="info">أنت دون اتصال. يمكنك حفظ المسودة على هذا الجهاز ثم مزامنتها لاحقًا.</p>';
+    const serverDraft=!onDevice ? `<button class="btn secondary" type="submit" data-mode="draft" data-server-online${connected}>${icon('file',17)}حفظ مسودة${bits.draft?' الحجز':''}</button>` : '';
+    const inApp=`<form class="p-form" data-p-form="booking-request" data-id="${attr(bits.draft?.id || '')}" data-local="${attr(bits.deviceId || '')}"><div class="p-form-grid">${ws}</div><p class="p-form-message" data-p-message hidden role="status"></p><div class="p-form-actions">${availability}${localButton}${serverDraft}${onDevice ? '' : `<button class="btn primary" type="submit" data-mode="send" data-server-online${connected}>${icon('send',18)}إرسال الطلب</button>`}</div></form>`;
+    const readState=`<p class="p-form-message" data-kind="info" data-server-offline${online ? ' hidden' : ''}>${bits.draft?'يمكن حفظ تعديلات هذه المسودة عند عودة الاتصال بالخادم.':'يمكنك حفظ المسودة على هذا الجهاز ثم مزامنتها عند عودة الاتصال.'}</p>`;
     const scopeNote=!bits.allowedHalls.length ? empty('لا توجد قاعات منشورة للاختيار','calendar',routeBtn('halls','عرض القاعات')) : '';
     const slotZone=bits.selected ? unitOf(bits.selected)?.timezone_name || org().timezone_name : org().timezone_name;
-    const media=`<div class="p-panel-grid p-request-grid">${panel('بيانات المناسبة',`${readState}${scopeNote}${inApp}`,slotZone ? `<span class="p-badge" data-p-request-tz>${esc(slotZone==='Asia/Aden'?'توقيت اليمن':slotZone)}</span>` : '')}${panel('المسودات على هذا الجهاز','<div data-p-local-drafts aria-live="polite"><p class="p-muted">جارٍ تحميل المسودات…</p></div>',actionBtn('sync-local','مزامنة المسودات','refresh-cw','secondary',{}, {disabled:!online}))}</div>`;
+    const synchronize=`<span data-server-online${connected}>${actionBtn('sync-local','مزامنة المسودات','refresh-cw','secondary')}</span>`;
+    const media=`<div class="p-panel-grid p-request-grid">${panel('بيانات المناسبة',`${readState}${scopeNote}${inApp}`,slotZone ? `<span class="p-badge" data-p-request-tz>${esc(slotZone==='Asia/Aden'?'توقيت اليمن':slotZone)}</span>` : '')}${panel('المسودات على هذا الجهاز','<div data-p-local-drafts aria-live="polite"><p class="p-muted">جارٍ تحميل المسودات…</p></div>',synchronize)}</div>`;
     return page(bits.draft?'تعديل طلب الحجز':'طلب حجز جديد',{back:'client-bookings',backLabel:'حجوزاتي'},media);
 }
 function clientChange(route) {
@@ -401,7 +402,7 @@ function extrasFrom(data) {
 function bookingPayload(data) {
     if (!data.resource_id || !data.start || !data.end) throw new Error('اختر القاعة ووقت البداية والنهاية.');
     if (data.start>=data.end) throw new Error('يجب أن يكون وقت النهاية بعد وقت البداية.');
-    return {resource_id:data.resource_id, start:data.start, end:data.end, event_type:data.event_type, expected_guests:data.expected_guests || undefined, package_id:data.package_id || '', extras:extrasFrom(data), note:data.note || '', source_channel:'WEB'};
+    return {resource_id:data.resource_id, start:data.start, end:data.end, event_type:data.event_type, expected_guests:data.expected_guests || undefined, package_id:data.package_id || '', extras:extrasFrom(data), note:data.note || '', requirements:data.requirements || '', source_channel:'WEB'};
 }
 function checkFile(file) {
     if(isFile(file) && file.size>5*1024**2) throw new Error('اختر ملفًا حجمه ٥ ميغابايت أو أقل.');
@@ -509,8 +510,15 @@ export async function privateSubmit(key,data,element,submitter) {
         if (mode==='local') {
             const [account,organization]=draftScope();
             const description=publicItem(payload.resource_id)?.name || 'طلب حجز';
-            await saveDraft(account,organization,description,payload,element.dataset.local || null);
+            const localId=element.dataset.local;
+            const saved=await saveDraft(account,organization,description,payload,localId || null);
+            element.dataset.local=saved.id;
             await loadDeviceDrafts();
+            if (!localId && element.isConnected) {
+                go('client-request','',{local:saved.id});
+                notify('حُفظت المسودة على هذا الجهاز.');
+                return;
+            }
             setMessage(element,'حُفظت المسودة على هذا الجهاز.','success');
             return;
         }

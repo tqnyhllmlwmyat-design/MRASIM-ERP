@@ -49,7 +49,7 @@ function favorites() {
         return Array.isArray(saved) ? saved.filter(id=>typeof id==='string') : [];
     } catch { return []; }
 }
-function accountHref() { return link(accountRoute()); }
+function accountHref() { return currentUser()?link(accountRoute()):link('login','',{mode:'customer'}); }
 function trackHref() { return link(currentUser() ? 'client-bookings' : 'login','',currentUser() ? {} : {next:'client-bookings'}); }
 export function bookingHref({item='',packageId='',date='',period='',guests=''}={}) {
     const query = {package:packageId,date,period,guests};
@@ -73,7 +73,7 @@ export function publicHeader(active) {
 }
 export function publicFooter() {
     const links = [['branches','الفروع'],['packages','الباقات'],['guide','دليل الحجز']];
-    return `<footer class="p-footer"><div class="p-wrap p-footer-inner">${brand()}<nav aria-label="روابط الموقع">${links.map(([key,label])=>`<a href="${htmlLink(key)}">${label}</a>`).join('')}<a href="${attr(trackHref())}">متابعة طلب</a><a href="${htmlLink('login','',{mode:'supplier'})}">دخول الموردين</a></nav>${phoneLink(contactPhone(org()))}</div></footer>`;
+    return `<footer class="p-footer"><div class="p-wrap p-footer-inner">${brand()}<nav aria-label="روابط الموقع">${links.map(([key,label])=>`<a href="${htmlLink(key)}">${label}</a>`).join('')}<a href="${attr(trackHref())}">متابعة طلب</a>${state.session.modules?.suppliers?`<a href="${htmlLink('login','',{mode:'supplier'})}">دخول الموردين</a>`:''}</nav>${phoneLink(contactPhone(org()))}</div></footer>`;
 }
 export function mobileNav(active) {
     const tabs = [['home','الرئيسية','home'],['halls','القاعات','building'],['search','بحث','search'],['favorites','المفضلة','heart'],['client-bookings','طلباتي','calendar']];
@@ -434,5 +434,5 @@ export function drawerBody() {
     const routes=[...publicNav,['favorites','المفضلة','heart'],['client-bookings','متابعة الطلبات','calendar'],['guide','دليل الحجز','book']];
     const unique=routes.filter(([key],index)=>routes.findIndex(([other])=>other===key)===index);
     const user=currentUser();
-    return `<div class="p-drawer-profile"><i>${icon('user',22)}</i><span><strong>${esc(user?.display_name || 'حسابي في مراسيم')}</strong><small>${esc(user ? user.email_normalized || '' : orgName())}</small></span><a href="${attr(accountHref())}" class="btn secondary">${user ? 'فتح الحساب' : 'تسجيل الدخول'}</a></div><nav class="p-drawer-nav" aria-label="أقسام الموقع">${unique.map(([key,label,glyph])=>`<a href="${key==='client-bookings' ? attr(trackHref()) : htmlLink(key)}">${icon(glyph,20)}${label}${icon('chevron-left',16)}</a>`).join('')}</nav><div class="p-drawer-footer">${routeBtn('login','دخول الموردين','briefcase','secondary','',{mode:'supplier'})}${routeBtn(currentUser() && state.session.staff ? 'overview' : 'login','لوحة الإدارة','layout','secondary','',{mode:'staff'})}</div>`;
+    return `<div class="p-drawer-profile"><i>${icon('user',22)}</i><span><strong>${esc(user?.display_name || 'حسابي في مراسيم')}</strong><small>${esc(user ? user.email_normalized || '' : orgName())}</small></span><a href="${attr(accountHref())}" class="btn secondary">${user ? 'فتح الحساب' : 'تسجيل الدخول'}</a></div><nav class="p-drawer-nav" aria-label="أقسام الموقع">${unique.map(([key,label,glyph])=>`<a href="${key==='client-bookings' ? attr(trackHref()) : htmlLink(key)}">${icon(glyph,20)}${label}${icon('chevron-left',16)}</a>`).join('')}</nav><div class="p-drawer-footer">${state.session.modules?.suppliers?routeBtn('login','دخول الموردين','briefcase','secondary','',{mode:'supplier'}):''}${routeBtn(currentUser() && state.session.staff ? 'overview' : 'login','لوحة الإدارة','layout','secondary','',{mode:'staff'})}</div>`;
 }

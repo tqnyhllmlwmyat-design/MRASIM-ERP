@@ -6,7 +6,7 @@ require_once __DIR__ . '/Finance.php';
 
 const MRASIM_DEMO_PASSWORD = 'Mrasim-demo-2026!';
 
-function initializeMrasim(Database $db, array $owner, string $orgName, bool $demo): array
+function initializeMrasim(Database $db, array $owner, string $orgName, bool $demo, array $setup = []): array
 {
     $actor = $demo ? 'setup:demo' : 'setup:install';
     $zone = (string) $db->config['timezone'];
@@ -17,7 +17,7 @@ function initializeMrasim(Database $db, array $owner, string $orgName, bool $dem
         throw new RuntimeException('Set a valid currency code and public slug.');
     }
     $id = newId();
-    return $db->tx(null, function () use ($db, $owner, $orgName, $demo, $actor, $zone, $currency, $slug, $id): array {
+    return $db->tx(null, function () use ($db, $owner, $orgName, $demo, $actor, $zone, $currency, $slug, $id, $setup): array {
         $existing = $db->one("SELECT * FROM org_units WHERE unit_kind = 'ORG' AND public_slug = ?", [$slug]);
         if ($existing !== null) {
             if ((bool) (unpackJson($existing['booking_policy'])['is_demo'] ?? false) !== $demo) {
@@ -30,14 +30,19 @@ function initializeMrasim(Database $db, array $owner, string $orgName, bool $dem
             'deposit_mode' => $demo ? 'PERCENT' : 'NONE', 'deposit_value' => $demo ? 25 : 0,
             'deposit_currency' => $currency, 'confirm_with_contract' => $demo, 'is_demo' => $demo,
         ];
+        if ($demo || isset($setup['modules'])) {
+            $policy['modules'] = $demo ? ['customers'=>true,'suppliers'=>true] : $setup['modules'];
+        }
         $contact = $demo ? [
             'display_phone' => '+967700000001', 'display_email' => 'hello@mrasim.test', 'address_text' => 'تعز، اليمن',
             'tagline' => 'لقاءات جميلة وذكريات لا تُنسى',
         ] : [];
+        if (!empty($setup['logo'])) $contact['logo'] = $setup['logo'];
+        if (!empty($setup['mode'])) $policy['deployment_mode'] = $setup['mode'];
         $org = $db->insert('org_units', [
             'id' => $id, 'org_id' => $id, 'unit_kind' => 'ORG', 'unit_code' => 'LULUAH',
             'display_name' => $orgName, 'legal_name' => $orgName, 'public_slug' => $slug,
-            'public_listing' => (int) $demo, 'state' => 'ACTIVE', 'timezone_name' => $zone, 'default_currency' => $currency,
+            'public_listing' => (int)($policy['modules']['customers'] ?? $demo), 'state' => 'ACTIVE', 'timezone_name' => $zone, 'default_currency' => $currency,
             'hold_minutes' => 120, 'public_contact' => $contact, 'booking_policy' => $policy,
             'approval_policy' => ['version' => 1, 'separate_maker_reviewer_executor' => true],
             'currency_policy' => ['version' => 1, 'currencies' => [
@@ -50,6 +55,13 @@ function initializeMrasim(Database $db, array $owner, string $orgName, bool $dem
         $user = mrasimSeedUser($db, $owner['email'], $owner['name'], $owner['password'], $demo, $actor);
         $ownerRole = mrasimSeedRole($db, $id, 'OWNER', 'مدير المنشأة', 'STAFF', ['*'], $actor, true);
         mrasimSeedGrant($db, $id, $id, $user['id'], $ownerRole, $actor);
+        if (!$demo && $setup) {
+            $db->insert('org_units',['org_id'=>$id,'parent_id'=>$id,'unit_kind'=>'BRANCH','unit_code'=>$setup['branch_code']??'BR-001','display_name'=>$setup['branch'],'state'=>'ACTIVE','public_listing'=>(int)($policy['modules']['customers'] ?? $demo),'public_contact'=>['address_text'=>$setup['city']??'']],$actor);
+            if (!empty($setup['force_password'])) {
+                $credential=authCredential($db,$user['id'],'PASSWORD');
+                $db->update('auth_records',$credential,['public_metadata'=>['must_change_password'=>true]],$actor);
+            }
+        }
         if ($demo) {
             (new MrasimDemo($db, $org, $user))->populate($policy);
         }

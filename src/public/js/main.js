@@ -1,12 +1,14 @@
-import {state, api, updateData, rerender, esc, icon, go, notify} from './shared.js';
+import {state, api, updateData, rerender, esc, icon, go, notify, setServerOnline} from './shared.js';
 import {renderAdmin, afterAdmin, adminRoutes} from './admin.js';
 import {renderPortal, afterPortal, portalRoutes} from './portals.js';
+import {publicRoutes,clientRoutes,supplierRoutes} from './portal-common.js';
 import {registerOffline, syncDrafts} from './offline.js';
 
 const main=document.getElementById('app');
 const contains=(routes,name)=>Array.isArray(routes)?routes.includes(name):Object.hasOwn(routes || {},name);
 const installation=globalThis.MrasimNative ? JSON.parse(MrasimNative.installation()) : null;
 if(installation){document.title=installation.name;const mark=main.querySelector('.brand-mark');if(mark){mark.textContent='';const image=document.createElement('img');image.src='./icons/organization.png';image.alt=installation.name;image.style.cssText='width:100%;height:100%;object-fit:contain';mark.append(image);}const h=main.querySelector('h1');if(h)h.textContent=installation.name;}
+const editingBooking=()=>main.querySelector('form[data-erp-submit="booking-save"],form[data-p-form="booking-request"]') || document.querySelector('dialog[open]');
 let previousRoute='';
 let renderError=false;
 
@@ -18,7 +20,7 @@ function routeFromLocation() {
   const [name='',id='']=path.split('/').map(value=>{
     try{return decodeURIComponent(value);}catch{return '';}
   });
-  return {name:name || (state.session.staff?'overview':state.session.supplier?'supplier':'home'),id,query:new URLSearchParams(args)};
+  return {name:name || (state.session.staff?'overview':state.session.supplier?'supplier':state.session.user?'client':'login'),id,query:new URLSearchParams(name?args:'mode=staff')};
 }
 function shellMessage(title,text,button='إعادة المحاولة') {
   main.innerHTML='<div class="boot-screen"><div class="brand-mark" aria-hidden="true">م</div><h1>'+esc(title)+'</h1><p>'+esc(text)
@@ -38,6 +40,12 @@ function render() {
     return;
   }
   const route=routeFromLocation();
+  const modules=state.session.modules || {};
+  const supplierPortal=supplierRoutes.includes(route.name) && !(route.name==='supplier' && route.id && state.session.staff);
+  if ((!modules.customers && (publicRoutes.includes(route.name)||clientRoutes.includes(route.name)||route.name==='signup'||(route.name==='login'&&route.query.get('mode')==='customer'))) || (!modules.suppliers && (supplierPortal || (route.name==='login' && route.query.get('mode')==='supplier')))) {
+    go(state.session.staff?'overview':'login','',{mode:'staff'});return;
+  }
+  if (state.session.mustChangePassword && route.name!=='security') {go('security');return;}
   const key=route.name+'/'+route.id;
   const staffRoute = contains(adminRoutes,route.name);
   const portalRoute = contains(portalRoutes,route.name);
@@ -78,27 +86,62 @@ async function boot() {
 }
 async function sendDrafts() {
   const user=state.session.user, org=state.session.org;
-  if (!user || !org || state.syncRunning || (!globalThis.MrasimNative && !navigator.onLine)) return;
+  if (!user || !org || state.session.mustChangePassword || state.syncRunning || (!globalThis.MrasimNative && !navigator.onLine)) return;
   state.syncRunning=true;
   try {
     const sent=await syncDrafts(user.id,org.id,command=>api('action',{body:command}));
-    if (Number(sent?.synced)>0 || (Array.isArray(sent?.synced) && sent.synced.length>0)) {
+    if (sent.synced>0) {
       await updateData(true);
       notify('جرى إرسال المسودات المعلّقة إلى الخادم.');
-      rerender();
+      if (!editingBooking()) rerender();
     }
   } catch (error) {
     console.info('Pending drafts retained',error.message);
   } finally {state.syncRunning=false;}
 }
+let checkingConnection=false;
+async function retryConnection() {
+  if ((!installation && !navigator.onLine) || checkingConnection) return;
+  checkingConnection=true;
+  try {
+    if (!state.ready) {
+      await boot();
+      return;
+    }
+    if (!state.online || installation) {
+      const previous=state.session;
+      await updateData();
+      const current=state.session;
+      const accountChanged=previous.user?.id!==current.user?.id || previous.org?.id!==current.org?.id ||
+        previous.mustChangePassword!==current.mustChangePassword || previous.staff!==current.staff ||
+        previous.modules?.customers!==current.modules?.customers || previous.modules?.suppliers!==current.modules?.suppliers;
+      if (accountChanged || !editingBooking()) render();
+    }
+    await sendDrafts();
+  } catch (error) {
+    state.loadError=error.message;
+  } finally {
+    checkingConnection=false;
+  }
+}
+
 document.addEventListener('mrasim:render',render);
+document.addEventListener('mrasim:connection',()=>{
+  if (!state.ready) return;
+  const {online}=state;
+  for (const element of main.querySelectorAll('[data-server-online]')) element.hidden=!online;
+  for (const element of main.querySelectorAll('[data-server-offline]')) element.hidden=online;
+  const indicator=main.querySelector('[data-server-status]');
+  if (indicator) {
+    indicator.classList.toggle('offline',!online);
+    indicator.querySelector('span').textContent=online?'متصل':'دون اتصال';
+  }
+  if (!renderError) notify(online?'عاد الاتصال بخادم مراسيم.':'تعذر الاتصال بالخادم. يمكنك حفظ مسودة الحجز على الجهاز.','info');
+});
 window.addEventListener('hashchange',render);
-window.addEventListener('online',()=>{state.online=true; notify('عاد الاتصال بالخادم.'); void boot();});
-window.addEventListener('offline',()=>{state.online=false; notify('انقطع الاتصال. يمكن حفظ مسودات الحجز محليًا.','info'); if(!renderError)render();});
-if(!globalThis.MrasimNative)registerOffline().catch(()=>{});
-let refreshing=false;
-async function tick(){if(refreshing||document.hidden||document.querySelector('dialog[open]')||document.activeElement?.matches('input,textarea,select'))return;refreshing=true;try{await updateData(true);await sendDrafts();render();}catch(e){state.online=false;}finally{refreshing=false;}}
-setInterval(tick,60000);
-window.addEventListener('mrasim:resume',()=>{void tick();});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)void tick();});
+window.addEventListener('online',()=>{void retryConnection();});
+window.addEventListener('offline',()=>setServerOnline(false));
+if (!installation) registerOffline().catch(()=>{});
+window.addEventListener('mrasim:resume',()=>{void retryConnection();});
 void boot();
+setInterval(()=>{void retryConnection();},60000);

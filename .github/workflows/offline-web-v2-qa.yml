@@ -1,0 +1,164 @@
+name: MRASIM Offline Web V2 QA
+on:
+  push:
+    branches: [development/offline-web-v2]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mrasim-offline-web-v2
+  cancel-in-progress: false
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      HAS_SOURCE: 'true'
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Probe Windows environment
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force reports | Out-Null
+          $sdk=$env:ANDROID_HOME
+          if(!$sdk){$sdk=$env:ANDROID_SDK_ROOT}
+          $jdk=$env:JAVA_HOME_17_X64
+          $iscc=Join-Path $([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
+          $paths=@(
+            (Join-Path $jdk 'bin\javac.exe'),
+            (Join-Path $jdk 'bin\keytool.exe'),
+            (Join-Path $sdk 'platforms\android-35\android.jar'),
+            (Join-Path $sdk 'build-tools\35.0.0\aapt2.exe'),
+            (Join-Path $sdk 'build-tools\35.0.0\d8.bat'),
+            (Join-Path $sdk 'build-tools\35.0.0\zipalign.exe'),
+            (Join-Path $sdk 'build-tools\35.0.0\apksigner.bat'),
+            $iscc
+          )
+          $report=@($paths | ForEach-Object { @{path=$_;present=(Test-Path $_)} })
+          $report | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 reports\windows-environment.json
+          Get-Content reports\windows-environment.json
+          if($report.present -contains $false){throw 'Required runner tool missing'}
+      - name: Prepare PHP MySQL Caddy and Android runtime
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP 'mrasim-runtime'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          function Download($url,$name,$algorithm,$expected){
+            $out=Join-Path $env:RUNNER_TEMP $name
+            curl.exe --fail --location --retry 3 --silent --show-error --output $out $url
+            if($LASTEXITCODE -ne 0){throw "Download failed: $name"}
+            if((Get-FileHash $out -Algorithm $algorithm).Hash.ToLowerInvariant() -ne $expected.ToLowerInvariant()){throw "Digest mismatch: $name"}
+            return $out
+          }
+          $php=Download 'https://downloads.php.net/~windows/releases/php-8.4.28-nts-Win32-vs17-x64.zip' 'mrasim-php.zip' 'SHA256' 'c1f9280588b7b6ad7b518969022f0b0175f106fab9d0639ad0e4ce7cd47ac1ed'
+          Expand-Archive $php (Join-Path $root 'php')
+          $mysql=Download 'https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip' 'mrasim-mysql.zip' 'MD5' '7b94489d5524dea9b27097068bea25a8'
+          $tmp=Join-Path $env:RUNNER_TEMP 'mrasim-mysql-unpacked'
+          Expand-Archive $mysql $tmp
+          Move-Item (Join-Path $tmp 'mysql-8.4.13-winx64') (Join-Path $root 'mysql')
+          $rel=Invoke-RestMethod 'https://api.github.com/repos/caddyserver/caddy/releases/tags/v2.11.9'
+          $asset=$rel.assets | Where-Object name -eq 'caddy_2.11.9_windows_amd64.zip' | Select-Object -First 1
+          if(!$asset -or $asset.digest -notmatch '^sha256:[a-f0-9]{64}$'){throw 'Missing Caddy asset digest'}
+          $caddy=Download $asset.browser_download_url 'mrasim-caddy.zip' 'SHA256' ($asset.digest.Substring(7))
+          Expand-Archive $caddy (Join-Path $root 'caddy')
+          $sdk=$env:ANDROID_HOME
+          if(!$sdk){$sdk=$env:ANDROID_SDK_ROOT}
+          Copy-Item $env:JAVA_HOME_17_X64 (Join-Path $root 'jdk') -Recurse
+          New-Item -ItemType Directory -Force (Join-Path $root 'android') | Out-Null
+          Copy-Item (Join-Path $sdk 'platforms\android-35\android.jar') (Join-Path $root 'android\android.jar')
+          Copy-Item (Join-Path $sdk 'build-tools\35.0.0') (Join-Path $root 'android\build-tools') -Recurse
+          "MRASIM_RUNTIME=$root" >> $env:GITHUB_ENV
+          Get-FileHash $php,$mysql,$caddy -Algorithm SHA256 | ConvertTo-Json | Set-Content -Encoding UTF8 reports\download-sha256.json
+          $manifest=@{
+            php=@{url='https://downloads.php.net/~windows/releases/php-8.4.28-nts-Win32-vs17-x64.zip';sha256=(Get-FileHash $php -Algorithm SHA256).Hash}
+            mysql=@{url='https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip';sha256=(Get-FileHash $mysql -Algorithm SHA256).Hash}
+            caddy=@{url=$asset.browser_download_url;sha256=(Get-FileHash $caddy -Algorithm SHA256).Hash}
+            androidCommandLine=@{url='https://dl.google.com/android/repository/commandlinetools-win-15859902_latest.zip';sha256='90ae805d20434428bffcb699c290860f19bb5f66a67e6b330067e3de801fb04a'}
+          }
+          $manifest|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 reports\runtime-manifest.json
+      - name: Parse every Windows deployment script before packaging
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          Get-ChildItem src\deployment\windows -Filter *.ps1 | ForEach-Object {
+            $tokens=$null;$errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)|Out-Null
+            if($errors.Count){$errors|ForEach-Object {Write-Host $_.Message};throw "PowerShell syntax invalid: $($_.Name)"}
+          }
+      - name: First-run wizard validation and state journal QA
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          & .\src\deployment\windows\First-Run.ps1 -SelfTest
+      - name: Validate source and runtime
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          $php=Join-Path $env:MRASIM_RUNTIME 'php\php.exe'
+          & $php -v
+          if($LASTEXITCODE -ne 0){throw 'PHP failed'}
+          & (Join-Path $env:MRASIM_RUNTIME 'mysql\bin\mysqld.exe') --version
+          if($LASTEXITCODE -ne 0){throw 'MySQL failed'}
+          & (Join-Path $env:MRASIM_RUNTIME 'caddy\caddy.exe') version
+          if($LASTEXITCODE -ne 0){throw 'Caddy failed'}
+          $count=0
+          Get-ChildItem src -Recurse -Filter *.php | ForEach-Object {
+            & $php -n -l $_.FullName
+            if($LASTEXITCODE -ne 0){throw "PHP lint failed: $($_.Name)"}
+            $count++
+          }
+          Get-ChildItem src\public\js -Filter *.js | ForEach-Object {
+            node --check $_.FullName
+            if($LASTEXITCODE -ne 0){throw "JS syntax failed: $($_.Name)"}
+            $count++
+          }
+          "Source syntax checks passed: $count" | Set-Content reports\syntax.txt
+      - name: Verify Web V2 draft regressions
+        run: |
+          node --test src/tests/offline-drafts.mjs
+          if($LASTEXITCODE -ne 0){throw 'Web V2 regression check failed'}
+      - name: Fetch and verify Microsoft Visual C++ for internal offline QA
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path $env:MRASIM_RUNTIME 'prerequisites'
+          New-Item -ItemType Directory -Force $dir|Out-Null
+          $vc=Join-Path $dir 'vc_redist.x64.exe'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $vc 'https://aka.ms/vc14/vc_redist.x64.exe'
+          if($LASTEXITCODE -ne 0){throw 'Microsoft download failed'}
+          $sig=Get-AuthenticodeSignature $vc
+          if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation'){throw 'Microsoft signature invalid'}
+          @{source='https://aka.ms/vc14/vc_redist.x64.exe';sha256=(Get-FileHash $vc -Algorithm SHA256).Hash;signer=$sig.SignerCertificate.Subject;thumbprint=$sig.SignerCertificate.Thumbprint;version=(Get-Item $vc).VersionInfo.ProductVersion;distributionApproved=$false}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $dir 'vc-redist.json')
+      - name: Inventory academic offline runtime and license evidence
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\src\deployment\windows\Inventory-Offline.ps1 -Runtime $env:MRASIM_RUNTIME -ReportDirectory (Join-Path (Resolve-Path reports).Path 'offline-review')
+      - name: Build and test Windows offline package
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          $iscc=Join-Path $([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
+          & .\src\deployment\windows\Build-Installer.ps1 -RuntimeDirectory $env:MRASIM_RUNTIME -InnoCompiler $iscc
+          $exe=(Resolve-Path 'src\deployment\windows\output\MRASIM_Setup_Offline_QA.exe').Path
+          $r=Join-Path (Resolve-Path reports).Path 'offline-review'
+          @{bytes=(Get-Item $exe).Length;sha256=(Get-FileHash $exe -Algorithm SHA256).Hash;distributionApproved=$false;published=$false}|ConvertTo-Json|Set-Content (Join-Path $r 'offline-installer-build.json')
+          & .\src\deployment\windows\Test-Offline.ps1 -Installer $exe -ReportDirectory $r
+          if(!((Get-Content -Raw (Join-Path $r 'offline-network-test.json') | ConvertFrom-Json).testPassed)){throw 'Offline acceptance failed'}
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $r 'MRASIM_Setup_Offline_QA.exe')
+          $exeInfo=Get-Content -Raw (Join-Path $r 'offline-installer-build.json') | ConvertFrom-Json
+          if((Get-FileHash (Join-Path $r 'MRASIM_Setup_Offline_QA.exe') -Algorithm SHA256).Hash -ne $exeInfo.sha256){throw 'Offline delivery checksum mismatch'}
+      - name: Upload reports and QA outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrasim-offline-web-v2-private-qa
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0

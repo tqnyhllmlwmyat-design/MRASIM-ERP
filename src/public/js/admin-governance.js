@@ -1,6 +1,6 @@
-import {esc, icon, link, rerender, notify, act, api, go, state} from './shared.js';
+import {esc, icon, link, rerender, notify, act, api, go, state, formDialog, updateData} from './shared.js';
 import {saveDraft,listDrafts,removeDraft,syncDrafts} from './offline.js';
-import {org,session,list,get,can,scoped,localDay,lastDays,addDays,rawTime,displayDate,queryRows,filterBar,txt,panel,directory,table,pageHead,action,printLink,textLink,money,ident,badge,label,count,details,missing,field,check,formGrid,transaction} from './admin-screens.js';
+import {org,session,list,get,can,scoped,localDay,lastDays,addDays,rawTime,displayDate,queryRows,filterBar,txt,panel,directory,table,pageHead,action,printLink,textLink,money,ident,badge,label,count,details,missing,field,area,check,formGrid,transaction} from './admin-screens.js';
 
 const reports=[
     ['report-occupancy','إشغال القاعات','occupancy','calendar'],
@@ -131,7 +131,7 @@ async function hydrateDrafts(route) {
         if(route.name==='sync-errors') drafts=drafts.filter(d=>d.state==='retry');
         node.innerHTML=table(['المسودة','الحالة','آخر محاولة','الإجراء'],drafts.map(d=>[
             txt(d.description,d.error),esc(({pending:'معلّقة',retry:'بانتظار الإعادة',conflict:'تحتاج مراجعة'})[d.state]||d.state),displayDate(d.updatedAt,true),
-            (d.state==='conflict'?action('gov-resolve','تعديل الوقت',d.id,'pencil'):'')+(d.state!=='retry'?action('gov-delete','إزالة من الجهاز',d.id,'trash'):''),
+            d.state!=='retry' ? action('gov-resolve','تعديل المسودة',d.id,'pencil')+action('gov-delete','إزالة من الجهاز',d.id,'trash') : '',
         ]));
     }catch(e){node.textContent=e.message;}
 }
@@ -180,14 +180,40 @@ export const governanceActions={
     },
     'gov-notice':async b=>{await act('notification.read',{},b.dataset.id?{id:b.dataset.id}:null);},
     'gov-channels':()=>{const p=org().approval_policy?.notification_preferences||{};transaction('settings.channels',null,'حفظ إعدادات الإشعارات',check('email','إرسال البريد عند تهيئة البريد',p.email)+field('email_sender','عنوان المرسل',p.email_sender||'','email'));},
-    'gov-sync':async()=>{const result=await syncDrafts(...accountIds(),cmd=>api('action',{body:cmd}));notify('تزامنت '+count(result.synced)+' مسودة');await hydrateDrafts(state.route);},
+    'gov-sync':async()=>{
+        const result=await syncDrafts(...accountIds(),cmd=>api('action',{body:cmd}));
+        if (result.synced) {
+            try { await updateData(); }
+            catch (error) { console.info('Unable to refresh after draft synchronization',error.message); }
+        }
+        await hydrateDrafts(state.route);
+        if (result.blocked) {
+            notify('أعد تسجيل الدخول بالحساب الذي حفظ المسودات.','error');
+            return;
+        }
+        const summary=[`تمت مزامنة ${count(result.synced)} مسودة`];
+        if (result.pending) summary.push(`${count(result.pending)} معلّقة`);
+        if (result.conflicts) summary.push(`${count(result.conflicts)} تحتاج مراجعة`);
+        notify(summary.join('، '),result.pending || result.conflicts ? 'info' : 'success');
+    },
     'gov-delete':async b=>{await removeDraft(b.dataset.id,...accountIds());await hydrateDrafts(state.route);},
     'gov-resolve':async b=>{
         const ids=accountIds(), draft=(await listDrafts(...ids)).find(d=>d.id===b.dataset.id);
-        if(!draft)return;
-        const {formDialog}=await import('./shared.js');
-        formDialog({title:'تعديل وقت المسودة',body:formGrid(field('start','البداية',draft.payload.start,'datetime-local',{required:true})+field('end','النهاية',draft.payload.end,'datetime-local',{required:true})),
-            onSubmit:async vals=>{await saveDraft(...ids,draft.description,{...draft.payload,start:vals.start,end:vals.end},draft.id);await hydrateDrafts(state.route);}});
+        if (!draft || draft.state==='retry') return;
+        const body=formGrid(
+            field('start','البداية',draft.payload.start || draft.payload.start_at,'datetime-local',{required:true})+
+            field('end','النهاية',draft.payload.end || draft.payload.end_at,'datetime-local',{required:true})+
+            area('requirements','متطلبات خاصة (كل مطلب في سطر)',draft.payload.requirements,{maxlength:3000}),
+        );
+        formDialog({title:'تعديل المسودة المحلية',body,onSubmit:async ({start,end,requirements})=>{
+            if (start>=end) throw new Error('يلزم أن تكون نهاية الفترة بعد بدايتها.');
+            const payload={...draft.payload,start,end,requirements};
+            delete payload.start_at;
+            delete payload.end_at;
+            await saveDraft(...ids,draft.description,payload,draft.id);
+            await hydrateDrafts(state.route);
+            return {message:'حُفظ تعديل المسودة على الجهاز.'};
+        }});
     },
     'gov-backup':async()=>{const result=await act('backup.create');notify(result.message||'حُفظت النسخة.');},
 };

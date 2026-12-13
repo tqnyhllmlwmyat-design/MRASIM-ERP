@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/Core.php';
+require_once __DIR__ . '/Modules.php';
 
 function startAppSession(array $config): void
 {
@@ -48,6 +49,8 @@ final class Context
         if ($slug !== null && preg_match('/\A[a-z0-9][a-z0-9-]{0,79}\z/', $slug) !== 1) {
             throw new Fault(404, 'لم يُعثر على صفحة المنشأة.');
         }
+        $count=$db->one("SELECT COUNT(*) AS n FROM org_units WHERE unit_kind='ORG' AND state<>'ARCHIVED'");
+        if ((int)($count['n']??0)>1) throw new Fault(409,'تتطلب هذه النسخة مؤسسة واحدة فقط لكل تثبيت؛ افصل بيانات المنشآت أولًا.');
         $org = $slug === null
             ? $db->one("SELECT * FROM org_units WHERE unit_kind = 'ORG' AND state <> 'ARCHIVED' ORDER BY created_at LIMIT 1")
             : $db->one("SELECT * FROM org_units WHERE unit_kind = 'ORG' AND state <> 'ARCHIVED' AND public_slug = ?", [$slug]);
@@ -103,14 +106,30 @@ final class Context
             $grant['permissions'] = $permissions[hex($grant['role_id'])] ?? [];
         }
         unset($grant);
+        $flags=moduleFlags($this->org);
+        $staff=(bool)array_filter($this->grants,fn($g)=>$g['audience']==='STAFF');
+        $supplier=(bool)array_filter($this->grants,fn($g)=>$g['audience']==='SUPPLIER');
+        $historicalSupplier=$supplier || (bool)$this->db->one("SELECT id FROM role_grants WHERE org_id=? AND user_id=? AND audience='SUPPLIER' LIMIT 1",[bytes($this->org['id']),bytes($user['id'])]);
+        if (!moduleAudienceAllowed($flags,$staff,$supplier,$historicalSupplier)) {
+            authClearSession(); $this->user=null; $this->sessionRecord=null; $this->grants=[]; $this->actor='guest'; return;
+        }
+        if (!$flags['suppliers']) $this->grants=array_values(array_filter($this->grants,fn($g)=>$g['audience']!=='SUPPLIER'));
     }
 
-    public function signedIn(): array
+    public function signedIn(bool $allowPasswordChange = false): array
     {
         if ($this->user === null) {
             throw new Fault(401, 'سجّل الدخول للمتابعة.');
         }
+        if (!$allowPasswordChange && $this->mustChangePassword()) throw new Fault(403, 'غيّر كلمة المرور المؤقتة أولًا.');
         return $this->user;
+    }
+
+    public function mustChangePassword(): bool
+    {
+        if (!$this->user) return false;
+        $credential = authCredential($this->db, $this->user['id'], 'PASSWORD');
+        return !empty(unpackJson($credential['public_metadata'] ?? null)['must_change_password']);
     }
 
     private function grantCovers(array $grant, string $unit): bool
@@ -161,7 +180,7 @@ final class Context
 
     public function owns(array|string $rawBooking): bool
     {
-        if ($this->user === null) {
+        if ($this->user === null || !moduleFlags($this->org)['customers']) {
             return false;
         }
         if (is_array($rawBooking)) {
@@ -239,16 +258,17 @@ final class Context
         $totp = $this->user === null ? null : authCredential($this->db, $this->user['id'], 'TOTP');
         return [
             'user' => $user, 'org' => $this->safeUnit($this->org), 'staff' => $staff, 'supplier' => $supplier,
+            'modules'=>moduleFlags($this->org),
             'roles' => array_keys($roles), 'roleLabels' => array_values($roles), 'supplierIds' => array_keys($supplierIds),
             'permissions' => array_keys($permissions), 'units' => array_keys($units), 'csrf' => $_SESSION['csrf'],
             'sessionId' => hex($this->sessionRecord['id'] ?? null), 'totpEnabled' => $totp !== null,
-            'demo' => $this->isDemo(), 'mailEnabled' => !empty($this->db->config['mail_enabled']),
+            'mustChangePassword' => $this->mustChangePassword(), 'demo' => $this->isDemo(), 'mailEnabled' => !empty($this->db->config['mail_enabled']),
         ];
     }
 
     public function publicInfo(): array
     {
-        if ($this->org['state'] !== 'ACTIVE' || (int) $this->org['public_listing'] !== 1) {
+        if (!moduleFlags($this->org)['customers'] || $this->org['state'] !== 'ACTIVE' || (int) $this->org['public_listing'] !== 1) {
             return ['org' => null, 'branches' => [], 'items' => []];
         }
         $org = safeRow('org_units', $this->org);
@@ -356,7 +376,7 @@ function authSetPassword(Database $db, string $user, string $password, string $a
     $digest = password_hash($password, defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT);
     $current = authCredential($db, $user, 'PASSWORD');
     if ($current !== null) {
-        return $db->update('auth_records', $current, ['secret_digest' => $digest, 'used_at' => utc()], $actor);
+        return $db->update('auth_records', $current, ['secret_digest' => $digest, 'used_at' => utc(), 'public_metadata' => array_diff_key(unpackJson($current['public_metadata']), ['must_change_password'=>true])], $actor);
     }
     return $db->insert('auth_records', [
         'user_id' => $user, 'credential_kind' => 'PASSWORD', 'issuer_key' => 'LOCAL',
@@ -496,11 +516,14 @@ function authLogin(Context $ctx, array $data): array
         return ['totpRequired' => true, 'requiresTotp' => true];
     }
     authActivateSession($result);
-    return authView($ctx);
+    $view=authView($ctx);
+    if (!$view['session']['user']) throw new Fault(403,'هذا الحساب لا يملك مساحة عمل مفعلة. تواصل مع الإدارة.');
+    return $view;
 }
 
 function authSignup(Context $ctx, array $data): array
 {
+    requireModule($ctx,'customers');
     if ($ctx->user !== null) {
         throw new Fault(409, 'سجّل الخروج أولاً لإنشاء حساب عميل جديد.');
     }
@@ -509,6 +532,7 @@ function authSignup(Context $ctx, array $data): array
     $name = label($data['display_name'] ?? $data['name'] ?? null, 160);
     $phone = authPhone($data['phone'] ?? $data['phone_e164'] ?? null);
     $result = $ctx->db->tx($ctx->org['id'], function () use ($ctx, $email, $password, $name, $phone): array {
+        requireModule(new Context($ctx->db,$ctx->org['public_slug']),'customers');
         authCheckRate($ctx, 'SIGNUP', '', 8, 3600);
         if ($ctx->db->one('SELECT id FROM users WHERE email_normalized = ? OR phone_e164 = ?', [$email, $phone]) !== null) {
             throw new Fault(409, 'يوجد حساب يستخدم البريد أو رقم الهاتف المدخل.');
@@ -561,11 +585,12 @@ function authBumpEpoch(Context $ctx, array $user, bool $keepCurrent = false): ar
 
 function authPasswordChange(Context $ctx, array $data): array
 {
-    $user = $ctx->signedIn();
+    $user = $ctx->signedIn(true);
     $password = authNewPassword($data['password'] ?? $data['new_password'] ?? null);
     if (!authPasswordMatches($ctx->db, $user, $data['current_password'] ?? null)) {
         throw new Fault(403, 'كلمة المرور الحالية غير صحيحة.');
     }
+    if (hash_equals((string)$data['current_password'], $password)) throw new Fault(422, 'اختر كلمة مرور جديدة مختلفة عن الحالية.');
     $ctx->db->tx($ctx->org['id'], function () use ($ctx, $user, $password): void {
         $fresh = $ctx->db->get('users', $user['id']);
         if ($fresh === null || $fresh['auth_epoch'] !== $user['auth_epoch']) {
@@ -813,6 +838,11 @@ function authInvite(Context $ctx, array $data): array
                 return null;
             }
             $user = $item['user'];
+            $fresh=new Context($ctx->db,$ctx->org['public_slug']);
+            $flags=moduleFlags($fresh->org);
+            $pending=$ctx->db->all("SELECT audience FROM role_grants WHERE org_id=? AND user_id=? AND state IN ('PENDING','ACTIVE')",[bytes($ctx->org['id']),bytes($user['id'])]);
+            $audiences=array_column($pending,'audience');
+            if (!moduleAudienceAllowed($flags,in_array('STAFF',$audiences,true),in_array('SUPPLIER',$audiences,true),in_array('SUPPLIER',$audiences,true))) throw new Fault(403,'مساحة عمل الدعوة غير مفعلة.');
             $actor = 'user:' . hex($user['id']);
             $changes = ['state' => 'ACTIVE', 'email_verified_at' => utc()];
             if (!empty($data['display_name'])) {
@@ -846,6 +876,7 @@ function authInvite(Context $ctx, array $data): array
             throw new Fault(409, 'الحساب مسجل؛ استخدم إسناد الدور من إدارة المستخدمين.');
         }
         $user ??= $ctx->db->insert('users', ['display_name' => $name, 'email_normalized' => $email, 'state' => 'INVITED'], $ctx->actor);
+        if (empty($data['role_id'])) requireModule(new Context($ctx->db,$ctx->org['public_slug']),'customers');
         if (!empty($data['role_id'])) {
             authInviteGrant($ctx, $unit, $user['id'], $data);
         }
@@ -874,6 +905,7 @@ function authInviteGrant(Context $ctx, array $unit, string $user, array $data): 
     }
     $supplier = null;
     if ($role['audience'] === 'SUPPLIER') {
+        requireModule(new Context($ctx->db,$ctx->org['public_slug']),'suppliers');
         $row = $ctx->record('suppliers', $data['supplier_id'] ?? null);
         $ctx->must('suppliers', $row['managing_unit_id']);
         if ($row['state'] !== 'ACTIVE') {
@@ -1077,6 +1109,7 @@ function authTotpDisable(Context $ctx, array $data): array
 function authAction(Context $ctx, string $name, array $data): array
 {
     $name = str_starts_with($name, 'auth.') ? substr($name, 5) : $name;
+    if ($ctx->mustChangePassword() && !in_array($name, ['password', 'logout'], true)) throw new Fault(403, 'غيّر كلمة المرور المؤقتة أولًا.');
     return match ($name) {
         'login', 'totpVerify' => authLogin($ctx, $data),
         'signup' => authSignup($ctx, $data),

@@ -12,6 +12,12 @@ export const state = {
   branch: '', online:navigator.onLine, ready:false, loadError:'', syncRunning:false,
 };
 
+export function setServerOnline(online) {
+  if (state.online===online) return;
+  state.online=online;
+  document.dispatchEvent(new Event('mrasim:connection'));
+}
+
 const rtl = new Intl.NumberFormat('ar-YE', {maximumFractionDigits:2});
 const htmlEntities = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => htmlEntities[char]);
@@ -156,8 +162,10 @@ export async function api(r,{query={},body=null,signal=null}={}) {
       ...(body===null?{}:{body:JSON.stringify(body)})});
   } catch (error) {
     if (error.name==='AbortError') throw error;
+    setServerOnline(false);
     throw new ApiError(navigator.onLine?'تعذر الوصول إلى خادم مراسيم. حاول مجددًا.':'أنت دون اتصال بالخادم.');
   }
+  if ([502, 503, 504].includes(response.status)) setServerOnline(false);
   let result;
   try {result=await response.json();} catch {throw new ApiError('أعاد الخادم استجابة غير متوقعة.',response.status);}
   if (!response.ok || !result.ok) throw new ApiError(result.error || 'تعذر إتمام الطلب.',response.status);
@@ -175,14 +183,14 @@ export function updateData(force=false) {
   const job=(async()=>{
     const session=await api('session');
     if(globalThis.MrasimNative && session.org?.id!==JSON.parse(MrasimNative.installation()).orgId) throw new ApiError('هذا الخادم لا يطابق المنشأة المرتبطة بالتطبيق.',403);
-    state.online=true;
     state.session=session;
     if (state.branch && !(session.units || []).some(unit=>unit===state.branch || unit.id===state.branch)) state.branch='';
-    const [pub,privateData]=await Promise.all([api('public'),session.user?api('state'):Promise.resolve(null)]);
+    const [pub,privateData]=await Promise.all([api('public'),session.user && !session.mustChangePassword?api('state'):Promise.resolve(null)]);
     state.public=pub;
     if(globalThis.MrasimNative)MrasimNative.put('public',JSON.stringify(pub));
     state.data={...Object.fromEntries(keys.map(key=>[key,[]])),...(privateData || {})};
     state.ready=true; state.loadError='';
+    setServerOnline(true);
     return state.data;
   })();
   pendingUpdate=job;

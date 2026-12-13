@@ -83,6 +83,7 @@ function workflowResult(array $row, array $extra = []): array
 
 function workflowNotify(Context $ctx, array $event, string $unit, string $recipient, string $audience, string $template, array $data): void
 {
+    if (($audience==='CUSTOMER' && !moduleFlags($ctx->org)['customers']) || ($audience==='SUPPLIER' && !moduleFlags($ctx->org)['suppliers'])) return;
     $user = $ctx->db->get('users', $recipient);
     if ($user === null || $user['state'] !== 'ACTIVE') {
         return;
@@ -874,6 +875,7 @@ function finRequestExpense(Context $ctx, array $data): array
 
 function finRequestAdvance(Context $ctx, array $order, ?int $version, array $data): array
 {
+    requireModule($ctx,'suppliers');
     $ctx->must('finance', $order['unit_id']);
     workflowVersion($order, $version);
     if ($order['work_kind'] !== 'SUPPLIER_ORDER' || !$order['supplier_id'] || !$order['currency_code']) {

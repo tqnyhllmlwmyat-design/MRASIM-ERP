@@ -18,7 +18,7 @@ export const currency = () => org().default_currency || 'YER-OLD';
 export const asMoney = (value,code) => fmtMoney(value,code || currency());
 export const currentUser = () => state.session?.user;
 export const accountRoute = () => !currentUser() ? 'login' : state.session.staff ? 'overview' : state.session.supplier ? 'supplier' : 'client';
-export const customerLogin = next => link(currentUser() ? next : 'login','',currentUser() ? {} : {next});
+export const customerLogin = next => link(currentUser() ? next : 'login','',currentUser() ? {} : {next,mode:'customer'});
 export const itemPhoto = item => /^assets\/[\w.-]+\.(webp|avif|jpe?g|png)$/i.test(item?.photo || '') ? item.photo : 'assets/hall.webp';
 export const isHall = item => item.item_kind === 'HALL' || item.item_kind === 'HALL_SECTION';
 export const unitOf = item => pub('branches').find(branch => branch.id === item?.unit_id);
