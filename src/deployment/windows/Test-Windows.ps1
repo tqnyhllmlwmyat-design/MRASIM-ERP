@@ -3,6 +3,42 @@ $ErrorActionPreference='Stop'
 $install=Join-Path $env:RUNNER_TEMP ('mrasim-clean-install'+$TestSuffix)
 $data=Join-Path $env:RUNNER_TEMP ('mrasim-clean-data'+$TestSuffix)
 $checks=[ordered]@{syntheticData=$true;installer=$false;mysqlProvision=$false;tableCount=0;guestSession=$false;ownerLogin=$false;unauthorizedActionRejected=$false;organizationVerified=$false;installedApkExport=$false;localDraftIdempotency=$false;requestMismatchRejected=$false;encryptedBackup=$false;wrongPassphraseRejected=$false;restoreIsolatedSchema=$false;signingKeyRecovered=$false;sharedServerBranchIsolation=$false;overlapRejected=$false;mixedBranchRejected=$false;localDiscovery=$false;ddlRejected=$false;replacementServerRecovery=$false;replacementOwnerLogin=$false;replacementApkSigning=$false;scheduledBackupRegistration=$false;scheduledBackupRun=$false}
+# Microsoft MS-SHLLINK StringData and IconEnvironmentDataBlock.
+function Get-ShellLinkIconPath([string]$Path) {
+ $data = [IO.File]::ReadAllBytes($Path)
+ if ($data.Length -lt 76 -or [BitConverter]::ToUInt32($data, 0) -ne 76) {
+  throw "Invalid Windows shortcut: $Path"
+ }
+ $flags = [BitConverter]::ToUInt32($data, 20)
+ $offset = 76
+ if ($flags -band 1) { $offset += 2 + [BitConverter]::ToUInt16($data, $offset) }
+ if ($flags -band 2) { $offset += [BitConverter]::ToUInt32($data, $offset) }
+ $encoding = [Text.Encoding]::Default
+ $width = 1
+ if ($flags -band 128) {
+  $encoding = [Text.Encoding]::Unicode
+  $width = 2
+ }
+ $iconPath = ''
+ foreach ($flag in 4, 8, 16, 32, 64) {
+  if (!($flags -band $flag)) { continue }
+  $count = [BitConverter]::ToUInt16($data, $offset) * $width
+  $offset += 2
+  if ($flag -eq 64) { $iconPath = $encoding.GetString($data, $offset, $count).Trim([char]0) }
+  $offset += $count
+ }
+ # Windows can also save an expandable path in the icon environment block.
+ while (!$iconPath -and $offset + 8 -le $data.Length) {
+  $size = [BitConverter]::ToUInt32($data, $offset)
+  if ($size -lt 8 -or $offset + $size -gt $data.Length) { break }
+  if ([BitConverter]::ToUInt32($data, $offset + 4) -eq 2684354567 -and $size -eq 788) {
+   $iconPath = ([Text.Encoding]::Unicode.GetString($data, $offset + 268, 520) -split [char]0, 2)[0]
+  }
+  $offset += $size
+ }
+ if (!$iconPath) { throw "Shortcut stores no icon path: $Path (link flags $flags)" }
+ return $iconPath
+}
 try {
  $setupLog=Join-Path (Split-Path $Report) ('installer'+$TestSuffix+'.log')
  $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$install`"","/LOG=`"$setupLog`"") -PassThru -Wait
@@ -22,15 +58,12 @@ try {
    (Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'مراسيم.lnk')
    (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'مراسيم\مراسيم.lnk')
   )
-  $shell = New-Object -ComObject WScript.Shell
   foreach ($shortcutPath in $shortcutPaths) {
    if (!(Test-Path -LiteralPath $shortcutPath -PathType Leaf)) { throw "Shortcut missing: $shortcutPath" }
-   $shortcut = $shell.CreateShortcut($shortcutPath)
-   $location = [string]$shortcut.IconLocation
-   $iconPath = [Environment]::ExpandEnvironmentVariables(($location -replace ',\s*-?\d+\s*$').Trim().Trim('"'))
+   $location = Get-ShellLinkIconPath -Path $shortcutPath
+   $iconPath = [Environment]::ExpandEnvironmentVariables($location.Trim('"'))
    Write-Output "Shortcut icon: [$location] ($shortcutPath)"
-   if (!$iconPath) { throw "Shortcut has no explicit icon: $shortcutPath" }
-   if (![IO.Path]::IsPathRooted($iconPath)) { $iconPath = Join-Path $shortcut.WorkingDirectory $iconPath }
+   if (![IO.Path]::IsPathRooted($iconPath)) { $iconPath = Join-Path $install $iconPath }
    if (!(Test-Path -LiteralPath $iconPath -PathType Leaf) -or
        (Get-FileHash -LiteralPath $iconPath -Algorithm SHA256).Hash -ne $expectedIconHash) {
     throw "Shortcut icon does not match the bundled MRASIM icon: $shortcutPath"
