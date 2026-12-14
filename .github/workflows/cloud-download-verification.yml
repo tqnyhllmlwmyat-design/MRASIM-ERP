@@ -1,0 +1,40 @@
+name: Verify existing MRASIM offline package
+on:
+  push:
+    branches: [qa/cloud-download-16796275507]
+    paths: [.github/workflows/cloud-download-verification.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  fingerprints:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify original ZIP and included build report
+        env:
+          ARTIFACT_AUTH: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/mrasim.zip"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $ARTIFACT_AUTH" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/16796275507/zip" -o "$archive"
+          python3 - "$archive" <<'PY'
+          import hashlib, json, pathlib, sys, zipfile
+          path = pathlib.Path(sys.argv[1])
+          assert path.stat().st_size == 563776587, 'ZIP size mismatch'
+          with path.open('rb') as source:
+              assert hashlib.file_digest(source, 'sha256').hexdigest() == '15cf058a08c66ef8d2ac79e73dc17fafa1e3fef70eefbe222f0b680e6f2f34c3', 'ZIP SHA256 mismatch'
+          with zipfile.ZipFile(path) as archive:
+              assert archive.testzip() is None, 'ZIP entry CRC mismatch'
+              executable = 'offline-review/MRASIM_Setup_Offline_QA.exe'
+              manifest = 'offline-review/offline-installer-build.json'
+              expected = json.loads(archive.read(manifest).decode('utf-8-sig'))
+              size = archive.getinfo(executable).file_size
+              with archive.open(executable) as source:
+                  digest = hashlib.file_digest(source, 'sha256').hexdigest()
+              assert size == expected['bytes'] and digest == expected['sha256'].lower(), 'EXE mismatch against build report'
+              print('MRASIM_VERIFIED ' + json.dumps({'exe': executable, 'bytes': size, 'sha256': digest, 'entries': [i.filename for i in archive.infolist()]}))
+          PY
