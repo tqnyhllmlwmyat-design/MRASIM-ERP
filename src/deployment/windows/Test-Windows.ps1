@@ -15,13 +15,27 @@ try {
   $brandingScript = Join-Path $install 'deployment\windows\Startup-Splash.ps1'
   & (Join-Path $PSHOME 'powershell.exe') -NoProfile -STA -ExecutionPolicy RemoteSigned -File $brandingScript -SelfTest
   if($LASTEXITCODE -ne 0){throw 'Installed startup branding check failed'}
-  $icon = Join-Path $install 'deployment\windows\MRASIM.ico'
-  $shortcutPath = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'مراسيم.lnk'
-  if(!(Test-Path -LiteralPath $shortcutPath) -or !(Test-Path -LiteralPath $icon)){throw 'Branded desktop shortcut or ICO missing'}
-  $shell = New-Object -ComObject WScript.Shell
-  $shortcut = $shell.CreateShortcut($shortcutPath)
-  if(!$shortcut.IconLocation.StartsWith($icon, [StringComparison]::OrdinalIgnoreCase)){throw 'Desktop shortcut does not use the MRASIM icon'}
   $checks.brandingSplash = $true
+  $icon = Join-Path $install 'deployment\windows\MRASIM.ico'
+  $expectedIconHash = (Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash
+  $shortcutPaths = @(
+   (Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'مراسيم.lnk')
+   (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'مراسيم\مراسيم.lnk')
+  )
+  $shell = New-Object -ComObject WScript.Shell
+  foreach ($shortcutPath in $shortcutPaths) {
+   if (!(Test-Path -LiteralPath $shortcutPath -PathType Leaf)) { throw "Shortcut missing: $shortcutPath" }
+   $shortcut = $shell.CreateShortcut($shortcutPath)
+   $location = [string]$shortcut.IconLocation
+   $iconPath = [Environment]::ExpandEnvironmentVariables(($location -replace ',\s*-?\d+\s*$').Trim().Trim('"'))
+   Write-Output "Shortcut icon: [$location] ($shortcutPath)"
+   if (!$iconPath) { throw "Shortcut has no explicit icon: $shortcutPath" }
+   if (![IO.Path]::IsPathRooted($iconPath)) { $iconPath = Join-Path $shortcut.WorkingDirectory $iconPath }
+   if (!(Test-Path -LiteralPath $iconPath -PathType Leaf) -or
+       (Get-FileHash -LiteralPath $iconPath -Algorithm SHA256).Hash -ne $expectedIconHash) {
+    throw "Shortcut icon does not match the bundled MRASIM icon: $shortcutPath"
+   }
+  }
   $checks.brandedShortcut = $true
 
  }else{
