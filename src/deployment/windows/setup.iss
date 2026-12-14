@@ -1,9 +1,12 @@
 ﻿[Setup]
 AppId=MRASIM-ERP-LOCAL
-AppName=مراسيم ERP
-AppVersion=2.3
+AppName=مراسيم
+AppVersion=2.4
 DefaultDirName={autopf}\MRASIM
-DefaultGroupName=MRASIM
+DefaultGroupName=مراسيم
+UsePreviousGroup=no
+SetupIconFile=MRASIM.ico
+UninstallDisplayIcon={app}\deployment\windows\MRASIM.ico
 OutputDir=output
 OutputBaseFilename=MRASIM_Setup_Offline_QA
 Compression=lzma2/fast
@@ -15,7 +18,8 @@ Uninstallable=yes
 [Files]
 Source: "stage\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 [Icons]
-Name: "{group}\MRASIM"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File ""{app}\deployment\windows\Launch.ps1"""; WorkingDir: "{app}"
+Name: "{group}\مراسيم"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File ""{app}\deployment\windows\Launch.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\deployment\windows\MRASIM.ico"
+Name: "{autodesktop}\مراسيم"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File ""{app}\deployment\windows\Launch.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\deployment\windows\MRASIM.ico"
 [Run]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=MRASIM-LAN dir=in action=allow protocol=TCP localport=43790 remoteip=localsubnet profile=private"; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=MRASIM-DISCOVERY dir=in action=allow protocol=UDP localport=43791 remoteip=localsubnet profile=private"; Flags: runhidden skipifsilent

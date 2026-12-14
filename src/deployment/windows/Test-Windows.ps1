@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Installer,[string]$Runtime,[Parameter(Mandatory=$true)][string]$Report,[switch]$BundledRuntime,[string]$TestSuffix='')
+﻿param([Parameter(Mandatory=$true)][string]$Installer,[string]$Runtime,[Parameter(Mandatory=$true)][string]$Report,[switch]$BundledRuntime,[string]$TestSuffix='')
 $ErrorActionPreference='Stop'
 $install=Join-Path $env:RUNNER_TEMP ('mrasim-clean-install'+$TestSuffix)
 $data=Join-Path $env:RUNNER_TEMP ('mrasim-clean-data'+$TestSuffix)
@@ -12,6 +12,18 @@ try {
  $checks.firstRunValidation=$true
  if($BundledRuntime){
   if(!(Test-Path "$install\runtime\ready.json") -or !(Test-Path "$install\runtime\php\php.exe")){throw 'Offline installer did not provision bundled runtime'}
+  $brandingScript = Join-Path $install 'deployment\windows\Startup-Splash.ps1'
+  & (Join-Path $PSHOME 'powershell.exe') -NoProfile -STA -ExecutionPolicy RemoteSigned -File $brandingScript -SelfTest
+  if($LASTEXITCODE -ne 0){throw 'Installed startup branding check failed'}
+  $icon = Join-Path $install 'deployment\windows\MRASIM.ico'
+  $shortcutPath = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'مراسيم.lnk'
+  if(!(Test-Path -LiteralPath $shortcutPath) -or !(Test-Path -LiteralPath $icon)){throw 'Branded desktop shortcut or ICO missing'}
+  $shell = New-Object -ComObject WScript.Shell
+  $shortcut = $shell.CreateShortcut($shortcutPath)
+  if(!$shortcut.IconLocation.StartsWith($icon, [StringComparison]::OrdinalIgnoreCase)){throw 'Desktop shortcut does not use the MRASIM icon'}
+  $checks.brandingSplash = $true
+  $checks.brandedShortcut = $true
+
  }else{
  if(!$Runtime){throw 'Online test requires prepared runtime'}
  Copy-Item $Runtime "$install\runtime" -Recurse
