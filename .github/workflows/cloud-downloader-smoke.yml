@@ -79,4 +79,25 @@ jobs:
           if ($third -notmatch 'ZIP SHA256: FAILED' -or $third -notmatch 'Extraction: SKIPPED' -or (Get-Item -LiteralPath $exe).LastWriteTimeUtc -ne $created) {
               throw 'The invalid ZIP was not rejected before extraction'
           }
+          $elevationAst = $ast.Find({ param($node)
+              $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Start-Elevated'
+          }, $false)
+          . ([ScriptBlock]::Create($elevationAst.Extent.Text))
+          function Start-Process {
+              param([string]$FilePath, [string]$Verb, [string[]]$ArgumentList)
+              $script:elevationRequest = @{ File = $FilePath; Verb = $Verb; Args = $ArgumentList }
+          }
+          Start-Elevated $cmd $desktop
+          Remove-Item Function:Start-Process
+          if ($elevationRequest.Verb -ne 'RunAs' -or $elevationRequest.Args -notcontains '-NoExit') {
+              throw 'The UAC request does not match expected arguments'
+          }
+          $bootstrap = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($elevationRequest.Args[-1]))
+          $bootTokens = $bootErrors = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseInput($bootstrap, [ref]$bootTokens, [ref]$bootErrors)
+          if ($bootErrors.Count -or $bootstrap -notmatch 'ElevatedInvocation' -or $bootstrap.Contains('github_pat_')) {
+              throw 'Incorrect or credential-bearing elevation bootstrap'
+          }
+          Write-Host 'MRASIM_ELEVATION_REQUEST_PASSED'
           Write-Host 'MRASIM_CMD_SMOKE_PASSED'
+          exit 0
