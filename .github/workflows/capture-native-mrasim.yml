@@ -1,0 +1,133 @@
+name: Capture MRASIM native Windows screens
+on:
+  push:
+    branches: [qa/native-screens-mrasim]
+    paths: [.github/workflows/capture-native-mrasim.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  capture:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - name: Download and verify the original Windows setup
+        shell: powershell
+        env:
+          CAPTURE_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $zip=Join-Path $env:RUNNER_TEMP 'mrasim-original.zip'
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' -H ('Authorization: Bearer '+$env:CAPTURE_TOKEN) 'https://api.github.com/repos/tqnyhllmlwmyat-design/MRASIM-ERP/actions/artifacts/16796275507/zip' -o $zip
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $zip).Hash -ne '15cf058a08c66ef8d2ac79e73dc17fafa1e3fef70eefbe222f0b680e6f2f34c3'){throw 'Original ZIP verification failed'}
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive=[IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry('offline-review/MRASIM_Setup_Offline_QA.exe'),(Join-Path $env:RUNNER_TEMP 'MRASIM_Setup_Offline_QA.exe'),$true)
+          } finally {$archive.Dispose()}
+          if((Get-FileHash (Join-Path $env:RUNNER_TEMP 'MRASIM_Setup_Offline_QA.exe')).Hash -ne 'd5f703a634a0155241c4d38920d3084a7b00f75bb4bd723f6e416a46be9935bd'){throw 'Installer hash mismatch'}
+      - name: Capture real installer and APK export windows
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
+          Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+          using System;
+          using System.Text;
+          using System.Collections.Generic;
+          using System.Drawing;
+          using System.Drawing.Imaging;
+          using System.Runtime.InteropServices;
+          public static class CaptureMR {
+            public struct RECT { public int L,T,R,B; }
+            private delegate bool EnumProc(IntPtr window, IntPtr param);
+            [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback,IntPtr param);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+            [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr w,StringBuilder t,int n);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w,out uint id);
+            [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w,out RECT rect);
+            [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr w,IntPtr h,uint flags);
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w,uint m,IntPtr a,IntPtr b);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+            public static IntPtr[] Windows() { var found=new List<IntPtr>(); EnumWindows((p,x)=>{if(IsWindowVisible(p))found.Add(p);return true;},IntPtr.Zero);return found.ToArray(); }
+            public static string Title(IntPtr w) {var t=new StringBuilder(512);GetWindowText(w,t,t.Capacity);return t.ToString();}
+            public static uint Pid(IntPtr w) {uint i;GetWindowThreadProcessId(w,out i);return i;}
+            public static void Save(IntPtr w,string file) {
+              RECT r;
+              if(!GetWindowRect(w,out r) || r.R-r.L<120 || r.B-r.T<90) throw new Exception("Invalid window geometry");
+              using(var image=new Bitmap(r.R-r.L,r.B-r.T,PixelFormat.Format24bppRgb)) {
+                using(var g=Graphics.FromImage(image)) {
+                  bool ok;
+                  IntPtr dc=g.GetHdc();try{ok=PrintWindow(w,dc,2);}finally{g.ReleaseHdc(dc);}
+                  if(!ok || !Visible(image))g.CopyFromScreen(r.L,r.T,0,0,image.Size);
+                }
+                if(!Visible(image))throw new Exception("Desktop capture was blank");
+                image.Save(file,ImageFormat.Png);
+              }
+            }
+            private static bool Visible(Bitmap b) {
+              var colors=new HashSet<int>();
+              for(int y=15;y<b.Height;y+=17)for(int x=15;x<b.Width;x+=17) colors.Add(b.GetPixel(x,y).ToArgb());
+              return colors.Count>=8;
+            }
+          }
+          '@
+          [void][CaptureMR]::SetProcessDPIAware()
+          $images=Join-Path $env:GITHUB_WORKSPACE 'native-captures'
+          New-Item -ItemType Directory -Force $images|Out-Null
+          function Find-Window([scriptblock]$Predicate,[int]$Seconds=35){
+            $end=(Get-Date).AddSeconds($Seconds)
+            do {
+              $w=[CaptureMR]::Windows() | Where-Object $Predicate | Select-Object -First 1
+              if($w){return $w}
+              Start-Sleep -Milliseconds 500
+            } until((Get-Date) -gt $end)
+            $visible=[CaptureMR]::Windows()|ForEach-Object{[CaptureMR]::Title($_)}|Where-Object{$_}
+            throw ('Expected window absent. Visible windows: '+($visible -join ' | '))
+          }
+          $exe=Join-Path $env:RUNNER_TEMP 'MRASIM_Setup_Offline_QA.exe'
+          $install=Join-Path $env:RUNNER_TEMP 'MRASIM-Native-Capture'
+          $proc=Start-Process $exe -ArgumentList @('/NORESTART',('/DIR="'+$install+'"')) -PassThru
+          $window=Find-Window { [CaptureMR]::Title($_) -match '^Setup\s*-' }
+          [void][CaptureMR]::SetForegroundWindow($window)
+          Start-Sleep -Milliseconds 1200
+          [CaptureMR]::Save($window,(Join-Path $images 'MRASIM_Windows_Installer.png'))
+          Write-Host 'Captured real EXE setup window'
+          $windowPid=[CaptureMR]::Pid($window)
+          Stop-Process -Id $windowPid -Force -ErrorAction SilentlyContinue
+          if(!$proc.HasExited){Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue}
+          Start-Sleep -Seconds 2
+          $silent=Start-Process $exe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="'+$install+'"')) -PassThru -Wait
+          if($silent.ExitCode -ne 0){throw "Installer exit code: $($silent.ExitCode)"}
+          $scripts=Join-Path $install 'deployment\windows'
+          $data=Join-Path $env:LOCALAPPDATA 'MRASIM'
+          $pass='QA-'+[guid]::NewGuid().ToString('N')+'!'
+          $input=@{kind='INSTITUTION';mode='LOCAL';remote=$false;cloudNew=$false;ip='127.0.0.1';endpoint='';name='MRASIM Demo';branch='Demo Branch';owner='Demo Owner';username='qaowner';password=$pass;confirm=$pass;logo='';modules=@{customers=$false;suppliers=$false}}
+          $init=@(& "$scripts\Complete-Setup.ps1" -InstallRoot $install -DataRoot $data -Setup $input -OutputDirectory (Join-Path $env:RUNNER_TEMP 'setup-apk') | Where-Object {$_.Kind -eq 'Complete'})[0].Result
+          if(!$init -or !(Test-Path -LiteralPath $init.apk -PathType Leaf)){throw 'Institution setup did not produce a genuine APK'}
+          $shell=Join-Path $PSHOME 'powershell.exe'
+          $app=Start-Process $shell -ArgumentList @('-NoProfile','-STA','-WindowStyle','Hidden','-ExecutionPolicy','RemoteSigned','-File',('"'+$scripts+'\Launch.ps1"')) -PassThru
+          try {
+            $condition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,'Export Android APK')
+            $window=Find-Window {if([CaptureMR]::Pid($_) -eq $app.Id){$ui=[Windows.Automation.AutomationElement]::FromHandle($_);$ui -and $ui.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)}} 65
+            [void][CaptureMR]::SetForegroundWindow($window)
+            Start-Sleep -Milliseconds 650
+            [CaptureMR]::Save($window,(Join-Path $images 'MRASIM_Android_Export.png'))
+            $ui=[Windows.Automation.AutomationElement]::FromHandle($window)
+            $button=$ui.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
+            if($button.Current.NativeWindowHandle){
+              [void][CaptureMR]::PostMessage([IntPtr]$button.Current.NativeWindowHandle,0x00F5,[IntPtr]::Zero,[IntPtr]::Zero)
+              $save=Find-Window {([CaptureMR]::Pid($_) -eq $app.Id) -and ([CaptureMR]::Title($_) -match 'Save As|Save|حفظ')} 12
+              Start-Sleep -Milliseconds 800
+              [CaptureMR]::Save($save,(Join-Path $images 'MRASIM_Android_Export_Save.png'))
+            }
+          } finally {Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue}
+      - name: Store captured windows
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrasim-native-windows-screens
+          path: native-captures/*.png
+          if-no-files-found: warn
+          retention-days: 5
