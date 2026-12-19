@@ -1,9 +1,9 @@
-param([ValidateSet('status','provision')][string]$Action='status')
+﻿param([ValidateSet('status','provision')][string]$Action='status',[string]$DataRoot)
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $root=(Resolve-Path "$PSScriptRoot\..\..").Path
-$data=Join-Path $env:LOCALAPPDATA 'MRASIM'
+$data=if($DataRoot){[IO.Path]::GetFullPath($DataRoot)}else{Join-Path $env:LOCALAPPDATA 'MRASIM'}
 . "$PSScriptRoot\First-Run.ps1"
 function Send-Bridge($value) { [Console]::WriteLine(($value|ConvertTo-Json -Compress -Depth 12)) }
 try {

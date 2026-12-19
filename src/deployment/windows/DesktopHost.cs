@@ -62,6 +62,25 @@ internal sealed class DesktopHost : Form {
             if(appUrl == null) {
                 browser.CoreWebView2.SetVirtualHostNameToFolderMapping("setup.mrasim.local",Path.Combine(root,"public"),CoreWebView2HostResourceAccessKind.DenyCors);
                 browser.CoreWebView2.WebMessageReceived += Receive;
+#if MRASIM_QA
+                browser.CoreWebView2.NavigationCompleted += async delegate {
+                    string report = Environment.GetEnvironmentVariable("MRASIM_QA_REPORT");
+                    if(String.IsNullOrEmpty(report)) return;
+                    try {
+                        await browser.CoreWebView2.ExecuteScriptAsync("document.getElementById('install-next').click()");
+                        bool ready = false;
+                        for(int i=0;i<100;i++) {
+                            if(await browser.CoreWebView2.ExecuteScriptAsync("document.getElementById('setup-app').hidden === false") == "true") { ready = true; break; }
+                            await Task.Delay(200);
+                        }
+                        if(!ready) throw new InvalidOperationException("Native status bridge did not open the wizard");
+                        using(var image = File.Create(report+".png")) await browser.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,image);
+                        File.WriteAllText(report,"{\"nativeWebView2\":true,\"actualStatusBridge\":true,\"wizardVisible\":true}",Encoding.UTF8);
+                        Environment.ExitCode = 0;
+                    } catch(Exception ex) { File.WriteAllText(report,json.Serialize(new {error=ex.Message}),Encoding.UTF8); Environment.ExitCode=1; }
+                    Close();
+                };
+#endif
                 browser.CoreWebView2.Navigate(SetupOrigin+"/setup/index.html");
             } else browser.CoreWebView2.Navigate(appUrl);
         } catch(Exception) {

@@ -81,7 +81,28 @@ try {
  $preparedSetup=$null
  if($BundledRuntime){
   $input=@{kind='INSTITUTION';mode='LOCAL';remote=$false;cloudNew=$false;ip='127.0.0.1';endpoint='';name=([string][char]0x0645+[char]0x0631+[char]0x0627+[char]0x0633+[char]0x064A+[char]0x0645+' QA');branch='QA Branch';owner='QA Owner';username='qaowner';password=$pass;confirm=$pass;logo='';modules=@{customers=$false;suppliers=$false}}
-  $preparedSetup=@(& "$install\deployment\windows\Complete-Setup.ps1" -InstallRoot $install -DataRoot $data -Setup $input -OutputDirectory (Split-Path $Report) | Where-Object {$_.Kind -eq 'Complete'})[0].Result
+  if(Test-Path "$install\deployment\windows\Setup-Bridge.ps1"){
+   $bridgeInput=$input.Clone();$bridgeInput.customers=$false;$bridgeInput.suppliers=$false
+   $pi=[Diagnostics.ProcessStartInfo]::new()
+   $pi.FileName=Join-Path $PSHOME 'powershell.exe'
+   $pi.Arguments='-NoProfile -STA -ExecutionPolicy RemoteSigned -File "'+$install+'\deployment\windows\Setup-Bridge.ps1" -Action provision -DataRoot "'+$data+'"'
+   $pi.UseShellExecute=$false;$pi.CreateNoWindow=$true;$pi.RedirectStandardInput=$true;$pi.RedirectStandardOutput=$true;$pi.RedirectStandardError=$true
+   $pi.StandardOutputEncoding=[Text.Encoding]::UTF8;$pi.StandardErrorEncoding=[Text.Encoding]::UTF8
+   $bridgeProcess=[Diagnostics.Process]::Start($pi)
+   $outTask=$bridgeProcess.StandardOutput.ReadToEndAsync();$errTask=$bridgeProcess.StandardError.ReadToEndAsync()
+   $bytes=[Text.Encoding]::UTF8.GetBytes(($bridgeInput|ConvertTo-Json -Depth 8 -Compress))
+   $bridgeProcess.StandardInput.BaseStream.Write($bytes,0,$bytes.Length);$bridgeProcess.StandardInput.Close()
+   if(!$bridgeProcess.WaitForExit(360000)){$bridgeProcess.Kill();throw 'Native provisioning bridge timed out'}
+   $lines=$outTask.GetAwaiter().GetResult() -split '\r?\n'
+   $bridgeErrors=$errTask.GetAwaiter().GetResult()
+   $messages=@($lines|Where-Object {$_ -match '^\{'}|ForEach-Object {$_|ConvertFrom-Json})
+   if($bridgeProcess.ExitCode -ne 0){throw ('Native provisioning bridge failed: '+(($messages|Where-Object kind -eq error).message -join ' '))}
+   $preparedSetup=($messages|Where-Object kind -eq result|Select-Object -Last 1).data
+   $checks.nativeProvisionBridge=$true
+   & "$install\deployment\windows\Server.ps1" -InstallRoot $install -DataRoot $data|Out-Null
+  }else{
+   $preparedSetup=@(& "$install\deployment\windows\Complete-Setup.ps1" -InstallRoot $install -DataRoot $data -Setup $input -OutputDirectory (Split-Path $Report) | Where-Object {$_.Kind -eq 'Complete'})[0].Result
+  }
   if(!$preparedSetup.login_url -or !(Test-Path $preparedSetup.apk -PathType Leaf)){throw 'First run did not produce the automatic Android APK'}
   $id=(Get-Content -Raw (Join-Path $data 'installation.json')|ConvertFrom-Json).orgId
   $checks.singlePageSetupEngine=$true

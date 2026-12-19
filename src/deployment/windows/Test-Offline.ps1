@@ -9,6 +9,9 @@ try{
  $profiles=Get-NetFirewallProfile
  if(@($profiles|Where-Object Enabled -ne $true).Count){throw 'Firewall is not enabled on all profiles'}
  $programs=@($Installer,"$PSHOME\powershell.exe","$env:SystemRoot\System32\cmd.exe","$env:SystemRoot\System32\curl.exe","$install\runtime\php\php.exe","$install\runtime\php\php-cgi.exe","$install\runtime\mysql\bin\mysqld.exe","$install\runtime\mysql\bin\mysql.exe","$install\runtime\mysql\bin\mysqldump.exe","$install\runtime\caddy\caddy.exe","$install\runtime\jdk\bin\java.exe","$install\runtime\jdk\bin\javac.exe","$install\runtime\jdk\bin\keytool.exe","$install\runtime\android\build-tools\aapt2.exe","$install\runtime\android\build-tools\zipalign.exe","$install\runtime\prerequisites\vc_redist.x64.exe")
+ $programs+=@("$install\runtime\prerequisites\webview2-x64.exe","$install\deployment\windows\MRASIM.Desktop.exe")
+ $browserRoot=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft\EdgeWebView\Application'
+ $programs+=@(Get-ChildItem $browserRoot -Filter msedgewebview2.exe -Recurse -File -ErrorAction SilentlyContinue|Select-Object -ExpandProperty FullName)
  foreach($program in $programs){
   $name=$group+'-'+$rules.Count
   New-NetFirewallRule -Name $name -DisplayName $name -Group $group -Direction Outbound -Action Block -Profile Any -Program $program -RemoteAddress @('1.0.0.0-126.255.255.255','128.0.0.0-223.255.255.255','2000::/3','fc00::/7','fe80::/10')|Out-Null
