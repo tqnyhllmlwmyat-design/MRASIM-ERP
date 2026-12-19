@@ -1,7 +1,7 @@
 name: MRASIM Offline Web V2 QA
 on:
   push:
-    branches: [development/offline-web-v2, development/unified-installer]
+    branches: [development/offline-web-v2, development/unified-installer, fix/unified-installer-v2]
   workflow_dispatch:
 permissions:
   contents: read
