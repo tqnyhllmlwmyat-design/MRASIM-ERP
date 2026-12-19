@@ -81,3 +81,24 @@ body.installer-page,body.setup-page{height:100vh;height:100dvh;overflow:hidden}
  .installer-page .control-shell aside>ol{display:none}
  .installer-page .control-shell aside h1{font-size:25px}
 }
+
+/* At desktop recording size, use the main column for the fields. The review
+   step already shows the full summary, so we don't display a second copy. */
+.setup-page #wizard[data-execution=true] .columns{grid-template-columns:minmax(0,1fr)}
+.setup-page #wizard[data-execution=true] .summary{display:none}
+.setup-final-details{margin-block:8px}
+@media (min-width:781px) and (max-height:760px){
+ .setup-page #wizard .columns{grid-template-columns:minmax(0,1fr)}
+ .setup-page #wizard .summary{display:none}
+ .setup-page #wizard{padding-block:12px}
+ .setup-page #wizard .group{padding:8px 12px;margin-bottom:7px}
+ .setup-page #wizard .choices{gap:7px}
+ .setup-page #wizard .choice-box{min-height:68px}
+ .setup-page #wizard .fields{gap:7px 10px}
+ .setup-page #wizard .headline-mark{width:36px;height:36px}
+ .setup-page #wizard .headline{margin-bottom:8px}
+ .setup-page #wizard .setup-progress-card{margin:0}
+ .setup-page #wizard .setup-progress-card ol{margin-block:9px 6px}
+ .setup-page #wizard .setup-progress-card li{padding:5px 8px}
+ .setup-page #wizard .setup-progress-card pre{max-height:92px}
+}

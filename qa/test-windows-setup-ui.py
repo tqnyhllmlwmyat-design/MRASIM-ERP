@@ -29,6 +29,8 @@ def visible_actions(page):
     viewport=page.viewport_size
     assert footer and 0 <= footer['y'] and footer['y']+footer['height'] <= viewport['height']+1, (viewport,footer)
     assert button and 0 <= button['x'] < viewport['width']/2, (viewport,button)
+    if viewport['width']==1024:
+        assert page.locator('#wizard').evaluate('(el)=>el.scrollHeight <= el.clientHeight + 2'), (page.locator('#title').inner_text(), viewport)
     page.locator('#wizard').evaluate('(el)=>el.scrollTop=el.scrollHeight')
     assert abs(page.locator('#footer').bounding_box()['y']-footer['y'])<=1
     page.locator('#wizard').evaluate('(el)=>el.scrollTop=0')
@@ -53,10 +55,12 @@ with sync_playwright() as p:
         page.locator('input[name=customers]').check()
         page.locator('button[form=wizard]').click()
         page.locator('select[name=ip]').select_option('192.168.1.4')
+        visible_actions(page)
         page.locator('button[form=wizard]').click()
         visible_actions(page)
         page.locator('input[name=name]').fill('شركة القاعات للاختبار')
-        assert 'شركة القاعات للاختبار' in page.locator('#setup-summary').inner_text()
+        if width!=1024:
+            assert 'شركة القاعات للاختبار' in page.locator('#setup-summary').inner_text()
         page.locator('input[name=branch]').fill('الفرع الأول')
         page.locator('input[name=city]').fill('تعز')
         page.locator('input[name=owner]').fill('مالك الاختبار')
@@ -64,6 +68,7 @@ with sync_playwright() as p:
         page.locator('input[name=confirm]').fill('QA-Wizard-Password-2026!')
         page.locator('button[form=wizard]').click()
         assert page.locator('#title').inner_text()=='راجع الإعداد قبل التشغيل'
+        visible_actions(page)
         page.locator('button[form=wizard]').click()
         bar=page.locator('#provision-status progress')
         bar.wait_for()
@@ -86,6 +91,7 @@ with sync_playwright() as p:
             }
         }""")
         assert int(bar.get_attribute('value')) < int(bar.get_attribute('max'))
+        visible_actions(page)
         page.evaluate("""() => __emitSetup({ok:true,data:{login_url:'http://127.0.0.1:43789/#/login?mode=staff',apk:'C:/QA/company.apk'}})""")
         page.get_by_role('heading',name='اكتملت التهيئة').wait_for()
         assert bar.get_attribute('value')==bar.get_attribute('max')

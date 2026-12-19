@@ -67,10 +67,12 @@
       group('هوية المنشأة',`<div class="fields">${field('name','اسم المنشأة')}${field('branch','اسم الفرع الأول')}${!remote()?field('city','المدينة'):''}${!remote()?`<label class="field"><span>شعار المنشأة — اختياري</span><input name="logoFile" type="file" accept="image/png,image/jpeg"><small>${escape(state.logoName||'PNG أو JPEG حتى 500 كيلوبايت')}</small></label>`:''}</div>`)+
       group('حساب المالك',`<div class="fields">${field('owner','اسم المالك')}${field('username','اسم المستخدم')}${field('password','كلمة المرور المؤقتة','password')}${field('confirm','تأكيد كلمة المرور','password')}</div>`):
       group('هوية المؤسسة',note('يتم استيراد اسم المؤسسة والفرع من الخادم بعد التحقق من مفتاح الربط. سجّل الدخول لاحقًا بحساب مفوض.'))];
-    if(state.step===4) return ['راجع الإعداد قبل التشغيل','تبدأ التهيئة عند الضغط على الزر.',group('ملخص الإعداد',pairs([...details(),['اسم المستخدم',identityRequired()?state.username:'حساب مفوض على الخادم'],['عنوان الخادم',state.endpoint||'خادم المنشأة المحلي'],['الشعار',state.logoName||'شعار مراسيم الافتراضي']]))+
-      note(state.busy?'التهيئة قيد التنفيذ؛ يرجى الانتظار.':'ستُنشأ بيانات المنشأة وحسابها. لن تستبدل بيانات قائمة.')+
-      stagePanel()];
-    return ['اكتملت التهيئة','مراسيم جاهز للتشغيل.',group('النتيجة',pairs([...details(),['تطبيق Android',state.result?.apk||'متاح على الخادم المعتمد']]))+note('افتح تسجيل الدخول. سيُطلب تغيير كلمة المرور المؤقتة عند أول دخول للمالك.')+stagePanel()];
+    if(state.step===4) {
+      const reviewed=group('ملخص الإعداد',pairs([...details(),['اسم المستخدم',identityRequired()?state.username:'حساب مفوض على الخادم'],['عنوان الخادم',state.endpoint||'خادم المنشأة المحلي'],['الشعار',state.logoName||'شعار مراسيم الافتراضي']]));
+      return run ? ['تهيئة النظام','تابع العمليات التي ينفذها مراسيم الآن.',stagePanel()] :
+        ['راجع الإعداد قبل التشغيل','تبدأ التهيئة عند الضغط على الزر.',reviewed+note('ستُنشأ بيانات المنشأة وحسابها. لن تستبدل بيانات قائمة.')];
+    }
+    return ['اكتملت التهيئة','مراسيم جاهز للتشغيل.',group('النتيجة',pairs([...details(),['تطبيق Android',state.result?.apk||'متاح على الخادم المعتمد']]))+note('افتح تسجيل الدخول. سيُطلب تغيير كلمة المرور المؤقتة عند أول دخول للمالك.')+(run?`<details class="setup-final-details"><summary>عرض مراحل التهيئة المكتملة</summary>${stagePanel()}</details>`:'')];
   }
   function stagePlan(){
     return remote() ? [['prepare','تجهيز مساحة العمل'],['link',newCloud()?'تهيئة المؤسسة والتحقق من الخادم':'التحقق من الخادم ومفتاح الربط'],['save-link','حفظ إعدادات الربط']] :
@@ -107,6 +109,8 @@
     $('progress-fill').style.width=`${state.step*20}%`;
     $('progress').setAttribute('aria-valuenow',state.step);
     const [title,description,body]=content();
+    form.dataset.step=state.step;
+    form.dataset.execution=String(state.step===4 && !!run);
     form.innerHTML=`<header class="headline"><span class="headline-mark">${icon('settings')}</span><div><h1 id="title" tabindex="-1">${title}</h1><p>${description}</p></div></header><div class="columns"><div class="form-area"><div class="error" id="error" role="alert" hidden></div>${body}</div><aside class="summary"><div class="summary-panel"><h2>ملخص الإعداد</h2><div id="setup-summary">${pairs(details())}</div></div>${note('تحفظ بيانات التشغيل في قاعدة بيانات المنشأة.')}</aside></div>`;
     $('footer').innerHTML=`<span class="footer-status">${state.busy?'جارٍ التهيئة…':`الخطوة ${digits(state.step)} من ٥`}</span><div class="actions">${state.step>1&&!state.busy&&!state.done?'<button class="btn" type="button" data-back>رجوع</button>':''}<button type="submit" form="wizard" class="btn primary" ${state.busy?'disabled':''}>${state.step===4?'تهيئة النظام':state.step===5?'فتح تسجيل الدخول':'متابعة'}</button></div>`;
     const locked = new Set(['kind','mode','customers','suppliers','name','branch','city','owner','username','logoFile']);
