@@ -53,6 +53,7 @@ function Wait-Button($name,[int]$seconds) {
 function Mark([string]$event) {
  $t=$timer.Elapsed.TotalSeconds.ToString('F3',[Globalization.CultureInfo]::InvariantCulture)
  "$t $event" | Add-Content -LiteralPath $events
+ Write-Host "Recording +$t s: $event"
  return $timer.Elapsed.TotalSeconds
 }
 $startInfo=New-Object System.Diagnostics.ProcessStartInfo
@@ -66,13 +67,7 @@ $recorder=[Diagnostics.Process]::Start($startInfo)
 try{
  Start-Sleep -Seconds 2
  if($recorder.HasExited){throw "Windows desktop capture could not start (FFmpeg $($recorder.ExitCode))"}
- if($ContinueToAdmin){
-  # Debugging is confined to the DesktopHost inside this disposable runner and a loopback socket.
-  $policy='HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
-  $null=New-Item -Path $policy -Force
-  $null=New-ItemProperty -Path $policy -Name $exe.Name -Value '--force-renderer-accessibility' -PropertyType String -Force
-  $null=New-ItemProperty -Path $policy -Name 'MRASIM.Desktop.exe' -Value '--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1' -PropertyType String -Force
- }else{$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--force-renderer-accessibility'}
+ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--force-renderer-accessibility'
  $app=Start-Process -FilePath $exe.FullName -PassThru
  $null=Mark 'installer launched'
  $button=Wait-Button 'تثبيت مراسيم' 150
@@ -88,8 +83,14 @@ try{
  $installed=Mark 'installer displayed completion'
  if($ContinueToAdmin){
   Start-Sleep -Seconds 3
-  $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-  $null=Mark 'clicked Open Institution Wizard'
+  # Use the exact DesktopHost the normal launcher starts on a fresh installation.
+  # Start it explicitly so the runner-only WebView2 automation arguments are inherited.
+  $desktop=Join-Path $env:ProgramFiles 'MRASIM\deployment\windows\MRASIM.Desktop.exe'
+  if(!(Test-Path -LiteralPath $desktop -PathType Leaf)){throw 'Installed DesktopHost was not found'}
+  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1'
+  [void]$app.CloseMainWindow()
+  $desktopProcess=Start-Process -FilePath $desktop -PassThru
+  $null=Mark 'started the installed first-run DesktopHost'
   $journeyReport=Join-Path $out 'admin-journey.json'
   & python (Join-Path $PSScriptRoot 'record-admin-journey.py') $journeyReport
   if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $journeyReport)){throw 'The recording could not reach the real administration overview'}
@@ -98,13 +99,21 @@ try{
   $last=Mark 'real administration overview visible'
   Start-Sleep -Seconds 4
  }else{$last=$installed;Start-Sleep -Seconds 5}
+}catch{
+ $captureFailure=$_
 }finally{
  Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
- if($policy){Remove-ItemProperty -Path $policy -Name @($exe.Name,'MRASIM.Desktop.exe') -ErrorAction SilentlyContinue}
  if(!$recorder.HasExited){
   try{$recorder.StandardInput.WriteLine('q');$recorder.StandardInput.Flush()}catch [IO.IOException]{}
   if(!$recorder.WaitForExit(30000)){$recorder.Kill();throw 'FFmpeg could not finalize the recording'}
  }
+}
+if($captureFailure){
+ if(Test-Path -LiteralPath $video){
+  $failureFrame=Join-Path $out 'recording-failure-frame.png'
+  & $ffmpeg -hide_banner -loglevel error -y -sseof -2 -i $video -frames:v 1 -update 1 $failureFrame
+ }
+ throw $captureFailure
 }
 if($recorder.ExitCode -ne 0 -or !(Test-Path -LiteralPath $video) -or (Get-Item -LiteralPath $video).Length -lt 2048){throw 'Invalid desktop video output'}
 foreach($frame in @(@{Time=$first-1;Name='start-frame.png'},@{Time=$last+1;Name='end-frame.png'})){
