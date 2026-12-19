@@ -89,14 +89,24 @@ try {
    $pi.UseShellExecute=$false;$pi.CreateNoWindow=$true;$pi.RedirectStandardInput=$true;$pi.RedirectStandardOutput=$true;$pi.RedirectStandardError=$true
    $pi.StandardOutputEncoding=[Text.Encoding]::UTF8;$pi.StandardErrorEncoding=[Text.Encoding]::UTF8
    $bridgeProcess=[Diagnostics.Process]::Start($pi)
-   $outTask=$bridgeProcess.StandardOutput.ReadToEndAsync();$errTask=$bridgeProcess.StandardError.ReadToEndAsync()
+   $errTask=$bridgeProcess.StandardError.ReadToEndAsync()
    $bytes=[Text.Encoding]::UTF8.GetBytes(($bridgeInput|ConvertTo-Json -Depth 8 -Compress))
    $bridgeProcess.StandardInput.BaseStream.Write($bytes,0,$bytes.Length);$bridgeProcess.StandardInput.BaseStream.Flush();$bridgeProcess.StandardInput.BaseStream.Close()
-   if(!$bridgeProcess.WaitForExit(360000)){$bridgeProcess.Kill();throw 'Native provisioning bridge timed out'}
-   if(!$outTask.Wait(15000) -or !$errTask.Wait(15000)){throw 'Provisioning ended but a child process kept its output pipe open'}
-   $lines=$outTask.GetAwaiter().GetResult() -split '\r?\n'
-   $bridgeErrors=$errTask.GetAwaiter().GetResult()
-   $messages=@($lines|Where-Object {$_ -match '^\{'}|ForEach-Object {$_|ConvertFrom-Json})
+   $messages=@();$terminal=$false;$watch=[Diagnostics.Stopwatch]::StartNew()
+   while(!$terminal){
+    $lineTask=$bridgeProcess.StandardOutput.ReadLineAsync()
+    $remaining=[int][Math]::Max(1,360000-$watch.ElapsedMilliseconds)
+    if(!$lineTask.Wait($remaining)){$bridgeProcess.Kill();throw 'Native provisioning bridge timed out'}
+    $line=$lineTask.GetAwaiter().GetResult()
+    if($null -eq $line){break}
+    if($line -notmatch '^\{'){continue}
+    $message=$line|ConvertFrom-Json
+    $messages+=@($message)
+    if($message.kind -in @('result','error')){$terminal=$true}
+   }
+   if(!$bridgeProcess.WaitForExit(15000)){$bridgeProcess.Kill();throw 'Native provisioning did not exit after its result'}
+   if(!$terminal){throw 'Native provisioning returned no completion message'}
+   $bridgeErrors=if($errTask.IsCompleted){$errTask.GetAwaiter().GetResult()}else{''}
    if($bridgeProcess.ExitCode -ne 0){throw ('Native provisioning bridge failed: '+(($messages|Where-Object kind -eq error).message -join ' '))}
    $preparedSetup=($messages|Where-Object kind -eq result|Select-Object -Last 1).data
    $checks.nativeProvisionBridge=$true

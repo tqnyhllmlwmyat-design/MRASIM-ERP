@@ -5,6 +5,19 @@ $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot\..\..").Path
 $data=if($DataRoot){[IO.Path]::GetFullPath($DataRoot)}else{Join-Path $env:LOCALAPPDATA 'MRASIM'}
 . "$PSScriptRoot\First-Run.ps1"
+# Long-lived server children must not inherit the RPC transport handles.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class MrasimPipeHandles {
+ [DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int id);
+ [DllImport("kernel32.dll")] public static extern bool SetHandleInformation(IntPtr handle,uint mask,uint flags);
+}
+'@
+foreach($streamId in @(-10,-11,-12)){
+ $handle=[MrasimPipeHandles]::GetStdHandle($streamId)
+ if($handle -ne [IntPtr]::Zero -and $handle -ne [IntPtr]::new(-1)){[void][MrasimPipeHandles]::SetHandleInformation($handle,1,0)}
+}
 function Send-Bridge($value) { [Console]::WriteLine(($value|ConvertTo-Json -Compress -Depth 12)) }
 try {
  if($Action -eq 'status') {
