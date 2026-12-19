@@ -82,21 +82,35 @@ jobs:
               win.set_focus()
               start=wait_for(lambda:button(win,"تثبيت مراسيم"),180,"install button")
               shot("01-installer")
+              # Keep the real installer default path; avoid UIA value changes
+              # that may not update the WebView DOM input.
               edits=win.descendants(control_type="Edit")
               if len(edits)!=1: raise RuntimeError("Cannot identify installation folder")
-              edits[0].set_edit_text(str(dest))
+              dest=pathlib.Path(edits[0].get_value())
+              if not dest.is_absolute(): raise RuntimeError("Invalid displayed installation path: "+str(dest))
+              print("Displayed installation path:",dest,flush=True)
+              if (dest/"runtime"/"ready.json").exists(): raise RuntimeError("Expected clean installation")
               time.sleep(2)
               start.click_input()
               shot("02-installing")
               done=wait_for(lambda:button(win,"فتح معالج المؤسسة"),900,"installation completion")
-              if not (dest/"runtime"/"ready.json").is_file(): raise RuntimeError("Installed runtime missing")
               shot("03-complete")
+              print("Completion button visible; checking installed files",flush=True)
+              wait_for(lambda:(dest/"runtime"/"ready.json").is_file() and (dest/"deployment"/"windows"/"Launch.ps1").is_file(),60,"installed runtime at "+str(dest))
+              print("Installed runtime verified:",dest,flush=True)
               time.sleep(5)
               done.click_input()
               wizard=wait_for(lambda:next((x for x in Desktop(backend="uia").windows() if x.is_visible() and "مراسيم" in x.window_text() and x.process_id()!=p.pid),None),180,"first launch")
               time.sleep(8)
               shot("04-first-launch")
               (out/"result.json").write_text(json.dumps({"installationComplete":True,"firstLaunchWindow":wizard.window_text(),"desktopResolution":[w,h],"sourceRun":50539017561},ensure_ascii=False),encoding="utf-8")
+          except Exception:
+              shot("failure")
+              import shutil
+              logs=pathlib.Path(os.environ["LOCALAPPDATA"])/"MRASIM"/"installer-logs"
+              if logs.is_dir():
+                  shutil.copytree(logs,out/"installer-logs",dirs_exist_ok=True)
+              raise
           finally:
               if rec.poll() is None:
                   rec.stdin.write(b"q\n");rec.stdin.flush()
