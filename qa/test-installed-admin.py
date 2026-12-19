@@ -7,6 +7,9 @@ from playwright.sync_api import sync_playwright
 
 base='http://127.0.0.1:43789'
 results=[]
+report=Path(os.environ['MRASIM_ADMIN_UI_REPORT'])
+screenshots=report.parent/'admin-screenshots'
+screenshots.mkdir(parents=True,exist_ok=True)
 def wait_for_route(page, route):
     deadline=time.monotonic()+15
     while page.evaluate('async()=> (await import("/js/shared.js")).state.route.name')!=route:
@@ -33,9 +36,13 @@ with sync_playwright() as p:
             assert 'تعذر فتح هذه الشاشة' not in body,(route,'render error')
             assert len(body.strip())>10,(route,'empty screen')
             assert not errors,(route,errors)
-            results.append({'route':route,'viewport':[width,height],'rendered':True})
+            # Capture the real installed application, never the JSON reference.
+            # These images are review evidence, not a claim of pixel equivalence.
+            image=screenshots/f'{width}x{height}-{route}.png'
+            page.screenshot(path=str(image),full_page=True)
+            results.append({'route':route,'viewport':[width,height],'rendered':True,
+                            'screenshot':str(image.relative_to(report.parent))})
         page.close()
     browser.close()
-report=Path(os.environ['MRASIM_ADMIN_UI_REPORT'])
 report.write_text(json.dumps({'source':'installed PHP/MySQL','checks':results,'scope':'route rendering; financial API operations are tested separately'},ensure_ascii=False,indent=2),encoding='utf8')
 print(f'PASS {len(results)} installed administration route/viewport checks')
