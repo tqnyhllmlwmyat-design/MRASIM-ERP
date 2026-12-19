@@ -79,9 +79,11 @@ internal sealed class InstallerWindow : Form {
     }
     async Task Initialize() {
         try {
-            CoreWebView2Environment environment;
+            CoreWebView2Environment environment=null;
+            bool runtimeMissing=false;
             try {environment=await CoreWebView2Environment.CreateAsync(null,Path.Combine(InstallerEntry.Work,"profile"));}
-            catch(WebView2RuntimeNotFoundException) {
+            catch(WebView2RuntimeNotFoundException) {runtimeMissing=true;}
+            if(runtimeMissing) {
                 // This is the signed, embedded offline redistributable, never an Internet bootstrapper.
                 InstallerEntry.Extract("webview",Path.Combine(InstallerEntry.Work,"webview.exe"));
                 using(var setup=Process.Start(new ProcessStartInfo(Path.Combine(InstallerEntry.Work,"webview.exe"),"/silent /install") {UseShellExecute=true})) {
