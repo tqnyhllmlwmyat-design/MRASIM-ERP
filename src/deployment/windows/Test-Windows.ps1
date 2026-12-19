@@ -306,6 +306,12 @@ try {
    & python (Join-Path $env:GITHUB_WORKSPACE 'qa\test-installed-admin.py')
    if($LASTEXITCODE -ne 0){throw 'Installed administration UI test failed'}
    $checks.installedAdminRoutes=$true
+   $env:MRASIM_QA_INSTALL=$install
+   $env:MRASIM_QA_DATA=$data
+   $env:MRASIM_QA_MANAGEMENT_REPORT=Join-Path (Split-Path $Report) 'management-bridge.json'
+   & python (Join-Path $env:GITHUB_WORKSPACE 'qa\test-management-bridge.py')
+   if($LASTEXITCODE -ne 0){throw 'Installed management bridge test failed'}
+   $checks.managementBridge=$true
   }finally{Remove-Item Env:QA_OWNER_PASSWORD -ErrorAction SilentlyContinue}
  }
 

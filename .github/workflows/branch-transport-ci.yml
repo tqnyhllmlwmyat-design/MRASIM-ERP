@@ -1,7 +1,7 @@
 name: MRASIM Branch Transport QA
 on:
   push:
-    branches: [main]
+    branches: [main, development/unified-installer]
     paths:
       - 'src/sync/**'
       - 'src/database/mysql.sql'

@@ -15,13 +15,15 @@ internal sealed class DesktopHost : Form {
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 1000000 };
     readonly string root;
     readonly string appUrl;
+    readonly bool management;
     bool provisioning;
     Process worker;
     const string SetupOrigin = "https://setup.mrasim.local";
 
-    DesktopHost(string url) {
+    DesktopHost(string url, bool manage) {
         root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", ".."));
         appUrl = url;
+        management = manage;
         Text = "مراسيم";
         Size = new Size(1280, 860);
         MinimumSize = new Size(420, 600);
@@ -81,7 +83,7 @@ internal sealed class DesktopHost : Form {
                     Close();
                 };
 #endif
-                browser.CoreWebView2.Navigate(SetupOrigin+"/setup/index.html");
+                browser.CoreWebView2.Navigate(SetupOrigin+(management ? "/setup/control.html" : "/setup/index.html"));
             } else browser.CoreWebView2.Navigate(appUrl);
         } catch(Exception) {
             MessageBox.Show(this,"تعذر فتح نافذة مراسيم. أعد تشغيل المثبت للتحقق من مكونات WebView2 المحلية.","مراسيم",MessageBoxButtons.OK,MessageBoxIcon.Error);
@@ -98,6 +100,14 @@ internal sealed class DesktopHost : Form {
             id = Convert.ToString(message["id"]);
             string command = Convert.ToString(message["command"]);
             if(id.Length > 80) throw new InvalidOperationException();
+            if(management) {
+                if(Array.IndexOf(new [] {"status","export","backup","schedule","disable","stop"},command)<0) throw new InvalidOperationException();
+                if(provisioning) { Send(new {id=id,ok=false,error="توجد عملية قيد التنفيذ."}); return; }
+                provisioning = true;
+                try { await RunBridge(id,command,message.ContainsKey("payload") ? json.Serialize(message["payload"]) : "{}"); }
+                finally { provisioning = false; }
+                return;
+            }
             if(command == "open") {
                 if(provisioning) { Send(new {id=id,ok=false,error="التهيئة قيد التنفيذ."}); return; }
                 // The URL comes only from the installed configuration, never from web content.
@@ -119,7 +129,7 @@ internal sealed class DesktopHost : Form {
     }
     async Task RunBridge(string id,string command,string payload) {
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe"));
-        start.Arguments = "-NoProfile -STA -ExecutionPolicy RemoteSigned -File \""+Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Setup-Bridge.ps1")+"\" -Action "+command;
+        start.Arguments = "-NoProfile -STA -ExecutionPolicy RemoteSigned -File \""+Path.Combine(AppDomain.CurrentDomain.BaseDirectory,management ? "Management-Bridge.ps1" : "Setup-Bridge.ps1")+"\" -Action "+command;
         start.UseShellExecute = false;
         start.CreateNoWindow = true;
         start.RedirectStandardInput = true;
@@ -169,13 +179,14 @@ internal sealed class DesktopHost : Form {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         string url = null;
+        bool manage = args.Length == 1 && args[0] == "--manage";
         if(args.Length == 2 && args[0] == "--app") {
             Uri address;
             if(!Uri.TryCreate(args[1],UriKind.Absolute,out address) ||
                 !(address.Scheme == "https" || address.Scheme == "http" && address.Host == "127.0.0.1" && address.Port == 43789)) return 2;
             url = address.AbsoluteUri;
-        } else if(args.Length != 0) return 2;
-        Application.Run(new DesktopHost(url));
+        } else if(args.Length != 0 && !manage) return 2;
+        Application.Run(new DesktopHost(url,manage));
         return Environment.ExitCode;
     }
 }

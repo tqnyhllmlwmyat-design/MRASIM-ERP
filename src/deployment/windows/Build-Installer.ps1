@@ -19,10 +19,14 @@ foreach($file in @('MRASIM.Desktop.exe','Microsoft.Web.WebView2.Core.dll','Micro
  if(!(Test-Path $desktopFile -PathType Leaf)){throw "Missing desktop runtime: $file"}
  Copy-Item $desktopFile "$stage\deployment\windows"
 }
-Copy-Item "$PSScriptRoot\Setup-Bridge.ps1" "$stage\deployment\windows"
+Copy-Item "$PSScriptRoot\Setup-Bridge.ps1","$PSScriptRoot\Management-Bridge.ps1" "$stage\deployment\windows"
 foreach($file in @('webview2-x64.exe','webview2-x64.json')){if(!(Test-Path (Join-Path $RuntimeDirectory ('prerequisites\'+$file)) -PathType Leaf)){throw "Missing offline WebView2 prerequisite: $file"}}
 if(Test-Path "$RuntimeDirectory\third-party-notices"){Copy-Item "$RuntimeDirectory\third-party-notices" "$stage\third-party-notices" -Recurse}
 # Ensure the installer never contains a prebuilt APK or signing identity.
 $bad=@(Get-ChildItem $stage -Recurse -File | Where-Object {$_.Extension -in @('.apk','.p12','.jks','.dpapi')})
 if($bad.Count){throw 'Prebuilt APK or private signing material found in stage'}
 & $InnoCompiler "$PSScriptRoot\setup.iss";if($LASTEXITCODE -ne 0){throw 'Installer build failed'}
+$output=Join-Path $PSScriptRoot 'output\MRASIM_Setup_Offline_QA.exe'
+$engine=Join-Path $PSScriptRoot 'output\MRASIM.Engine.exe'
+Move-Item $output $engine -Force
+& "$PSScriptRoot\Build-InstallerHost.ps1" -RuntimeDirectory $RuntimeDirectory -Engine $engine -Output $output

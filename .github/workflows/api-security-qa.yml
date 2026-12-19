@@ -1,7 +1,7 @@
 name: MRASIM API Security and Concurrency QA
 on:
   push:
-    branches: [main]
+    branches: [main, development/unified-installer]
     paths:
       - 'qa/api_security.py'
       - 'src/app/bootstrap.php'

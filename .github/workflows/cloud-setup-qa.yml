@@ -1,7 +1,7 @@
 name: MRASIM Cloud Bootstrap QA
 on:
   push:
-    branches: [main]
+    branches: [main, development/unified-installer]
     paths:
       - 'src/app/CloudSetup.php'
       - 'src/public/cloud-setup.php'
