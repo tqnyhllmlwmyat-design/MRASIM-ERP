@@ -299,7 +299,7 @@ try {
  }
  $checks.realLedgerEntries=$true
  if($env:MRASIM_RUN_ADMIN_UI -eq '1'){
-  QaAction 'org.save' @{customers=$true;suppliers=$true}|Out-Null
+  QaAction 'org.update' @{customers=$true;suppliers=$true}|Out-Null
   $env:QA_OWNER_PASSWORD=$pass
   $env:MRASIM_ADMIN_UI_REPORT=Join-Path (Split-Path $Report) 'installed-admin-routes.json'
   try{
