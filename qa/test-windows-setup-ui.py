@@ -13,15 +13,29 @@ window.chrome={webview:{
   addEventListener(name,handler){window.__nativeReply=handler;},
   postMessage(message){
     window.__commands.push(message);
+    if(message.command==='provision'){
+      window.__emitSetup=payload=>window.__nativeReply({data:{id:message.id,...payload}});
+      return;
+    }
     const data=message.command==='status'?(window.__status||{runtimeReady:true,configured:false,addresses:['127.0.0.1','192.168.1.4'],windows:'Windows QA mock',powershell:'5.1',freeBytes:10000000000}):
       {login_url:'http://127.0.0.1:43789/#/login?mode=staff',apk:'C:/QA/company.apk'};
     setTimeout(()=>window.__nativeReply({data:{id:message.id,ok:true,data}}),10);
   }
 }};
 """
+def visible_actions(page):
+    footer=page.locator('#footer').bounding_box()
+    button=page.locator('button[form=wizard]').bounding_box()
+    viewport=page.viewport_size
+    assert footer and 0 <= footer['y'] and footer['y']+footer['height'] <= viewport['height']+1, (viewport,footer)
+    assert button and 0 <= button['x'] < viewport['width']/2, (viewport,button)
+    page.locator('#wizard').evaluate('(el)=>el.scrollTop=el.scrollHeight')
+    assert abs(page.locator('#footer').bounding_box()['y']-footer['y'])<=1
+    page.locator('#wizard').evaluate('(el)=>el.scrollTop=0')
+
 with sync_playwright() as p:
     browser=p.chromium.launch(**({'channel':'msedge'} if os.name=='nt' else {}),args=['--no-sandbox'])
-    for width,height in [(1440,1000),(430,932)]:
+    for width,height in [(1440,1000),(1024,697),(430,932)]:
         page=browser.new_page(viewport={"width":width,"height":height})
         page.add_init_script(bridge)
         errors=[]
@@ -35,11 +49,14 @@ with sync_playwright() as p:
         page.goto('http://127.0.0.1:43184/setup/index.html')
         page.locator('#install-next').click()
         page.locator('#setup-app').wait_for(state='visible')
+        visible_actions(page)
         page.locator('input[name=customers]').check()
         page.locator('button[form=wizard]').click()
         page.locator('select[name=ip]').select_option('192.168.1.4')
         page.locator('button[form=wizard]').click()
+        visible_actions(page)
         page.locator('input[name=name]').fill('شركة القاعات للاختبار')
+        assert 'شركة القاعات للاختبار' in page.locator('#setup-summary').inner_text()
         page.locator('input[name=branch]').fill('الفرع الأول')
         page.locator('input[name=city]').fill('تعز')
         page.locator('input[name=owner]').fill('مالك الاختبار')
@@ -48,7 +65,31 @@ with sync_playwright() as p:
         page.locator('button[form=wizard]').click()
         assert page.locator('#title').inner_text()=='راجع الإعداد قبل التشغيل'
         page.locator('button[form=wizard]').click()
+        bar=page.locator('#provision-status progress')
+        bar.wait_for()
+        assert bar.get_attribute('value')=='0'
+        page.evaluate("""() => {
+            __emitSetup({stage:'prepare',progress:'QA prepare'});
+            __emitSetup({stage:'database',progress:'QA database'});
+        }""")
+        assert bar.get_attribute('value')=='1'
+        if width==1024:
+            page.evaluate("""() => __emitSetup({ok:false,error:'QA synthetic database failure'})""")
+            page.locator('[data-phase=failed]').wait_for()
+            assert bar.get_attribute('value')=='1'
+            assert page.locator('#error').inner_text()=='QA synthetic database failure'
+            page.locator('button[form=wizard]').click()
+            assert bar.get_attribute('value')=='0'
+        page.evaluate("""() => {
+            for(const stage of ['prepare','database','identity','server','android']){
+                __emitSetup({stage,progress:'QA '+stage});
+            }
+        }""")
+        assert int(bar.get_attribute('value')) < int(bar.get_attribute('max'))
+        page.evaluate("""() => __emitSetup({ok:true,data:{login_url:'http://127.0.0.1:43789/#/login?mode=staff',apk:'C:/QA/company.apk'}})""")
         page.get_by_role('heading',name='اكتملت التهيئة').wait_for()
+        assert bar.get_attribute('value')==bar.get_attribute('max')
+        visible_actions(page)
         payload=page.evaluate('__commands.find(x=>x.command==="provision").payload')
         assert payload['ip']=='192.168.1.4' and payload['customers'] is True
         assert payload['kind']=='INSTITUTION' and payload['mode']=='LOCAL'

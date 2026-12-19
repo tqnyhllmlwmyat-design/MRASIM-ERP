@@ -55,7 +55,7 @@ try {
   }finally{$stream.Dispose()}
  }
  & "$PSScriptRoot\Complete-Setup.ps1" -InstallRoot $root -DataRoot $data -Setup $v | ForEach-Object {
-  if($_.Kind -eq 'Progress'){Send-Bridge @{kind='progress';message=$_.Message}}
+  if($_.Kind -eq 'Progress'){Send-Bridge @{kind='progress';stage=$_.Stage;message=$_.Message}}
   elseif($_.Kind -eq 'Complete'){Send-Bridge @{kind='result';data=$_.Result}}
  }
 }catch {

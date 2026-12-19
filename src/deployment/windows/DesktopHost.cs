@@ -28,6 +28,7 @@ internal sealed class DesktopHost : Form {
         Size = new Size(1280, 860);
         MinimumSize = new Size(420, 600);
         StartPosition = FormStartPosition.CenterScreen;
+        if(url == null && !manage) WindowState = FormWindowState.Maximized;
         Icon = new Icon(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "MRASIM.ico"));
         browser.Dock = DockStyle.Fill;
         Controls.Add(browser);
@@ -161,7 +162,7 @@ internal sealed class DesktopHost : Form {
                 try { value = json.Deserialize<Dictionary<string,object>>(line); } catch { continue; }
                 object kind;
                 if(value == null || !value.TryGetValue("kind",out kind)) continue;
-                if(Convert.ToString(kind) == "progress") Send(new {id=id,progress=Convert.ToString(value["message"])});
+                if(Convert.ToString(kind) == "progress") Send(new {id=id,progress=Convert.ToString(value["message"]),stage=value.ContainsKey("stage")?Convert.ToString(value["stage"]):""});
                 else if(Convert.ToString(kind) == "result") { result = value["data"]; completed = true; break; }
                 else if(Convert.ToString(kind) == "error") { failure = Convert.ToString(value["message"]); completed = true; break; }
             }
@@ -176,6 +177,14 @@ internal sealed class DesktopHost : Form {
     [STAThread] static int Main(string[] args) {
         foreach(string key in new [] {"MRASIM_DB_PASSWORD","MYSQL_PWD","MRASIM_APP_KEY","GITHUB_TOKEN","GH_TOKEN","MRASIM_GITHUB_TOKEN"})
             Environment.SetEnvironmentVariable(key,null);
+        if(args.Length == 1 && args[0] == "--launch") {
+            var startup = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe"));
+            startup.Arguments = "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File \"" + Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Launch.ps1") + "\"";
+            startup.UseShellExecute = false;
+            startup.CreateNoWindow = true;
+            Process.Start(startup);
+            return 0;
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         string url = null;

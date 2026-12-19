@@ -1,15 +1,18 @@
 ﻿param(
  [Parameter(Mandatory=$true)][string]$ArtifactRoot,
  [Parameter(Mandatory=$true)][string]$OutputDirectory,
- [switch]$ContinueToAdmin
+ [switch]$ContinueToAdmin,
+ [switch]$UseCurrentRunBuild
 )
 $ErrorActionPreference='Stop'
 $exe=@(Get-ChildItem -LiteralPath $ArtifactRoot -Recurse -File -Filter 'MRASIM_Setup_Offline_QA.exe')
-if($exe.Count -ne 1){throw 'Expected a single installer from run 50538972415'}
+if($exe.Count -ne 1){throw 'Expected a single installer in the verified build artifact'}
 $exe=$exe[0]
 $metadata=Get-Content -Raw -LiteralPath (Join-Path $exe.DirectoryName 'offline-installer-build.json')|ConvertFrom-Json
 $hash=(Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName).Hash
-if([string]$metadata.runId -ne '50538972415' -or $metadata.commit -ne '1fb86fff14e8f9109ef842c4342c01a2b552a6d2' -or $metadata.sha256 -ne $hash -or [long]$metadata.bytes -ne $exe.Length){
+$expectedRun=if($UseCurrentRunBuild){[string]$env:GITHUB_RUN_ID}else{'50538972415'}
+$expectedCommit=if($UseCurrentRunBuild){$env:GITHUB_SHA}else{'1fb86fff14e8f9109ef842c4342c01a2b552a6d2'}
+if(!$expectedRun -or !$expectedCommit -or [string]$metadata.runId -ne $expectedRun -or $metadata.commit -ne $expectedCommit -or $metadata.sha256 -ne $hash -or [long]$metadata.bytes -ne $exe.Length){
  throw 'Installer does not match the earlier successful build report'
 }
 $null=New-Item -ItemType Directory -Force $OutputDirectory
@@ -25,6 +28,21 @@ using System.Runtime.InteropServices;
 public static class RecordingWindow {
  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window,int command);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+ delegate bool Visitor(IntPtr window, IntPtr arg);
+ [DllImport("user32.dll")] static extern bool EnumWindows(Visitor visitor, IntPtr arg);
+ [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+ public static void MinimizeRunnerConsoles() {
+   EnumWindows(delegate(IntPtr window, IntPtr arg) {
+     if(!IsWindowVisible(window)) return true;
+     uint pid; GetWindowThreadProcessId(window,out pid);
+     try {
+       string name=System.Diagnostics.Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant();
+       if(name=="windowsterminal" || name=="openconsole" || name=="conhost" || name=="powershell" || name=="pwsh" || name=="cmd") ShowWindowAsync(window,6);
+     } catch (ArgumentException) {}
+     return true;
+   }, IntPtr.Zero);
+ }
 }
 '@
 function Find-Button($name) {
@@ -62,6 +80,7 @@ $startInfo.Arguments='-hide_banner -loglevel warning -y -thread_queue_size 256 -
 $startInfo.UseShellExecute=$false
 $startInfo.RedirectStandardInput=$true
 $startInfo.CreateNoWindow=$true
+if($UseCurrentRunBuild){[RecordingWindow]::MinimizeRunnerConsoles();Start-Sleep -Milliseconds 700}
 $timer=[Diagnostics.Stopwatch]::StartNew()
 $recorder=[Diagnostics.Process]::Start($startInfo)
 try{
@@ -119,7 +138,7 @@ foreach($frame in @(@{Time=$first-1;Name='start-frame.png'},@{Time=$last+1;Name=
 & $ffmpeg -hide_banner -v error -xerror -i $video -map 0:v:0 -f null -
 if($LASTEXITCODE -ne 0){throw 'Recording does not decode cleanly'}
 @{
- sourceRun='50538972415'; sourceArtifact='17329909097'; sourceExe=$exe.Name; sourceExeSha256=$hash
+ sourceRun=$expectedRun; sourceArtifact=$(if($UseCurrentRunBuild){'current-run Windows QA artifact'}else{'17329909097'}); sourceExe=$exe.Name; sourceExeSha256=$hash
  recordingRun=$env:GITHUB_RUN_ID; videoSha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $video).Hash
  videoBytes=(Get-Item -LiteralPath $video).Length; enteredActualInstaller=$true; observedCompletionButton=$true
  administrationOverviewVisible=[bool]$ContinueToAdmin; installCompleteSeconds=[Math]::Round($installed,2); lastStageSeconds=[Math]::Round($last,2)

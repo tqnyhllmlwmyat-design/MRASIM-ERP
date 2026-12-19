@@ -40,7 +40,7 @@ dialog{width:min(410px,calc(100% - 25px));background:var(--paper);border:1px sol
 </style>
 <link rel="stylesheet" href="./css/installer.css">
 </head>
-<body>
+<body class="setup-page">
 <svg xmlns="http://www.w3.org/2000/svg" class="sr-only" aria-hidden="true">
 <symbol id="building" viewBox="0 0 24 24"><path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-5h6v5M8 11h.01m4 0h.01m4 0h.01M3 9l9-6 9 6"/></symbol>
 <symbol id="branch" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="6" rx="1"/><rect x="3" y="15" width="7" height="6" rx="1"/><rect x="14" y="15" width="7" height="6" rx="1"/><path d="M12 9v3m-5.5 3v-3h11v3"/></symbol>
@@ -63,7 +63,7 @@ dialog{width:min(410px,calc(100% - 25px));background:var(--paper);border:1px sol
 </svg>
 <main class="install-shell" id="install">
   <div class="install-photo" aria-hidden="true"></div>
-  <div class="install-content">
+  <div class="install-content"><div class="setup-welcome-scroll">
     <div class="install-brand"><img src="./icons/icon-192.png" alt="" width="46" height="46"><span>مراسيم</span></div>
     <h1 id="install-title" tabindex="-1">تثبيت مراسيم المحلي</h1>
     <p id="install-copy">تحقق من جاهزية الخادم والواجهة، ثم انتقل إلى إعداد منشأتك.</p>
@@ -72,8 +72,8 @@ dialog{width:min(410px,calc(100% - 25px));background:var(--paper);border:1px sol
       <p id="install-status" role="status" aria-live="polite"></p>
     </div>
     <p id="install-error" role="alert" hidden></p>
-    <button id="install-next" type="button">تجهيز التطبيق</button>
-    <noscript>فعّل JavaScript لفتح معالج الإعداد.</noscript>
+    
+    <noscript>فعّل JavaScript لفتح معالج الإعداد.</noscript></div><footer class="setup-welcome-actions" aria-label="إجراءات الإعداد"><button id="install-next" type="button">تجهيز التطبيق</button></footer>
   </div>
 </main>
 <div class="app" id="setup-app" hidden>

@@ -17,15 +17,20 @@
     const reply = event.data, task = pending.get(reply.id);
     if(!task) return;
     if(reply.progress) {
-      state.progress.push(reply.progress);
-      const log = $('setup-progress');
-      if(log) log.textContent = state.progress.join('\n');
+      state.progress.push(String(reply.progress));
+      if(state.progress.length>40) state.progress.shift();
+      observeStage(reply.stage);
+      const live=$('provision-status');
+      if(live) live.innerHTML=stageBody();
+      const log=$('setup-progress');
+      if(log) log.textContent=state.progress.join('\n');
       return;
     }
     pending.delete(reply.id);
     reply.ok ? task.resolve(reply.data) : task.reject(new Error(reply.error));
   });
   const state = {step:1,kind:'INSTITUTION',mode:'LOCAL',customers:false,suppliers:false,ip:'127.0.0.1',endpoint:'',key:'',name:'',branch:'',city:'',owner:'',username:'owner',password:'',confirm:'',logo:'',logoName:'',busy:false,done:false,progress:[]};
+  let run = null;
   let environment = null;
   let resuming = false;
   const digits = value => new Intl.NumberFormat('ar-YE').format(value);
@@ -64,8 +69,37 @@
       group('هوية المؤسسة',note('يتم استيراد اسم المؤسسة والفرع من الخادم بعد التحقق من مفتاح الربط. سجّل الدخول لاحقًا بحساب مفوض.'))];
     if(state.step===4) return ['راجع الإعداد قبل التشغيل','تبدأ التهيئة عند الضغط على الزر.',group('ملخص الإعداد',pairs([...details(),['اسم المستخدم',identityRequired()?state.username:'حساب مفوض على الخادم'],['عنوان الخادم',state.endpoint||'خادم المنشأة المحلي'],['الشعار',state.logoName||'شعار مراسيم الافتراضي']]))+
       note(state.busy?'التهيئة قيد التنفيذ؛ يرجى الانتظار.':'ستُنشأ بيانات المنشأة وحسابها. لن تستبدل بيانات قائمة.')+
-      `<pre id="setup-progress" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere">${escape(state.progress.join('\n'))}</pre>`];
-    return ['اكتملت التهيئة','مراسيم جاهز للتشغيل.',group('النتيجة',pairs([...details(),['تطبيق Android',state.result?.apk||'متاح على الخادم المعتمد']]))+note('افتح تسجيل الدخول. سيُطلب تغيير كلمة المرور المؤقتة عند أول دخول للمالك.')];
+      stagePanel()];
+    return ['اكتملت التهيئة','مراسيم جاهز للتشغيل.',group('النتيجة',pairs([...details(),['تطبيق Android',state.result?.apk||'متاح على الخادم المعتمد']]))+note('افتح تسجيل الدخول. سيُطلب تغيير كلمة المرور المؤقتة عند أول دخول للمالك.')+stagePanel()];
+  }
+  function stagePlan(){
+    return remote() ? [['prepare','تجهيز مساحة العمل'],['link',newCloud()?'تهيئة المؤسسة والتحقق من الخادم':'التحقق من الخادم ومفتاح الربط'],['save-link','حفظ إعدادات الربط']] :
+      [['prepare','تجهيز وتأمين بيانات المنشأة'],['database','تشغيل قاعدة البيانات المحلية'],['identity','إنشاء الجداول وهوية المؤسسة'],['server','تشغيل خادم مراسيم'],['android','تجهيز تطبيق Android']];
+  }
+  function observeStage(id){
+    if(!run || run.finished || run.failed) return;
+    const index=run.plan.findIndex(([key])=>key===id);
+    if(index<0 || index<=run.current) return;
+    if(run.current>=0) run.status[run.current]='done';
+    for(let i=run.current+1;i<index;i++) run.status[i]='skipped';
+    run.current=index;run.status[index]='active';
+  }
+  function finishStages(){
+    if(!run) return;
+    if(run.current>=0) run.status[run.current]='done';
+    run.status=run.status.map(value=>value==='waiting'?'skipped':value);
+    run.finished=true;
+  }
+  function stageBody(){
+    if(!run) return '';
+    const done=run.status.filter(value=>value==='done').length, skipped=run.status.filter(value=>value==='skipped').length;
+    const name=run.plan[run.current]?.[1]||'التحقق الأولي';
+    const title=run.finished?'اكتملت التهيئة':run.failed?'توقفت التهيئة عند: '+name:'جارٍ التنفيذ: '+name;
+    const names={active:'جارٍ التنفيذ',done:'اكتملت',waiting:'بانتظار التنفيذ',skipped:'غير مطلوبة في هذه المحاولة',failed:'توقفت هنا'};
+    return `<div role="status" aria-live="polite"><strong>${escape(title)}</strong><p>اكتملت ${digits(done)} من ${digits(run.plan.length)} مراحل${skipped?' · غير مطلوبة: '+digits(skipped):''}</p></div><progress aria-label="تقدّم تهيئة النظام" max="${run.plan.length}" value="${run.finished?run.plan.length:Math.min(done+skipped,run.plan.length-1)}"></progress><ol>${run.plan.map(([,label],i)=>`<li data-phase="${run.status[i]}"><span>${escape(label)}</span><strong>${names[run.status[i]]}</strong></li>`).join('')}</ol>`;
+  }
+  function stagePanel(){
+    return run?`<section class="setup-progress-card" aria-label="مراحل التهيئة"><div id="provision-status">${stageBody()}</div><details><summary>تفاصيل التنفيذ</summary><pre id="setup-progress">${escape(state.progress.join('\n'))}</pre></details></section>`:'';
   }
   function render() {
     $('steps').innerHTML=steps.map(([title,description],i)=>`<li><button type="button" class="step-link ${i+1<state.step?'done':''}" ${i+1===state.step?'aria-current="step"':''} disabled><span class="num">${digits(i+1)}</span><span><strong>${title}</strong><small>${description}</small></span></button></li>`).join('');
@@ -73,7 +107,7 @@
     $('progress-fill').style.width=`${state.step*20}%`;
     $('progress').setAttribute('aria-valuenow',state.step);
     const [title,description,body]=content();
-    form.innerHTML=`<header class="headline"><span class="headline-mark">${icon('settings')}</span><div><h1 id="title" tabindex="-1">${title}</h1><p>${description}</p></div></header><div class="columns"><div class="form-area"><div class="error" id="error" role="alert" hidden></div>${body}</div><aside class="summary"><div class="summary-panel"><h2>ملخص الإعداد</h2>${pairs(details())}</div>${note('تحفظ بيانات التشغيل في قاعدة بيانات المنشأة.')}</aside></div>`;
+    form.innerHTML=`<header class="headline"><span class="headline-mark">${icon('settings')}</span><div><h1 id="title" tabindex="-1">${title}</h1><p>${description}</p></div></header><div class="columns"><div class="form-area"><div class="error" id="error" role="alert" hidden></div>${body}</div><aside class="summary"><div class="summary-panel"><h2>ملخص الإعداد</h2><div id="setup-summary">${pairs(details())}</div></div>${note('تحفظ بيانات التشغيل في قاعدة بيانات المنشأة.')}</aside></div>`;
     $('footer').innerHTML=`<span class="footer-status">${state.busy?'جارٍ التهيئة…':`الخطوة ${digits(state.step)} من ٥`}</span><div class="actions">${state.step>1&&!state.busy&&!state.done?'<button class="btn" type="button" data-back>رجوع</button>':''}<button type="submit" form="wizard" class="btn primary" ${state.busy?'disabled':''}>${state.step===4?'تهيئة النظام':state.step===5?'فتح تسجيل الدخول':'متابعة'}</button></div>`;
     const locked = new Set(['kind','mode','customers','suppliers','name','branch','city','owner','username','logoFile']);
     form.querySelectorAll('input,select').forEach(control=>control.disabled=state.busy||(resuming&&locked.has(control.name)));
@@ -81,7 +115,11 @@
   function error(message){$('error').hidden=false;$('error').textContent=message;}
   form.addEventListener('input',event=>{
     const control=event.target;
-    if(Object.hasOwn(state,control.name)&&control.type!=='file') state[control.name]=control.type==='checkbox'?control.checked:control.value;
+    if(Object.hasOwn(state,control.name)&&control.type!=='file'){
+      state[control.name]=control.type==='checkbox'?control.checked:control.value;
+      const summary=$('setup-summary');
+      if(summary && ['name','branch','city'].includes(control.name)) summary.innerHTML=pairs(details());
+    }
   });
   form.addEventListener('change',async event=>{
     const control=event.target;
@@ -111,13 +149,14 @@
         if(bytes<12||bytes>72||state.password!==state.confirm)throw Error('أدخل كلمتي مرور متطابقتين بطول 12–72 بايت.');
       }
       if(state.step<4){state.step++;render();return;}
+      const plan=stagePlan();run={plan,status:plan.map(()=> 'waiting'),current:-1,finished:false,failed:false};
       state.busy=true;state.progress=[];render();
       const {step,busy,done,progress,logoName,result,...payload}=state;
       state.result=await request('provision',{...payload,logo:remote()?'':payload.logo,cloudNew:newCloud()});
       if(state.result.name)state.name=String(state.result.name);
       if(state.result.branch)state.branch=String(state.result.branch);
-      state.password=state.confirm=state.key='';state.done=true;state.step=5;
-    }catch(cause){state.busy=false;render();error(cause.message||'تعذر إتمام التهيئة. أعد المحاولة.');return;}
+      finishStages();state.password=state.confirm=state.key='';state.done=true;state.step=5;
+    }catch(cause){if(state.step===4 && run && state.busy){run.failed=true;if(run.current>=0)run.status[run.current]='failed';}state.busy=false;render();error(cause.message||'تعذر إتمام التهيئة. أعد المحاولة.');return;}
     state.busy=false;render();
   });
   document.addEventListener('click',event=>{

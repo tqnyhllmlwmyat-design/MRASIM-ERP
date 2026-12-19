@@ -71,7 +71,7 @@ internal sealed class InstallerWindow : Form {
     bool busy;
     const string Origin="https://installer.mrasim.local";
     internal InstallerWindow() {
-        Text="مراسيم — التثبيت";Size=new Size(1180,840);MinimumSize=new Size(460,600);StartPosition=FormStartPosition.CenterScreen;
+        Text="مراسيم — التثبيت";Size=new Size(1180,840);MinimumSize=new Size(460,600);StartPosition=FormStartPosition.CenterScreen;WindowState=FormWindowState.Maximized;
         Icon=new Icon(Path.Combine(InstallerEntry.Work,"MRASIM.ico"));
         browser.Dock=DockStyle.Fill;Controls.Add(browser);
         Shown+=async delegate {await Initialize();};

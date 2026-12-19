@@ -31,3 +31,53 @@
  .app .field :is(input,select,textarea){font-size:16px}
  .app .headline h1{font-size:clamp(22px,6vw,30px)}
 }
+
+/* Keep actions onscreen and scroll the content, not the window. */
+body.installer-page,body.setup-page{height:100vh;height:100dvh;overflow:hidden}
+.installer-page .control-shell,.setup-page #install,.setup-page #setup-app{width:100%;height:100%;max-width:none;min-height:0;margin:0;border:0;border-radius:0;box-shadow:none;overflow:hidden}
+.installer-page .control-shell{display:grid;grid-template-columns:clamp(180px,25vw,320px) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.installer-page .control-shell>aside{min-height:0;overflow:auto;padding:clamp(14px,3vw,32px)}
+.installer-page .control-logo{height:clamp(84px,18vh,150px)}
+.installer-page .control-shell>section,.setup-page #install>.install-content{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;min-width:0;align-self:stretch;padding:0;overflow:hidden}
+.installer-page .installer-scroll,.setup-page .setup-welcome-scroll{overflow:auto;overscroll-behavior:contain;padding:clamp(16px,3vw,44px);min-width:0;min-height:0}
+.installer-page .installer-actions,.setup-page .setup-welcome-actions{display:flex;align-items:center;justify-content:flex-end;padding:10px clamp(16px,3vw,44px);border-top:1px solid #dbe6dc;background:#fffdf8;gap:8px}
+.installer-page .installer-actions button,.setup-page .setup-welcome-actions button{min-height:44px;width:auto}
+.setup-page #install{grid-template-rows:minmax(0,1fr)}
+.setup-page #install>.install-photo{height:auto;min-height:0}
+.setup-page #setup-app{display:grid;grid-template-columns:clamp(190px,23vw,270px) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.setup-page #setup-app>.main{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;min-height:0;overflow:hidden}
+.setup-page #wizard{overflow:auto;overscroll-behavior:contain;min-height:0;padding-block:16px}
+.setup-page #setup-app>.sidebar{min-height:0;overflow:auto;gap:16px}
+.setup-page #footer{position:static;flex:none;padding-block:8px;min-height:60px}
+.setup-page #footer .actions{margin-inline-start:auto}
+.setup-progress-card{background:#f4f9f4;border:1px solid #d8e6da;border-radius:14px;padding:14px;margin-block:12px;color:#143f34}
+.setup-progress-card p{margin:4px 0 8px}
+.setup-progress-card progress{display:block;width:100%;height:12px;accent-color:#267058}
+.setup-progress-card ol{margin:12px 0 8px;padding:0;list-style:none;display:grid;gap:5px}
+.setup-progress-card li{display:flex;justify-content:space-between;gap:8px;padding:7px;border-radius:7px;background:#fff;border-inline-start:3px solid #dbe6dc}
+.setup-progress-card li[data-phase=active]{border-color:#b78942;background:#fcf5e6}
+.setup-progress-card li[data-phase=done]{border-color:#267058}
+.setup-progress-card li[data-phase=failed]{border-color:#a83737}
+.setup-progress-card pre{margin-block:8px;max-height:120px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-height:760px) and (min-width:781px){
+ .setup-page #setup-app .side-photo{display:none}
+ .setup-page #setup-app .topbar{min-height:48px;padding-block:6px}
+ .setup-page #wizard .headline{margin-bottom:10px}
+ .setup-page #wizard .group{padding:10px;margin-bottom:8px}
+ .setup-page #wizard .group h2{margin-bottom:6px}
+ .setup-page #wizard .choices:has(>.choice:nth-child(3)){grid-template-columns:repeat(3,minmax(0,1fr))}
+ .setup-page #wizard .choice-box{min-height:76px;padding:6px 8px}
+}
+@media(max-width:780px){
+ .setup-page #setup-app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+ .setup-page #setup-app>.sidebar{gap:6px;max-height:30dvh}
+ .setup-page #footer{min-height:48px}
+}
+@media(max-width:700px){
+ .installer-page .control-shell,.setup-page #install{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,25%) minmax(0,1fr)}
+ .setup-page #install{grid-template-rows:minmax(0,28%) minmax(0,1fr)}
+ .installer-page .control-shell>aside{padding:12px}
+ .installer-page .control-logo{float:inline-start;height:62px;margin-inline-end:12px}
+ .installer-page .control-shell aside>ol{display:none}
+ .installer-page .control-shell aside h1{font-size:25px}
+}

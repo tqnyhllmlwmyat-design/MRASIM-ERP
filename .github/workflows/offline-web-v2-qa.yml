@@ -1,7 +1,7 @@
 name: MRASIM Offline Web V2 QA
 on:
   push:
-    branches: [development/offline-web-v2, development/unified-installer, fix/windows-installer-webview-cs1985]
+    branches: [development/offline-web-v2, development/unified-installer, fix/windows-installer-webview-cs1985, fix/windows-installer-ux-progress]
     # Adding recording-only files must not start a build or QA rerun.
     paths-ignore:
       - '.github/workflows/record-existing-windows-installer.yml'
@@ -249,3 +249,49 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
           compression-level: 0
+
+  record-updated-installer:
+    if: github.ref == 'refs/heads/fix/windows-installer-ux-progress'
+    needs: [wizard-ui, windows]
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download this exact tested Windows build
+        uses: actions/download-artifact@v4
+        with:
+          name: mrasim-offline-web-v2-private-qa
+          path: tested-installer
+      - name: Install FFmpeg recorder
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps imageio-ffmpeg==0.6.0
+      - name: Record the new build through actual owner login
+        shell: powershell
+        run: |
+          ./qa/record-existing-installer.ps1 -ArtifactRoot tested-installer -OutputDirectory recording -ContinueToAdmin -UseCurrentRunBuild
+      - name: Upload updated installer video and proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-Updated-Installer-to-Admin-Video
+          path: |
+            recording/MRASIM_Windows_Installation_to_Admin.mp4
+            recording/admin-journey.json
+            recording/video-info.json
+            recording/start-frame.png
+            recording/end-frame.png
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload video diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-Updated-Recording-Diagnostics
+          path: |
+            recording/*.log
+            recording/recording-failure-frame.png
+            recording/admin-journey.json
+          if-no-files-found: ignore
+          retention-days: 7
