@@ -93,6 +93,7 @@ try {
    $bytes=[Text.Encoding]::UTF8.GetBytes(($bridgeInput|ConvertTo-Json -Depth 8 -Compress))
    $bridgeProcess.StandardInput.BaseStream.Write($bytes,0,$bytes.Length);$bridgeProcess.StandardInput.BaseStream.Flush();$bridgeProcess.StandardInput.BaseStream.Close()
    if(!$bridgeProcess.WaitForExit(360000)){$bridgeProcess.Kill();throw 'Native provisioning bridge timed out'}
+   if(!$outTask.Wait(15000) -or !$errTask.Wait(15000)){throw 'Provisioning ended but a child process kept its output pipe open'}
    $lines=$outTask.GetAwaiter().GetResult() -split '\r?\n'
    $bridgeErrors=$errTask.GetAwaiter().GetResult()
    $messages=@($lines|Where-Object {$_ -match '^\{'}|ForEach-Object {$_|ConvertFrom-Json})
@@ -385,6 +386,10 @@ try {
  & "$install\deployment\windows\Export-Android.ps1" -InstallRoot $install -Settings "$replacement\installation.json" -Destination $apk2
  if((Get-FileHash "$replacement\signing\release.p12").Hash -ne (Get-FileHash "$data\signing\release.p12").Hash){throw 'Recovered signing identity differs'}
  $checks.replacementApkSigning=$true
+ if($env:MRASIM_NATIVE_QA_SDK){
+  & (Join-Path $env:GITHUB_WORKSPACE 'qa\native-desktop.ps1') -InstallRoot $install -Sdk $env:MRASIM_NATIVE_QA_SDK -Report (Join-Path (Split-Path $Report) 'native-webview.json')
+  $checks.nativeWebViewRendered=$true
+ }
  Write-Host 'Windows install, local MySQL/API and replacement recovery checks passed'
 }finally{
  foreach($name in @('offline-setup.log','offline-setup-error.txt','vc-redist-install.log')){if(Test-Path "$install\$name"){Copy-Item "$install\$name" (Join-Path (Split-Path $Report) $name);Get-Content "$install\$name"|Write-Host}}

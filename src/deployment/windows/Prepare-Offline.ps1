@@ -16,6 +16,18 @@ function Probe([string]$name,[string]$exe,[string]$arguments){
   if($child.ExitCode -ne 0){throw "$name exit code $($child.ExitCode)"}
  }finally{$child.Dispose()}
 }
+function Installed-WebViewVersion {
+ foreach($key in @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}','HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}')){
+  $value=(Get-ItemProperty -LiteralPath $key -Name pv -ErrorAction SilentlyContinue).pv
+  $version=$null
+  if($value -and [version]::TryParse($value,[ref]$version) -and $version -ge [version]'130.0.0.0'){
+   foreach($folder in @([Environment]::GetEnvironmentVariable('ProgramFiles(x86)'),$env:ProgramFiles,$env:LOCALAPPDATA)){
+    if($folder -and (Test-Path (Join-Path $folder ('Microsoft\EdgeWebView\Application\'+$value+'\msedgewebview2.exe')) -PathType Leaf)){return $value}
+   }
+  }
+ }
+ return $null
+}
 try{
  Log 'Offline initialization started'
  $rt=Join-Path $InstallRoot 'runtime'
@@ -45,11 +57,16 @@ try{
   if($meta.sha256 -ne (Get-FileHash $webview -Algorithm SHA256).Hash){throw 'WebView2 prerequisite digest mismatch'}
   $signature=Get-AuthenticodeSignature $webview
   if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation'){throw 'WebView2 prerequisite signature invalid'}
-  Log 'Installing bundled offline WebView2 runtime'
-  $process=Start-Process $webview -ArgumentList @('/silent','/install') -PassThru
-  if(!$process.WaitForExit(300000)){$process.Kill();throw 'WebView2 runtime installation timed out'}
-  Log "WebView2 installer exit code: $($process.ExitCode)"
-  if($process.ExitCode -notin @(0,1638,3010)){throw "WebView2 runtime installation failed: $($process.ExitCode)"}
+  $installedWebView=Installed-WebViewVersion
+  if($installedWebView){Log "Using installed WebView2 runtime $installedWebView"}
+  else{
+   Log 'Installing bundled offline WebView2 runtime'
+   $process=Start-Process $webview -ArgumentList @('/silent','/install') -PassThru
+   if(!$process.WaitForExit(300000)){$process.Kill();throw 'WebView2 runtime installation timed out'}
+   Log "WebView2 installer exit code: $($process.ExitCode)"
+   if($process.ExitCode -notin @(0,1638,3010)){throw "WebView2 runtime installation failed: $($process.ExitCode)"}
+   if(!(Installed-WebViewVersion)){throw 'WebView2 runtime was not registered after offline installation'}
+  }
  }
  Probe 'PHP' "$rt\php\php.exe" ('"'+$PSScriptRoot+'\Check-Offline.php"')
  Probe 'MySQL' "$rt\mysql\bin\mysqld.exe" '--version'

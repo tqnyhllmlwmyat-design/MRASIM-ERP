@@ -42,7 +42,7 @@ const dangerStates = ['CANCELLED','UNAVAILABLE','FAILED','REJECTED','DECLINED','
 export const statusName = key => statusText[key] || 'حالة غير مصنفة';
 export const status = key => `<span class="p-badge${successStates.includes(key) ? ' success' : dangerStates.includes(key) ? ' danger' : ''}">${esc(statusName(key))}</span>`;
 export const eventTypes = {WEDDING:'زفاف',ENGAGEMENT:'خطوبة',GRADUATION:'تخرّج',CORPORATE:'مناسبة عمل',BIRTHDAY:'عيد ميلاد',FAMILY:'مناسبة عائلية',OTHER:'مناسبة أخرى'};
-export const docKinds = {QUOTE:'عرض سعر',CONTRACT:'عقد',INVOICE:'فاتورة',RECEIPT:'سند قبض',CREDIT_NOTE:'إشعار دائن',PAYOUT:'سند صرف',REFUND_RECEIPT:'سند استرداد'};
+export const docKinds = {BOOKING_ACK:'إشعار حجز',QUOTE:'عرض سعر',CONTRACT:'عقد',INVOICE:'فاتورة',RECEIPT:'سند قبض',PAYMENT_RECEIPT:'سند قبض',DEPOSIT_RECEIPT:'سند تأمين',CREDIT_NOTE:'إشعار دائن',PAYOUT:'سند صرف',SUPPLIER_VOUCHER:'سند صرف مورد',EXPENSE_VOUCHER:'سند مصروف',REFUND_RECEIPT:'سند استرداد',REFUND_VOUCHER:'سند رد',CASH_STATEMENT:'كشف إقفال صندوق'};
 export const opKinds = {INVOICE_ISSUE:'إصدار فاتورة', CUSTOMER_PAY:'دفعة حجز', DEPOSIT_IN:'إيداع تأمين', CUSTOMER_REFUND:'استرداد دفعة', DEPOSIT_REFUND:'رد تأمين', DEPOSIT_DEDUCT:'حسم تأمين', APPLY_UNAPPLIED:'تطبيق دفعة', SUPPLIER_ACCRUAL:'استحقاق مورد', SUPPLIER_ADVANCE:'مقدّم مورد', ADVANCE_OFFSET:'تسوية مقدّم', SUPPLIER_PAYOUT:'صرف مورد', REVERSAL:'عكس قيد', CREDIT_ADJUST:'تعديل دائن'};
 export const channelLabels = {CASH:'نقدًا',BANK:'تحويل بنكي',GATEWAY:'بوابة دفع',INTERNAL:'تسوية داخلية'};
 

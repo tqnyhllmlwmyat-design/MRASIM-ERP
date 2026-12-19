@@ -136,6 +136,8 @@ internal sealed class DesktopHost : Form {
             worker.StandardInput.BaseStream.Close();
             Array.Clear(bytes,0,bytes.Length);
             bool completed = false;
+            object result = null;
+            string failure = null;
             string line;
             while((line = await worker.StandardOutput.ReadLineAsync()) != null) {
                 Dictionary<string,object> value;
@@ -143,12 +145,15 @@ internal sealed class DesktopHost : Form {
                 object kind;
                 if(value == null || !value.TryGetValue("kind",out kind)) continue;
                 if(Convert.ToString(kind) == "progress") Send(new {id=id,progress=Convert.ToString(value["message"])});
-                else if(Convert.ToString(kind) == "result") { Send(new {id=id,ok=true,data=value["data"]}); completed = true; }
-                else if(Convert.ToString(kind) == "error") { Send(new {id=id,ok=false,error=Convert.ToString(value["message"])}); completed = true; }
+                else if(Convert.ToString(kind) == "result") { result = value["data"]; completed = true; break; }
+                else if(Convert.ToString(kind) == "error") { failure = Convert.ToString(value["message"]); completed = true; break; }
             }
-            await errors;
-            await Task.Run(delegate { worker.WaitForExit(); });
-            if(!completed) Send(new {id=id,ok=false,error="توقفت عملية التهيئة. أعد المحاولة لاستكمالها."});
+            bool exited = await Task.Run(delegate { return worker.WaitForExit(15000); });
+            if(!exited) { worker.Kill(); throw new InvalidOperationException(); }
+            if(errors.IsCompleted) await errors;
+            if(!completed || worker.ExitCode != 0 && failure == null) Send(new {id=id,ok=false,error="توقفت عملية التهيئة. أعد المحاولة لاستكمالها."});
+            else if(failure != null) Send(new {id=id,ok=false,error=failure});
+            else Send(new {id=id,ok=true,data=result});
         }
     }
     [STAThread] static int Main(string[] args) {

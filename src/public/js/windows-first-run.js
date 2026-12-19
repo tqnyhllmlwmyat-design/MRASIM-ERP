@@ -27,6 +27,8 @@
   });
   const state = {step:1,kind:'INSTITUTION',mode:'LOCAL',customers:false,suppliers:false,ip:'127.0.0.1',endpoint:'',key:'',name:'',branch:'',city:'',owner:'',username:'owner',password:'',confirm:'',logo:'',logoName:'',busy:false,done:false,progress:[]};
   let environment = null;
+  let resuming = false;
+  const digits = value => new Intl.NumberFormat('ar-YE').format(value);
   const steps = [['نوع التهيئة','المؤسسة وطريقة التشغيل'],['الاتصال','فحص المكونات والاتصال'],['الهوية والحساب','بيانات المنشأة والمالك'],['المراجعة والتهيئة','إنشاء بيئة المنشأة'],['الدخول الموحد','فتح النظام']];
   const modes = {LOCAL:'محلي / شبكة المنشأة',CLOUD:'سحابي',HYBRID:'محلي وسحابي'};
   const remote = () => state.kind === 'BRANCH' || state.mode === 'CLOUD';
@@ -42,7 +44,7 @@
     return `<label class="choice"><input type="radio" name="${name}" value="${value}" ${state[name]===value?'checked':''}><span class="choice-box"><span class="choice-top">${icon(glyph)}<i class="dot-radio"></i></span><strong>${title}</strong><small>${description}</small></span></label>`;
   }
   function details() {
-    return [['نوع التهيئة',state.kind==='BRANCH'?'ربط جهاز فرع':'مؤسسة جديدة'],['طريقة التشغيل',modes[state.mode]],['المنشأة',state.name||'لم تحدد بعد'],['الفرع',state.branch||'لم يحدد بعد'],['بوابة العملاء',state.customers?'مفعلة':'داخلي فقط'],['الموردون',state.suppliers?'مفعلة':'تنفيذ داخلي']];
+    return [['نوع التهيئة',state.kind==='BRANCH'?'ربط جهاز فرع':'مؤسسة جديدة'],['طريقة التشغيل',modes[state.mode]],['المنشأة',state.name||'لم تحدد بعد'],['الفرع',state.branch||'لم يحدد بعد'],...(!remote()?[['المدينة',state.city||'—']]:[]),['بوابة العملاء',state.customers?'مفعلة':'داخلي فقط'],['الموردون',state.suppliers?'مفعلة':'تنفيذ داخلي']];
   }
   function content() {
     if(state.step===1) return ['ابدأ إعداد مراسيم','حدد المؤسسة وطريقة تشغيل النظام.',
@@ -65,14 +67,15 @@
     return ['اكتملت التهيئة','مراسيم جاهز للتشغيل.',group('النتيجة',pairs([...details(),['تطبيق Android',state.result?.apk||'متاح على الخادم المعتمد']]))+note('افتح تسجيل الدخول. سيُطلب تغيير كلمة المرور المؤقتة عند أول دخول للمالك.')];
   }
   function render() {
-    $('steps').innerHTML=steps.map(([title,description],i)=>`<li><button type="button" class="step-link ${i+1<state.step?'done':''}" ${i+1===state.step?'aria-current="step"':''} disabled><span class="num">${i+1}</span><span><strong>${title}</strong><small>${description}</small></span></button></li>`).join('');
-    $('progress-caption').textContent=`${state.step} من ٥`;
+    $('steps').innerHTML=steps.map(([title,description],i)=>`<li><button type="button" class="step-link ${i+1<state.step?'done':''}" ${i+1===state.step?'aria-current="step"':''} disabled><span class="num">${digits(i+1)}</span><span><strong>${title}</strong><small>${description}</small></span></button></li>`).join('');
+    $('progress-caption').textContent=`${digits(state.step)} من ٥`;
     $('progress-fill').style.width=`${state.step*20}%`;
     $('progress').setAttribute('aria-valuenow',state.step);
     const [title,description,body]=content();
     form.innerHTML=`<header class="headline"><span class="headline-mark">${icon('settings')}</span><div><h1 id="title" tabindex="-1">${title}</h1><p>${description}</p></div></header><div class="columns"><div class="form-area"><div class="error" id="error" role="alert" hidden></div>${body}</div><aside class="summary"><div class="summary-panel"><h2>ملخص الإعداد</h2>${pairs(details())}</div>${note('تحفظ بيانات التشغيل في قاعدة بيانات المنشأة.')}</aside></div>`;
-    $('footer').innerHTML=`<span class="footer-status">${state.busy?'جارٍ التهيئة…':`الخطوة ${state.step} من ٥`}</span><div class="actions">${state.step>1&&!state.busy&&!state.done?'<button class="btn" type="button" data-back>رجوع</button>':''}<button type="submit" form="wizard" class="btn primary" ${state.busy?'disabled':''}>${state.step===4?'تهيئة النظام':state.step===5?'فتح تسجيل الدخول':'متابعة'}</button></div>`;
-    form.querySelectorAll('input,select').forEach(control=>control.disabled=state.busy);
+    $('footer').innerHTML=`<span class="footer-status">${state.busy?'جارٍ التهيئة…':`الخطوة ${digits(state.step)} من ٥`}</span><div class="actions">${state.step>1&&!state.busy&&!state.done?'<button class="btn" type="button" data-back>رجوع</button>':''}<button type="submit" form="wizard" class="btn primary" ${state.busy?'disabled':''}>${state.step===4?'تهيئة النظام':state.step===5?'فتح تسجيل الدخول':'متابعة'}</button></div>`;
+    const locked = new Set(['kind','mode','customers','suppliers','name','branch','city','owner','username','logoFile']);
+    form.querySelectorAll('input,select').forEach(control=>control.disabled=state.busy||(resuming&&locked.has(control.name)));
   }
   function error(message){$('error').hidden=false;$('error').textContent=message;}
   form.addEventListener('input',event=>{
@@ -127,9 +130,11 @@
       if(environment.configured){await request('open');return;}
       if(!environment.runtimeReady)throw Error('مكونات التشغيل غير جاهزة. أعد تشغيل مثبت مراسيم.');
       if(environment.prior){
+        resuming=true;
         const prior=environment.prior;
         for(const key of ['kind','mode','name','branch','city','owner','username','endpoint','ip'])if(prior[key]!=null)state[key]=prior[key];
         state.customers=!!prior.customers;state.suppliers=!!prior.suppliers;
+        if(prior.logo)state.logoName='الشعار المحفوظ من التهيئة السابقة';
       }
       if(!environment.addresses.includes(state.ip))state.ip=environment.addresses[0];
       $('install').hidden=true;$('setup-app').hidden=false;render();

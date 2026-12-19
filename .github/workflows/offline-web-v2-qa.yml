@@ -176,6 +176,7 @@ jobs:
           python -m pip install playwright
           if($LASTEXITCODE -ne 0){throw 'UI test dependency installation failed'}
           $env:MRASIM_RUN_ADMIN_UI='1'
+          $env:MRASIM_NATIVE_QA_SDK=Join-Path $env:RUNNER_TEMP 'webview2-sdk'
           $iscc=Join-Path $([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
           & .\src\deployment\windows\Build-Installer.ps1 -RuntimeDirectory $env:MRASIM_RUNTIME -InnoCompiler $iscc
           $exe=(Resolve-Path 'src\deployment\windows\output\MRASIM_Setup_Offline_QA.exe').Path
@@ -186,19 +187,6 @@ jobs:
           Copy-Item -LiteralPath $exe -Destination (Join-Path $r 'MRASIM_Setup_Offline_QA.exe')
           $exeInfo=Get-Content -Raw (Join-Path $r 'offline-installer-build.json') | ConvertFrom-Json
           if((Get-FileHash (Join-Path $r 'MRASIM_Setup_Offline_QA.exe') -Algorithm SHA256).Hash -ne $exeInfo.sha256){throw 'Offline delivery checksum mismatch'}
-      - name: Verify actual WebView2 rendering and native status bridge
-        run: |
-          $ErrorActionPreference='Stop'
-          $install=Join-Path $env:RUNNER_TEMP 'mrasim-clean-install-offline'
-          $qa=Join-Path $install 'deployment\desktop-qa'
-          Copy-Item (Join-Path $install 'deployment\windows') $qa -Recurse
-          & .\src\deployment\windows\Build-DesktopHost.ps1 -SdkDirectory (Join-Path $env:RUNNER_TEMP 'webview2-sdk') -OutputDirectory $qa -Qa
-          $env:MRASIM_QA_REPORT=Join-Path (Resolve-Path reports).Path 'offline-review\native-webview.json'
-          $app=Start-Process (Join-Path $qa 'MRASIM.Desktop.exe') -PassThru
-          if(!$app.WaitForExit(60000)){$app.Kill();throw 'Native WebView2 test timed out'}
-          if($app.ExitCode -ne 0 -or !(Test-Path $env:MRASIM_QA_REPORT)){throw 'Native WebView2 test failed'}
-          $result=Get-Content -Raw $env:MRASIM_QA_REPORT|ConvertFrom-Json
-          if(!$result.nativeWebView2 -or !$result.actualStatusBridge -or !$result.wizardVisible){throw 'Native WebView2 report failed'}
       - name: Upload reports and QA outputs
         if: always()
         uses: actions/upload-artifact@v4

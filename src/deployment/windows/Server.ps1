@@ -25,14 +25,14 @@ if($Initialize){
  $base=("$rt\mysql").Replace('\','/');$data=$db.Replace('\','/');WriteUtf8 $ini "[mysqld]`nbasedir=$base`ndatadir=$data`nbind-address=127.0.0.1`nport=43306`nmysqlx=0`ncharacter-set-server=utf8mb4`ncollation-server=utf8mb4_0900_ai_ci`nlocal-infile=0`n"
  Run $mysqld @("--defaults-file=$ini",'--initialize-insecure','--console')
  $init="$DataRoot\mysql-init.sql";WriteUtf8 $init "ALTER USER 'root'@'localhost' IDENTIFIED BY '$rootpass';`nCREATE DATABASE mrasim CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;`nCREATE USER 'mrasim_app'@'localhost' IDENTIFIED BY '$pass';`nGRANT SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER,INDEX,REFERENCES ON mrasim.* TO 'mrasim_app'@'localhost';`n"
- $p=Start-Process $mysqld -ArgumentList @("--defaults-file=`"$ini`"","--init-file=`"$init`"",'--console') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\mysql-start.log"
+ $p=Start-Process $mysqld -ArgumentList @("--defaults-file=`"$ini`"","--init-file=`"$init`"",'--console') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\mysql-start.log" -RedirectStandardOutput "$DataRoot\mysql-output.log"
  WaitPort 43306 $p
  # Confirm the app credential works before deleting initialization data.
  AssertPortOwner 43306 $mysqld
  $env:MYSQL_PWD=$pass;try{Run $mysql @('--protocol=TCP','-h','127.0.0.1','-P','43306','-u','mrasim_app','-D','mrasim','-e','SELECT 1')}finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue};Remove-Item $init -Force
 }else{
  if(!(Test-Path $secretFile) -or !(Test-Path $ini)){throw 'Installation has not been initialized'}
- if(!(PortOpen 43306)){$p=Start-Process $mysqld -ArgumentList @("--defaults-file=`"$ini`"",'--console') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\mysql-start.log";WaitPort 43306 $p}
+ if(!(PortOpen 43306)){$p=Start-Process $mysqld -ArgumentList @("--defaults-file=`"$ini`"",'--console') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\mysql-start.log" -RedirectStandardOutput "$DataRoot\mysql-output.log";WaitPort 43306 $p}
 }
 AssertPortOwner 43306 $mysqld
 $env:MRASIM_DB_PASSWORD=[Net.NetworkCredential]::new('',(Get-Content $secretFile|ConvertTo-SecureString)).Password
@@ -59,8 +59,8 @@ https://:43790 {
   file_server
 }
 "@
-if(!(PortOpen 43900)){$cgi=Start-Process "$rt\php\php-cgi.exe" -ArgumentList @('-b','127.0.0.1:43900') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\php-cgi.log";WaitPort 43900 $cgi}
+if(!(PortOpen 43900)){$cgi=Start-Process "$rt\php\php-cgi.exe" -ArgumentList @('-b','127.0.0.1:43900') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\php-cgi.log" -RedirectStandardOutput "$DataRoot\php-cgi-output.log";WaitPort 43900 $cgi}
 AssertPortOwner 43900 "$rt\php\php-cgi.exe"
-if(!(PortOpen 43789)){$caddy=Start-Process "$rt\caddy\caddy.exe" -ArgumentList @('run','--config',"`"$cfg`"",'--adapter','caddyfile') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\caddy.log";WaitPort 43789 $caddy}
+if(!(PortOpen 43789)){$caddy=Start-Process "$rt\caddy\caddy.exe" -ArgumentList @('run','--config',"`"$cfg`"",'--adapter','caddyfile') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\caddy.log" -RedirectStandardOutput "$DataRoot\caddy-output.log";WaitPort 43789 $caddy}
 
 AssertPortOwner 43789 "$rt\caddy\caddy.exe"
