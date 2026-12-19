@@ -33,8 +33,14 @@ def dialog():
     return selector('#dialog[open] form')
 def wait_dialog():
     f=dialog()
-    f.wait_for(timeout=7000)
-    return f
+    stop=time.monotonic()+9
+    while time.monotonic()<stop:
+        if f.is_visible(): return f
+        toast=selector('#toast[data-type="error"]:not([hidden])')
+        if toast.is_visible(): raise RuntimeError("رسالة الواجهة: "+toast.inner_text()[:160])
+        if page_errors: raise RuntimeError("خطأ واجهة: "+page_errors[-1][:150])
+        page.wait_for_timeout(160)
+    raise AssertionError("لم يفتح النموذج المرئي")
 def choose(parent,name,value=None,label=None):
     loc=parent.locator(f'select[name="{name}"]').first
     if value is None and label is None:
@@ -66,8 +72,10 @@ def row(collection,key,value):
     if not found: raise AssertionError("لم يظهر السجل بعد الحفظ: "+collection)
     return found[-1]
 def route(name,suffix=""):
-    page.evaluate("(dest)=>{location.hash=dest}",f'#/{name}{suffix}')
-    page.wait_for_function("async route=>{const {state}=await import('/js/shared.js');return state.route.name===route}",arg=name,timeout=11000)
+    page_errors.clear()
+    target=f'#/{name}{suffix}'
+    page.evaluate("(dest)=>{location.hash=dest}",target)
+    page.wait_for_function("async ([route,target])=>{const {state}=await import('/js/shared.js');return state.route.name===route && location.hash===target}",arg=[name,target],timeout=11000)
     page.wait_for_timeout(350)
 def click(name,extra=""):
     action(name,extra).click(timeout=6500)
@@ -110,7 +118,10 @@ def role_demo():
     f=wait_dialog();fill(f,'description','قراءة التقارير فقط في العرض التجريبي');submit(f)
     row('roles','role_code','DEMOREPORT')
 def catalog(kind,name,code,price,capacity=None):
-    route('resource-edit','?kind='+kind);click('catalog-save');f=wait_dialog()
+    route('resources' if kind=='HALL' else 'services')
+    page.locator('a[href*="#/resource-edit"][href*="kind='+kind+'"]').first.click(timeout=7000)
+    page.get_by_role('button',name='إضافة البيانات',exact=True).click(timeout=7000)
+    f=wait_dialog()
     fill(f,'name',name);fill(f,'item_code',code);choose(f,'item_kind',kind)
     choose(f,'unit_id',row('branches','unit_code','DEMOB')['id'])
     fill(f,'base_price',price)
@@ -244,6 +255,8 @@ with sync_playwright() as pw:
     browser=pw.chromium.launch(channel="msedge",headless=False,args=['--start-maximized','--no-first-run'])
     context=browser.new_context(no_viewport=True,accept_downloads=True)
     page=context.new_page();page.set_default_timeout(8000)
+    page_errors=[]
+    page.on('pageerror', lambda error: page_errors.append(str(error)))
     page.goto(base+'/#/login?mode=staff')
     f=selector('form[data-p-form="login"]')
     f.locator('input[name=email]').fill('demoowner')
