@@ -1,0 +1,115 @@
+name: MRASIM real installation video
+on:
+  push:
+    branches: [qa/installation-video]
+    paths: ['.github/workflows/installation-video.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  record:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mrasim-offline-web-v2-private-qa
+          run-id: 50539017561
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare recording tools
+        shell: pwsh
+        run: |
+          python -m pip install pywinauto pillow imageio-ffmpeg
+          if ($LASTEXITCODE) { throw 'Tool installation failed' }
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          $exe = @(Get-ChildItem candidate -Recurse -File -Filter MRASIM_Setup_Offline_QA.exe)
+          if ($exe.Count -ne 1) { throw 'Expected exactly one existing installer' }
+          $envPath = $exe[0].FullName
+          "INSTALLER=$envPath" >> $env:GITHUB_ENV
+          $hash = (Get-FileHash $envPath -Algorithm SHA256).Hash
+          @{sourceRun=50539017561;bytes=$exe[0].Length;sha256=$hash} | ConvertTo-Json | Set-Content evidence/installer.json
+          $manifest = Get-ChildItem candidate -Recurse -Filter offline-installer-build.json | Select-Object -First 1
+          if ($manifest) {
+            $m = Get-Content $manifest.FullName -Raw | ConvertFrom-Json
+            if ($m.sha256 -and $m.sha256 -ne $hash) { throw 'Installer digest mismatch' }
+          }
+      - name: Record actual interactive installer
+        shell: pwsh
+        run: |
+          @'
+          import os, time, subprocess, pathlib, ctypes, json
+          from PIL import ImageGrab
+          from pywinauto import Desktop
+          import imageio_ffmpeg
+          out = pathlib.Path("evidence").resolve()
+          exe = os.environ["INSTALLER"]
+          dest = pathlib.Path(os.environ["RUNNER_TEMP"]) / "MRASIM-video-install"
+          ctypes.windll.user32.SetProcessDPIAware()
+          screen = ImageGrab.grab()
+          w,h = screen.size
+          if w < 640 or h < 480 or screen.convert("L").getextrema()[0] == screen.convert("L").getextrema()[1]:
+              raise RuntimeError("Interactive desktop not capturable")
+          screen.save(out/"desktop-before.png")
+          ff = imageio_ffmpeg.get_ffmpeg_exe()
+          video = out/"MRASIM_Full_Installation_Windows.mp4"
+          log = open(out/"ffmpeg.log","w")
+          rec = subprocess.Popen([ff,"-y","-f","gdigrab","-framerate","30","-draw_mouse","1","-i","desktop","-vf","pad=ceil(iw/2)*2:ceil(ih/2)*2","-c:v","libx264","-preset","ultrafast","-crf","20","-pix_fmt","yuv420p","-movflags","+faststart",str(video)],stdin=subprocess.PIPE,stdout=log,stderr=log)
+          def wait_for(fn, seconds, label):
+              end=time.monotonic()+seconds
+              while time.monotonic()<end:
+                  if rec.poll() is not None: raise RuntimeError("Recorder stopped")
+                  try:
+                      result=fn()
+                      if result: return result
+                  except Exception: pass
+                  time.sleep(1)
+              raise RuntimeError("Timed out: "+label)
+          def button(win, name):
+              for item in win.descendants(control_type="Button"):
+                  if item.window_text().strip()==name and item.is_visible() and item.is_enabled(): return item
+          def shot(name):
+              ImageGrab.grab().save(out/(name+".png"))
+          try:
+              time.sleep(3)
+              if rec.poll() is not None: raise RuntimeError("Desktop recording unavailable")
+              p=subprocess.Popen([exe])
+              win=wait_for(lambda: next((x for x in Desktop(backend="uia").windows() if x.process_id()==p.pid and x.is_visible()),None),180,"installer window")
+              win.set_focus()
+              start=wait_for(lambda:button(win,"تثبيت مراسيم"),180,"install button")
+              shot("01-installer")
+              edits=win.descendants(control_type="Edit")
+              if len(edits)!=1: raise RuntimeError("Cannot identify installation folder")
+              edits[0].set_edit_text(str(dest))
+              time.sleep(2)
+              start.click_input()
+              shot("02-installing")
+              done=wait_for(lambda:button(win,"فتح معالج المؤسسة"),900,"installation completion")
+              if not (dest/"runtime"/"ready.json").is_file(): raise RuntimeError("Installed runtime missing")
+              shot("03-complete")
+              time.sleep(5)
+              done.click_input()
+              wizard=wait_for(lambda:next((x for x in Desktop(backend="uia").windows() if x.is_visible() and "مراسيم" in x.window_text() and x.process_id()!=p.pid),None),180,"first launch")
+              time.sleep(8)
+              shot("04-first-launch")
+              (out/"result.json").write_text(json.dumps({"installationComplete":True,"firstLaunchWindow":wizard.window_text(),"desktopResolution":[w,h],"sourceRun":50539017561},ensure_ascii=False),encoding="utf-8")
+          finally:
+              if rec.poll() is None:
+                  rec.stdin.write(b"q\n");rec.stdin.flush()
+                  try: rec.wait(timeout=30)
+                  except subprocess.TimeoutExpired: rec.kill();rec.wait()
+              log.close()
+          if rec.returncode!=0 or not video.is_file() or video.stat().st_size<10000: raise RuntimeError("Video not finalized")
+          '@ | Set-Content -Encoding utf8 record.py
+          python record.py
+          if ($LASTEXITCODE) { throw 'Interactive recording failed; inspect evidence' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MRASIM-real-installation-video
+          path: evidence/
+          retention-days: 7
