@@ -29,6 +29,7 @@ def visible_actions(page):
     viewport=page.viewport_size
     assert footer and 0 <= footer['y'] and footer['y']+footer['height'] <= viewport['height']+1, (viewport,footer)
     assert button and 0 <= button['x'] < viewport['width']/2, (viewport,button)
+    # Match the actual 1024x768 Windows recording after chrome and taskbar.
     if viewport['width']==1024:
         assert page.locator('#wizard').evaluate('(el)=>el.scrollHeight <= el.clientHeight + 2'), (page.locator('#title').inner_text(), viewport)
     page.locator('#wizard').evaluate('(el)=>el.scrollTop=el.scrollHeight')
