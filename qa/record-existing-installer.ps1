@@ -89,7 +89,7 @@ try{
   & (Join-Path $PSScriptRoot 'record-admin-journey.ps1') -Report $journeyReport
   if(!(Test-Path -LiteralPath $journeyReport)){throw 'The recording could not reach the real administration overview'}
   $journey=Get-Content -LiteralPath $journeyReport -Raw -Encoding UTF8 | ConvertFrom-Json
-  if(-not ($journey.phases.phase -contains 'real administration overview visible')){throw 'Dashboard was not verified'}
+  if(-not ($journey.phases -contains 'real administration overview visible')){throw 'Dashboard was not verified'}
   $last=Mark 'real administration overview visible'
   Start-Sleep -Seconds 4
  }else{$last=$installed;Start-Sleep -Seconds 5}
