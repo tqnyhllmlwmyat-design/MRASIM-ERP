@@ -13,7 +13,7 @@ window.chrome={webview:{
   addEventListener(name,handler){window.__nativeReply=handler;},
   postMessage(message){
     window.__commands.push(message);
-    const data=message.command==='status'?{runtimeReady:true,configured:false,addresses:['127.0.0.1','192.168.1.4'],windows:'Windows QA mock',powershell:'5.1',freeBytes:10000000000}:
+    const data=message.command==='status'?(window.__status||{runtimeReady:true,configured:false,addresses:['127.0.0.1','192.168.1.4'],windows:'Windows QA mock',powershell:'5.1',freeBytes:10000000000}):
       {login_url:'http://127.0.0.1:43789/#/login?mode=staff',apk:'C:/QA/company.apk'};
     setTimeout(()=>window.__nativeReply({data:{id:message.id,ok:true,data}}),10);
   }
@@ -61,4 +61,20 @@ with sync_playwright() as p:
         assert not errors,errors
         page.close()
         print(json.dumps({'viewport':[width,height],'wizardFlow':'passed','bridge':'simulated'}))
+    page=browser.new_page()
+    page.add_init_script(bridge)
+    page.route('**/*',serve)
+    page.goto('http://127.0.0.1:43184/setup/index.html')
+    page.evaluate("""window.__status={runtimeReady:true,configured:false,addresses:['127.0.0.1'],prior:{kind:'INSTITUTION',mode:'LOCAL',name:'منشأة محفوظة',branch:'فرع محفوظ',city:'تعز',owner:'المالك',username:'owner',customers:false,suppliers:false,logo:'private-logo.png'}}""")
+    page.locator('#install-next').click()
+    assert not page.locator('input[name=kind]').first.is_enabled()
+    page.locator('button[form=wizard]').click()
+    page.locator('button[form=wizard]').click()
+    assert page.locator('input[name=name]').input_value()=='منشأة محفوظة'
+    assert not page.locator('input[name=name]').is_enabled()
+    assert not page.locator('input[name=logoFile]').is_enabled()
+    assert page.locator('input[name=password]').is_enabled()
+    assert page.locator('input[name=password]').input_value()==''
+    page.close()
+    print('PASS resume retains identity and requests credentials again')
     browser.close()

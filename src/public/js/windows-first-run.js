@@ -44,7 +44,8 @@
     return `<label class="choice"><input type="radio" name="${name}" value="${value}" ${state[name]===value?'checked':''}><span class="choice-box"><span class="choice-top">${icon(glyph)}<i class="dot-radio"></i></span><strong>${title}</strong><small>${description}</small></span></label>`;
   }
   function details() {
-    return [['نوع التهيئة',state.kind==='BRANCH'?'ربط جهاز فرع':'مؤسسة جديدة'],['طريقة التشغيل',modes[state.mode]],['المنشأة',state.name||'لم تحدد بعد'],['الفرع',state.branch||'لم يحدد بعد'],...(!remote()?[['المدينة',state.city||'—']]:[]),['بوابة العملاء',state.customers?'مفعلة':'داخلي فقط'],['الموردون',state.suppliers?'مفعلة':'تنفيذ داخلي']];
+    const imported=remote()&&!newCloud();
+    return [['نوع التهيئة',state.kind==='BRANCH'?'ربط جهاز فرع':'مؤسسة جديدة'],['طريقة التشغيل',modes[state.mode]],['المنشأة',state.name||(imported?'تُستورد من الخادم':'لم تحدد بعد')],['الفرع',state.branch||(imported?'يُستورد من الخادم':'لم يحدد بعد')],...(!remote()?[['المدينة',state.city||'—']]:[]),['بوابة العملاء',imported?'حسب إعدادات الخادم':state.customers?'مفعلة':'داخلي فقط'],['الموردون',imported?'حسب إعدادات الخادم':state.suppliers?'مفعلة':'تنفيذ داخلي']];
   }
   function content() {
     if(state.step===1) return ['ابدأ إعداد مراسيم','حدد المؤسسة وطريقة تشغيل النظام.',
@@ -113,6 +114,8 @@
       state.busy=true;state.progress=[];render();
       const {step,busy,done,progress,logoName,result,...payload}=state;
       state.result=await request('provision',{...payload,logo:remote()?'':payload.logo,cloudNew:newCloud()});
+      if(state.result.name)state.name=String(state.result.name);
+      if(state.result.branch)state.branch=String(state.result.branch);
       state.password=state.confirm=state.key='';state.done=true;state.step=5;
     }catch(cause){state.busy=false;render();error(cause.message||'تعذر إتمام التهيئة. أعد المحاولة.');return;}
     state.busy=false;render();

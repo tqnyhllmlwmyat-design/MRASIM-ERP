@@ -139,7 +139,14 @@ internal sealed class DesktopHost : Form {
             object result = null;
             string failure = null;
             string line;
-            while((line = await worker.StandardOutput.ReadLineAsync()) != null) {
+            while(true) {
+                var nextLine = worker.StandardOutput.ReadLineAsync();
+                if(await Task.WhenAny(nextLine,Task.Delay(600000)) != nextLine) {
+                    worker.Kill();
+                    throw new TimeoutException();
+                }
+                line = await nextLine;
+                if(line == null) break;
                 Dictionary<string,object> value;
                 try { value = json.Deserialize<Dictionary<string,object>>(line); } catch { continue; }
                 object kind;

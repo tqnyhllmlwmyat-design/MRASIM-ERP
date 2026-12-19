@@ -39,7 +39,7 @@ function Complete-Installation {
    if(!$r.ok -or $p.unit_kind -ne $expected -or $p.org_id -notmatch '^[a-f0-9]{32}$' -or $p.unit_id -notmatch '^[a-f0-9]{32}$' -or $p.scope -ne 'CONNECTED_WORKSTATION' -or !$p.login_required){throw 'استجابة الربط غير مطابقة؛ لا توجد صلاحية دخول تلقائية.'}
    Write-SetupState $remoteFile @{endpoint=$v.endpoint;orgId=$p.org_id;orgName=$p.org_name;unitId=$p.unit_id;unitName=$p.unit_name;serverMode=$p.mode;requestedMode=$v.mode;kind=$p.unit_kind;scope=$p.scope}
    Remove-Item $journal -Force
-   return @{login_url=($v.endpoint+'#/login?mode=staff');apk='';mode=$p.mode;remote=$true}
+   return @{login_url=($v.endpoint+'#/login?mode=staff');apk='';mode=$p.mode;remote=$true;name=$p.org_name;branch=$p.unit_name}
   }
   if(!(Test-Path $settings)){
   $logo="$data\logo.png"
