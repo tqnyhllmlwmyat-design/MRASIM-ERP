@@ -30,22 +30,6 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=MRASIM-DISCOVERY"; Flags: runhidden
 
 [Code]
-procedure ApplyShortcutBranding(const ShortcutPath: String);
-var
-  Shell, Shortcut: Variant;
-begin
-  if not FileExists(ShortcutPath) then
-    Exit;
-  Shell := CreateOleObject('WScript.Shell');
-  Shortcut := Shell.CreateShortcut(ShortcutPath);
-  Shortcut.TargetPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
-  Shortcut.Arguments := '-NoProfile -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' +
-    ExpandConstant('{app}\deployment\windows\Launch.ps1') + '"';
-  Shortcut.WorkingDirectory := ExpandConstant('{app}');
-  Shortcut.IconLocation := ExpandConstant('{app}\deployment\windows\MRASIM.ico') + ',0';
-  Shortcut.Save;
-end;
-
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
@@ -57,8 +41,6 @@ begin
       ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       RaiseException('Offline prerequisite validation could not start.');
     Log(Format('Offline validation exit code: %d', [ResultCode]));
-    ApplyShortcutBranding(ExpandConstant('{autodesktop}\مراسيم.lnk'));
-    ApplyShortcutBranding(ExpandConstant('{group}\مراسيم.lnk'));
     if ResultCode <> 0 then
       RaiseException('Offline prerequisites invalid or missing Visual C++ runtime. See MRASIM setup log.');
   end;

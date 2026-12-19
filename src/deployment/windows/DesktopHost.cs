@@ -1,0 +1,147 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Text;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+internal sealed class DesktopHost : Form {
+    readonly WebView2 browser = new WebView2();
+    readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 1000000 };
+    readonly string root;
+    readonly string appUrl;
+    bool provisioning;
+    Process worker;
+    const string SetupOrigin = "https://setup.mrasim.local";
+
+    DesktopHost(string url) {
+        root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", ".."));
+        appUrl = url;
+        Text = "مراسيم";
+        Size = new Size(1280, 860);
+        MinimumSize = new Size(420, 600);
+        StartPosition = FormStartPosition.CenterScreen;
+        Icon = new Icon(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "MRASIM.ico"));
+        browser.Dock = DockStyle.Fill;
+        Controls.Add(browser);
+        Shown += async delegate { await Initialize(); };
+        FormClosing += delegate(object sender, FormClosingEventArgs e) {
+            if(provisioning) {
+                e.Cancel = true;
+                MessageBox.Show(this, "التهيئة قيد التنفيذ. انتظر انتهاء العملية أو ظهور نتيجتها.", "مراسيم");
+            }
+        };
+    }
+    async Task Initialize() {
+        try {
+            string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MRASIM", "webview");
+            var environment = await CoreWebView2Environment.CreateAsync(null, data);
+            await browser.EnsureCoreWebView2Async(environment);
+            browser.CoreWebView2.Settings.AreDevToolsEnabled = false;
+            browser.CoreWebView2.Settings.AreHostObjectsAllowed = false;
+            browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+            browser.CoreWebView2.PermissionRequested += delegate(object s, CoreWebView2PermissionRequestedEventArgs e) { e.State = CoreWebView2PermissionState.Deny; };
+            browser.CoreWebView2.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs e) {
+                e.Handled = true;
+                Uri destination;
+                if(e.IsUserInitiated && Uri.TryCreate(e.Uri, UriKind.Absolute, out destination) &&
+                    (destination.Scheme == "https" || destination.Scheme == "http"))
+                    Process.Start(new ProcessStartInfo(destination.AbsoluteUri) { UseShellExecute = true });
+            };
+            browser.CoreWebView2.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs e) {
+                Uri destination;
+                if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out destination)) { e.Cancel = true; return; }
+                if(appUrl == null) e.Cancel = destination.GetLeftPart(UriPartial.Authority) != SetupOrigin;
+                else e.Cancel = destination.GetLeftPart(UriPartial.Authority) != new Uri(appUrl).GetLeftPart(UriPartial.Authority);
+            };
+            if(appUrl == null) {
+                browser.CoreWebView2.SetVirtualHostNameToFolderMapping("setup.mrasim.local",Path.Combine(root,"public"),CoreWebView2HostResourceAccessKind.DenyCors);
+                browser.CoreWebView2.WebMessageReceived += Receive;
+                browser.CoreWebView2.Navigate(SetupOrigin+"/setup/index.html");
+            } else browser.CoreWebView2.Navigate(appUrl);
+        } catch(Exception) {
+            MessageBox.Show(this,"تعذر فتح نافذة مراسيم. أعد تشغيل المثبت للتحقق من مكونات WebView2 المحلية.","مراسيم",MessageBoxButtons.OK,MessageBoxIcon.Error);
+            Environment.ExitCode = 1;
+            Close();
+        }
+    }
+    void Send(object value) { browser.CoreWebView2.PostWebMessageAsJson(json.Serialize(value)); }
+    async void Receive(object sender, CoreWebView2WebMessageReceivedEventArgs e) {
+        if(appUrl != null || !e.Source.StartsWith(SetupOrigin+"/",StringComparison.Ordinal)) return;
+        string id = "";
+        try {
+            var message = json.Deserialize<Dictionary<string,object>>(e.WebMessageAsJson);
+            id = Convert.ToString(message["id"]);
+            string command = Convert.ToString(message["command"]);
+            if(id.Length > 80) throw new InvalidOperationException();
+            if(command == "open") {
+                if(provisioning) { Send(new {id=id,ok=false,error="التهيئة قيد التنفيذ."}); return; }
+                // The URL comes only from the installed configuration, never from web content.
+                var startup = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe"));
+                startup.Arguments = "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File \""+Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Launch.ps1")+"\"";
+                startup.UseShellExecute = false;
+                startup.CreateNoWindow = true;
+                Process.Start(startup);
+                Send(new { id = id, ok = true });
+                Close();
+                return;
+            }
+            if(command != "status" && command != "provision") throw new InvalidOperationException();
+            if(provisioning) { Send(new {id=id,ok=false,error="التهيئة قيد التنفيذ."}); return; }
+            if(command == "provision") provisioning = true;
+            try { await RunBridge(id,command,message.ContainsKey("payload") ? json.Serialize(message["payload"]) : "{}"); }
+            finally { if(command == "provision") provisioning = false; }
+        } catch(Exception) { Send(new {id=id,ok=false,error="تعذر إتمام طلب التهيئة. أعد المحاولة."}); }
+    }
+    async Task RunBridge(string id,string command,string payload) {
+        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe"));
+        start.Arguments = "-NoProfile -STA -ExecutionPolicy RemoteSigned -File \""+Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Setup-Bridge.ps1")+"\" -Action "+command;
+        start.UseShellExecute = false;
+        start.CreateNoWindow = true;
+        start.RedirectStandardInput = true;
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        start.StandardOutputEncoding = Encoding.UTF8;
+        start.StandardErrorEncoding = Encoding.UTF8;
+        using(worker = Process.Start(start)) {
+            Task<string> errors = worker.StandardError.ReadToEndAsync();
+            // UTF-8 bytes through stdin; passwords never enter the process command line or logs.
+            byte[] bytes = Encoding.UTF8.GetBytes(payload);
+            await worker.StandardInput.BaseStream.WriteAsync(bytes,0,bytes.Length);
+            worker.StandardInput.Close();
+            Array.Clear(bytes,0,bytes.Length);
+            bool completed = false;
+            string line;
+            while((line = await worker.StandardOutput.ReadLineAsync()) != null) {
+                Dictionary<string,object> value;
+                try { value = json.Deserialize<Dictionary<string,object>>(line); } catch { continue; }
+                object kind;
+                if(value == null || !value.TryGetValue("kind",out kind)) continue;
+                if(Convert.ToString(kind) == "progress") Send(new {id=id,progress=Convert.ToString(value["message"])});
+                else if(Convert.ToString(kind) == "result") { Send(new {id=id,ok=true,data=value["data"]}); completed = true; }
+                else if(Convert.ToString(kind) == "error") { Send(new {id=id,ok=false,error=Convert.ToString(value["message"])}); completed = true; }
+            }
+            await errors;
+            await Task.Run(delegate { worker.WaitForExit(); });
+            if(!completed) Send(new {id=id,ok=false,error="توقفت عملية التهيئة. أعد المحاولة لاستكمالها."});
+        }
+    }
+    [STAThread] static int Main(string[] args) {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        string url = null;
+        if(args.Length == 2 && args[0] == "--app") {
+            Uri address;
+            if(!Uri.TryCreate(args[1],UriKind.Absolute,out address) ||
+                !(address.Scheme == "https" || address.Scheme == "http" && address.Host == "127.0.0.1" && address.Port == 43789)) return 2;
+            url = address.AbsoluteUri;
+        } else if(args.Length != 0) return 2;
+        Application.Run(new DesktopHost(url));
+        return Environment.ExitCode;
+    }
+}

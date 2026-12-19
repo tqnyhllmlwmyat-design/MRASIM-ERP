@@ -1,0 +1,139 @@
+'use strict';
+(() => {
+  const $ = id => document.getElementById(id);
+  const form = $('wizard');
+  const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const icon = name => `<svg class="ico" aria-hidden="true"><use href="#${name}"></use></svg>`;
+  const pending = new Map();
+  const bridge = window.chrome?.webview;
+  const request = (command, payload) => new Promise((resolve,reject) => {
+    if(!bridge) return reject(new Error('افتح معالج التهيئة من اختصار مراسيم على Windows.'));
+    const id = crypto.randomUUID();
+    pending.set(id,{resolve,reject});
+    bridge.postMessage({id,command,payload});
+  });
+  bridge?.addEventListener('message', event => {
+    const reply = event.data, task = pending.get(reply.id);
+    if(!task) return;
+    if(reply.progress) {
+      state.progress.push(reply.progress);
+      const log = $('setup-progress');
+      if(log) log.textContent = state.progress.join('\n');
+      return;
+    }
+    pending.delete(reply.id);
+    reply.ok ? task.resolve(reply.data) : task.reject(new Error(reply.error));
+  });
+  const state = {step:1,kind:'INSTITUTION',mode:'LOCAL',customers:false,suppliers:false,ip:'127.0.0.1',endpoint:'',key:'',name:'',branch:'',owner:'',username:'owner',password:'',confirm:'',logo:'',logoName:'',busy:false,done:false,progress:[]};
+  let environment = null;
+  const steps = [['نوع التهيئة','المؤسسة وطريقة التشغيل'],['الاتصال','فحص المكونات والاتصال'],['الهوية والحساب','بيانات المنشأة والمالك'],['المراجعة والتهيئة','إنشاء بيئة المنشأة'],['الدخول الموحد','فتح النظام']];
+  const modes = {LOCAL:'محلي / شبكة المنشأة',CLOUD:'سحابي',HYBRID:'محلي وسحابي'};
+  const remote = () => state.kind === 'BRANCH' || state.mode === 'CLOUD';
+  const newCloud = () => state.kind === 'INSTITUTION' && state.mode === 'CLOUD';
+  const identityRequired = () => !remote() || newCloud();
+  const pairs = entries => `<dl class="review">${entries.map(([key,value])=>`<div><dt>${escape(key)}</dt><dd><bdi>${escape(value)}</bdi></dd></div>`).join('')}</dl>`;
+  const note = text => `<div class="note">${icon('info')}<span>${escape(text)}</span></div>`;
+  const group = (title,body) => `<section class="group"><h2>${escape(title)}</h2>${body}</section>`;
+  function field(name,title,type='text') {
+    return `<label class="field"><span>${escape(title)}</span><input name="${name}" type="${type}" value="${escape(state[name])}" ${['password','confirm','key','endpoint','username'].includes(name)?'dir="ltr"':''} ${state.busy?'disabled':''}></label>`;
+  }
+  function choice(name,value,title,description,glyph) {
+    return `<label class="choice"><input type="radio" name="${name}" value="${value}" ${state[name]===value?'checked':''}><span class="choice-box"><span class="choice-top">${icon(glyph)}<i class="dot-radio"></i></span><strong>${title}</strong><small>${description}</small></span></label>`;
+  }
+  function details() {
+    return [['نوع التهيئة',state.kind==='BRANCH'?'ربط جهاز فرع':'مؤسسة جديدة'],['طريقة التشغيل',modes[state.mode]],['المنشأة',state.name||'لم تحدد بعد'],['الفرع',state.branch||'لم يحدد بعد'],['بوابة العملاء',state.customers?'مفعلة':'داخلي فقط'],['الموردون',state.suppliers?'مفعلة':'تنفيذ داخلي']];
+  }
+  function content() {
+    if(state.step===1) return ['ابدأ إعداد مراسيم','حدد المؤسسة وطريقة تشغيل النظام.',
+      group('نوع التهيئة',`<div class="choices">${choice('kind','INSTITUTION','مؤسسة جديدة','تهيئة المنشأة والفرع الأول','building')}${choice('kind','BRANCH','ربط جهاز فرع','الاتصال بخادم معتمد باستخدام مفتاح ربط','network')}</div>`)+
+      group('طريقة التشغيل',`<div class="choices">${choice('mode','LOCAL','محلي','خادم المنشأة داخل الشبكة المحلية','monitor')}${choice('mode','CLOUD','سحابي','خادم HTTPS مجهز ومفتاح تهيئة أو ربط','cloud')}${choice('mode','HYBRID','محلي وسحابي','تهيئة محلية مع خطة اتصال سحابي','network')}</div>`)+
+      (identityRequired()?group('الوحدات الاختيارية',`<div class="fields"><label class="field"><span><input type="checkbox" name="customers" ${state.customers?'checked':''}> تفعيل بوابة العملاء</span></label><label class="field"><span><input type="checkbox" name="suppliers" ${state.suppliers?'checked':''}> تفعيل الموردين</span></label></div>`):note('تستورد إعدادات المنشأة وصلاحياتها من الخادم.'))+
+      (state.mode==='HYBRID'?note('يبقى اعتماد الحجوزات لدى مرجع الكتابة المعتمد؛ اختيار الهجين لا يمنح خادمين صلاحية تأكيد حجوزات مستقلة.'): '')];
+    if(state.step===2) return ['اتصال الخادم','تحقق من مكونات التشغيل واختر عنوان الاتصال.',
+      group('مكونات الجهاز',pairs([['Windows',environment?.windows||'—'],['PowerShell',environment?.powershell||'—'],['المكونات المحلية',environment?.runtimeReady?'جاهزة':'غير جاهزة']]))+
+      (!remote()?group('الشبكة المحلية',`<label class="field"><span>عنوان هذا الجهاز</span><select name="ip">${(environment?.addresses||['127.0.0.1']).map(ip=>`<option ${ip===state.ip?'selected':''}>${escape(ip)}</option>`).join('')}</select></label>`):'')+
+      (remote()||state.mode==='HYBRID'?group('الخادم السحابي',`<div class="fields">${field('endpoint','رابط مراسيم HTTPS','url')}${remote()?field('key',newCloud()?'مفتاح تهيئة المؤسسة السحابية':'مفتاح الربط أحادي الاستخدام','password'):''}</div>`):'')+
+      note(newCloud()?'يجب تجهيز الخادم السحابي وإصدار مفتاح التهيئة فيه مسبقًا.':remote()?'الربط يضيف جهاز اتصال بالخادم المعتمد، ولا ينشئ مرجع كتابة مستقلًا.':'ستنشأ البيانات على خادم المنشأة المحلي.')];
+    if(state.step===3) return ['هوية المنشأة وحساب الإدارة','أدخل بيانات منشأتك وحساب المالك.',identityRequired()?
+      group('هوية المنشأة',`<div class="fields">${field('name','اسم المنشأة')}${field('branch','اسم الفرع الأول')}<label class="field"><span>شعار المنشأة — اختياري</span><input name="logoFile" type="file" accept="image/png,image/jpeg"><small>${escape(state.logoName||'PNG أو JPEG حتى 500 كيلوبايت')}</small></label></div>`)+
+      group('حساب المالك',`<div class="fields">${field('owner','اسم المالك')}${field('username','اسم المستخدم')}${field('password','كلمة المرور المؤقتة','password')}${field('confirm','تأكيد كلمة المرور','password')}</div>`):
+      group('هوية المؤسسة',note('يتم استيراد اسم المؤسسة والفرع من الخادم بعد التحقق من مفتاح الربط. سجّل الدخول لاحقًا بحساب مفوض.'))];
+    if(state.step===4) return ['راجع الإعداد قبل التشغيل','تبدأ التهيئة عند الضغط على الزر.',group('ملخص الإعداد',pairs([...details(),['اسم المستخدم',identityRequired()?state.username:'حساب مفوض على الخادم'],['عنوان الخادم',state.endpoint||'خادم المنشأة المحلي'],['الشعار',state.logoName||'شعار مراسيم الافتراضي']]))+
+      note(state.busy?'التهيئة قيد التنفيذ؛ يرجى الانتظار.':'ستُنشأ بيانات المنشأة وحسابها. لن تستبدل بيانات قائمة.')+
+      `<pre id="setup-progress" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere">${escape(state.progress.join('\n'))}</pre>`];
+    return ['اكتملت التهيئة','مراسيم جاهز للتشغيل.',group('النتيجة',pairs([...details(),['تطبيق Android',state.result?.apk||'متاح على الخادم المعتمد']]))+note('افتح تسجيل الدخول. سيُطلب تغيير كلمة المرور المؤقتة عند أول دخول للمالك.')];
+  }
+  function render() {
+    $('steps').innerHTML=steps.map(([title,description],i)=>`<li><button type="button" class="step-link ${i+1<state.step?'done':''}" ${i+1===state.step?'aria-current="step"':''} disabled><span class="num">${i+1}</span><span><strong>${title}</strong><small>${description}</small></span></button></li>`).join('');
+    $('progress-caption').textContent=`${state.step} من ٥`;
+    $('progress-fill').style.width=`${state.step*20}%`;
+    $('progress').setAttribute('aria-valuenow',state.step);
+    const [title,description,body]=content();
+    form.innerHTML=`<header class="headline"><span class="headline-mark">${icon('settings')}</span><div><h1 id="title" tabindex="-1">${title}</h1><p>${description}</p></div></header><div class="columns"><div class="form-area"><div class="error" id="error" role="alert" hidden></div>${body}</div><aside class="summary"><div class="summary-panel"><h2>ملخص الإعداد</h2>${pairs(details())}</div>${note('تحفظ بيانات التشغيل في قاعدة بيانات المنشأة.')}</aside></div>`;
+    $('footer').innerHTML=`<span class="footer-status">${state.busy?'جارٍ التهيئة…':`الخطوة ${state.step} من ٥`}</span><div class="actions">${state.step>1&&!state.busy&&!state.done?'<button class="btn" type="button" data-back>رجوع</button>':''}<button type="submit" form="wizard" class="btn primary" ${state.busy?'disabled':''}>${state.step===4?'تهيئة النظام':state.step===5?'فتح تسجيل الدخول':'متابعة'}</button></div>`;
+    form.querySelectorAll('input,select').forEach(control=>control.disabled=state.busy);
+  }
+  function error(message){$('error').hidden=false;$('error').textContent=message;}
+  form.addEventListener('input',event=>{
+    const control=event.target;
+    if(Object.hasOwn(state,control.name)&&control.type!=='file') state[control.name]=control.type==='checkbox'?control.checked:control.value;
+  });
+  form.addEventListener('change',async event=>{
+    const control=event.target;
+    if(control.type==='radio'||control.type==='checkbox'){state[control.name]=control.type==='checkbox'?control.checked:control.value;render();}
+    if(control.name==='logoFile'&&control.files[0]){
+      const file=control.files[0];
+      if(file.size>500000||!['image/png','image/jpeg'].includes(file.type)){error('اختر صورة PNG أو JPEG حتى 500 كيلوبايت.');return;}
+      const reader=new FileReader();reader.onload=()=>{state.logo=reader.result;state.logoName=file.name;render();};reader.readAsDataURL(file);
+    }
+  });
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();if(state.busy)return;
+    try {
+      if(state.step===5){await request('open');return;}
+      if(state.step===2){
+        if(!environment?.runtimeReady)throw Error('أعد تشغيل المثبت لتجهيز مكونات التشغيل المحلية.');
+        if(remote()||state.mode==='HYBRID'){
+          const url=new URL(state.endpoint);
+          if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error('أدخل رابط HTTPS صالحًا دون بيانات دخول.');
+        }
+        if(remote()&&!/^[a-f0-9]{64}$/i.test(state.key))throw Error('أدخل مفتاح الربط المكوّن من 64 رمزًا.');
+      }
+      if(state.step===3&&identityRequired()){
+        if(!state.name.trim()||!state.branch.trim()||!state.owner.trim())throw Error('أكمل بيانات المؤسسة والفرع والمالك.');
+        if(!/^[a-z0-9][a-z0-9_.-]{2,63}$/i.test(state.username))throw Error('اسم المستخدم غير صالح.');
+        const bytes=new TextEncoder().encode(state.password).length;
+        if(bytes<12||bytes>72||state.password!==state.confirm)throw Error('أدخل كلمتي مرور متطابقتين بطول 12–72 بايت.');
+      }
+      if(state.step<4){state.step++;render();return;}
+      state.busy=true;state.progress=[];render();
+      const {step,busy,done,progress,logoName,result,...payload}=state;
+      state.result=await request('provision',{...payload,cloudNew:newCloud()});
+      state.password=state.confirm=state.key='';state.done=true;state.step=5;
+    }catch(cause){state.busy=false;render();error(cause.message||'تعذر إتمام التهيئة. أعد المحاولة.');return;}
+    state.busy=false;render();
+  });
+  document.addEventListener('click',event=>{
+    if(event.target.closest('[data-back]')&&!state.busy){state.step--;render();}
+    if(event.target.closest('#help-button'))$('help-dialog').showModal();
+  });
+  $('install-copy').textContent='تحقق من مكونات Windows، ثم أنشئ منشأتك وحساب المالك.';
+  $('help-dialog').querySelector('p').textContent='أكمل الخطوات الخمس لتهيئة المنشأة. تتطلب السحابة والربط خادم HTTPS مجهزًا ومفتاحًا صادرًا منه. لا تغلق النافذة أثناء التهيئة.';
+  $('install-next').addEventListener('click',async()=>{
+    const button=$('install-next');button.disabled=true;
+    try {
+      environment=await request('status');
+      if(environment.configured){await request('open');return;}
+      if(!environment.runtimeReady)throw Error('مكونات التشغيل غير جاهزة. أعد تشغيل مثبت مراسيم.');
+      if(environment.prior){
+        const prior=environment.prior;
+        for(const key of ['kind','mode','name','branch','owner','username','endpoint','ip'])if(prior[key]!=null)state[key]=prior[key];
+        state.customers=!!prior.customers;state.suppliers=!!prior.suppliers;
+      }
+      if(!environment.addresses.includes(state.ip))state.ip=environment.addresses[0];
+      $('install').hidden=true;$('setup-app').hidden=false;render();
+    }catch(cause){$('install-error').hidden=false;$('install-error').textContent=cause.message;}
+    finally{button.disabled=false;}
+  });
+  render();
+})();

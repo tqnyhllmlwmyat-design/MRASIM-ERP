@@ -37,6 +37,12 @@ function Close-StartupSplash($splash) {
 }
 
 $splash = $null
+function Open-MrasimWindow([string]$Url) {
+ $hostFile=Join-Path $PSScriptRoot 'MRASIM.Desktop.exe'
+ if(Test-Path $hostFile -PathType Leaf){
+  Start-Process -FilePath $hostFile -ArgumentList @('--app',('"'+$Url+'"'))
+ }else{Start-Process $Url}
+}
 
 try{
  $splash = Open-StartupSplash
@@ -50,10 +56,17 @@ try{
   $s=Invoke-RestMethod ($url+'api.php?r=session') -TimeoutSec 20 -MaximumRedirection 0
   if(!$s.ok -or $s.data.org.id -ne $remote.orgId){throw 'هوية الخادم غير مطابقة لإعدادات الربط.'}
   Close-StartupSplash $splash
-  Start-Process $url
+  Open-MrasimWindow $url
   return
  }
  if(!(Test-Path $settings)){
+  $desktopHost=Join-Path $PSScriptRoot 'MRASIM.Desktop.exe'
+  if(Test-Path $desktopHost -PathType Leaf){
+   Close-StartupSplash $splash
+   $desktop=Start-Process -FilePath $desktopHost -PassThru -Wait
+   if($desktop.ExitCode -ne 0){throw 'تعذر تشغيل معالج تهيئة مراسيم.'}
+   return
+  }
   $prior=$null;if(Test-Path $journal){$prior=Get-Content -Raw -Encoding UTF8 $journal|ConvertFrom-Json}
   Close-StartupSplash $splash
   $result=Show-FirstRun -prior $prior -SetupScript "$PSScriptRoot\Complete-Setup.ps1" -InstallRoot $root -DataRoot $data
@@ -61,7 +74,7 @@ try{
   if(!$result.remote){
    try{& "$PSScriptRoot\Discovery.ps1" -Settings $settings}catch{Write-Warning 'تعذر بدء الاكتشاف المحلي.'}
   }
-  Start-Process ([string]$result.login_url)
+  Open-MrasimWindow ([string]$result.login_url)
   return
  }else{& "$PSScriptRoot\Server.ps1" -InstallRoot $root -DataRoot $data}
  Close-StartupSplash $splash
@@ -71,7 +84,7 @@ try{
  if((Test-Path $worker -PathType Leaf) -and !(Test-Path "$data\storage\.migration-quarantine") -and !(Test-Path "$data\storage\.standby-worker-stop")){
   Start-Process "$root\runtime\php\php.exe" -ArgumentList @('"'+"$root\bin\standby-worker.php"+'"','loop','"'+$worker+'"') -WindowStyle Hidden
  }
- Start-Process 'http://127.0.0.1:43789/'
+ Open-MrasimWindow 'http://127.0.0.1:43789/'
  $form=New-Object Windows.Forms.Form;$form.Text='مراسيم';$form.Width=460;$form.Height=415;$form.StartPosition='CenterScreen';$label=New-Object Windows.Forms.Label;$label.Text='MRASIM server is running. Export an Android APK when needed.';$label.SetBounds(20,20,410,45);$form.Controls.Add($label)
  $button=New-Object Windows.Forms.Button;$button.Text='Export Android APK';$button.SetBounds(20,85,200,35);$button.Add_Click({try{$save=New-Object Windows.Forms.SaveFileDialog;$save.Filter='Android application (*.apk)|*.apk';$save.FileName='MRASIM.apk';$save.InitialDirectory=[Environment]::GetFolderPath('MyDocuments');if($save.ShowDialog() -eq 'OK'){$button.Enabled=$false;& "$PSScriptRoot\Export-Android.ps1" -InstallRoot $root -Settings $settings -Destination $save.FileName;[Windows.Forms.MessageBox]::Show('APK exported successfully.')|Out-Null}}catch{[Windows.Forms.MessageBox]::Show($_.Exception.Message)|Out-Null}finally{$button.Enabled=$true}});$form.Controls.Add($button)
  $backupButton=New-Object Windows.Forms.Button;$backupButton.Text='Encrypted backup';$backupButton.SetBounds(20,130,200,35)

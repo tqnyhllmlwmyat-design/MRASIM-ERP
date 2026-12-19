@@ -39,6 +39,18 @@ try{
  $ini=[IO.File]::ReadAllText("$PSScriptRoot\php.ini.template").Replace('extension_dir="ext"','extension_dir="'+("$rt\php\ext").Replace('\','/')+'"')
  [IO.File]::WriteAllText("$rt\php\php.ini",$ini,[Text.UTF8Encoding]::new($false))
  $env:PHPRC="$rt\php"
+ $webview=Join-Path $rt 'prerequisites\webview2-x64.exe'
+ if(Test-Path $webview -PathType Leaf){
+  $meta=Get-Content -Raw -Encoding UTF8 (Join-Path $rt 'prerequisites\webview2-x64.json')|ConvertFrom-Json
+  if($meta.sha256 -ne (Get-FileHash $webview -Algorithm SHA256).Hash){throw 'WebView2 prerequisite digest mismatch'}
+  $signature=Get-AuthenticodeSignature $webview
+  if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation'){throw 'WebView2 prerequisite signature invalid'}
+  Log 'Installing bundled offline WebView2 runtime'
+  $process=Start-Process $webview -ArgumentList @('/silent','/install') -PassThru
+  if(!$process.WaitForExit(300000)){$process.Kill();throw 'WebView2 runtime installation timed out'}
+  Log "WebView2 installer exit code: $($process.ExitCode)"
+  if($process.ExitCode -notin @(0,1638,3010)){throw "WebView2 runtime installation failed: $($process.ExitCode)"}
+ }
  Probe 'PHP' "$rt\php\php.exe" ('"'+$PSScriptRoot+'\Check-Offline.php"')
  Probe 'MySQL' "$rt\mysql\bin\mysqld.exe" '--version'
  Probe 'Caddy' "$rt\caddy\caddy.exe" 'version'
