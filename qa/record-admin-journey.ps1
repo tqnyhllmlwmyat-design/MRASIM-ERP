@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory=$true)][string]$Report)
+﻿param([Parameter(Mandatory=$true)][string]$Report,[switch]$RecordAdminOperations)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,UIAutomationClient,UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -137,3 +137,13 @@ if(!$p){throw 'Overview process not available'}
 [void][WizardWindow]::SetForegroundWindow($p.MainWindowHandle)
 Stage 'real administration overview visible'
 Start-Sleep -Seconds 5
+
+if($RecordAdminOperations){
+ $env:QA_RECORD_OWNER_PASSWORD=$new
+ try{
+  $out=Split-Path -Parent $Report
+  & python (Join-Path $PSScriptRoot 'record-admin-operations.py') $out
+  if($LASTEXITCODE -ne 0){throw 'Administrative workflow automation did not finish'}
+  Stage 'administration workflow chapters completed'
+ }finally{Remove-Item Env:QA_RECORD_OWNER_PASSWORD -ErrorAction SilentlyContinue}
+}

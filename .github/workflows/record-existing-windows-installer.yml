@@ -1,7 +1,7 @@
-name: Record MRASIM from installation to administration
+name: Record MRASIM administrative operations on Windows
 on:
   push:
-    branches: [fix/windows-installer-webview-cs1985]
+    branches: [qa/admin-workflow-recording]
     paths: ['.github/workflows/record-existing-windows-installer.yml', 'qa/record-existing-installer.ps1', 'qa/record-admin-journey.ps1']
   workflow_dispatch:
 
@@ -12,7 +12,7 @@ permissions:
 jobs:
   record:
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,20 +25,23 @@ jobs:
           path: existing-installer
           github-token: ${{ github.token }}
           repository: tqnyhllmlwmyat-design/MRASIM-ERP
-          run-id: 50538972415
+          run-id: 50548556999
       - name: Install the video recorder, not MRASIM build tools
         run: |
           python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps imageio-ffmpeg==0.6.0
-      - name: Record the existing installer and first-run wizard on Windows
+          python -m pip install --disable-pip-version-check playwright==1.57.0
+      - name: Record installer and real Windows administrative operations
         shell: powershell
         run: |
-          ./qa/record-existing-installer.ps1 -ArtifactRoot existing-installer -OutputDirectory recording -ContinueToAdmin
+          ./qa/record-existing-installer.ps1 -ArtifactRoot existing-installer -OutputDirectory recording -ContinueToAdmin -RecordAdminOperations
       - name: Upload installation video
         uses: actions/upload-artifact@v4
         with:
-          name: MRASIM-Windows-Installation-to-Admin-Video
+          name: MRASIM-Windows-Administrative-Workflows
           path: |
-            recording/MRASIM_Windows_Installation_to_Admin.mp4
+            recording/MRASIM_Windows_Administrative_Workflows.mp4
+            recording/admin-operations.json
+            recording/exports/*
             recording/admin-journey.json
             recording/video-info.json
             recording/start-frame.png

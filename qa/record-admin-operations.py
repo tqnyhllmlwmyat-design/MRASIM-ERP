@@ -1,0 +1,263 @@
+"""Record visible administrative operations on the genuine installed local MRASIM server."""
+from datetime import datetime, timedelta
+from pathlib import Path
+import base64
+import json
+import os
+import shutil
+import sys
+import time
+from playwright.sync_api import sync_playwright
+
+out = Path(sys.argv[1]).resolve()
+exports = out / "exports"
+exports.mkdir(exist_ok=True)
+base = "http://127.0.0.1:43789"
+report = {"surface":"actual installed MRASIM administration on Windows", "synthetic":True,
+          "excluded":["Android runtime", "customer portal", "supplier portal"], "chapters":[]}
+began = time.monotonic()
+def write():
+    (out/"admin-operations.json").write_text(json.dumps(report, ensure_ascii=False, indent=2),encoding="utf-8")
+def mark(title,status,reason=""):
+    report["chapters"].append({"title":title,"status":status,"adminElapsedSeconds":round(time.monotonic()-began,1),"note":reason})
+    print(f"ADMIN CHAPTER {status}: {title} {reason}",flush=True)
+    write()
+def selector(s):
+    return page.locator(s).first
+def action(name, extra=""):
+    return selector(f'[data-erp-do="{name}"]{extra}')
+def dialog():
+    return selector('#dialog[open] form')
+def wait_dialog():
+    f=dialog()
+    f.wait_for(timeout=7000)
+    return f
+def choose(parent,name,value=None,label=None):
+    loc=parent.locator(f'select[name="{name}"]').first
+    if value is None and label is None:
+        opts=loc.locator('option').evaluate_all("(opts)=>opts.filter(x=>x.value&&!x.disabled).map(x=>x.value)")
+        if not opts: raise AssertionError("لا يوجد اختيار صالح في "+name)
+        value=opts[0]
+    if label is not None: loc.select_option(label=label,timeout=6500)
+    else: loc.select_option(str(value),timeout=6500)
+def fill(parent,name,value):
+    parent.locator(f'[name="{name}"]').first.fill(str(value),timeout=6000)
+    page.wait_for_timeout(230)
+def enabled_option(parent,name,value):
+    loc=parent.locator(f'input[name="{name}"][value="{value}"]').first
+    if loc.count(): loc.check(timeout=5000)
+def submit(f=None):
+    f=f or wait_dialog()
+    f.locator('button[type=submit]').first.click(timeout=6000)
+    deadline=time.monotonic()+9
+    while time.monotonic()<deadline:
+        error=selector('#dialog[open] .form-error:not([hidden])')
+        if error.count() and error.is_visible(): raise RuntimeError(error.inner_text()[:180])
+        if not dialog().count(): return
+        page.wait_for_timeout(160)
+    raise AssertionError("لم يُغلق نموذج الحفظ")
+def rs(collection):
+    return page.evaluate("async k=>{const {state}=await import('/js/shared.js');return state.data[k]||[]}",collection)
+def row(collection,key,value):
+    found=[x for x in rs(collection) if str(x.get(key))==str(value)]
+    if not found: raise AssertionError("لم يظهر السجل بعد الحفظ: "+collection)
+    return found[-1]
+def route(name,suffix=""):
+    page.evaluate("(dest)=>{location.hash=dest}",f'#/{name}{suffix}')
+    page.wait_for_function("async route=>{const {state}=await import('/js/shared.js');return state.route.name===route}",arg=name,timeout=11000)
+    page.wait_for_timeout(350)
+def click(name,extra=""):
+    action(name,extra).click(timeout=6500)
+    page.wait_for_timeout(270)
+def step(title, fn):
+    mark(title,"started")
+    try:
+        fn()
+        mark(title,"verified")
+        page.wait_for_timeout(1000)
+    except Exception as err:
+        local=str(err).splitlines()[0]
+        # The UI is synthetic, but do not expose any credential-like material to logs.
+        if "password" in local.lower() or "token" in local.lower(): local=type(err).__name__
+        mark(title,"not_verified",local[:220])
+        if dialog().count():
+            selector('#dialog[open] .dialog-close').click(timeout=2000)
+def manage_policy():
+    route('policies');click('org-policy');f=wait_dialog()
+    fill(f,'hold_minutes','20');fill(f,'deposit_percent','0')
+    for name,enabled in [('suppliers',True),('customers',False),('contract_required',False)]:
+        loc=f.locator(f'input[type=checkbox][name={name}]').first
+        if loc.count(): loc.set_checked(enabled,timeout=4500)
+    submit(f)
+    modules=page.evaluate("async()=> (await import('/js/shared.js')).state.session.modules || {}")
+    assert modules.get('suppliers') is True, "لم تظهر وحدة الموردين الداخلية"
+def branch_demo():
+    route('branch-edit');click('branch-save')
+    f=wait_dialog();fill(f,'display_name','فرع الياسمين التجريبي');fill(f,'unit_code','DEMOB');fill(f,'address','تعز - موقع تجريبي');submit(f)
+    record=row('branches','unit_code','DEMOB')
+    route('branch-edit','/'+record['id']);click('branch-save')
+    f=wait_dialog();fill(f,'display_name','فرع الياسمين - الإدارة');submit(f)
+    row('branches','display_name','فرع الياسمين - الإدارة')
+def role_demo():
+    route('roles');click('role-save');f=wait_dialog()
+    fill(f,'label','مراجع التقارير التجريبي');fill(f,'role_code','DEMOREPORT')
+    enabled_option(f,'permissions','reports');submit(f)
+    record=row('roles','role_code','DEMOREPORT')
+    route('role-permissions','/'+record['id']);click('role-save')
+    f=wait_dialog();fill(f,'description','قراءة التقارير فقط في العرض التجريبي');submit(f)
+    row('roles','role_code','DEMOREPORT')
+def catalog(kind,name,code,price,capacity=None):
+    route('resource-edit','?kind='+kind);click('catalog-save');f=wait_dialog()
+    fill(f,'name',name);fill(f,'item_code',code);choose(f,'item_kind',kind)
+    choose(f,'unit_id',row('branches','unit_code','DEMOB')['id'])
+    fill(f,'base_price',price)
+    if capacity: fill(f,'capacity',capacity)
+    submit(f);return row('items','item_code',code)
+def halls():
+    record=catalog('HALL','قاعة الياسمين التجريبية','DEMOHALL',80000,100)
+    route('resource-edit','/'+record['id']);click('catalog-save')
+    f=wait_dialog();fill(f,'capacity','120');fill(f,'base_price','85000');submit(f)
+    record=row('items','item_code','DEMOHALL')
+    assert int(record['capacity'])==120
+def media():
+    stock=Path(os.environ['ProgramFiles'])/'MRASIM'/'public'/'assets'/'mrasim-startup.png'
+    if not stock.is_file(): raise AssertionError("صورة القاعة المضمنة غير متاحة")
+    cover=out.parent/'Demo_Hall_Cover.png'
+    shutil.copyfile(stock,cover)
+    route('media');click('media-upload');f=wait_dialog()
+    choose(f,'target_id',row('items','item_code','DEMOHALL')['id'])
+    f.locator('input[name=file]').set_input_files(str(cover))
+    page.wait_for_timeout(700);submit(f)
+    row('attachments','original_name',cover.name)
+def suppliers():
+    route('suppliers');click('supplier-save');f=wait_dialog()
+    fill(f,'supplier_name','مورد الزهور التجريبي');fill(f,'supplier_code','DEMOSUP')
+    enabled_option(f,'service_tags','FLOWERS');submit(f)
+    record=row('suppliers','supplier_code','DEMOSUP')
+    route('supplier','/'+record['id']);click('supplier-save');f=wait_dialog()
+    fill(f,'terms_summary','التسليم قبل المناسبة في الفرع التجريبي');submit(f)
+    row('suppliers','supplier_code','DEMOSUP')
+def reservations():
+    date=datetime.now()+timedelta(days=12)
+    route('booking-new')
+    f=selector('form[data-erp-submit="booking-save"]')
+    choose(f,'resource_id',row('items','item_code','DEMOHALL')['id']);choose(f,'event_type','WEDDING')
+    fill(f,'start',date.strftime('%Y-%m-%d')+'T17:00');fill(f,'end',date.strftime('%Y-%m-%d')+'T21:00')
+    fill(f,'customer_name','عميل تجربة الياسمين');fill(f,'phone','777000001');fill(f,'expected_guests','45')
+    f.locator('button[name=mode][value=draft]').click()
+    page.wait_for_url('**/#/booking/*',timeout=10000)
+    record=row('bookings','state','DRAFT'); bid=record['id'];report['bookingId']=bid;write()
+    route('booking-new','/'+bid);f=selector('form[data-erp-submit="booking-save"]')
+    fill(f,'expected_guests','50');f.locator('button[value=edit]').click();page.wait_for_url('**/#/booking/'+bid,timeout=10000)
+    for cmd,status in [('submit','UNDER_REVIEW'),('hold','ON_HOLD'),('confirm','CONFIRMED')]:
+        click('booking-state',f'[data-command="{cmd}"]');submit()
+        assert row('bookings','id',bid)['state']==status, "الحالة لم تتطابق مع "+status
+    route('calendar')
+def bids():
+    if not report.get('bookingId'): raise AssertionError("الحجز التجريبي غير متاح")
+    return report['bookingId']
+def work():
+    bid=bids()
+    route('work','?kind=INTERNAL_TASK&booking_id='+bid)
+    click('work-new');f=wait_dialog()
+    choose(f,'booking_id',bid);choose(f,'work_kind','INTERNAL_TASK')
+    fill(f,'title','تجهيز قاعة الياسمين')
+    fill(f,'due_at',(datetime.now()+timedelta(days=10)).strftime('%Y-%m-%d')+'T15:00')
+    if f.locator('[name=line_description]').count(): fill(f,'line_description','ترتيب الطاولات وتجهيز الإضاءة')
+    submit(f); row('workOrders','title','تجهيز قاعة الياسمين')
+def document(kind, route_name):
+    bid=bids();route(route_name,'?booking_id='+bid);click('doc-new');f=wait_dialog()
+    choose(f,'booking_id',bid);choose(f,'doc_kind',kind)
+    choose_count=f.locator('[data-erp-form=add-line], [data-erp-do=add-line]')
+    if choose_count.count(): choose_count.first.click(timeout=4000)
+    if kind=='QUOTE' and f.locator('[name=due_at]').count():
+        fill(f,'due_at',(datetime.now()+timedelta(days=2)).strftime('%Y-%m-%dT16:00'))
+    if kind=='INVOICE' and report.get('quoteId') and f.locator(f'select[name=related_doc_id] option[value="{report["quoteId"]}"]').count():
+        choose(f,'related_doc_id',report['quoteId'])
+    else:
+        fill(f,'line_description','استئجار قاعة الياسمين');fill(f,'line_quantity','1');fill(f,'line_price','85000')
+    submit(f)
+    docs=[d for d in rs('documents') if d.get('booking_id')==bid and d.get('doc_kind')==kind]
+    assert docs,"المستند لم يُحفظ"
+    did=docs[-1]['id']
+    route('document','/'+did);click('doc-issue');submit()
+    assert row('documents','id',did)['state']=='ISSUED'
+    return did
+def quote():
+    qid=document('QUOTE','quote')
+    report['quoteId']=qid
+    if action('doc-accept').count():
+        click('doc-accept');f=wait_dialog()
+        if f.locator('[name=note]').count(): fill(f,'note','موافقة تجريبية مسجلة لدى الإدارة')
+        submit(f)
+def invoice(): report['invoiceId']=document('INVOICE','invoice')
+def receipt():
+    bid=bids()
+    route('receipts','?booking_id='+bid);click('receipt-new')
+    f=wait_dialog();choose(f,'booking_id',bid)
+    if report.get('invoiceId'):
+        choose(f,'purpose','RENT');choose(f,'invoice_id',report['invoiceId'])
+    else: choose(f,'purpose','ADVANCE')
+    choose(f,'channel','CASH');fill(f,'amount','15000');fill(f,'reference','DEMO-CASH-01')
+    submit(f)
+    ops=[o for o in rs('operations') if o.get('external_reference')=='DEMO-CASH-01']
+    assert ops,"لم تظهر الدفعة في السجل"
+    assert ops[-1]['state'] in ('PENDING_VERIFICATION','POSTED'), ops[-1]['state']
+    report['receiptState']=ops[-1]['state']
+    route('reconciliation')
+def capture_report():
+    start=datetime.now().strftime('%Y-%m-%d')
+    end=(datetime.now()+timedelta(days=28)).strftime('%Y-%m-%d')
+    route('report-bookings',f'?from={start}&to={end}')
+    link=selector('a[href*="format=csv"]')
+    with page.expect_download(timeout=12000) as info: link.click()
+    download=info.value
+    target=exports/'MRASIM_Demo_Bookings.csv';download.save_as(target);assert target.stat().st_size>5
+    report.setdefault('exports',[]).append(target.name)
+    link=selector('a[href*="print.php"][href*="type=report"]:not([href*="format=csv"])')
+    if not link.count(): return
+    with page.expect_popup(timeout=9000) as info: link.click()
+    printable=info.value
+    printable.wait_for_load_state()
+    assert printable.locator('body').inner_text().strip()
+    pdf=exports/'MRASIM_Demo_Bookings.pdf'
+    session=context.new_cdp_session(printable)
+    decoded=base64.b64decode(session.send("Page.printToPDF",{"printBackground":True})["data"])
+    assert decoded.startswith(b'%PDF')
+    pdf.write_bytes(decoded)
+    report.setdefault('exports',[]).append(pdf.name)
+    printable.close()
+def apk_export():
+    desktop=Path.home()/'Desktop'/'MRASIM-Android'
+    existing=list(desktop.glob('*.apk'))
+    assert existing and existing[0].stat().st_size>1024, "لم يظهر ملف APK المصدّر أثناء التهيئة"
+    target=exports/'MRASIM_Demo_Organization.apk';shutil.copyfile(existing[0],target)
+    report.setdefault('exports',[]).append(target.name)
+    os.startfile(str(desktop))
+    time.sleep(2)
+    page.bring_to_front()
+password=os.environ.pop("QA_RECORD_OWNER_PASSWORD")
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(channel="msedge",headless=False,args=['--start-maximized','--no-first-run'])
+    context=browser.new_context(no_viewport=True,accept_downloads=True)
+    page=context.new_page();page.set_default_timeout(8000)
+    page.goto(base+'/#/login?mode=staff')
+    f=selector('form[data-p-form="login"]')
+    f.locator('input[name=email]').fill('demoowner')
+    f.locator('input[name=password]').fill(password)
+    del password
+    f.locator('button[type=submit]').click()
+    selector('.erp-shell').wait_for(timeout=35000)
+    route('overview');mark('لوحة الإدارة عبر المتصفح على خادم مراسيم المثبّت نفسه','verified')
+    report['routeInventory']=page.evaluate("async()=> (await import('/js/admin.js')).adminRoutes")
+    for title,fn in [('إعداد سياسة المؤسسة',manage_policy),('إنشاء وتعديل الفرع',branch_demo),
+        ('إنشاء وتعديل دور مراجعة التقارير',role_demo),('إنشاء وتعديل القاعة والسعر والسعة',halls),
+        ('رفع صورة قاعة من ملف',media),('إضافة خدمة للفرع',lambda:catalog('SERVICE','تنسيق القاعة','DEMOSVC',5000)),
+        ('إنشاء وتعديل سجل المورد داخل الإدارة',suppliers),('عميل داخلي ومسودة حجز وتعديلها ومراجعتها وتأكيدها',reservations),
+        ('إنشاء مهمة تشغيل إدارية',work),('إصدار عرض سعر',quote),('إصدار فاتورة',invoice),('تسجيل دفعة وإظهار حالة المطابقة',receipt),
+        ('فتح التقرير وتصدير CSV وPDF',capture_report),('التحقق من ملف APK المصدّر دون تشغيله',apk_export)]:
+        step(title,fn)
+    report["notDemonstrated"]=["تسجيل دخول مستخدم مقيّد وقبول الدعوة","تشغيل تطبيق العميل أو المورد (مستبعد)",
+      "النزاع بين الأجهزة (مستبعد من العرض الإداري)","الاستعادة والنسخ الاحتياطي","الأدوار والواجهات غير المذكورة في الفصول"]
+    route('overview');mark('لقطة نهاية العرض في لوحة الإدارة','verified')
+    write();time.sleep(5)

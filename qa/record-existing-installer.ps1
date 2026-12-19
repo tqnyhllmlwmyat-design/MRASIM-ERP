@@ -2,7 +2,8 @@
  [Parameter(Mandatory=$true)][string]$ArtifactRoot,
  [Parameter(Mandatory=$true)][string]$OutputDirectory,
  [switch]$ContinueToAdmin,
- [switch]$UseCurrentRunBuild
+ [switch]$UseCurrentRunBuild,
+ [switch]$RecordAdminOperations
 )
 $ErrorActionPreference='Stop'
 $exe=@(Get-ChildItem -LiteralPath $ArtifactRoot -Recurse -File -Filter 'MRASIM_Setup_Offline_QA.exe')
@@ -10,14 +11,14 @@ if($exe.Count -ne 1){throw 'Expected a single installer in the verified build ar
 $exe=$exe[0]
 $metadata=Get-Content -Raw -LiteralPath (Join-Path $exe.DirectoryName 'offline-installer-build.json')|ConvertFrom-Json
 $hash=(Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName).Hash
-$expectedRun=if($UseCurrentRunBuild){[string]$env:GITHUB_RUN_ID}else{'50538972415'}
-$expectedCommit=if($UseCurrentRunBuild){$env:GITHUB_SHA}else{'1fb86fff14e8f9109ef842c4342c01a2b552a6d2'}
+$expectedRun=if($UseCurrentRunBuild){[string]$env:GITHUB_RUN_ID}else{'50548556999'}
+$expectedCommit=if($UseCurrentRunBuild){$env:GITHUB_SHA}else{'b9c12c1dc7bbb74fca1c5fce5b1cc66ac31e24b4'}
 if(!$expectedRun -or !$expectedCommit -or [string]$metadata.runId -ne $expectedRun -or $metadata.commit -ne $expectedCommit -or $metadata.sha256 -ne $hash -or [long]$metadata.bytes -ne $exe.Length){
  throw 'Installer does not match the earlier successful build report'
 }
 $null=New-Item -ItemType Directory -Force $OutputDirectory
 $out=(Resolve-Path $OutputDirectory).Path
-$video=Join-Path $out $(if($ContinueToAdmin){'MRASIM_Windows_Installation_to_Admin.mp4'}else{'MRASIM_Windows_Installation_Full.mp4'})
+$video=Join-Path $out $(if($ContinueToAdmin){$(if($RecordAdminOperations){'MRASIM_Windows_Administrative_Workflows.mp4'}else{'MRASIM_Windows_Installation_to_Admin.mp4'})}else{'MRASIM_Windows_Installation_Full.mp4'})
 $events=Join-Path $out 'recording-events.log'
 $ffmpeg=(& python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())' | Select-Object -Last 1)
 if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $ffmpeg)){throw 'FFmpeg executable not available'}
@@ -80,7 +81,7 @@ $startInfo.Arguments='-hide_banner -loglevel warning -y -thread_queue_size 256 -
 $startInfo.UseShellExecute=$false
 $startInfo.RedirectStandardInput=$true
 $startInfo.CreateNoWindow=$true
-if($UseCurrentRunBuild){[RecordingWindow]::MinimizeRunnerConsoles();Start-Sleep -Milliseconds 700}
+if($UseCurrentRunBuild -or $RecordAdminOperations){[RecordingWindow]::MinimizeRunnerConsoles();Start-Sleep -Milliseconds 700}
 $timer=[Diagnostics.Stopwatch]::StartNew()
 $recorder=[Diagnostics.Process]::Start($startInfo)
 try{
@@ -105,11 +106,12 @@ try{
   $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
   $null=Mark 'clicked Open Institution Wizard'
   $journeyReport=Join-Path $out 'admin-journey.json'
-  & (Join-Path $PSScriptRoot 'record-admin-journey.ps1') -Report $journeyReport
+  & (Join-Path $PSScriptRoot 'record-admin-journey.ps1') -Report $journeyReport -RecordAdminOperations:$RecordAdminOperations
   if(!(Test-Path -LiteralPath $journeyReport)){throw 'The recording could not reach the real administration overview'}
   $journey=Get-Content -LiteralPath $journeyReport -Raw -Encoding UTF8 | ConvertFrom-Json
   if(-not ($journey.phases -contains 'real administration overview visible')){throw 'Dashboard was not verified'}
-  $last=Mark 'real administration overview visible'
+  if($RecordAdminOperations -and -not ($journey.phases -contains 'administration workflow chapters completed')){throw 'Administrative chapters did not complete'}
+  $last=Mark $(if($RecordAdminOperations){'administration workflow chapters completed'}else{'real administration overview visible'})
   Start-Sleep -Seconds 4
  }else{$last=$installed;Start-Sleep -Seconds 5}
 }catch{
@@ -138,7 +140,7 @@ foreach($frame in @(@{Time=$first-1;Name='start-frame.png'},@{Time=$last+1;Name=
 & $ffmpeg -hide_banner -v error -xerror -i $video -map 0:v:0 -f null -
 if($LASTEXITCODE -ne 0){throw 'Recording does not decode cleanly'}
 @{
- sourceRun=$expectedRun; sourceArtifact=$(if($UseCurrentRunBuild){'current-run Windows QA artifact'}else{'17329909097'}); sourceExe=$exe.Name; sourceExeSha256=$hash
+ sourceRun=$expectedRun; sourceArtifact=$(if($UseCurrentRunBuild){'current-run Windows QA artifact'}else{'17334760621'}); sourceExe=$exe.Name; sourceExeSha256=$hash
  recordingRun=$env:GITHUB_RUN_ID; videoSha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $video).Hash
  videoBytes=(Get-Item -LiteralPath $video).Length; enteredActualInstaller=$true; observedCompletionButton=$true
  administrationOverviewVisible=[bool]$ContinueToAdmin; installCompleteSeconds=[Math]::Round($installed,2); lastStageSeconds=[Math]::Round($last,2)
