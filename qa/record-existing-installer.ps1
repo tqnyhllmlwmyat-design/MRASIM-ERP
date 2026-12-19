@@ -1,6 +1,7 @@
 ﻿param(
  [Parameter(Mandatory=$true)][string]$ArtifactRoot,
- [Parameter(Mandatory=$true)][string]$OutputDirectory
+ [Parameter(Mandatory=$true)][string]$OutputDirectory,
+ [switch]$ContinueToAdmin
 )
 $ErrorActionPreference='Stop'
 $exe=@(Get-ChildItem -LiteralPath $ArtifactRoot -Recurse -File -Filter 'MRASIM_Setup_Offline_QA.exe')
@@ -13,7 +14,7 @@ if([string]$metadata.runId -ne '50538972415' -or $metadata.commit -ne '1fb86fff1
 }
 $null=New-Item -ItemType Directory -Force $OutputDirectory
 $out=(Resolve-Path $OutputDirectory).Path
-$video=Join-Path $out 'MRASIM_Windows_Installation_Full.mp4'
+$video=Join-Path $out $(if($ContinueToAdmin){'MRASIM_Windows_Installation_to_Admin.mp4'}else{'MRASIM_Windows_Installation_Full.mp4'})
 $events=Join-Path $out 'recording-events.log'
 $ffmpeg=(& python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())' | Select-Object -Last 1)
 if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $ffmpeg)){throw 'FFmpeg executable not available'}
@@ -65,7 +66,13 @@ $recorder=[Diagnostics.Process]::Start($startInfo)
 try{
  Start-Sleep -Seconds 2
  if($recorder.HasExited){throw "Windows desktop capture could not start (FFmpeg $($recorder.ExitCode))"}
- $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--force-renderer-accessibility'
+ if($ContinueToAdmin){
+  # Debugging is confined to the DesktopHost inside this disposable runner and a loopback socket.
+  $policy='HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+  $null=New-Item -Path $policy -Force
+  $null=New-ItemProperty -Path $policy -Name $exe.Name -Value '--force-renderer-accessibility' -PropertyType String -Force
+  $null=New-ItemProperty -Path $policy -Name 'MRASIM.Desktop.exe' -Value '--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1' -PropertyType String -Force
+ }else{$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--force-renderer-accessibility'}
  $app=Start-Process -FilePath $exe.FullName -PassThru
  $null=Mark 'installer launched'
  $button=Wait-Button 'تثبيت مراسيم' 150
@@ -77,11 +84,23 @@ try{
  $pattern=$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
  $pattern.Invoke()
  $null=Mark 'clicked the actual Install button'
- $null=Wait-Button 'فتح معالج المؤسسة' 850
- $last=Mark 'installer displayed completion'
- Start-Sleep -Seconds 5
+ $open=Wait-Button 'فتح معالج المؤسسة' 850
+ $installed=Mark 'installer displayed completion'
+ if($ContinueToAdmin){
+  Start-Sleep -Seconds 3
+  $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  $null=Mark 'clicked Open Institution Wizard'
+  $journeyReport=Join-Path $out 'admin-journey.json'
+  & python (Join-Path $PSScriptRoot 'record-admin-journey.py') $journeyReport
+  if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $journeyReport)){throw 'The recording could not reach the real administration overview'}
+  $journey=Get-Content -LiteralPath $journeyReport -Raw -Encoding UTF8 | ConvertFrom-Json
+  if(-not ($journey.phases.phase -contains 'real administration overview visible')){throw 'Dashboard was not verified'}
+  $last=Mark 'real administration overview visible'
+  Start-Sleep -Seconds 4
+ }else{$last=$installed;Start-Sleep -Seconds 5}
 }finally{
  Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
+ if($policy){Remove-ItemProperty -Path $policy -Name @($exe.Name,'MRASIM.Desktop.exe') -ErrorAction SilentlyContinue}
  if(!$recorder.HasExited){
   try{$recorder.StandardInput.WriteLine('q');$recorder.StandardInput.Flush()}catch [IO.IOException]{}
   if(!$recorder.WaitForExit(30000)){$recorder.Kill();throw 'FFmpeg could not finalize the recording'}
@@ -100,6 +119,7 @@ if($LASTEXITCODE -ne 0){throw 'Recording does not decode cleanly'}
  sourceRun='50538972415'; sourceArtifact='17329909097'; sourceExe=$exe.Name; sourceExeSha256=$hash
  recordingRun=$env:GITHUB_RUN_ID; videoSha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $video).Hash
  videoBytes=(Get-Item -LiteralPath $video).Length; enteredActualInstaller=$true; observedCompletionButton=$true
+ administrationOverviewVisible=[bool]$ContinueToAdmin; installCompleteSeconds=[Math]::Round($installed,2); lastStageSeconds=[Math]::Round($last,2)
  elapsedSeconds=[Math]::Round($timer.Elapsed.TotalSeconds,2); capture='actual Windows desktop, continuous, 15 fps'
 } | ConvertTo-Json | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $out 'video-info.json')
-Write-Host "Recorded actual installer through completion: $((Get-Item -LiteralPath $video).Length) bytes; completion displayed at $([Math]::Round($last,1)) seconds"
+Write-Host "Recorded actual installer through completion: $((Get-Item -LiteralPath $video).Length) bytes; last milestone at $([Math]::Round($last,1)) seconds"
