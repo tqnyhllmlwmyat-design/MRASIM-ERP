@@ -68,19 +68,13 @@ function invite(route) {
     return authCard({title:'قبول الدعوة',subtitle:'استخدم رمز الدعوة المرسل من إدارة المنشأة.',glyph:'mail',body:form('invite',field('رمز الدعوة','token',{value:token,required:true,full:true,max:400,autocomplete:'off'})+field('الاسم الكامل','display_name',{full:true,max:160,autocomplete:'name'})+authPassword('password','كلمة المرور',true),'قبول الدعوة')});
 }
 function verify(route) {
-    const token=route.query.get('token') || '';
-    const user=currentUser();
-    const already=user?.email_verified_at && !token;
-    const request=user && !already ? actionBtn('verify-request','إرسال رمز جديد','mail','secondary') : '';
-    const body=already ? `<div class="p-form-message" data-kind="success">بريدك الإلكتروني موثّق.</div>${routeBtn(accountRoute(),'فتح الحساب','arrow-left','primary')}` : `${form('verify',field('رمز التحقق','token',{value:token,required:true,full:true,max:400,autocomplete:'one-time-code'}),'تحقق من البريد',{extra:request})}${user ? `<div class="p-auth-links"><a href="${htmlLink(accountRoute())}">فتح حسابي</a></div>` : ''}`;
-    return authCard({title:'التحقق من البريد',subtitle:already ? '' : 'أدخل رمز التحقق المرسل إلى بريدك.',glyph:'mail',body});
+    return authCard({title:'الحساب المحلي',subtitle:'يعمل حساب مراسيم باسم المستخدم وكلمة المرور، دون اشتراط التحقق بالبريد.',glyph:'user',body:routeBtn(currentUser()?accountRoute():'login',currentUser()?'مساحة العمل':'تسجيل الدخول')});
 }
 function forgot() {
-    return authCard({title:'استعادة كلمة المرور',subtitle:'أدخل بريد الحساب لإرسال طلب الاستعادة.',glyph:'key',body:`${form('forgot',authEmail(),'طلب رابط الاستعادة')}<div class="p-auth-links"><a href="${htmlLink('reset')}">لدي رمز استعادة</a></div>`});
+    return authCard({title:'استعادة الوصول للحساب',subtitle:'تواصل مع إدارة المنشأة لمعالجة الوصول إلى حسابك المحلي. لا يُرسل النظام روابط استعادة بالبريد.',glyph:'key',body:routeBtn('login','العودة إلى تسجيل الدخول')});
 }
 function reset(route) {
-    const token=route.query.get('token') || '';
-    return authCard({title:'تعيين كلمة مرور جديدة',glyph:'key',body:form('reset',field('رمز الاستعادة','token',{value:token,required:true,full:true,max:400,autocomplete:'one-time-code'})+authPassword('password','كلمة المرور الجديدة',true)+authPassword('confirm_password','تأكيد كلمة المرور',true),'تعيين كلمة المرور')});
+    return forgot();
 }
 function twoFactor(route) {
     const loggedIn=currentUser();
@@ -96,8 +90,8 @@ function accountPage(route,title,body,options={}) {
 }
 function profile(route) {
     const user=currentUser();
-    const verified=user.email_verified_at ? '<span class="p-badge success">بريد موثّق</span>' : routeBtn('verify','التحقق من البريد','mail');
-    const fields=field('الاسم الكامل','display_name',{required:true,max:160,value:user.display_name,autocomplete:'name'})+field('البريد الإلكتروني','email',{type:'email',required:true,max:254,value:user.email_normalized,autocomplete:'email'})+field('رقم الهاتف الدولي','phone',{type:'tel',value:user.phone_e164,placeholder:'+967…',max:16,autocomplete:'tel'})+field('كلمة المرور الحالية','current_password',{type:'password',autocomplete:'current-password',max:500,hint:'مطلوبة عند تغيير البريد الإلكتروني.'});
+    const verified='<span class="p-badge">حساب محلي</span>';
+    const fields=field('الاسم الكامل','display_name',{required:true,max:160,value:user.display_name,autocomplete:'name'})+field('اسم المستخدم','email',{type:'text',required:true,max:254,value:user.email_normalized,autocomplete:'username'})+field('رقم الهاتف الدولي','phone',{type:'tel',value:user.phone_e164,placeholder:'+967…',max:16,autocomplete:'tel'})+field('كلمة المرور الحالية','current_password',{type:'password',autocomplete:'current-password',max:500,hint:'مطلوبة عند تغيير اسم المستخدم.'});
     return accountPage(route,'الملف الشخصي',panel('بيانات الحساب',form('profile',fields,'حفظ البيانات'),verified),{side:actionBtn('logout','تسجيل الخروج','log-out','secondary')});
 }
 function security(route) {

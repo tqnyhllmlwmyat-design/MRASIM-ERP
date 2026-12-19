@@ -13,6 +13,7 @@
     bridge.postMessage({id,command,payload});
   });
   bridge?.addEventListener('message', event => {
+    if(event.data.notice){error(event.data.notice);return;}
     const reply = event.data, task = pending.get(reply.id);
     if(!task) return;
     if(reply.progress) {

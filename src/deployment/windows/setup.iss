@@ -1,7 +1,7 @@
 ﻿[Setup]
 AppId=MRASIM-ERP-LOCAL
 AppName=مراسيم
-AppVersion=2.4
+AppVersion=2.5
 DefaultDirName={autopf}\MRASIM
 DefaultGroupName=مراسيم
 UsePreviousGroup=no

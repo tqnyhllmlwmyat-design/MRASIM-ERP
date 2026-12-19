@@ -15,7 +15,8 @@ try {
   Send-Bridge @{kind='result';data=@{runtimeReady=$ready;addresses=@(Get-SetupAddresses);configured=(Test-Path "$data\installation.json");prior=$prior;windows=[Environment]::OSVersion.VersionString;powershell=$PSVersionTable.PSVersion.ToString();freeBytes=$disk.Free}}
   exit 0
  }
- $raw=[Console]::In.ReadToEnd()
+ $reader=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.UTF8Encoding]::new($false),$true)
+ try{$raw=$reader.ReadToEnd().Trim([char]0xFEFF)}finally{$reader.Dispose()}
  if([Text.Encoding]::UTF8.GetByteCount($raw) -gt 1000000){throw 'حجم بيانات الإعداد يتجاوز الحد المسموح.'}
  $p=$raw|ConvertFrom-Json
  $v=@{kind=[string]$p.kind;mode=[string]$p.mode;remote=([string]$p.kind -eq 'BRANCH' -or [string]$p.mode -eq 'CLOUD');cloudNew=[bool]$p.cloudNew;ip=[string]$p.ip;endpoint=[string]$p.endpoint;key=[string]$p.key;name=[string]$p.name;branch=[string]$p.branch;owner=[string]$p.owner;username=[string]$p.username;password=[string]$p.password;confirm=[string]$p.confirm;logo='';modules=@{customers=[bool]$p.customers;suppliers=[bool]$p.suppliers}}

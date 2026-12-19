@@ -91,7 +91,7 @@ try {
    $bridgeProcess=[Diagnostics.Process]::Start($pi)
    $outTask=$bridgeProcess.StandardOutput.ReadToEndAsync();$errTask=$bridgeProcess.StandardError.ReadToEndAsync()
    $bytes=[Text.Encoding]::UTF8.GetBytes(($bridgeInput|ConvertTo-Json -Depth 8 -Compress))
-   $bridgeProcess.StandardInput.BaseStream.Write($bytes,0,$bytes.Length);$bridgeProcess.StandardInput.Close()
+   $bridgeProcess.StandardInput.BaseStream.Write($bytes,0,$bytes.Length);$bridgeProcess.StandardInput.BaseStream.Flush();$bridgeProcess.StandardInput.BaseStream.Close()
    if(!$bridgeProcess.WaitForExit(360000)){$bridgeProcess.Kill();throw 'Native provisioning bridge timed out'}
    $lines=$outTask.GetAwaiter().GetResult() -split '\r?\n'
    $bridgeErrors=$errTask.GetAwaiter().GetResult()

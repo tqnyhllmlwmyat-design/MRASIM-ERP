@@ -33,7 +33,7 @@ internal sealed class DesktopHost : Form {
         FormClosing += delegate(object sender, FormClosingEventArgs e) {
             if(provisioning) {
                 e.Cancel = true;
-                MessageBox.Show(this, "التهيئة قيد التنفيذ. انتظر انتهاء العملية أو ظهور نتيجتها.", "مراسيم");
+                Send(new {notice="التهيئة قيد التنفيذ. انتظر انتهاء العملية أو ظهور نتيجتها."});
             }
         };
     }
@@ -132,7 +132,8 @@ internal sealed class DesktopHost : Form {
             // UTF-8 bytes through stdin; passwords never enter the process command line or logs.
             byte[] bytes = Encoding.UTF8.GetBytes(payload);
             await worker.StandardInput.BaseStream.WriteAsync(bytes,0,bytes.Length);
-            worker.StandardInput.Close();
+            worker.StandardInput.BaseStream.Flush();
+            worker.StandardInput.BaseStream.Close();
             Array.Clear(bytes,0,bytes.Length);
             bool completed = false;
             string line;

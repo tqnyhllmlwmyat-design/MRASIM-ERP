@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: mrasim-offline-web-v2-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref == 'refs/heads/development/unified-installer' }}
 jobs:
   wizard-ui:
     runs-on: ubuntu-latest
@@ -54,6 +54,8 @@ jobs:
           $report | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 reports\windows-environment.json
           Get-Content reports\windows-environment.json
           if($report.present -contains $false){throw 'Required runner tool missing'}
+      - name: Check native bridge UTF-8 input before downloading runtime
+        run: .\src\deployment\windows\Test-BridgeInput.ps1
       - name: Prepare PHP MySQL Caddy and Android runtime
         if: env.HAS_SOURCE == 'true'
         run: |
@@ -175,7 +177,7 @@ jobs:
           & .\src\deployment\windows\Build-Installer.ps1 -RuntimeDirectory $env:MRASIM_RUNTIME -InnoCompiler $iscc
           $exe=(Resolve-Path 'src\deployment\windows\output\MRASIM_Setup_Offline_QA.exe').Path
           $r=Join-Path (Resolve-Path reports).Path 'offline-review'
-          @{bytes=(Get-Item $exe).Length;sha256=(Get-FileHash $exe -Algorithm SHA256).Hash;distributionApproved=$false;published=$false}|ConvertTo-Json|Set-Content (Join-Path $r 'offline-installer-build.json')
+          @{bytes=(Get-Item $exe).Length;sha256=(Get-FileHash $exe -Algorithm SHA256).Hash;version='2.5';commit=$env:GITHUB_SHA;runId=$env:GITHUB_RUN_ID;ref=$env:GITHUB_REF;distributionApproved=$false;published=$false}|ConvertTo-Json|Set-Content (Join-Path $r 'offline-installer-build.json')
           & .\src\deployment\windows\Test-Offline.ps1 -Installer $exe -ReportDirectory $r
           if(!((Get-Content -Raw (Join-Path $r 'offline-network-test.json') | ConvertFrom-Json).testPassed)){throw 'Offline acceptance failed'}
           Copy-Item -LiteralPath $exe -Destination (Join-Path $r 'MRASIM_Setup_Offline_QA.exe')
