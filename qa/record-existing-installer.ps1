@@ -1,0 +1,105 @@
+﻿param(
+ [Parameter(Mandatory=$true)][string]$ArtifactRoot,
+ [Parameter(Mandatory=$true)][string]$OutputDirectory
+)
+$ErrorActionPreference='Stop'
+$exe=@(Get-ChildItem -LiteralPath $ArtifactRoot -Recurse -File -Filter 'MRASIM_Setup_Offline_QA.exe')
+if($exe.Count -ne 1){throw 'Expected a single installer from run 50538972415'}
+$exe=$exe[0]
+$metadata=Get-Content -Raw -LiteralPath (Join-Path $exe.DirectoryName 'offline-installer-build.json')|ConvertFrom-Json
+$hash=(Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName).Hash
+if([string]$metadata.runId -ne '50538972415' -or $metadata.commit -ne '1fb86fff14e8f9109ef842c4342c01a2b552a6d2' -or $metadata.sha256 -ne $hash -or [long]$metadata.bytes -ne $exe.Length){
+ throw 'Installer does not match the earlier successful build report'
+}
+$null=New-Item -ItemType Directory -Force $OutputDirectory
+$out=(Resolve-Path $OutputDirectory).Path
+$video=Join-Path $out 'MRASIM_Windows_Installation_Full.mp4'
+$events=Join-Path $out 'recording-events.log'
+$ffmpeg=(& python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())' | Select-Object -Last 1)
+if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $ffmpeg)){throw 'FFmpeg executable not available'}
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class RecordingWindow {
+ [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window,int command);
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+}
+'@
+function Find-Button($name) {
+ $app.Refresh()
+ if($app.HasExited){throw 'The actual installer exited before finishing the recording'}
+ if($app.MainWindowHandle -eq [IntPtr]::Zero){return}
+ $root=[System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+ if(!$root){return}
+ $matches=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+ foreach($el in $matches){
+  try {
+   $v=$el.Current
+   if($v.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $v.Name -eq $name -and $v.IsEnabled -and !$v.IsOffscreen){return $el}
+  } catch [System.Windows.Automation.ElementNotAvailableException] {}
+ }
+}
+function Wait-Button($name,[int]$seconds) {
+ $limit=(Get-Date).AddSeconds($seconds)
+ do{
+  $button=Find-Button $name
+  if($button){return $button}
+  Start-Sleep -Milliseconds 750
+ }while((Get-Date) -lt $limit)
+ throw "Installer button was not visible: $name"
+}
+function Mark([string]$event) {
+ $t=$timer.Elapsed.TotalSeconds.ToString('F3',[Globalization.CultureInfo]::InvariantCulture)
+ "$t $event" | Add-Content -LiteralPath $events
+ return $timer.Elapsed.TotalSeconds
+}
+$startInfo=New-Object System.Diagnostics.ProcessStartInfo
+$startInfo.FileName=$ffmpeg
+$startInfo.Arguments='-hide_banner -loglevel warning -y -thread_queue_size 256 -f gdigrab -framerate 15 -draw_mouse 1 -i desktop -an -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -c:v libx264 -preset ultrafast -crf 21 -pix_fmt yuv420p -movflags +faststart "'+$video+'"'
+$startInfo.UseShellExecute=$false
+$startInfo.RedirectStandardInput=$true
+$startInfo.CreateNoWindow=$true
+$timer=[Diagnostics.Stopwatch]::StartNew()
+$recorder=[Diagnostics.Process]::Start($startInfo)
+try{
+ Start-Sleep -Seconds 2
+ if($recorder.HasExited){throw "Windows desktop capture could not start (FFmpeg $($recorder.ExitCode))"}
+ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--force-renderer-accessibility'
+ $app=Start-Process -FilePath $exe.FullName -PassThru
+ $null=Mark 'installer launched'
+ $button=Wait-Button 'تثبيت مراسيم' 150
+ [void][RecordingWindow]::ShowWindowAsync($app.MainWindowHandle,3)
+ [void][RecordingWindow]::SetForegroundWindow($app.MainWindowHandle)
+ Start-Sleep -Seconds 3
+ $first=Mark 'ready to install'
+ $button=Wait-Button 'تثبيت مراسيم' 15
+ $pattern=$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+ $pattern.Invoke()
+ $null=Mark 'clicked the actual Install button'
+ $null=Wait-Button 'فتح معالج المؤسسة' 850
+ $last=Mark 'installer displayed completion'
+ Start-Sleep -Seconds 5
+}finally{
+ Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
+ if(!$recorder.HasExited){
+  try{$recorder.StandardInput.WriteLine('q');$recorder.StandardInput.Flush()}catch [IO.IOException]{}
+  if(!$recorder.WaitForExit(30000)){$recorder.Kill();throw 'FFmpeg could not finalize the recording'}
+ }
+}
+if($recorder.ExitCode -ne 0 -or !(Test-Path -LiteralPath $video) -or (Get-Item -LiteralPath $video).Length -lt 2048){throw 'Invalid desktop video output'}
+foreach($frame in @(@{Time=$first-1;Name='start-frame.png'},@{Time=$last+1;Name='end-frame.png'})){
+ $timestamp=([double]$frame.Time).ToString('F3',[Globalization.CultureInfo]::InvariantCulture)
+ $png=Join-Path $out $frame.Name
+ & $ffmpeg -hide_banner -loglevel error -y -ss $timestamp -i $video -frames:v 1 -update 1 $png
+ if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $png)){throw "Could not decode video frame $($frame.Name)"}
+}
+& $ffmpeg -hide_banner -v error -xerror -i $video -map 0:v:0 -f null -
+if($LASTEXITCODE -ne 0){throw 'Recording does not decode cleanly'}
+@{
+ sourceRun='50538972415'; sourceArtifact='17329909097'; sourceExe=$exe.Name; sourceExeSha256=$hash
+ recordingRun=$env:GITHUB_RUN_ID; videoSha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $video).Hash
+ videoBytes=(Get-Item -LiteralPath $video).Length; enteredActualInstaller=$true; observedCompletionButton=$true
+ elapsedSeconds=[Math]::Round($timer.Elapsed.TotalSeconds,2); capture='actual Windows desktop, continuous, 15 fps'
+} | ConvertTo-Json | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $out 'video-info.json')
+Write-Host "Recorded actual installer through completion: $((Get-Item -LiteralPath $video).Length) bytes; completion displayed at $([Math]::Round($last,1)) seconds"

@@ -1,0 +1,53 @@
+name: Record existing MRASIM Windows installer
+on:
+  push:
+    branches: [fix/windows-installer-webview-cs1985]
+    paths: ['.github/workflows/record-existing-windows-installer.yml', 'qa/record-existing-installer.ps1']
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  record:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download the existing verified installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: mrasim-offline-web-v2-private-qa
+          path: existing-installer
+          github-token: ${{ github.token }}
+          repository: tqnyhllmlwmyat-design/MRASIM-ERP
+          run-id: 50538972415
+      - name: Install the video recorder, not MRASIM build tools
+        run: python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps imageio-ffmpeg==0.6.0
+      - name: Record the actual installer once on Windows
+        shell: powershell
+        run: |
+          ./qa/record-existing-installer.ps1 -ArtifactRoot existing-installer -OutputDirectory recording
+      - name: Upload installation video
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-Windows-Installation-Full-Video
+          path: |
+            recording/MRASIM_Windows_Installation_Full.mp4
+            recording/video-info.json
+            recording/start-frame.png
+            recording/end-frame.png
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload recording diagnostics if recording failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-Windows-Recording-Diagnostics
+          path: recording/*.log
+          if-no-files-found: ignore
+          retention-days: 7
