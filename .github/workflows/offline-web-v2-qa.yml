@@ -65,6 +65,8 @@ jobs:
         run: .\src\deployment\windows\Test-BridgeInput.ps1
       - name: Prepare PHP MySQL Caddy and Android runtime
         if: env.HAS_SOURCE == 'true'
+        env:
+          MRASIM_BUILD_API_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference='Stop'
           $root=Join-Path $env:RUNNER_TEMP 'mrasim-runtime'
@@ -82,7 +84,7 @@ jobs:
           $tmp=Join-Path $env:RUNNER_TEMP 'mrasim-mysql-unpacked'
           Expand-Archive $mysql $tmp
           Move-Item (Join-Path $tmp 'mysql-8.4.13-winx64') (Join-Path $root 'mysql')
-          $rel=Invoke-RestMethod 'https://api.github.com/repos/caddyserver/caddy/releases/tags/v2.11.9'
+          $rel=Invoke-RestMethod 'https://api.github.com/repos/caddyserver/caddy/releases/tags/v2.11.9' -Headers @{Authorization=('Bearer '+$env:MRASIM_BUILD_API_TOKEN)}
           $asset=$rel.assets | Where-Object name -eq 'caddy_2.11.9_windows_amd64.zip' | Select-Object -First 1
           if(!$asset -or $asset.digest -notmatch '^sha256:[a-f0-9]{64}$'){throw 'Missing Caddy asset digest'}
           $caddy=Download $asset.browser_download_url 'mrasim-caddy.zip' 'SHA256' ($asset.digest.Substring(7))

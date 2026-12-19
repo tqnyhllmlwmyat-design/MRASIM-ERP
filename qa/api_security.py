@@ -144,6 +144,8 @@ check(one["id"]==two["id"],"idempotent request replay")
 draft["note"]="modified"
 check(owner.action("booking.create",draft,request_id=rid)[0]==409,"modified replay rejected")
 check(staff.action("booking.edit",{"note":"unauthorized"},second["id"],second["row_version"])[0]==403,"other branch booking protected")
+from domain_acceptance import exercise
+exercise(owner,branch)
 owner.require("auth.logout")
 owner.refresh()
 check(owner.action("branch.save",{"display_name":"Logged out"})[0]==401,"logout invalidates authorization")
