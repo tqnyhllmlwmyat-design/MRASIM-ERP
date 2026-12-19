@@ -283,6 +283,16 @@ try {
   if([decimal]$debit -ne [decimal]$credit){throw 'Unbalanced ledger entries'}
  }
  $checks.realLedgerEntries=$true
+ if($env:MRASIM_RUN_ADMIN_UI -eq '1'){
+  QaAction 'org.save' @{customers=$true;suppliers=$true}|Out-Null
+  $env:QA_OWNER_PASSWORD=$pass
+  $env:MRASIM_ADMIN_UI_REPORT=Join-Path (Split-Path $Report) 'installed-admin-routes.json'
+  try{
+   & python (Join-Path $env:GITHUB_WORKSPACE 'qa\test-installed-admin.py')
+   if($LASTEXITCODE -ne 0){throw 'Installed administration UI test failed'}
+   $checks.installedAdminRoutes=$true
+  }finally{Remove-Item Env:QA_OWNER_PASSWORD -ErrorAction SilentlyContinue}
+ }
 
  # Portable encrypted database and identity recovery; no customer data in CI.
  $backup=Join-Path $data 'qa.mrasim.enc'

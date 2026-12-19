@@ -173,6 +173,9 @@ jobs:
         if: env.HAS_SOURCE == 'true'
         run: |
           $ErrorActionPreference='Stop'
+          python -m pip install playwright
+          if($LASTEXITCODE -ne 0){throw 'UI test dependency installation failed'}
+          $env:MRASIM_RUN_ADMIN_UI='1'
           $iscc=Join-Path $([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
           & .\src\deployment\windows\Build-Installer.ps1 -RuntimeDirectory $env:MRASIM_RUNTIME -InnoCompiler $iscc
           $exe=(Resolve-Path 'src\deployment\windows\output\MRASIM_Setup_Offline_QA.exe').Path
