@@ -83,17 +83,11 @@ try{
  $installed=Mark 'installer displayed completion'
  if($ContinueToAdmin){
   Start-Sleep -Seconds 3
-  # Use the exact DesktopHost the normal launcher starts on a fresh installation.
-  # Start it explicitly so the runner-only WebView2 automation arguments are inherited.
-  $desktop=Join-Path $env:ProgramFiles 'MRASIM\deployment\windows\MRASIM.Desktop.exe'
-  if(!(Test-Path -LiteralPath $desktop -PathType Leaf)){throw 'Installed DesktopHost was not found'}
-  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1'
-  [void]$app.CloseMainWindow()
-  $desktopProcess=Start-Process -FilePath $desktop -PassThru
-  $null=Mark 'started the installed first-run DesktopHost'
+  $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  $null=Mark 'clicked Open Institution Wizard'
   $journeyReport=Join-Path $out 'admin-journey.json'
-  & python (Join-Path $PSScriptRoot 'record-admin-journey.py') $journeyReport
-  if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $journeyReport)){throw 'The recording could not reach the real administration overview'}
+  & (Join-Path $PSScriptRoot 'record-admin-journey.ps1') -Report $journeyReport
+  if(!(Test-Path -LiteralPath $journeyReport)){throw 'The recording could not reach the real administration overview'}
   $journey=Get-Content -LiteralPath $journeyReport -Raw -Encoding UTF8 | ConvertFrom-Json
   if(-not ($journey.phases.phase -contains 'real administration overview visible')){throw 'Dashboard was not verified'}
   $last=Mark 'real administration overview visible'
