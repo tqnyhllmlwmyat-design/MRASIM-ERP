@@ -127,6 +127,7 @@ try {
  $checks.mysqlProvision=$true
  # Retry after the seed transaction committed, without rewriting the institution.
  $retry=@{name=([string][char]0x0645+[char]0x0631+[char]0x0627+[char]0x0633+[char]0x064A+[char]0x0645+' QA');branch='QA Branch';owner='QA Owner';username='qaowner';password=$pass;resume=$true}
+ if($checks.nativeProvisionBridge){$retry.city=$bridgeInput.city}
  $resume=& "$install\deployment\windows\Invoke-Provision.ps1" -InstallRoot $install -Payload ($retry|ConvertTo-Json -Compress)
  if(($resume|ConvertFrom-Json).id -ne $id -or !($resume|ConvertFrom-Json).resumed){throw 'Resume created or changed identity'}
  $checks.provisionResume=$true
