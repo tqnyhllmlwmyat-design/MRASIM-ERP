@@ -2,7 +2,7 @@ name: Record MRASIM administrative operations on Windows
 on:
   push:
     branches: [qa/admin-workflow-recording]
-    paths: ['.github/workflows/record-existing-windows-installer.yml', 'qa/record-existing-installer.ps1', 'qa/record-admin-journey.ps1']
+    paths: ['.github/workflows/record-existing-windows-installer.yml', 'qa/record-existing-installer.ps1', 'qa/record-admin-journey.ps1', 'qa/record-admin-operations.py']
   workflow_dispatch:
 
 permissions:
