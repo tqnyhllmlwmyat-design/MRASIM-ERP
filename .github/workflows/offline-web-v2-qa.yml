@@ -14,7 +14,7 @@ permissions:
   contents: read
 concurrency:
   group: mrasim-offline-web-v2-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/development/unified-installer' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/development/unified-installer' || github.ref == 'refs/heads/fix/windows-installer-ux-progress' }}
 jobs:
   wizard-ui:
     runs-on: ubuntu-latest
