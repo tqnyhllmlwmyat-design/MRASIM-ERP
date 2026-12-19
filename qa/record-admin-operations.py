@@ -20,8 +20,11 @@ def write():
     (out/"admin-operations.json").write_text(json.dumps(report, ensure_ascii=False, indent=2),encoding="utf-8")
 def mark(title,status,reason=""):
     report["chapters"].append({"title":title,"status":status,"adminElapsedSeconds":round(time.monotonic()-began,1),"note":reason})
-    print(f"ADMIN CHAPTER {status}: {title} {reason}",flush=True)
     write()
+    safe_console=f"ADMIN CHAPTER {status}: {title} {reason}".encode("utf-8").decode("utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    print(safe_console,flush=True)
 def selector(s):
     return page.locator(s).first
 def action(name, extra=""):
