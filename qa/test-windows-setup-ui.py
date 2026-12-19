@@ -67,6 +67,7 @@ with sync_playwright() as p:
     page.goto('http://127.0.0.1:43184/setup/index.html')
     page.evaluate("""window.__status={runtimeReady:true,configured:false,addresses:['127.0.0.1'],prior:{kind:'INSTITUTION',mode:'LOCAL',name:'منشأة محفوظة',branch:'فرع محفوظ',city:'تعز',owner:'المالك',username:'owner',customers:false,suppliers:false,logo:'private-logo.png'}}""")
     page.locator('#install-next').click()
+    page.locator('#setup-app').wait_for(state='visible')
     assert not page.locator('input[name=kind]').first.is_enabled()
     page.locator('button[form=wizard]').click()
     page.locator('button[form=wizard]').click()
