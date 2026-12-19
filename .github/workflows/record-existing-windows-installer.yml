@@ -27,7 +27,8 @@ jobs:
           repository: tqnyhllmlwmyat-design/MRASIM-ERP
           run-id: 50538972415
       - name: Install the video recorder, not MRASIM build tools
-        run: python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps imageio-ffmpeg==0.6.0
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps imageio-ffmpeg==0.6.0
       - name: Record the actual installer once on Windows
         shell: powershell
         run: |
