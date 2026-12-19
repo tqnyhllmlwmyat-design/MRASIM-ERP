@@ -46,12 +46,12 @@ function Complete-Installation {
   if(!$prior){
    $image=if($v.logo){$v.logo}else{"$root\public\icons\icon-512.png"}
    $im=[Drawing.Image]::FromFile($image);try{$im.Save($logo,[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}
-   Write-SetupState $journal @{kind=$v.kind;mode=$v.mode;remote=$false;name=$v.name;branch=$v.branch;owner=$v.owner;username=$v.username;endpoint=$v.endpoint;ip=$v.ip;logo=$logo;customers=[bool]$v.modules.customers;suppliers=[bool]$v.modules.suppliers;phase='PREPARED'}
+   Write-SetupState $journal @{kind=$v.kind;mode=$v.mode;remote=$false;name=$v.name;branch=$v.branch;city=[string]$v.city;owner=$v.owner;username=$v.username;endpoint=$v.endpoint;ip=$v.ip;logo=$logo;customers=[bool]$v.modules.customers;suppliers=[bool]$v.modules.suppliers;phase='PREPARED'}
   }elseif($prior.remote -or $prior.name -ne $v.name -or $prior.branch -ne $v.branch -or $prior.username -ne $v.username -or $prior.mode -ne $v.mode){throw 'بيانات الاستئناف لا تطابق سجل الإعداد.'}
   $init=!(Test-Path "$data\database.dpapi") -and !(Test-Path "$data\mysql-data")
   Write-SetupProgress 'تهيئة قاعدة البيانات المحلية…'
   & "$PSScriptRoot\Server.ps1" -InstallRoot $root -DataRoot $data -Initialize:$init -DatabaseOnly | Out-Null
-  $payload=@{name=$v.name;branch=$v.branch;owner=$v.owner;username=$v.username;password=$v.password;resume=[bool]$prior;mode=$v.mode;cloud_url=$v.endpoint;modules=$v.modules;force_password=$true}|ConvertTo-Json -Compress
+  $payload=@{name=$v.name;branch=$v.branch;city=[string]$v.city;owner=$v.owner;username=$v.username;password=$v.password;resume=[bool]$prior;mode=$v.mode;cloud_url=$v.endpoint;modules=$v.modules;force_password=$true}|ConvertTo-Json -Compress
   try{$result=& "$PSScriptRoot\Invoke-Provision.ps1" -InstallRoot $root -Payload $payload}finally{$v.password=$null;$v.confirm=$null;$payload=$null}
   Write-SetupProgress 'تشغيل خادم مراسيم…'
   & "$PSScriptRoot\Server.ps1" -InstallRoot $root -DataRoot $data | Out-Null

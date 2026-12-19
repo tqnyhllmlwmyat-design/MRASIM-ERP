@@ -41,6 +41,7 @@ with sync_playwright() as p:
         page.locator('button[form=wizard]').click()
         page.locator('input[name=name]').fill('شركة القاعات للاختبار')
         page.locator('input[name=branch]').fill('الفرع الأول')
+        page.locator('input[name=city]').fill('تعز')
         page.locator('input[name=owner]').fill('مالك الاختبار')
         page.locator('input[name=password]').fill('QA-Wizard-Password-2026!')
         page.locator('input[name=confirm]').fill('QA-Wizard-Password-2026!')
@@ -52,6 +53,7 @@ with sync_playwright() as p:
         assert payload['ip']=='192.168.1.4' and payload['customers'] is True
         assert payload['kind']=='INSTITUTION' and payload['mode']=='LOCAL'
         assert payload['cloudNew'] is False
+        assert payload['city']=='تعز'
         assert page.evaluate('localStorage.length')==0
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         page.locator('button[form=wizard]').click()

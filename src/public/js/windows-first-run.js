@@ -24,7 +24,7 @@
     pending.delete(reply.id);
     reply.ok ? task.resolve(reply.data) : task.reject(new Error(reply.error));
   });
-  const state = {step:1,kind:'INSTITUTION',mode:'LOCAL',customers:false,suppliers:false,ip:'127.0.0.1',endpoint:'',key:'',name:'',branch:'',owner:'',username:'owner',password:'',confirm:'',logo:'',logoName:'',busy:false,done:false,progress:[]};
+  const state = {step:1,kind:'INSTITUTION',mode:'LOCAL',customers:false,suppliers:false,ip:'127.0.0.1',endpoint:'',key:'',name:'',branch:'',city:'',owner:'',username:'owner',password:'',confirm:'',logo:'',logoName:'',busy:false,done:false,progress:[]};
   let environment = null;
   const steps = [['نوع التهيئة','المؤسسة وطريقة التشغيل'],['الاتصال','فحص المكونات والاتصال'],['الهوية والحساب','بيانات المنشأة والمالك'],['المراجعة والتهيئة','إنشاء بيئة المنشأة'],['الدخول الموحد','فتح النظام']];
   const modes = {LOCAL:'محلي / شبكة المنشأة',CLOUD:'سحابي',HYBRID:'محلي وسحابي'};
@@ -55,7 +55,7 @@
       (remote()||state.mode==='HYBRID'?group('الخادم السحابي',`<div class="fields">${field('endpoint','رابط مراسيم HTTPS','url')}${remote()?field('key',newCloud()?'مفتاح تهيئة المؤسسة السحابية':'مفتاح الربط أحادي الاستخدام','password'):''}</div>`):'')+
       note(newCloud()?'يجب تجهيز الخادم السحابي وإصدار مفتاح التهيئة فيه مسبقًا.':remote()?'الربط يضيف جهاز اتصال بالخادم المعتمد، ولا ينشئ مرجع كتابة مستقلًا.':'ستنشأ البيانات على خادم المنشأة المحلي.')];
     if(state.step===3) return ['هوية المنشأة وحساب الإدارة','أدخل بيانات منشأتك وحساب المالك.',identityRequired()?
-      group('هوية المنشأة',`<div class="fields">${field('name','اسم المنشأة')}${field('branch','اسم الفرع الأول')}<label class="field"><span>شعار المنشأة — اختياري</span><input name="logoFile" type="file" accept="image/png,image/jpeg"><small>${escape(state.logoName||'PNG أو JPEG حتى 500 كيلوبايت')}</small></label></div>`)+
+      group('هوية المنشأة',`<div class="fields">${field('name','اسم المنشأة')}${field('branch','اسم الفرع الأول')}${!remote()?field('city','المدينة'):''}${!remote()?`<label class="field"><span>شعار المنشأة — اختياري</span><input name="logoFile" type="file" accept="image/png,image/jpeg"><small>${escape(state.logoName||'PNG أو JPEG حتى 500 كيلوبايت')}</small></label>`:''}</div>`)+
       group('حساب المالك',`<div class="fields">${field('owner','اسم المالك')}${field('username','اسم المستخدم')}${field('password','كلمة المرور المؤقتة','password')}${field('confirm','تأكيد كلمة المرور','password')}</div>`):
       group('هوية المؤسسة',note('يتم استيراد اسم المؤسسة والفرع من الخادم بعد التحقق من مفتاح الربط. سجّل الدخول لاحقًا بحساب مفوض.'))];
     if(state.step===4) return ['راجع الإعداد قبل التشغيل','تبدأ التهيئة عند الضغط على الزر.',group('ملخص الإعداد',pairs([...details(),['اسم المستخدم',identityRequired()?state.username:'حساب مفوض على الخادم'],['عنوان الخادم',state.endpoint||'خادم المنشأة المحلي'],['الشعار',state.logoName||'شعار مراسيم الافتراضي']]))+
@@ -108,7 +108,7 @@
       if(state.step<4){state.step++;render();return;}
       state.busy=true;state.progress=[];render();
       const {step,busy,done,progress,logoName,result,...payload}=state;
-      state.result=await request('provision',{...payload,cloudNew:newCloud()});
+      state.result=await request('provision',{...payload,logo:remote()?'':payload.logo,cloudNew:newCloud()});
       state.password=state.confirm=state.key='';state.done=true;state.step=5;
     }catch(cause){state.busy=false;render();error(cause.message||'تعذر إتمام التهيئة. أعد المحاولة.');return;}
     state.busy=false;render();
@@ -127,7 +127,7 @@
       if(!environment.runtimeReady)throw Error('مكونات التشغيل غير جاهزة. أعد تشغيل مثبت مراسيم.');
       if(environment.prior){
         const prior=environment.prior;
-        for(const key of ['kind','mode','name','branch','owner','username','endpoint','ip'])if(prior[key]!=null)state[key]=prior[key];
+        for(const key of ['kind','mode','name','branch','city','owner','username','endpoint','ip'])if(prior[key]!=null)state[key]=prior[key];
         state.customers=!!prior.customers;state.suppliers=!!prior.suppliers;
       }
       if(!environment.addresses.includes(state.ip))state.ip=environment.addresses[0];

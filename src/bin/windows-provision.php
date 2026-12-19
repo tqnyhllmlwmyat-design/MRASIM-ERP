@@ -19,6 +19,7 @@ try{
  $resume=($in['resume']??false)===true;
  $branch=label($in['branch'],180); $name=label($in['name'],180); $owner=['email'=>authNormalizedEmail($in['username']),'name'=>label($in['owner'],160),'password'=>authNewPassword($in['password'])];
  $setup=['branch'=>$branch,'branch_code'=>'MAIN','mode'=>strtolower($mode),'force_password'=>($in['force_password']??false)===true];
+ $setup['city']=label($in['city']??'',250,false);
  if (array_key_exists('modules',$in)) {
   if (!is_array($in['modules'])) throw new Fault(422,'خيارات الوحدات غير صالحة.');
   $setup['modules']=moduleChoices($in['modules'],['customers'=>false,'suppliers'=>false]);
@@ -38,7 +39,8 @@ try{
   $grant=$u?$db->one("SELECT g.id FROM role_grants g JOIN roles r ON r.id=g.role_id WHERE g.org_id=? AND g.user_id=? AND g.unit_id=? AND g.state='ACTIVE' AND r.role_code='OWNER' AND r.state='ACTIVE'",[bytes($existing['id']),bytes($u['id']),bytes($existing['id'])]):null;
   $plan=migrationPlan($db,$existing['id']);
   $matchesModules=!isset($setup['modules'])||moduleFlags($db->get('org_units',$existing['id']))===$setup['modules'];
-  if(!$matchesModules||!$u||$u['state']!=='ACTIVE'||!$grant||!authPasswordMatches($db,$u,$owner['password'])||$existing['display_name']!==$name||!$first||$first['display_name']!==$branch||$plan['requested_mode']!==$mode||$plan['cloud_url']!==$cloud)throw new RuntimeException('Resume identity or credentials do not match; no data changed.');
+  $matchesCity=$first && (unpackJson($first['public_contact'])['address_text']??'')===$setup['city'];
+  if(!$matchesModules||!$matchesCity||!$u||$u['state']!=='ACTIVE'||!$grant||!authPasswordMatches($db,$u,$owner['password'])||$existing['display_name']!==$name||!$first||$first['display_name']!==$branch||$plan['requested_mode']!==$mode||$plan['cloud_url']!==$cloud)throw new RuntimeException('Resume identity or credentials do not match; no data changed.');
   migrationAssertActive($db);
   echo packJson(['id'=>hex($existing['id']),'created'=>false,'resumed'=>true]).PHP_EOL;exit(0);
  }

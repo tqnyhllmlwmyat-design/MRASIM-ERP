@@ -82,7 +82,7 @@ try {
  if($BundledRuntime){
   $input=@{kind='INSTITUTION';mode='LOCAL';remote=$false;cloudNew=$false;ip='127.0.0.1';endpoint='';name=([string][char]0x0645+[char]0x0631+[char]0x0627+[char]0x0633+[char]0x064A+[char]0x0645+' QA');branch='QA Branch';owner='QA Owner';username='qaowner';password=$pass;confirm=$pass;logo='';modules=@{customers=$false;suppliers=$false}}
   if(Test-Path "$install\deployment\windows\Setup-Bridge.ps1"){
-   $bridgeInput=$input.Clone();$bridgeInput.customers=$false;$bridgeInput.suppliers=$false
+   $bridgeInput=$input.Clone();$bridgeInput.customers=$false;$bridgeInput.suppliers=$false;$bridgeInput.city='QA City'
    $pi=[Diagnostics.ProcessStartInfo]::new()
    $pi.FileName=Join-Path $PSHOME 'powershell.exe'
    $pi.Arguments='-NoProfile -STA -ExecutionPolicy RemoteSigned -File "'+$install+'\deployment\windows\Setup-Bridge.ps1" -Action provision -DataRoot "'+$data+'"'
@@ -146,6 +146,14 @@ try {
  $checks.ownerLogin=$true
  if($owner.data.org.id -ne $id -or @($owner.data.units).Count -ne 2){throw 'Organization or first branch not visible to owner'}
  $checks.organizationVerified=$true
+ if($checks.nativeProvisionBridge){
+  $env:MYSQL_PWD=$env:MRASIM_DB_PASSWORD
+  try{
+   $storedCity=& "$install\runtime\mysql\bin\mysql.exe" --protocol=TCP -h 127.0.0.1 -P 43306 -u mrasim_app -D mrasim -N -e "SELECT JSON_UNQUOTE(JSON_EXTRACT(public_contact,'$.address_text')) FROM org_units WHERE unit_kind='BRANCH' AND unit_code='MAIN'"
+   if($LASTEXITCODE -ne 0 -or [string]$storedCity -ne 'QA City'){throw 'Setup city not persisted to MySQL'}
+   $checks.setupCityPersisted=$true
+  }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
+ }
  if($preparedSetup){
   if(!$owner.data.mustChangePassword -or $owner.data.modules.customers -or $owner.data.modules.suppliers){throw 'First-run settings not persisted'}
   try{
@@ -236,6 +244,45 @@ try {
  $form.resource_ids=@($h1.id,$h2.id)
  try{QaAction 'booking.create' $form|Out-Null;throw 'Mixed branch reservation accepted'}catch{if(!$_.Exception.Response -or [int]$_.Exception.Response.StatusCode -ne 422){throw}}
  $checks.mixedBranchRejected=$true
+
+ # Exercise financial screens' real API on the installed MySQL server.
+ $cash=QaAction 'finance.account' @{unit_id=$branch;account_kind='CASH';account_name='QA cash';account_code='QACASH';currency='YER-OLD'}
+ $cashEdited=QaAction 'finance.account' @{account_name='QA cash edited'} $cash.id $cash.row_version
+ if($cashEdited.row_version -le $cash.row_version){throw 'Cash account edit did not advance its version'}
+ $checks.financialAccountCreateEdit=$true
+ $unused=QaAction 'finance.account' @{unit_id=$branch;account_kind='BANK';account_name='QA unused';account_code='QAUNUSED';currency='YER-OLD'}
+ $archived=QaAction 'finance.account' @{state='ARCHIVED'} $unused.id $unused.row_version
+ if($archived.state -ne 'ARCHIVED'){throw 'Empty financial account was not archived'}
+ $checks.financialAccountArchive=$true
+ $invoice=QaAction 'document.create' @{booking_id=$b1.id;doc_kind='INVOICE';currency_code='YER-OLD'}
+ $issued=QaAction 'document.issue' @{} $invoice.id $invoice.row_version
+ if($issued.state -ne 'ISSUED'){throw 'Invoice issue failed'}
+ $print=Invoke-WebRequest ('http://127.0.0.1:43789/print.php?type=document&id='+$invoice.id) -WebSession $cookie -UseBasicParsing
+ if($print.StatusCode -ne 200 -or $print.Content -notmatch '<html'){throw 'Invoice print view failed'}
+ $checks.invoiceIssuePrint=$true
+ $receipt=QaAction 'finance.receive' @{booking_id=$b1.id;purpose='DEPOSIT';amount='50';currency='YER-OLD';account_id=$cash.id;channel='CASH';reference='QA-DEPOSIT-01'}
+ try{QaAction 'finance.verify' @{} $receipt.id $receipt.row_version|Out-Null;throw 'Receipt maker verified own receipt'}catch{if(!$_.Exception.Response -or [int]$_.Exception.Response.StatusCode -ne 403){throw}}
+ $checks.receiptMakerCannotVerify=$true
+ $reviewRole=QaAction 'role.save' @{label='QA reviewer';role_code='QAREVIEW';audience='STAFF';permissions=@('approve','finance');scope_allowed='UNIT_ONLY';unit_kind_allowed='BRANCH'}
+ $invite=QaAction 'auth.invite' @{email='qareviewer';display_name='QA reviewer';unit_id=$branch;role_id=$reviewRole.id;scope_mode='UNIT'}
+ $reviewGuest=Invoke-RestMethod $sessionUrl -SessionVariable reviewCookie
+ $body=@{action='auth.invite';data=@{token=$invite.token;password=('QA-Reviewer-'+[guid]::NewGuid().ToString('N')+'!')}}|ConvertTo-Json -Depth 8 -Compress
+ Invoke-RestMethod $actionUrl -Method Post -WebSession $reviewCookie -Headers @{'X-CSRF-Token'=$reviewGuest.data.csrf} -ContentType 'application/json' -Body $body|Out-Null
+ $reviewSession=Invoke-RestMethod $sessionUrl -WebSession $reviewCookie
+ $body=@{action='finance.verify';requestId=[guid]::NewGuid().ToString();id=$receipt.id;version=$receipt.row_version;data=@{note='Independent QA match'}}|ConvertTo-Json -Depth 8 -Compress
+ $verified=Invoke-RestMethod $actionUrl -Method Post -WebSession $reviewCookie -Headers @{'X-CSRF-Token'=$reviewSession.data.csrf} -ContentType 'application/json' -Body $body
+ if(!$verified.ok -or $verified.data.state -ne 'POSTED' -or !$verified.data.document_id){throw 'Independent receipt posting failed'}
+ $receiptPrint=Invoke-WebRequest ('http://127.0.0.1:43789/print.php?type=document&id='+$verified.data.document_id) -WebSession $cookie -UseBasicParsing
+ if($receiptPrint.StatusCode -ne 200){throw 'Receipt print view failed'}
+ $checks.receiptIndependentPostingPrint=$true
+ $ledgerState=Invoke-RestMethod 'http://127.0.0.1:43789/api.php?r=state' -WebSession $cookie
+ if(@($ledgerState.data.ledger).Count -lt 2){throw 'Receipt did not produce real ledger entries'}
+ foreach($entries in ($ledgerState.data.ledger|Group-Object operation_id,currency_code)){
+  $debit=($entries.Group|Where-Object direction -eq DEBIT|Measure-Object amount -Sum).Sum
+  $credit=($entries.Group|Where-Object direction -eq CREDIT|Measure-Object amount -Sum).Sum
+  if([decimal]$debit -ne [decimal]$credit){throw 'Unbalanced ledger entries'}
+ }
+ $checks.realLedgerEntries=$true
 
  # Portable encrypted database and identity recovery; no customer data in CI.
  $backup=Join-Path $data 'qa.mrasim.enc'

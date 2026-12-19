@@ -20,6 +20,8 @@ try {
  $p=$raw|ConvertFrom-Json
  $v=@{kind=[string]$p.kind;mode=[string]$p.mode;remote=([string]$p.kind -eq 'BRANCH' -or [string]$p.mode -eq 'CLOUD');cloudNew=[bool]$p.cloudNew;ip=[string]$p.ip;endpoint=[string]$p.endpoint;key=[string]$p.key;name=[string]$p.name;branch=[string]$p.branch;owner=[string]$p.owner;username=[string]$p.username;password=[string]$p.password;confirm=[string]$p.confirm;logo='';modules=@{customers=[bool]$p.customers;suppliers=[bool]$p.suppliers}}
  Confirm-SetupData $v
+ $v.city=[string]$p.city
+ if($v.city.Length -gt 250){throw 'اسم المدينة أطول من الحد المسموح.'}
  if($p.logo) {
   if([string]$p.logo -notmatch '^data:image/(png|jpeg|webp);base64,([a-zA-Z0-9+/=]+)$'){throw 'صيغة الشعار غير صالحة.'}
   $bytes=[Convert]::FromBase64String($Matches[2])
