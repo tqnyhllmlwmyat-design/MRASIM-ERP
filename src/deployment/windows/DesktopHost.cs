@@ -152,6 +152,8 @@ internal sealed class DesktopHost : Form {
         }
     }
     [STAThread] static int Main(string[] args) {
+        foreach(string key in new [] {"MRASIM_DB_PASSWORD","MYSQL_PWD","MRASIM_APP_KEY","GITHUB_TOKEN","GH_TOKEN","MRASIM_GITHUB_TOKEN"})
+            Environment.SetEnvironmentVariable(key,null);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         string url = null;

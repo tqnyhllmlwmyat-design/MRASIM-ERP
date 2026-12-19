@@ -82,7 +82,7 @@ try {
  if($BundledRuntime){
   $input=@{kind='INSTITUTION';mode='LOCAL';remote=$false;cloudNew=$false;ip='127.0.0.1';endpoint='';name=([string][char]0x0645+[char]0x0631+[char]0x0627+[char]0x0633+[char]0x064A+[char]0x0645+' QA');branch='QA Branch';owner='QA Owner';username='qaowner';password=$pass;confirm=$pass;logo='';modules=@{customers=$false;suppliers=$false}}
   if(Test-Path "$install\deployment\windows\Setup-Bridge.ps1"){
-   $bridgeInput=$input.Clone();$bridgeInput.customers=$false;$bridgeInput.suppliers=$false;$bridgeInput.city='QA City'
+   $bridgeInput=$input.Clone();$bridgeInput.customers=$false;$bridgeInput.suppliers=$false;$bridgeInput.city='تعز'
    $pi=[Diagnostics.ProcessStartInfo]::new()
    $pi.FileName=Join-Path $PSHOME 'powershell.exe'
    $pi.Arguments='-NoProfile -STA -ExecutionPolicy RemoteSigned -File "'+$install+'\deployment\windows\Setup-Bridge.ps1" -Action provision -DataRoot "'+$data+'"'
@@ -146,11 +146,14 @@ try {
  $checks.ownerLogin=$true
  if($owner.data.org.id -ne $id -or @($owner.data.units).Count -ne 2){throw 'Organization or first branch not visible to owner'}
  $checks.organizationVerified=$true
+ if($checks.nativeProvisionBridge -and $owner.data.org.display_name -cne $input.name){throw 'Arabic organization name did not survive native provisioning'}
+ if($checks.nativeProvisionBridge){$checks.setupIdentityUtf8=$true}
  if($checks.nativeProvisionBridge){
   $env:MYSQL_PWD=$env:MRASIM_DB_PASSWORD
   try{
-   $storedCity=& "$install\runtime\mysql\bin\mysql.exe" --protocol=TCP -h 127.0.0.1 -P 43306 -u mrasim_app -D mrasim -N -e "SELECT JSON_UNQUOTE(JSON_EXTRACT(public_contact,'$.address_text')) FROM org_units WHERE unit_kind='BRANCH' AND unit_code='MAIN'"
-   if($LASTEXITCODE -ne 0 -or [string]$storedCity -ne 'QA City'){throw 'Setup city not persisted to MySQL'}
+   $storedCity=& "$install\runtime\mysql\bin\mysql.exe" --protocol=TCP -h 127.0.0.1 -P 43306 -u mrasim_app -D mrasim -N -e "SELECT HEX(JSON_UNQUOTE(JSON_EXTRACT(public_contact,'$.address_text'))) FROM org_units WHERE unit_kind='BRANCH' AND unit_code='MAIN'"
+   $expectedCity=([BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes('تعز'))).Replace('-','')
+   if($LASTEXITCODE -ne 0 -or [string]$storedCity -cne $expectedCity){throw 'Setup city not persisted to MySQL'}
    $checks.setupCityPersisted=$true
   }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
  }
