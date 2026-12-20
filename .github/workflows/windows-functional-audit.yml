@@ -1,0 +1,44 @@
+name: Audit MRASIM installed Windows functionality (no video)
+on:
+  push:
+    branches: [qa/windows-functional-audit]
+    paths: ['.github/workflows/windows-functional-audit.yml', 'qa/audit-*']
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  audit:
+    runs-on: windows-2025
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download the existing verified installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: mrasim-offline-web-v2-private-qa
+          path: existing-installer
+          github-token: ${{ github.token }}
+          repository: tqnyhllmlwmyat-design/MRASIM-ERP
+          run-id: 50548556999
+      - name: Install browser test driver
+        run: python -m pip install --disable-pip-version-check playwright==1.57.0
+      - name: Test exact installed release with synthetic data
+        shell: powershell
+        run: |
+          ./qa/audit-current-installer.ps1 -ArtifactRoot existing-installer -OutputDirectory audit
+      - name: Upload structured results only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-Windows-Functional-Audit
+          path: |
+            audit/first-run.json
+            audit/functional-audit.json
+          if-no-files-found: warn
+          retention-days: 7
