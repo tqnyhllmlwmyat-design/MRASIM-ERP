@@ -14,6 +14,15 @@ window.chrome={webview:{addEventListener(n,h){window.__reply=h;},postMessage(m){
 window.__commands.push(m);
 let result;
 if(location.pathname.endsWith('install.html')){
+if(m.command==='install'){
+setTimeout(()=>{
+for(const stage of ['files','vc','webview','php','mysql','caddy','jdk','android','finish']){
+window.__reply({data:{kind:'stage',stage,state:'RUNNING'}});
+window.__reply({data:{kind:'file',file:'C:\\MRASIM\\runtime\\<sample>.dll'}});
+window.__reply({data:{kind:'stage',stage,state:'DONE'}});
+}
+},5);
+}
 result=m.command==='status'?{kind:'status',folder:'C:\\Program Files\\MRASIM',windows:'Windows mock',x64:true,freeBytes:10000000000}:{kind:'complete',message:'اكتمل التثبيت',log:'QA log'};
 }else{result={id:m.id,ok:true,data:m.command==='status'?{name:'مؤسسة الاختبار',destination:'C:\\Exports',scheduled:false}:{action:m.command,file:'C:\\Exports\\output',sha256:'f'.repeat(64)}};}
 setTimeout(()=>window.__reply({data:result}),10);
@@ -36,6 +45,9 @@ with sync_playwright() as p:
                 page.locator('#install').click()
                 page.locator('#open').wait_for(state='visible')
                 assert page.evaluate('__commands.some(c=>c.command==="install")')
+                assert page.locator('#install-stages [data-state=DONE]').count()==9
+                assert '<sample>.dll' in page.locator('#install-current-file').inner_text()
+                assert page.locator('#install-files img').count()==0
             else:
                 page.locator('[data-command=backup]').click()
                 page.locator('#control-status').get_by_text('اكتملت العملية بنجاح.').wait_for()
@@ -49,5 +61,11 @@ with sync_playwright() as p:
             assert not errors,errors
             page.screenshot(path=str(output/f'{view}-{width}.png'),full_page=True)
             page.close()
-    browser.close()
+    page=browser.new_page();page.add_init_script(bridge);page.route('**/*',serve)
+    page.goto('http://127.0.0.1:43184/setup/install.html')
+    page.evaluate("__reply({data:{kind:'stage',stage:'mysql',state:'RUNNING'}});__reply({data:{kind:'error',message:'QA failure'}})")
+    assert page.locator('[data-stage=mysql]').get_attribute('data-state')=='FAILED'
+    assert page.locator('#open').is_hidden()
+    assert page.locator('#install-stages [data-state=DONE]').count()==0
+    page.close();browser.close()
 print('PASS responsive native installer/control HTML and bridge messages (simulated)')

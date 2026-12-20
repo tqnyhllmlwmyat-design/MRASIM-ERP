@@ -1,7 +1,7 @@
 name: MRASIM Offline Web V2 QA
 on:
   push:
-    branches: [development/offline-web-v2, development/unified-installer, fix/windows-installer-webview-cs1985, fix/windows-installer-ux-progress]
+    branches: [development/offline-web-v2, development/unified-installer, fix/windows-installer-webview-cs1985, fix/windows-installer-ux-progress, fix/installer-admin-acceptance]
     # Adding recording-only files must not start a build or QA rerun.
     paths-ignore:
       - '.github/workflows/record-existing-windows-installer.yml'
@@ -34,8 +34,22 @@ jobs:
           name: mrasim-desktop-ui-review
           path: reports/desktop-ui/
           retention-days: 7
+  api-acceptance:
+    needs: wizard-ui
+    uses: ./.github/workflows/api-security-qa.yml
+  cloud-acceptance:
+    needs: api-acceptance
+    uses: ./.github/workflows/cloud-setup-qa.yml
+  branch-acceptance:
+    needs: cloud-acceptance
+    uses: ./.github/workflows/branch-transport-ci.yml
   windows:
+    needs: branch-acceptance
     runs-on: windows-2025
+    outputs:
+      artifact-id: ${{ steps.candidate.outputs.artifact-id }}
+      artifact-digest: ${{ steps.candidate.outputs.artifact-digest }}
+      artifact-url: ${{ steps.candidate.outputs.artifact-url }}
     timeout-minutes: 90
     env:
       HAS_SOURCE: 'true'
@@ -237,10 +251,12 @@ jobs:
             reports/offline-review/guest-screenshots/*.png
             reports/offline-review/native-*.png
             reports/offline-review/*.json
+            reports/offline-review/admin-operations/**
             reports/offline-review/installer*.log
           if-no-files-found: warn
           retention-days: 7
       - name: Upload reports and QA outputs
+        id: candidate
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -251,7 +267,7 @@ jobs:
           compression-level: 0
 
   record-updated-installer:
-    if: github.ref == 'refs/heads/fix/windows-installer-ux-progress'
+    if: github.ref == 'refs/heads/fix/windows-installer-ux-progress' || github.ref == 'refs/heads/fix/installer-admin-acceptance'
     needs: [wizard-ui, windows]
     runs-on: windows-2025
     timeout-minutes: 40
@@ -294,4 +310,46 @@ jobs:
             recording/recording-failure-frame.png
             recording/admin-journey.json
           if-no-files-found: ignore
+          retention-days: 7
+  delivery-verification:
+    needs: [windows, record-updated-installer]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mrasim-offline-web-v2-private-qa
+          path: verified-candidate
+      - name: Verify installer bytes and mandatory acceptance evidence
+        env:
+          PACKAGE_ID: ${{ needs.windows.outputs.artifact-id }}
+          PACKAGE_SHA256: ${{ needs.windows.outputs.artifact-digest }}
+          PACKAGE_URL: ${{ needs.windows.outputs.artifact-url }}
+        run: |
+          python - <<'PY'
+          import hashlib,json,os,pathlib
+          root=pathlib.Path('verified-candidate/offline-review')
+          build=json.loads((root/'offline-installer-build.json').read_text(encoding='utf-8-sig'))
+          assert build['commit']==os.environ['GITHUB_SHA'] and str(build['runId'])==os.environ['GITHUB_RUN_ID']
+          exe=root/'MRASIM_Setup_Offline_QA.exe'
+          assert exe.stat().st_size==build['bytes']
+          with exe.open('rb') as f: digest=hashlib.file_digest(f,'sha256').hexdigest()
+          assert digest==build['sha256'].lower()
+          smoke=json.loads((root/'windows-offline-smoke.json').read_text(encoding='utf-8-sig'))
+          assert smoke['tableCount']==21 and smoke['installedUiOperations'] and smoke['managementBridge']
+          assert all(value for value in smoke.values() if isinstance(value,bool)),smoke
+          operations=json.loads((root/'admin-operations/functional-audit.json').read_text(encoding='utf-8'))
+          assert operations['acceptancePassed'] and not operations.get('fixtureBypassUi')
+          output=pathlib.Path('delivery');output.mkdir()
+          summary={'commit':os.environ['GITHUB_SHA'],'runId':os.environ['GITHUB_RUN_ID'],
+            'installer':{'name':exe.name,'bytes':exe.stat().st_size,'sha256':digest},
+            'package':{'artifactId':os.environ['PACKAGE_ID'],'sha256':os.environ['PACKAGE_SHA256'],'url':os.environ['PACKAGE_URL']},
+            'uiOperationsPassed':True,'physicalDeviceAcceptance':'user responsibility','syntheticTestDataPackaged':False}
+          (output/'MRASIM_Verified_Delivery.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+            f.write('## MRASIM verified candidate\n'+json.dumps(summary,indent=2)+'\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-Verified-Delivery
+          path: delivery/
           retention-days: 7

@@ -34,8 +34,11 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
 begin
+  if CurStep = ssInstall then
+    Log('MRASIM_STAGE|files|RUNNING');
   if CurStep = ssPostInstall then
   begin
+    Log('MRASIM_STAGE|files|DONE');
     if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
       '-NoProfile -ExecutionPolicy RemoteSigned -File "' + ExpandConstant('{app}\deployment\windows\Prepare-Offline.ps1') + '" -InstallRoot "' + ExpandConstant('{app}') + '"',
       ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
@@ -43,5 +46,6 @@ begin
     Log(Format('Offline validation exit code: %d', [ResultCode]));
     if ResultCode <> 0 then
       RaiseException('Offline prerequisites invalid or missing Visual C++ runtime. See MRASIM setup log.');
+    Log('MRASIM_STAGE|finish|DONE');
   end;
 end;

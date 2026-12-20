@@ -1530,7 +1530,7 @@ export const screenActions = {
   'role-save': saveRole,
   'grant-save': saveGrant,
   'grant-revoke': recordAction('grants','grant.revoke','سحب الإسناد'),
-  'catalog-save': saveCatalog,
+  'catalog-save': button=>saveCatalog(button,false),
   'catalog-price': button=>saveCatalog(button,true),
   'media-upload': uploadMedia,
   'supplier-save': saveSupplier,

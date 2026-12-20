@@ -40,7 +40,8 @@ def exercise(owner,branch):
     payload={'resource_id':hall,'start':fmt(start),'end':fmt(start+dt.timedelta(hours=2)),'source_channel':'DESK','draft':False,'customer_name':'عميل اختبار','phone':'777000001','event_type':'WEDDING'}
     booking=owner.require('booking.create',payload)
     # Documents have their own state/version lifecycle and cannot be rewritten after issue.
-    quote=owner.require('document.create',{'booking_id':booking['id'],'doc_kind':'QUOTE','currency_code':'YER-OLD'})
+    quote=owner.require('document.create',{'booking_id':booking['id'],'doc_kind':'QUOTE','currency_code':'YER-OLD',
+        'due_at':(dt.datetime.now()+dt.timedelta(days=2)).strftime('%Y-%m-%dT16:00')})
     edited=owner.require('document.edit',{},quote['id'],quote['row_version'])
     issued=owner.require('document.issue',{},edited['id'],edited['row_version'])
     check(issued['state']=='ISSUED','quote create/edit/issue')

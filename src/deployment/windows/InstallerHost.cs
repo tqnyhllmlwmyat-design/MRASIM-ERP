@@ -118,6 +118,7 @@ internal sealed class InstallerWindow : Form {
                         await Task.Delay(1000);
                     }
                     if(!complete||!File.Exists(Path.Combine(destination,"runtime","ready.json")))throw new InvalidOperationException("Native web installer did not finish a real offline installation.");
+                    if(await browser.CoreWebView2.ExecuteScriptAsync("document.querySelectorAll('#install-stages [data-state=DONE]').length===9 && document.querySelectorAll('#install-files li').length>0")!="true")throw new InvalidOperationException("Real installation stages or extracted-file evidence missing.");
                     using(var image=File.Create(report+"-after.png"))await browser.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,image);
                     File.WriteAllText(report,"{\"nativeInstallerRendered\":true,\"realEngineInstalled\":true,\"runtimeReady\":true}",Encoding.UTF8);
                 }catch(Exception ex){File.WriteAllText(report,json.Serialize(new {error=ex.Message}),Encoding.UTF8);Environment.ExitCode=1;}
@@ -128,6 +129,33 @@ internal sealed class InstallerWindow : Form {
         } catch(Exception ex) {MessageBox.Show(this,ex.Message,"مراسيم");Environment.ExitCode=1;Close();}
     }
     void Send(object data){browser.CoreWebView2.PostWebMessageAsJson(json.Serialize(data));}
+    void ReadActivity(string path,ref long offset) {
+        if(!File.Exists(path))return;
+        try {
+            using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)) {
+                if(offset>stream.Length)offset=0;
+                byte[] prefix=new byte[3];int available=stream.Read(prefix,0,prefix.Length);
+                Encoding encoding=available>=2 && prefix[0]==255 && prefix[1]==254 ? Encoding.Unicode :
+                    available>=2 && prefix[0]==254 && prefix[1]==255 ? Encoding.BigEndianUnicode : Encoding.UTF8;
+                stream.Position=offset;
+                using(var reader=new StreamReader(stream,encoding,true)) {
+                    string line;
+                    while((line=reader.ReadLine())!=null) {
+                        int marker=line.IndexOf("MRASIM_STAGE|",StringComparison.Ordinal);
+                        if(marker>=0) {
+                            string[] parts=line.Substring(marker).Split('|');
+                            if(parts.Length>=3)Send(new {kind="stage",stage=parts[1],state=parts[2].Trim()});
+                        }
+                        int checkedFile=line.IndexOf("MRASIM_FILE|",StringComparison.Ordinal);
+                        if(checkedFile>=0)Send(new {kind="file",file=line.Substring(checkedFile+12).Trim()});
+                        int file=line.IndexOf("Dest filename:",StringComparison.OrdinalIgnoreCase);
+                        if(file>=0)Send(new {kind="file",file=line.Substring(file+14).Trim()});
+                    }
+                    offset=stream.Position;
+                }
+            }
+        } catch(IOException) { /* An engine flush can hold the log briefly; retry next tick. */ }
+    }
     async void Receive(object sender,CoreWebView2WebMessageReceivedEventArgs e) {
         if(!e.Source.StartsWith(Origin+"/",StringComparison.Ordinal)||busy)return;
         try {
@@ -149,20 +177,18 @@ internal sealed class InstallerWindow : Form {
             busy=true;
             string logs=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MRASIM","installer-logs");Directory.CreateDirectory(logs);
             string log=Path.Combine(logs,"setup-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+".log");
+            string preparation=Path.Combine(destination,"offline-setup.log");
+            long engineOffset=0,preparationOffset=File.Exists(preparation)?new FileInfo(preparation).Length:0;
             Send(new {kind="progress",message="جارٍ تثبيت الملفات والمتطلبات المحلية. وافق على طلب صلاحية المسؤول إن ظهر."});
             var start=new ProcessStartInfo(Path.Combine(InstallerEntry.Work,"engine.exe"),"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART "+InstallerEntry.Quote("/DIR="+destination)+" "+InstallerEntry.Quote("/LOG="+log)){UseShellExecute=true};
             using(var process=Process.Start(start)) {
                 while(!process.HasExited) {
                     await Task.Delay(800);
-                    if(File.Exists(log)) {
-                        string last="";
-                        using(var stream=new FileStream(log,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))using(var reader=new StreamReader(stream)){
-                            string line;while((line=reader.ReadLine())!=null) if(!String.IsNullOrWhiteSpace(line))last=line;
-                        }
-                        // Real engine activity, without fabricating a percentage.
-                        Send(new {kind="progress",message="التثبيت قيد التنفيذ",detail=last});
-                    }
+                    ReadActivity(log,ref engineOffset);
+                    ReadActivity(preparation,ref preparationOffset);
                 }
+                ReadActivity(log,ref engineOffset);
+                ReadActivity(preparation,ref preparationOffset);
                 if(process.ExitCode!=0 && process.ExitCode!=3010)throw new InvalidOperationException("فشل التثبيت. رمز "+process.ExitCode+". السجل: "+log);
             }
             Send(new {kind="complete",message="اكتمل التثبيت. يمكنك فتح معالج تهيئة المؤسسة الآن.",folder=destination,log=log});

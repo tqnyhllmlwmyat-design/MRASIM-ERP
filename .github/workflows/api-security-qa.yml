@@ -16,6 +16,7 @@ on:
       - 'src/public/api.php'
       - 'src/public/print.php'
       - '.github/workflows/api-security-qa.yml'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read

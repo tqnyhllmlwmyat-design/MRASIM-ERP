@@ -8,6 +8,7 @@ on:
       - 'src/bin/arm-cloud.php'
       - 'qa/cloud_setup.php'
       - '.github/workflows/cloud-setup-qa.yml'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read

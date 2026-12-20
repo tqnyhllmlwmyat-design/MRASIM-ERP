@@ -658,6 +658,7 @@ const localActions = {
   'doc-accept'(button) {const row = get('documents',button.dataset.id); if(row) transaction('document.accept',row,'إثبات الموافقة',area('note','دليل الموافقة','',{maxlength:700}));},
   'doc-revise'(button) {const row = get('documents',button.dataset.id); if(row) transaction('document.revise',row,'إنشاء إصدار بديل',reasonField(),v=>v,r=>go('document',r.id));}
 };
+export const registeredAdminActions = [...new Set([...Object.keys(localActions),...Object.keys(screenActions),'toggle-nav','attach','log-out'])];
 const localSubmits = {
   async 'booking-save'(values, form, submitter) {
     const row = get('bookings',form.dataset.id);
