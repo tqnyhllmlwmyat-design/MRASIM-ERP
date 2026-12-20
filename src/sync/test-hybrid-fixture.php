@@ -1,8 +1,9 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/test-ports.php';
 require __DIR__.'/../app/MigrationControl.php';
-$a=new Database(['db_dsn'=>'mysql:host=127.0.0.1;port=33306;dbname=transport;charset=utf8mb4','db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD')]);
-$b=new Database(['db_dsn'=>'mysql:host=127.0.0.1;port=33307;dbname=transport;charset=utf8mb4','db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD')]);
+$a=new Database(['db_dsn'=>'mysql:host=127.0.0.1;port='.syncQaPort(33306).';dbname=transport;charset=utf8mb4','db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD')]);
+$b=new Database(['db_dsn'=>'mysql:host=127.0.0.1;port='.syncQaPort(33307).';dbname=transport;charset=utf8mb4','db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD')]);
 if(($argv[1]??'')==='prepare'){
     // Only CI disposable MySQL services.
     $b->pdo->exec('SET FOREIGN_KEY_CHECKS=0');

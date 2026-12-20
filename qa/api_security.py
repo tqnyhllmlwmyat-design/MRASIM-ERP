@@ -48,11 +48,12 @@ class Client:
         self.require("auth.login",{"email":"qaowner","password":os.environ["QA_OWNER_PASSWORD"]})
         self.refresh()
 
-owner=Client(18081)
+HTTP_PORTS=[int(os.getenv("QA_HTTP_A","18081")),int(os.getenv("QA_HTTP_B","18082"))]
+owner=Client(HTTP_PORTS[0])
 owner.login()
 org=owner.session["org"]["id"]
 branch=next(i for i in owner.session["units"] if i!=org)
-guest=Client(18082)
+guest=Client(HTTP_PORTS[1])
 check(guest.action("branch.save",{"display_name":"Unauthorized"})[0]==401,"guest business operation rejected")
 check(guest.call("action",{"action":"auth.login","data":{"email":"qaowner","password":os.environ["QA_OWNER_PASSWORD"]}},"bad")[0]==419,"CSRF forgery rejected")
 check(guest.action("auth.login",{"email":"qaowner","password":"wrong-password"})[0]==401,"invalid login rejected")
@@ -62,7 +63,7 @@ h1=owner.require("catalog.save",{"unit_id":branch,"name":"Hall A","item_code":"Q
 h2=owner.require("catalog.save",{"unit_id":other,"name":"Hall B","item_code":"QAHB","item_kind":"HALL","capacity":100,"base_price":100})["id"]
 role=owner.require("role.save",{"label":"QA Branch operator","role_code":"QABRANCH","audience":"STAFF","permissions":["catalog","bookings"],"scope_allowed":"UNIT_ONLY","unit_kind_allowed":"BRANCH"})["id"]
 inv=owner.require("auth.invite",{"email":"qaoperator","display_name":"QA operator","unit_id":branch,"role_id":role,"scope_mode":"UNIT"})
-staff=Client(18082)
+staff=Client(HTTP_PORTS[1])
 staff.require("auth.invite",{"token":inv["token"],"password":"Synthetic-operator-2026!"})
 staff.refresh()
 check(staff.session["staff"] and set(staff.session["units"])=={branch},"branch-scoped staff grant")
@@ -98,7 +99,7 @@ check(code==0 and profile["org_id"]==org and profile["unit_id"]==branch and prof
 check(redeem(token,rid)==(0,profile),"same request can resume after lost response")
 check(redeem(token,uuid.uuid4().hex)==(1,"409"),"used enrollment ticket rejected for different device request")
 check(redeem(secrets.token_hex(32),uuid.uuid4().hex)==(1,"403"),"unknown enrollment ticket rejected")
-req=urllib.request.Request("http://127.0.0.1:18081/enroll.php",json.dumps({"key":token,"request_id":rid}).encode(),{"Content-Type":"application/json"})
+req=urllib.request.Request(f"http://127.0.0.1:{HTTP_PORTS[0]}/enroll.php",json.dumps({"key":token,"request_id":rid}).encode(),{"Content-Type":"application/json"})
 try:
     urllib.request.urlopen(req,timeout=5)
     raise AssertionError("plaintext enrollment accepted")
@@ -122,7 +123,7 @@ end=start+dt.timedelta(hours=3)
 fmt=lambda v:v.strftime("%Y-%m-%dT%H:%M:%SZ")
 payload={"resource_id":h1,"start":fmt(start),"end":fmt(end),"source_channel":"DESK","draft":False,"customer_name":"QA Client","phone":"777000000","event_type":"WEDDING"}
 records=[owner.require("booking.create",payload) for _ in range(6)]
-clients=[Client(18081+i%2) for i in range(6)]
+clients=[Client(HTTP_PORTS[i%2]) for i in range(6)]
 for client in clients: client.login()
 def hold(args):
     client,record=args

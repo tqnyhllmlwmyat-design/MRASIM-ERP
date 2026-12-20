@@ -1,8 +1,9 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/test-ports.php';
 require __DIR__.'/../app/Core.php';
 if(PHP_SAPI!=='cli'||$argc!==5)exit(2);
-$db=new Database(['db_dsn'=>'mysql:host=127.0.0.1;port=33306;dbname=transport;charset=utf8mb4','db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD')]);
+$db=new Database(['db_dsn'=>'mysql:host=127.0.0.1;port='.syncQaPort(33306).';dbname=transport;charset=utf8mb4','db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD')]);
 $org=hex($db->one("SELECT id FROM org_units WHERE unit_kind='ORG'")['id']);
 $branches=array_map(fn($r)=>hex($r['id']),$db->all("SELECT id FROM org_units WHERE unit_kind='BRANCH' ORDER BY id"));
 $nodes=[bin2hex(newId()),bin2hex(newId())];

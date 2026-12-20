@@ -1,4 +1,4 @@
-import { esc, num, icon, api, act, state, go, link, notify, alertBox, formDialog, rerender } from './shared.js';
+import { esc, num, icon, api, act, state, go, link, notify, alertBox, formDialog, rerender, formCommandId } from './shared.js';
 import { saveDraft } from './offline.js';
 import { eventTypes } from './portal-common.js';
 import {
@@ -677,7 +677,8 @@ const localSubmits = {
       go('sync');
       return;
     }
-    const result = await act(row?'booking.edit':'booking.create',payload,row);
+    const command=row?'booking.edit':'booking.create';
+    const result = await act(command,payload,row,formCommandId(form,command,payload,row));
     go('booking',result.id || row?.id);
   },
   async availability(values,form,submitter,message) {

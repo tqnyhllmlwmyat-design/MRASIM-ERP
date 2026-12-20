@@ -1,6 +1,8 @@
 import os, subprocess, tempfile, ssl, socket, time, threading, json, uuid, hashlib, http.server, urllib.request, urllib.error, http.client, http.cookiejar
 from pathlib import Path
 
+SYNC_PORTS=[int(os.getenv("SYNC_QA_PORT_A","33306")),int(os.getenv("SYNC_QA_PORT_B","33307"))]
+
 def check(ok, name):
     if not ok: raise AssertionError(name)
     print("PASS",name,flush=True)
@@ -75,7 +77,7 @@ with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp);dirs=[root/"local",root/"cloud"];configs=[]
     for i,d in enumerate(dirs):
         d.mkdir(mode=0o700)
-        cfg={"storage":str(d),"db_dsn":f"mysql:host=127.0.0.1;port={33306+i};dbname=transport;charset=utf8mb4","db_user":"qa","db_password":os.environ["SYNC_QA_PASSWORD"]}
+        cfg={"storage":str(d),"db_dsn":f"mysql:host=127.0.0.1;port={SYNC_PORTS[i]};dbname=transport;charset=utf8mb4","db_user":"qa","db_password":os.environ["SYNC_QA_PASSWORD"]}
         path=root/f"{i}.json";path.write_text(json.dumps(cfg));path.chmod(0o600);configs.append(path)
     (dirs[0]/"app.key").write_text("a"*64);(dirs[0]/"files").mkdir()
     fixture=php("src/sync/test-hybrid-fixture.php","prepare")
@@ -83,7 +85,7 @@ with tempfile.TemporaryDirectory() as tmp:
     certs=[cert(d) for d in dirs];ps=[];local=None;cloud=None
     try:
         for i in range(2):
-            env={**os.environ,"MRASIM_STORAGE":str(dirs[i]),"MRASIM_DB_DSN":f"mysql:host=127.0.0.1;port={33306+i};dbname=transport;charset=utf8mb4","MRASIM_DB_USER":"qa","MRASIM_DB_PASSWORD":os.environ["SYNC_QA_PASSWORD"],"MRASIM_TRUST_PROXY":"1","MRASIM_PUBLIC_SLUG":"qa","MRASIM_MAIL_ENABLED":"0","MRASIM_DEMO":"0"}
+            env={**os.environ,"MRASIM_STORAGE":str(dirs[i]),"MRASIM_DB_DSN":f"mysql:host=127.0.0.1;port={SYNC_PORTS[i]};dbname=transport;charset=utf8mb4","MRASIM_DB_USER":"qa","MRASIM_DB_PASSWORD":os.environ["SYNC_QA_PASSWORD"],"MRASIM_TRUST_PROXY":"1","MRASIM_PUBLIC_SLUG":"qa","MRASIM_MAIL_ENABLED":"0","MRASIM_DEMO":"0"}
             ps.append(subprocess.Popen(["php","-S",f"127.0.0.1:{18093+i}","-t","src/public"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL));wait(18093+i)
         local=start_proxy(18445,18093,*certs[0][:2]);cloud=start_proxy(18446,18094,*certs[1][:2])
         remote=Client("https://127.0.0.1:18446/",certs[1][0])

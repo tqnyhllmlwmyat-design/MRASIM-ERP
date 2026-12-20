@@ -33,14 +33,13 @@ jobs:
           MYSQL_USER: qa
           MYSQL_PASSWORD: qa-test-only
         ports:
-          - 33316:3306
+          - 3306/tcp
         options: >-
-          --health-cmd="mysqladmin ping -h localhost"
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-test-only -D mrasim_qa -e 'SELECT 1'"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=30
     env:
-      MRASIM_DB_DSN: mysql:host=127.0.0.1;port=33316;dbname=mrasim_qa;charset=utf8mb4
       MRASIM_DB_USER: qa
       MRASIM_DB_PASSWORD: qa-test-only
       MRASIM_PUBLIC_SLUG: mrasim
@@ -54,24 +53,28 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p reports
+          export MRASIM_DB_DSN="mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=mrasim_qa;charset=utf8mb4"
           export MRASIM_STORAGE="$RUNNER_TEMP/mrasim-security-data"
           mkdir -m 700 "$MRASIM_STORAGE"
           php -r 'exit(extension_loaded("pdo_mysql") && extension_loaded("sodium") ? 0 : 1);'
           export MRASIM_PROVISION_B64="$(python -c 'import base64,json,os; print(base64.b64encode(json.dumps(dict(name="QA",branch="Branch A",owner="QA Owner",username="qaowner",password=os.environ["QA_OWNER_PASSWORD"])).encode()).decode())')"
           php src/bin/windows-provision.php
           unset MRASIM_PROVISION_B64
-          php -S 127.0.0.1:18081 -t src/public > reports/server-a.log 2>&1 &
+          read -r QA_HTTP_A QA_HTTP_B < <(python qa/free-test-ports.py 2)
+          export QA_HTTP_A QA_HTTP_B
+          php -S "127.0.0.1:$QA_HTTP_A" -t src/public > reports/server-a.log 2>&1 &
           a=$!
-          php -S 127.0.0.1:18082 -t src/public > reports/server-b.log 2>&1 &
+          php -S "127.0.0.1:$QA_HTTP_B" -t src/public > reports/server-b.log 2>&1 &
           b=$!
           trap 'kill "$a" "$b" 2>/dev/null || true' EXIT
-          for port in 18081 18082; do
+          for port in "$QA_HTTP_A" "$QA_HTTP_B"; do
             for i in $(seq 1 20); do
               if curl -fsS "http://127.0.0.1:$port/api.php?r=session" >/dev/null; then break; fi
               sleep 1
             done
             curl -fsS "http://127.0.0.1:$port/api.php?r=session" >/dev/null
           done
+          kill -0 "$a" "$b"
           python qa/api_security.py | tee reports/api-security.txt
       - uses: actions/upload-artifact@v4
         if: always()

@@ -37,9 +37,9 @@ jobs:
           MYSQL_USER: qa
           MYSQL_PASSWORD: qa-transport-only
         ports:
-          - 33306:3306
+          - 3306/tcp
         options: >-
-          --health-cmd="mysqladmin ping -h localhost"
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=30
@@ -51,9 +51,9 @@ jobs:
           MYSQL_USER: qa
           MYSQL_PASSWORD: qa-transport-only
         ports:
-          - 33307:3306
+          - 3306/tcp
         options: >-
-          --health-cmd="mysqladmin ping -h localhost"
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=30
@@ -68,10 +68,12 @@ jobs:
       - name: Test durable transport across two independent database servers
         env:
           SYNC_QA_PASSWORD: qa-transport-only
+          SYNC_QA_PORT_A: ${{ job.services['branch-a'].ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
         run: |
           set -o pipefail
           mkdir -p reports
-          for port in 33306 33307; do
+          for port in "$SYNC_QA_PORT_A" "$SYNC_QA_PORT_B"; do
             for i in $(seq 1 30); do
               if php -r 'new PDO("mysql:host=127.0.0.1;port=".$argv[1].";dbname=transport","qa",getenv("SYNC_QA_PASSWORD"));' "$port" 2>/dev/null; then break; fi
               sleep 2

@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/test-ports.php';
 require __DIR__.'/../app/InitialMigration.php';
 require_once __DIR__.'/../app/Seed.php';
 function mcheck(bool $ok,string $name):void{if(!$ok)throw new RuntimeException('FAIL '.$name);echo "PASS $name\n";}
-function mdb(int $port):Database{return new Database(['db_dsn'=>"mysql:host=127.0.0.1;port=$port;dbname=transport;charset=utf8mb4",'db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD'),'secret'=>str_repeat('a',64)]);}
+function mdb(int $port):Database{return new Database(['db_dsn'=>"mysql:host=127.0.0.1;port=".syncQaPort($port).";dbname=transport;charset=utf8mb4",'db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD'),'secret'=>str_repeat('a',64)]);}
 $a=mdb(33306);$b=mdb(33307);
 $org=$a->one("SELECT * FROM org_units WHERE unit_kind='ORG'");
 $owner=mrasimSeedUser($a,authNormalizedEmail('migration-qa'),'QA Owner','Synthetic-QA-Password-1986',false,'qa:seed');

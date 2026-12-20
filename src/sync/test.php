@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/test-ports.php';
 require __DIR__.'/BranchTransport.php';
 function requireCheck(bool $v,string $name):void{if(!$v)throw new RuntimeException('FAIL '.$name);echo "PASS $name\n";}
 function reject(callable $f,string $name):void{try{$f();}catch(InvalidArgumentException|RuntimeException|JsonException $e){echo "PASS $name\n";return;}throw new RuntimeException('FAIL '.$name);}
-function db(int $port):Database{return new Database(['db_dsn'=>"mysql:host=127.0.0.1;port=$port;dbname=transport;charset=utf8mb4",'db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD')]);}
+function db(int $port):Database{return new Database(['db_dsn'=>"mysql:host=127.0.0.1;port=".syncQaPort($port).";dbname=transport;charset=utf8mb4",'db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD')]);}
 function randomId():string{return bin2hex(random_bytes(16));}
 $a=db(33306);$b=db(33307);
 

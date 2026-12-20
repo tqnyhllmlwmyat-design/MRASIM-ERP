@@ -14,10 +14,11 @@ permissions:
   contents: read
 concurrency:
   group: mrasim-offline-web-v2-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/development/unified-installer' || github.ref == 'refs/heads/fix/windows-installer-ux-progress' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/development/unified-installer' || github.ref == 'refs/heads/fix/windows-installer-ux-progress' || github.ref == 'refs/heads/fix/installer-admin-acceptance' }}
 jobs:
   wizard-ui:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,7 +28,8 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: python qa/test-windows-setup-ui.py
       - run: python qa/test-desktop-control-ui.py
-      - run: node src/tests/offline-drafts.mjs
+      - run: python qa/test-shared-dialog-ui.py
+      - run: node --test src/tests/offline-drafts.mjs src/tests/form-command-identity.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -314,6 +316,7 @@ jobs:
   delivery-verification:
     needs: [windows, record-updated-installer]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v4
         with:

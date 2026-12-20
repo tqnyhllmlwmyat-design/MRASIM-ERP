@@ -1,6 +1,8 @@
 import os, subprocess, tempfile, ssl, socket, time, threading, json, uuid, hashlib, shutil, http.server, urllib.request, urllib.error, http.client
 from pathlib import Path
 
+SYNC_PORTS=[int(os.getenv("SYNC_QA_PORT_A","33306")),int(os.getenv("SYNC_QA_PORT_B","33307"))]
+
 def check(ok, name):
     if not ok: raise AssertionError(name)
     print("PASS",name,flush=True)
@@ -53,7 +55,7 @@ with tempfile.TemporaryDirectory() as tmp:
     result=subprocess.run(["php","src/sync/test-network-config.php",str(dirs[0]),str(dirs[1]),certs[0][2],certs[1][2]],check=True,capture_output=True,text=True)
     conf=json.loads(result.stdout);envs=[]
     for i in range(2):
-        envs.append({**os.environ,"MRASIM_STORAGE":str(dirs[i]),"MRASIM_DB_DSN":f"mysql:host=127.0.0.1;port={33306+i};dbname=transport;charset=utf8mb4","MRASIM_DB_USER":"qa","MRASIM_DB_PASSWORD":os.environ["SYNC_QA_PASSWORD"],"MRASIM_TRUST_PROXY":"1"})
+        envs.append({**os.environ,"MRASIM_STORAGE":str(dirs[i]),"MRASIM_DB_DSN":f"mysql:host=127.0.0.1;port={SYNC_PORTS[i]};dbname=transport;charset=utf8mb4","MRASIM_DB_USER":"qa","MRASIM_DB_PASSWORD":os.environ["SYNC_QA_PASSWORD"],"MRASIM_TRUST_PROXY":"1"})
     p=subprocess.Popen(["php","-S","127.0.0.1:18092","-t","src/public"],env=envs[1],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     server=None;thread=None
     try:

@@ -176,6 +176,13 @@ export function commandId() {
   if (typeof crypto.randomUUID==='function') return crypto.randomUUID();
   return Array.from(crypto.getRandomValues(new Uint8Array(20)),b=>b.toString(16).padStart(2,'0')).join('');
 }
+const formCommands=new WeakMap();
+export function formCommandId(form,action,data,row=null) {
+  const signature=JSON.stringify([state.session.user?.id,action,row?.id,row?.row_version,data]);
+  const previous=formCommands.get(form);
+  if(previous?.signature===signature)return previous.id;
+  const id=commandId();formCommands.set(form,{signature,id});return id;
+}
 
 let pendingUpdate=null;
 export function updateData(force=false) {
@@ -197,12 +204,12 @@ export function updateData(force=false) {
   job.finally(()=>{if(pendingUpdate===job)pendingUpdate=null;}).catch(()=>{});
   return job;
 }
-export async function act(action,data={},row=null) {
+export async function act(action,data={},row=null,requestId=null) {
   const response=await api('action',{body:{
     action,
     id:row?.id || '',
     ...(row?.row_version?{version:Number(row.row_version)}:{}),
-    data, requestId:commandId(),
+    data, requestId:requestId || commandId(),
   }});
   if (response?.csrf) state.session.csrf=response.csrf;
   try {await updateData(true);}catch(error){if(response?.ok !== false) notify(error.message,'error');}
@@ -231,7 +238,7 @@ export function formDialog({title,body,submitLabel='حفظ',onSubmit}) {
     +'<div class="dialog-footer"><button class="btn secondary cancel-dialog" type="button">'+(onSubmit?'إلغاء':'إغلاق')+'</button>'
     +(onSubmit?'<button class="btn primary" type="submit">'+esc(submitLabel)+'</button>':'')+'</div></form>';
   const form=dialog.querySelector('form');
-  const cancel=()=>dialog.close();
+  const cancel=()=>{if(!form.classList.contains('submitting'))dialog.close();};
   form.querySelector('.dialog-close').onclick=cancel;
   form.querySelector('.cancel-dialog').onclick=cancel;
   dialog.onclick=event=>{if (event.target===dialog && !form.classList.contains('submitting')) cancel();};
@@ -242,8 +249,13 @@ export function formDialog({title,body,submitLabel='حفظ',onSubmit}) {
     const button=form.querySelector('[type=submit]');
     error.hidden=true;
     form.classList.add('submitting'); button.disabled=true;
+    form.setAttribute('aria-busy','true');
+    const cancelButtons=[...form.querySelectorAll('.dialog-close,.cancel-dialog')];
+    cancelButtons.forEach(control=>control.disabled=true);
     const fields=new FormData(form);
     const values=Object.fromEntries(fields);
+    const content=form.querySelector('.dialog-content');
+    content.inert=true;
     try {
       const result=await onSubmit(values,form,fields);
       if (result===false) return;
@@ -254,8 +266,11 @@ export function formDialog({title,body,submitLabel='حفظ',onSubmit}) {
       error.hidden=false;
     } finally {
       button.disabled=false; form.classList.remove('submitting');
+      form.removeAttribute('aria-busy');
+      content.inert=false;
+      cancelButtons.forEach(control=>control.disabled=false);
     }
   };
-  dialog.addEventListener('cancel',event=>{if(form.classList.contains('submitting'))event.preventDefault();},{once:true});
+  dialog.oncancel=event=>{if(form.classList.contains('submitting'))event.preventDefault();};
   dialog.showModal();
 }

@@ -1,4 +1,4 @@
-import { esc, fmtMoney, num, dt, icon, act, state, go, link, notify, formDialog } from './shared.js';
+import { esc, fmtMoney, num, dt, icon, act, state, go, link, notify, formDialog, formCommandId } from './shared.js';
 import { governanceScreens, governanceActions, hydrateGovernance } from './admin-governance.js';
 
 export const data = () => state.data || {};
@@ -214,7 +214,8 @@ export const filterStates = rows => pairOptions([...new Set(rows.map(row=>row.st
 export function transaction(actionName, row, title, body = '', transform = values => values, finish = null) {
   return formDialog({title,body:formGrid(body || `<p class="erp-field-wide erp-confirm-copy">${esc(title)}؟</p>`),submitLabel:title,
     onSubmit:async (values, form, formData) => {
-      const result = await act(actionName,await transform(values,form,formData),row);
+      const payload=await transform(values,form,formData);
+      const result = await act(actionName,payload,row,formCommandId(form,actionName,payload,row));
       if (finish) await finish(result,values);
       return result;
     }});

@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/test-ports.php';
 require __DIR__.'/../app/MigrationControl.php';
 require_once __DIR__.'/../app/MobileConnectionProfile.php';
 function ck(bool $ok,string $name):void{if(!$ok)throw new RuntimeException('FAIL '.$name);echo "PASS $name\n";}
@@ -18,7 +19,7 @@ $tmp=sys_get_temp_dir().'/mrasim-authority-'.bin2hex(random_bytes(8));mkdir($tmp
 try{
     $s=$tmp.'/source';$t=$tmp.'/target';mkdir($s,0700);mkdir($t,0700);mkdir($s.'/files',0700);
     $configs=[];
-    foreach([33306,33307] as $i=>$port){
+    foreach(array_map('syncQaPort',[33306,33307]) as $i=>$port){
         $configs[$i]=['db_dsn'=>"mysql:host=127.0.0.1;port=$port;dbname=transport;charset=utf8mb4",'db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD'),'storage'=>$i===0?$s:$t];
         file_put_contents($tmp.'/'.$i.'.json',packJson($configs[$i]));chmod($tmp.'/'.$i.'.json',0600);
     }
