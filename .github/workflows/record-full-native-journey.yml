@@ -1,0 +1,72 @@
+name: MRASIM continuous native installation and multi-role operations
+on:
+  push:
+    branches: [qa/continuous-native-full-journey]
+    paths: ['.github/workflows/record-full-native-journey.yml','qa/record-*','qa/activate-recording-window.ps1']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mrasim-native-full-recording-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  continuous-recording:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download the exact successful installer without rebuilding it
+        uses: actions/download-artifact@v4
+        with:
+          name: mrasim-offline-web-v2-private-qa
+          run-id: 50647123070
+          github-token: ${{ github.token }}
+          path: verified-installer
+      - name: Install recording and UI automation dependencies
+        run: python -m pip install --disable-pip-version-check playwright imageio-ffmpeg==0.6.0
+      - name: Validate recording source before starting the actual installer
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          Get-ChildItem qa -Filter '*record*.ps1'|ForEach-Object {
+            $tokens=$null;$errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)|Out-Null
+            if($errors.Count){throw ($errors.Message -join '; ')}
+          }
+          python -m py_compile qa/record-full-operations.py qa/record_role_journeys.py qa/record_native_management.py
+          if($LASTEXITCODE -ne 0){throw 'Recording Python syntax failed'}
+      - name: Record one continuous real desktop video through all declared journeys
+        shell: powershell
+        run: |
+          ./qa/record-existing-installer.ps1 -ArtifactRoot verified-installer -OutputDirectory recording -ContinueToAdmin -RecordAllOperations
+      - name: Verify declared chapters and generate video index
+        run: python qa/record-video-index.py recording
+      - name: Upload the single complete video and its evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-Continuous-Native-Full-Journey
+          path: |
+            recording/*.mp4
+            recording/*.json
+            recording/*.srt
+            recording/*.md
+            recording/start-frame.png
+            recording/end-frame.png
+            recording/exports/**
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve visibly incomplete recording and diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-INCOMPLETE-Native-Recording-Diagnostics
+          path: |
+            recording/**
+          if-no-files-found: warn
+          retention-days: 7

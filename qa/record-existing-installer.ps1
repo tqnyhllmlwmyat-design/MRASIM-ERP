@@ -2,7 +2,11 @@
  [Parameter(Mandatory=$true)][string]$ArtifactRoot,
  [Parameter(Mandatory=$true)][string]$OutputDirectory,
  [switch]$ContinueToAdmin,
- [switch]$UseCurrentRunBuild
+ [switch]$UseCurrentRunBuild,
+ [switch]$RecordAllOperations,
+ [string]$SourceRun='50647123070',
+ [string]$SourceCommit='b712a556b7a9c684da6006c9b94988767e5b1d05',
+ [string]$SourceArtifact='17374029505'
 )
 $ErrorActionPreference='Stop'
 $exe=@(Get-ChildItem -LiteralPath $ArtifactRoot -Recurse -File -Filter 'MRASIM_Setup_Offline_QA.exe')
@@ -10,14 +14,14 @@ if($exe.Count -ne 1){throw 'Expected a single installer in the verified build ar
 $exe=$exe[0]
 $metadata=Get-Content -Raw -LiteralPath (Join-Path $exe.DirectoryName 'offline-installer-build.json')|ConvertFrom-Json
 $hash=(Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName).Hash
-$expectedRun=if($UseCurrentRunBuild){[string]$env:GITHUB_RUN_ID}else{'50538972415'}
-$expectedCommit=if($UseCurrentRunBuild){$env:GITHUB_SHA}else{'1fb86fff14e8f9109ef842c4342c01a2b552a6d2'}
+$expectedRun=if($UseCurrentRunBuild){[string]$env:GITHUB_RUN_ID}else{$SourceRun}
+$expectedCommit=if($UseCurrentRunBuild){$env:GITHUB_SHA}else{$SourceCommit}
 if(!$expectedRun -or !$expectedCommit -or [string]$metadata.runId -ne $expectedRun -or $metadata.commit -ne $expectedCommit -or $metadata.sha256 -ne $hash -or [long]$metadata.bytes -ne $exe.Length){
  throw 'Installer does not match the earlier successful build report'
 }
 $null=New-Item -ItemType Directory -Force $OutputDirectory
 $out=(Resolve-Path $OutputDirectory).Path
-$video=Join-Path $out $(if($ContinueToAdmin){'MRASIM_Windows_Installation_to_Admin.mp4'}else{'MRASIM_Windows_Installation_Full.mp4'})
+$video=Join-Path $out $(if($RecordAllOperations){'MRASIM_Windows_Continuous_Full_Journey.mp4'}elseif($ContinueToAdmin){'MRASIM_Windows_Installation_to_Admin.mp4'}else{'MRASIM_Windows_Installation_Full.mp4'})
 $events=Join-Path $out 'recording-events.log'
 $ffmpeg=(& python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())' | Select-Object -Last 1)
 if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $ffmpeg)){throw 'FFmpeg executable not available'}
@@ -80,13 +84,14 @@ $startInfo.Arguments='-hide_banner -loglevel warning -y -thread_queue_size 256 -
 $startInfo.UseShellExecute=$false
 $startInfo.RedirectStandardInput=$true
 $startInfo.CreateNoWindow=$true
-if($UseCurrentRunBuild){[RecordingWindow]::MinimizeRunnerConsoles();Start-Sleep -Milliseconds 700}
+[RecordingWindow]::MinimizeRunnerConsoles();Start-Sleep -Milliseconds 700
 $timer=[Diagnostics.Stopwatch]::StartNew()
+$env:MRASIM_RECORD_STARTED_UTC=[DateTime]::UtcNow.ToString("o")
 $recorder=[Diagnostics.Process]::Start($startInfo)
 try{
  Start-Sleep -Seconds 2
  if($recorder.HasExited){throw "Windows desktop capture could not start (FFmpeg $($recorder.ExitCode))"}
- $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--force-renderer-accessibility'
+ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=if($RecordAllOperations){'--force-renderer-accessibility --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1'}else{'--force-renderer-accessibility'}
  $app=Start-Process -FilePath $exe.FullName -PassThru
  $null=Mark 'installer launched'
  $button=Wait-Button 'تثبيت مراسيم' 150
@@ -105,7 +110,14 @@ try{
   $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
   $null=Mark 'clicked Open Institution Wizard'
   $journeyReport=Join-Path $out 'admin-journey.json'
+  $env:MRASIM_RECORD_ALL=$(if($RecordAllOperations){'1'}else{'0'})
   & (Join-Path $PSScriptRoot 'record-admin-journey.ps1') -Report $journeyReport
+  Remove-Item Env:MRASIM_RECORD_ALL -ErrorAction SilentlyContinue
+  if($RecordAllOperations){
+   $functional=Get-Content -Raw -Encoding UTF8 (Join-Path $out 'functional-audit.json')|ConvertFrom-Json
+   if(!$functional.acceptancePassed){throw 'The complete visible operation journey did not pass'}
+   $null=Mark 'all required visible role and management journeys completed'
+  }
   if(!(Test-Path -LiteralPath $journeyReport)){throw 'The recording could not reach the real administration overview'}
   $journey=Get-Content -LiteralPath $journeyReport -Raw -Encoding UTF8 | ConvertFrom-Json
   if(-not ($journey.phases -contains 'real administration overview visible')){throw 'Dashboard was not verified'}
@@ -115,7 +127,7 @@ try{
 }catch{
  $captureFailure=$_
 }finally{
- Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
+ Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS,Env:MRASIM_RECORD_ALL,Env:MRASIM_RECORD_STARTED_UTC,Env:MRASIM_VIDEO_OFFSET_SECONDS -ErrorAction SilentlyContinue
  if(!$recorder.HasExited){
   try{$recorder.StandardInput.WriteLine('q');$recorder.StandardInput.Flush()}catch [IO.IOException]{}
   if(!$recorder.WaitForExit(30000)){$recorder.Kill();throw 'FFmpeg could not finalize the recording'}
@@ -138,10 +150,10 @@ foreach($frame in @(@{Time=$first-1;Name='start-frame.png'},@{Time=$last+1;Name=
 & $ffmpeg -hide_banner -v error -xerror -i $video -map 0:v:0 -f null -
 if($LASTEXITCODE -ne 0){throw 'Recording does not decode cleanly'}
 @{
- sourceRun=$expectedRun; sourceArtifact=$(if($UseCurrentRunBuild){'current-run Windows QA artifact'}else{'17329909097'}); sourceExe=$exe.Name; sourceExeSha256=$hash
+ sourceRun=$expectedRun; sourceCommit=$expectedCommit; sourceArtifact=$(if($UseCurrentRunBuild){'current-run Windows QA artifact'}else{$SourceArtifact}); sourceExe=$exe.Name; sourceExeSha256=$hash
  recordingRun=$env:GITHUB_RUN_ID; videoSha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $video).Hash
  videoBytes=(Get-Item -LiteralPath $video).Length; enteredActualInstaller=$true; observedCompletionButton=$true
- administrationOverviewVisible=[bool]$ContinueToAdmin; installCompleteSeconds=[Math]::Round($installed,2); lastStageSeconds=[Math]::Round($last,2)
+ administrationOverviewVisible=[bool]$ContinueToAdmin; fullOperationJourney=[bool]$RecordAllOperations; installCompleteSeconds=[Math]::Round($installed,2); lastStageSeconds=[Math]::Round($last,2)
  elapsedSeconds=[Math]::Round($timer.Elapsed.TotalSeconds,2); capture='actual Windows desktop, continuous, 15 fps'
 } | ConvertTo-Json | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $out 'video-info.json')
 Write-Host "Recorded actual installer through completion: $((Get-Item -LiteralPath $video).Length) bytes; last milestone at $([Math]::Round($last,1)) seconds"

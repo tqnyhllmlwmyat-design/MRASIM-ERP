@@ -137,3 +137,14 @@ if(!$p){throw 'Overview process not available'}
 [void][WizardWindow]::SetForegroundWindow($p.MainWindowHandle)
 Stage 'real administration overview visible'
 Start-Sleep -Seconds 5
+if($env:MRASIM_RECORD_ALL -eq '1'){
+ $env:QA_OWNER_PASSWORD=$new
+ $env:MRASIM_QA_INSTALL=Join-Path $env:ProgramFiles 'MRASIM'
+ try{
+  $offset=([DateTime]::UtcNow-[DateTime]::Parse($env:MRASIM_RECORD_STARTED_UTC).ToUniversalTime()).TotalSeconds
+  $env:MRASIM_VIDEO_OFFSET_SECONDS=$offset.ToString("F3",[Globalization.CultureInfo]::InvariantCulture)
+  & python (Join-Path $PSScriptRoot 'record-full-operations.py') (Split-Path -Parent $Report)
+  if($LASTEXITCODE -ne 0){throw 'The native multi-role operation recording failed'}
+  Stage 'all required visible role and management journeys completed'
+ }finally{Remove-Item Env:QA_OWNER_PASSWORD,Env:MRASIM_QA_INSTALL -ErrorAction SilentlyContinue}
+}
