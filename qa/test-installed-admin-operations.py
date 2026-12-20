@@ -204,12 +204,18 @@ def reservations():
     fill(f,'customer_name','عميل تجربة الياسمين');fill(f,'phone','777000001');fill(f,'expected_guests','45')
     f.locator('button[name=mode][value=draft]').click()
     page.wait_for_url('**/#/booking/*',timeout=10000)
-    record=row('bookings','state','DRAFT'); bid=record['id'];report['bookingId']=bid;write()
+    # Earlier acceptance stages leave other DRAFT rows in this same real database.
+    # Bind to the newly saved booking opened by the UI, never an arbitrary draft.
+    bid=page.url.split('#/booking/',1)[1].split('?',1)[0]
+    record=row('bookings','id',bid)
+    assert record['state']=='DRAFT', 'الحجز الجديد لم يُحفظ كمسودة'
+    report['draftBookingId']=bid;write()
     route('booking-new','/'+bid);f=selector('form[data-erp-submit="booking-save"]')
     fill(f,'expected_guests','50');f.locator('button[value=edit]').click();page.wait_for_url('**/#/booking/'+bid,timeout=10000)
     for cmd,status in [('submit','UNDER_REVIEW'),('hold','ON_HOLD'),('confirm','CONFIRMED')]:
         click('booking-state',f'[data-command="{cmd}"]');submit()
         assert row('bookings','id',bid)['state']==status, "الحالة لم تتطابق مع "+status
+    report['bookingId']=bid;write()
     route('calendar')
 def bids():
     if not report.get('bookingId'): raise AssertionError("الحجز التجريبي غير متاح")
