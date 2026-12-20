@@ -2,7 +2,7 @@ name: MRASIM continuous native installation and multi-role operations
 on:
   push:
     branches: [qa/continuous-native-full-journey]
-    paths: ['.github/workflows/record-full-native-journey.yml','qa/record-*','qa/activate-recording-window.ps1']
+    paths: ['.github/workflows/record-full-native-journey.yml','qa/record-*','qa/activate-recording-window.ps1','qa/restart-recorded-desktop.ps1']
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,6 +39,7 @@ jobs:
             [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)|Out-Null
             if($errors.Count){throw ($errors.Message -join '; ')}
           }
+          & ./qa/restart-recorded-desktop.ps1 -ValidateOnly
           python -m py_compile qa/record-full-operations.py qa/record_role_journeys.py qa/record_native_management.py
           if($LASTEXITCODE -ne 0){throw 'Recording Python syntax failed'}
       - name: Record one continuous real desktop video through all declared journeys

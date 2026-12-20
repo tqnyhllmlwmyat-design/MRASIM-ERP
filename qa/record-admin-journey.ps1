@@ -138,6 +138,11 @@ if(!$p){throw 'Overview process not available'}
 Stage 'real administration overview visible'
 Start-Sleep -Seconds 5
 if($env:MRASIM_RECORD_ALL -eq '1'){
+ & (Join-Path $PSScriptRoot 'restart-recorded-desktop.ps1') -ReportDirectory (Split-Path -Parent $Report)
+ Start-Sleep -Seconds 5
+ if(Find-Control 'Button' '^تسجيل الدخول$'){Login $new}
+ $null=Later 'Text' '^نظرة عامة$' 65
+ Stage 'native app reopened as normal interactive user for recorded operations'
  $env:QA_OWNER_PASSWORD=$new
  $env:MRASIM_QA_INSTALL=Join-Path $env:ProgramFiles 'MRASIM'
  try{
