@@ -54,17 +54,34 @@ function TextEntry([string]$name,[string]$value){
  $el.SetFocus()
  Start-Sleep -Milliseconds 250
  $pattern=$null
- if($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)){
+ $direct=$el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)
+ if($direct){
   $pattern.SetValue($value)
-  if(!$el.Current.IsPassword -and $pattern.Current.Value -cne $value){throw 'UI Automation input did not match the requested value'}
- }else{
-  # Secure web edits may omit ValuePattern. Focus the matched window first.
+  # WebView2 accessibility updates are asynchronous; do not read back immediately.
+  Start-Sleep -Milliseconds 350
+ }
+ $matched=$false
+ if($direct -and !$el.Current.IsPassword){
+  $limit=(Get-Date).AddSeconds(2)
+  do{
+   $fresh=$el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+   if($fresh.Current.Value -ceq $value){$matched=$true;break}
+   Start-Sleep -Milliseconds 100
+  }while((Get-Date) -lt $limit)
+ }elseif($direct){$matched=$true}
+ if(!$matched){
+  [void][WizardWindow]::SetForegroundWindow($script:controlWindow)
+  $el.SetFocus();Start-Sleep -Milliseconds 250
   [Windows.Forms.Clipboard]::SetText($value)
   try{
    [Windows.Forms.SendKeys]::SendWait('^a')
    [Windows.Forms.SendKeys]::SendWait('^v')
-   Start-Sleep -Milliseconds 500
+   Start-Sleep -Milliseconds 700
   }finally{[Windows.Forms.Clipboard]::Clear()}
+  if($direct -and !$el.Current.IsPassword){
+   $fresh=$el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+   if($fresh.Current.Value -cne $value){throw "Input verification failed for field: $name (values omitted)"}
+  }
  }
  Start-Sleep -Milliseconds 400
 }
