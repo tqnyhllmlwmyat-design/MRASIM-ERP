@@ -27,7 +27,7 @@ function Find-Control([string]$kind,[string]$pattern){
    foreach($e in $all){
     try{
      $c=$e.Current
-     if($c.ControlType.ProgrammaticName -eq "ControlType.$kind" -and $c.Name -match $pattern -and $c.IsEnabled){return $e}
+     if($c.ControlType.ProgrammaticName -eq "ControlType.$kind" -and $c.Name -match $pattern -and $c.IsEnabled -and !$c.IsOffscreen){$script:controlWindow=$p.MainWindowHandle;return $e}
     }catch [System.Windows.Automation.ElementNotAvailableException]{}
    }
   }catch [System.Windows.Automation.ElementNotAvailableException]{}
@@ -49,14 +49,24 @@ function Button([string]$name,[int]$seconds=40) {
 }
 function TextEntry([string]$name,[string]$value){
  $el=Later 'Edit' ('^'+[regex]::Escape($name)) 20
+ [void][WizardWindow]::ShowWindowAsync($script:controlWindow,3)
+ [void][WizardWindow]::SetForegroundWindow($script:controlWindow)
  $el.SetFocus()
- Start-Sleep -Milliseconds 160
- [Windows.Forms.Clipboard]::SetText($value)
- try{
-  [Windows.Forms.SendKeys]::SendWait('^a')
-  [Windows.Forms.SendKeys]::SendWait('^v')
-  Start-Sleep -Milliseconds 400
- }finally{[Windows.Forms.Clipboard]::Clear()}
+ Start-Sleep -Milliseconds 250
+ $pattern=$null
+ if($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)){
+  $pattern.SetValue($value)
+  if(!$el.Current.IsPassword -and $pattern.Current.Value -cne $value){throw 'UI Automation input did not match the requested value'}
+ }else{
+  # Secure web edits may omit ValuePattern. Focus the matched window first.
+  [Windows.Forms.Clipboard]::SetText($value)
+  try{
+   [Windows.Forms.SendKeys]::SendWait('^a')
+   [Windows.Forms.SendKeys]::SendWait('^v')
+   Start-Sleep -Milliseconds 500
+  }finally{[Windows.Forms.Clipboard]::Clear()}
+ }
+ Start-Sleep -Milliseconds 400
 }
 function Login([string]$password){
  TextEntry 'اسم المستخدم' 'demoowner'
@@ -106,7 +116,13 @@ $null=Later 'Button' '^تسجيل الدخول$' 160
 Stage 'real owner login shown'
 Start-Sleep -Seconds 2
 Login $temporary
-$null=Later 'Button' '^تحديث كلمة المرور$' 75
+$loginUntil=(Get-Date).AddSeconds(75)
+while((Get-Date) -lt $loginUntil){
+ if(Find-Control 'Text' '^اسم المستخدم أو كلمة المرور غير صحيحة'){throw 'The real login rejected the entered credentials; stopped before waiting for password-change UI'}
+ if(Find-Control 'Button' '^تحديث كلمة المرور$'){break}
+ Start-Sleep -Milliseconds 300
+}
+$null=Later 'Button' '^تحديث كلمة المرور$' 1
 TextEntry 'كلمة المرور الحالية' $temporary
 TextEntry 'كلمة المرور الجديدة' $new
 TextEntry 'تأكيد كلمة المرور الجديدة' $new
