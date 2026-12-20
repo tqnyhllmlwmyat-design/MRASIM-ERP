@@ -18,6 +18,12 @@ public static class RecordingUserHost {
  [DllImport("advapi32.dll",SetLastError=true)] static extern bool GetTokenInformation(IntPtr token,int kind,IntPtr info,int size,out int returned);
  [DllImport("advapi32.dll",SetLastError=true)] static extern bool DuplicateTokenEx(IntPtr token,int access,IntPtr attrs,int level,int type,out IntPtr result);
  [DllImport("advapi32.dll",SetLastError=true,CharSet=CharSet.Unicode)] static extern bool CreateProcessWithTokenW(IntPtr token,int flags,string app,StringBuilder args,int creation,IntPtr env,string dir,ref Startup startup,out ProcessInfo info);
+ [DllImport("advapi32.dll",SetLastError=true)] static extern bool CreateRestrictedToken(IntPtr token,int flags,int disable,IntPtr sids,int delete,IntPtr privs,int restrict,IntPtr restrictSids,out IntPtr result);
+ [DllImport("advapi32.dll",SetLastError=true,CharSet=CharSet.Unicode)] static extern bool ConvertStringSidToSid(string text,out IntPtr sid);
+ [DllImport("advapi32.dll",SetLastError=true)] static extern bool SetTokenInformation(IntPtr token,int kind,IntPtr info,int size);
+ [DllImport("advapi32.dll")] static extern int GetLengthSid(IntPtr sid);
+ [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr memory);
+ [StructLayout(LayoutKind.Sequential)] struct Label {public IntPtr sid;public int attributes;}
  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
  static bool Elevated(IntPtr token) {
   IntPtr p=Marshal.AllocHGlobal(4);try {int n;if(!GetTokenInformation(token,20,p,4,out n))throw new Win32Exception();return Marshal.ReadInt32(p)!=0;}finally{Marshal.FreeHGlobal(p);}
@@ -35,8 +41,27 @@ public static class RecordingUserHost {
    try {if(Elevated(source))continue;IntPtr copy;if(DuplicateTokenEx(source,0x2000000,IntPtr.Zero,2,1,out copy))return copy;}
    finally{CloseHandle(source);}
   }
-  throw new InvalidOperationException("No normal interactive user token is available; refusing an elevated CDP fallback");
+  // Hosted runners can have UAC disabled and no Explorer/linked token.
+  // Use the same account with a LUA-restricted token and medium integrity.
+  IntPtr sourceToken;
+  if(!OpenProcessToken(Process.GetCurrentProcess().Handle,0xF01FF,out sourceToken))throw new Win32Exception();
+  try {
+   IntPtr restricted;
+   if(!CreateRestrictedToken(sourceToken,4,0,IntPtr.Zero,0,IntPtr.Zero,0,IntPtr.Zero,out restricted))throw new Win32Exception();
+   try {
+    IntPtr sid;if(!ConvertStringSidToSid("S-1-16-8192",out sid))throw new Win32Exception();
+    try {
+     Label label=new Label();label.sid=sid;label.attributes=0x20;
+     IntPtr buffer=Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Label)));
+     try {Marshal.StructureToPtr(label,buffer,false);if(!SetTokenInformation(restricted,25,buffer,Marshal.SizeOf(typeof(Label))+GetLengthSid(sid)))throw new Win32Exception();}
+     finally {Marshal.FreeHGlobal(buffer);}
+    }finally {LocalFree(sid);}
+    if(Elevated(restricted))throw new InvalidOperationException("Refusing an elevated display token");
+    return restricted;
+   }catch {CloseHandle(restricted);throw;}
+  }finally {CloseHandle(sourceToken);}
  }
+ public static void Check() {IntPtr token=UserToken();CloseHandle(token);}
  public static int Start(string file,string arguments) {
   IntPtr token=UserToken();try {
    Startup startup=new Startup();startup.cb=Marshal.SizeOf(typeof(Startup));startup.desktop="winsta0\\default";
@@ -47,7 +72,7 @@ public static class RecordingUserHost {
  }
 }
 '@
-if($ValidateOnly){Write-Host 'Normal-user native launcher compiled successfully';return}
+if($ValidateOnly){[RecordingUserHost]::Check();Write-Host 'Native launcher compiled and non-elevated token verified';return}
 if(!$ReportDirectory){throw 'ReportDirectory is required for actual launch'}
 $hosts=@(Get-Process -Name 'MRASIM.Desktop' -ErrorAction SilentlyContinue)
 foreach($process in $hosts){[void]$process.CloseMainWindow()}

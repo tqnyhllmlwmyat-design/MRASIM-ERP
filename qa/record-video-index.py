@@ -22,7 +22,25 @@ def build(folder):
     assert info['sourceRun']==SOURCE_RUN and info['sourceCommit']==SOURCE_COMMIT
     assert info['enteredActualInstaller'] and info['observedCompletionButton'] and info['fullOperationJourney']
     assert audit['acceptancePassed'] and audit['roleJourneys'] and audit['nativeManagement']
-    assert all(audit['roleJourneys'].values()) and all(audit['nativeManagement'].values())
+    assert len(audit['roleJourneys'])>=5 and all(audit['roleJourneys'].values())
+    assert set(audit['nativeManagement'])=={'export','backup','schedule','disable'} and all(audit['nativeManagement'].values())
+    assert len(audit.get('persistedEvidence',{}))>=7,'Saved state was not verified after reload'
+    assert len(audit.get('guestRoutes',{}))==10 and all(audit['guestRoutes'].values())
+    assert len(audit['controlsByRoute'])>=75
+    expected_exports=['MRASIM_Demo_Bookings.csv','MRASIM_Demo_Bookings.pdf']
+    for filename in expected_exports:
+        assert (folder/'exports'/filename).is_file(),('Missing real export',filename)
+    coverage={
+        'actualInstallerAndOwnerLogin':True,
+        'adminOperations':{'status':'verified','evidence':'functional-audit.json chapters'},
+        'savedRecordsAfterReload':{'status':'verified','collections':list(audit['persistedEvidence'])},
+        'customerSupplierJourneys':{'status':'verified','chapters':list(audit['roleJourneys'])},
+        'maintenance':{'status':'verified','commands':list(audit['nativeManagement'])},
+        'adminRouteInventory':{'count':len(audit['controlsByRoute']),'allButtonsClicked':False},
+        'guestRoutes':{'count':10,'status':'rendered'},
+        'deletion':{'archival':'service/supplier/role','permanentDelete':'local customer draft only'},
+        'outsideThisRecording':['all button/state/permission permutations','restore/reinstall and conflict/security suites previously run in source build','physical devices','independent-server network scenarios']}
+    (folder/'coverage-report.json').write_text(json.dumps(coverage,ensure_ascii=False,indent=2),encoding='utf-8')
     assert all(r['rendered'] and not r['unregisteredActions'] for r in audit['controlsByRoute'].values())
     assert not any(c['status'] in ('not_verified','blocked') for c in audit['chapters'])
     metadata=subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),'-hide_banner','-i',str(video)],capture_output=True,text=True)

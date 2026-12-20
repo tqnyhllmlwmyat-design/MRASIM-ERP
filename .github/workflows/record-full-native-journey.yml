@@ -2,7 +2,7 @@ name: MRASIM continuous native installation and multi-role operations
 on:
   push:
     branches: [qa/continuous-native-full-journey]
-    paths: ['.github/workflows/record-full-native-journey.yml','qa/record-*','qa/activate-recording-window.ps1','qa/restart-recorded-desktop.ps1']
+    paths: ['.github/workflows/record-full-native-journey.yml','qa/record-*','qa/activate-recording-window.ps1','qa/restart-recorded-desktop.ps1','qa/test-recording-contract.py','qa/recording-review.md']
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,9 +42,13 @@ jobs:
           & ./qa/restart-recorded-desktop.ps1 -ValidateOnly
           python -m py_compile qa/record-full-operations.py qa/record_role_journeys.py qa/record_native_management.py
           if($LASTEXITCODE -ne 0){throw 'Recording Python syntax failed'}
+          python qa/test-recording-contract.py
+          if($LASTEXITCODE -ne 0){throw 'Recording evidence contract failed'}
       - name: Record one continuous real desktop video through all declared journeys
         shell: powershell
         run: |
+          New-Item -ItemType Directory -Force recording | Out-Null
+          Copy-Item qa/recording-review.md recording/requirements-review.md
           ./qa/record-existing-installer.ps1 -ArtifactRoot verified-installer -OutputDirectory recording -ContinueToAdmin -RecordAllOperations
       - name: Verify declared chapters and generate video index
         run: python qa/record-video-index.py recording

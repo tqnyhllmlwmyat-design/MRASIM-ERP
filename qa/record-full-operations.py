@@ -170,6 +170,31 @@ def halls():
     f=wait_dialog();fill(f,'capacity','120');fill(f,'base_price','85000');submit(f)
     record=row('items','item_code','DEMOHALL')
     assert int(record['capacity'])==120
+def edit_service():
+    service=row('items','item_code','DEMOSVC')
+    route('resource-edit','/'+service['id']);click('catalog-save');f=wait_dialog()
+    fill(f,'name','تنسيق القاعة - خدمة معدلة');fill(f,'base_price','5500');submit(f)
+    assert row('items','id',service['id'])['name']=='تنسيق القاعة - خدمة معدلة'
+def verify_saved_records():
+    fields={
+        'branches':('unit_code','DEMOB',['display_name']),
+        'items':('item_code','DEMOHALL',['name','capacity','base_price','price_rules']),
+        'roles':('role_code','DEMOREPORT',['state']),
+        'suppliers':('supplier_code','DEMOSUP',['state','terms_summary']),
+        'accounts':('account_code','DEMOBOX',['account_name','account_kind'])}
+    before={}
+    for collection,(key,value,columns) in fields.items():
+        record=row(collection,key,value)
+        before[collection]={'id':record['id'],'fields':{field:record.get(field) for field in columns}}
+    before['bookings']={'id':report['bookingId'],'fields':{'state':'CONFIRMED'}}
+    before['documents']={'id':report['invoiceId'],'fields':{'state':'ISSUED'}}
+    page.reload();page.locator('.erp-shell').wait_for(timeout=20000)
+    for collection,expected in before.items():
+        record=row(collection,'id',expected['id'])
+        assert all(record.get(field)==value for field,value in expected['fields'].items()),collection
+    assert row('items','item_code','DEMOSVC')['state']=='ARCHIVED'
+    assert row('operations','external_reference','DEMO-CASH-01')['state']==report['receiptState']
+    report['persistedEvidence']=before
 def audit_hall_edit_dialog():
     item=row('items','item_code','DEMOHALL')
     route('resource-edit','/'+item['id'])
@@ -312,7 +337,7 @@ def capture_report():
     target=exports/'MRASIM_Demo_Bookings.csv';download.save_as(target);assert target.stat().st_size>5
     report.setdefault('exports',[]).append(target.name)
     link=selector('a[href*="print.php"][href*="type=report"]:not([href*="format=csv"])')
-    if not link.count(): return
+    assert link.count(), "لم يظهر رابط طباعة التقرير؛ لا يُعد تصدير PDF ناجحًا"
     href=link.get_attribute('href')
     from urllib.parse import urljoin
     previous=page.url
@@ -351,14 +376,14 @@ with sync_playwright() as pw:
     for title,fn in [('إعداد سياسة المؤسسة',manage_policy),('إنشاء وتعديل الفرع',branch_demo),
         ('إنشاء وتعديل دور مراجعة التقارير',role_demo),('إنشاء وتعديل القاعة والسعر والسعة',halls),
         ('إضافة خدمة للفرع',lambda:catalog('SERVICE','تنسيق القاعة','DEMOSVC',5000)),
-        ('تمييز نموذج تعديل القاعة عن الأسعار',audit_hall_edit_dialog),
+        ('تعديل اسم الخدمة وسعرها',edit_service),('تمييز نموذج تعديل القاعة عن الأسعار',audit_hall_edit_dialog),
         ('زر الأسعار الموسمية المنفصل',audit_hall_seasonal_dialog),('رفع صورة قاعة من ملف',media),
         ('إنشاء وتعديل سجل المورد داخل الإدارة',suppliers),('عميل داخلي ومسودة حجز وتعديلها ومراجعتها وتأكيدها',reservations),
         ('إنشاء مهمة تشغيل إدارية',work),('إصدار عرض سعر',quote),('إصدار فاتورة',invoice),
         ('إنشاء صندوق مالي للفرع من الواجهة',cash_account),('تسجيل دفعة وإظهار حالة المطابقة',receipt),
         ('أرشفة الخدمة والمورد والدور دون حذف التاريخ',archive_unused_records),
         ('تفعيل بوابة العملاء بعد اكتمال الحجز الداخلي',enable_customer_portal),
-        ('فتح التقرير وتصدير CSV وPDF',capture_report),('التحقق من ملف APK المصدّر دون تشغيله',apk_export)]:
+        ('فتح التقرير وتصدير CSV وPDF',capture_report),('التحقق من ملف APK المصدّر دون تشغيله',apk_export),('إعادة تحميل النظام والتحقق من السجلات المحفوظة',verify_saved_records)]:
         step(title,fn)
     report['notDemonstrated']=['physical Android runtime','independent-server network loss','all possible state/permission permutations']
     report['controlsByRoute']={}
@@ -380,10 +405,22 @@ with sync_playwright() as pw:
     report['nativeManagement']=run_management(browser,out,mark)
     page.bring_to_front();route('overview')
     report['guestRoutes']={}
+    mark('فتح المسارات العامة والدخول الثلاثة في النافذة نفسها','started')
+    route('login','?mode=staff');page.locator('[data-p-action=logout]').first.click()
+    page.wait_for_function("async()=>!(await import('/js/shared.js')).state.session.user")
+    for dest in ('home','branches','halls','packages','offers','favorites','guide','login?mode=staff','login?mode=customer','login?mode=supplier'):
+        name,_,query=dest.partition('?');route(name,'?'+query if query else '')
+        if name=='login':page.locator('form[data-p-form=login] [type=submit]').wait_for()
+        report['guestRoutes'][dest]=len(page.locator('#app').inner_text().strip())>10 and not page_errors
+    assert all(report['guestRoutes'].values())
+    route('login','?mode=staff');form=page.locator('form[data-p-form=login]')
+    fill(form,'email','demoowner');fill(form,'password',password);form.locator('[type=submit]').click()
+    page.wait_for_function("async()=>Boolean((await import('/js/shared.js')).state.session.staff)")
+    route('overview');mark('فتح المسارات العامة والدخول الثلاثة في النافذة نفسها','verified')
     failed=[x for x in report['chapters'] if x['status'] in ('not_verified','blocked')]
     failed_routes=[name for name,value in report['controlsByRoute'].items() if not value['rendered']]
     failed_guests=[name for name,value in report['guestRoutes'].items() if not value]
-    report['acceptancePassed']=not failed and not failed_routes and all(report['roleJourneys'].values()) and all(report['nativeManagement'].values())
+    report['acceptancePassed']=not failed and not failed_routes and not failed_guests and bool(report.get('persistedEvidence')) and all(report['roleJourneys'].values()) and all(report['nativeManagement'].values())
     report['failedChapters']=len(failed)
     write()
     if not report['acceptancePassed']:
