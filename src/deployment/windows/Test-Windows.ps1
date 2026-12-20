@@ -321,6 +321,116 @@ try {
   }finally{Remove-Item Env:QA_OWNER_PASSWORD,Env:MRASIM_QA_APK -ErrorAction SilentlyContinue}
  }
 
+ # Snapshot live rows after every UI fixture has finished; do not assume a fixed fixture size.
+ $mysql="$install\runtime\mysql\bin\mysql.exe"
+ $env:MYSQL_PWD=$env:MRASIM_DB_PASSWORD
+ try{
+  $expectedBookingCount=& $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u mrasim_app -D mrasim -N -B -e 'SELECT COUNT(*) FROM bookings'
+  if($LASTEXITCODE -ne 0 -or "$expectedBookingCount" -notmatch '^\d+
+ $backup=Join-Path $data 'qa.mrasim.enc'
+ $recovery=('QA-backup-'+[guid]::NewGuid().ToString('N'))|ConvertTo-SecureString -AsPlainText -Force
+ $script="$install\deployment\windows\Local-Backup.ps1"
+ & $script -InstallRoot $install -DataRoot $data -Action Create -BackupFile $backup -Passphrase $recovery
+ if(!(Test-Path $backup)){throw 'Encrypted backup missing'}
+ $checks.encryptedBackup=$true
+ $scheduledFolder=Join-Path $env:RUNNER_TEMP ('mrasim-qa-scheduled'+$TestSuffix)
+ New-Item -ItemType Directory -Path $scheduledFolder|Out-Null
+ $scheduleScript="$install\deployment\windows\Scheduled-Backup.ps1"
+ try{
+  & $scheduleScript -InstallRoot $install -DataRoot $data -Mode Configure -Destination $scheduledFolder -DailyAt '23:59' -Passphrase $recovery
+  $config=Get-Content -Raw "$data\backup-schedule.json"|ConvertFrom-Json
+  if(!$config.passphraseDpapi -or $config.destination -ne $scheduledFolder){throw 'Schedule config invalid'}
+  $checks.scheduledBackupRegistration=$true
+  & $scheduleScript -InstallRoot $install -DataRoot $data -Mode Run
+  if(@(Get-ChildItem $scheduledFolder -Filter '*.mrasim.enc').Count -ne 1){throw 'Scheduled backup run failed'}
+  $checks.scheduledBackupRun=$true
+ }finally{& $scheduleScript -InstallRoot $install -DataRoot $data -Mode Disable}
+
+ $bad=('QA-wrong-'+[guid]::NewGuid().ToString('N'))|ConvertTo-SecureString -AsPlainText -Force
+ $rejected=$false
+ try{& $script -InstallRoot $install -DataRoot $data -Action Extract -BackupFile $backup -RestoreName 'restore-wrong' -Passphrase $bad}catch{$rejected=$true}
+ if(!$rejected -or (Test-Path "$data\restore-wrong")){throw 'Wrong backup passphrase was not rejected'}
+ $checks.wrongPassphraseRejected=$true
+ & $script -InstallRoot $install -DataRoot $data -Action Extract -BackupFile $backup -RestoreName 'restore-qa' -Passphrase $recovery
+ $restored="$data\restore-qa"
+ if(!(Test-Path "$restored\database.sql") -or !(Test-Path "$restored\signing\password.dpapi") -or (Test-Path "$restored\signing\recovery.txt")){throw 'Restore inventory incomplete'}
+ if((Get-FileHash "$data\signing\release.p12").Hash -ne (Get-FileHash "$restored\signing\release.p12").Hash){throw 'Restored signing key mismatch'}
+ $original=[Net.NetworkCredential]::new('',(Get-Content "$data\signing\password.dpapi"|ConvertTo-SecureString)).Password
+ $copy=[Net.NetworkCredential]::new('',(Get-Content "$restored\signing\password.dpapi"|ConvertTo-SecureString)).Password
+ if($original -ne $copy){throw 'Restored signing credential mismatch'}
+ $original=$null;$copy=$null;$checks.signingKeyRecovered=$true
+ $env:MYSQL_PWD=[Net.NetworkCredential]::new('',(Get-Content "$data\root.dpapi"|ConvertTo-SecureString)).Password
+ try{
+  $mysql="$install\runtime\mysql\bin\mysql.exe"
+  & $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -e 'CREATE DATABASE mrasim_qa_restore CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci'
+  if($LASTEXITCODE -ne 0){throw 'Could not create isolated restore database'}
+  $p=Start-Process $mysql -ArgumentList '--protocol=TCP -h 127.0.0.1 -P 43306 -u root --binary-mode --local-infile=0 mrasim_qa_restore' -RedirectStandardInput "$restored\database.sql" -RedirectStandardOutput "$restored\restore-out.txt" -RedirectStandardError "$restored\restore-err.txt" -Wait -PassThru
+  if($p.ExitCode -ne 0){throw 'MySQL isolated restore failed'}
+  $count=& $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -D mrasim_qa_restore -N -B -e 'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()'
+  $org=& $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -D mrasim_qa_restore -N -B -e "SELECT LOWER(HEX(id)) FROM org_units WHERE unit_kind='ORG'"
+  $drafts=& $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -D mrasim_qa_restore -N -B -e 'SELECT COUNT(*) FROM bookings'
+  if([int]$count -ne 21 -or $org -ne $id -or [long]$drafts -ne $expectedBookingCount){throw 'Restored data validation failed'}
+  $checks.restoreIsolatedSchema=$true
+ }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
+
+
+ # Retire the original synthetic authority; recover into a wholly new MySQL data directory.
+ & "$install\deployment\windows\Stop-ManagedServer.ps1" -InstallRoot $install -DataRoot $data
+ $checks.gracefulMaintenanceStop=$true
+ # In-place reinstall with the exact same bundle; live data is outside Program Files.
+ if($BundledRuntime){
+  $before=@{}
+  foreach($name in @('installation.json','storage\app.key','database.dpapi','root.dpapi','signing\release.p12','server.crt')){$before[$name]=(Get-FileHash (Join-Path $data $name)).Hash}
+  $upgradeLog=Join-Path (Split-Path $Report) ('reinstall'+$TestSuffix+'.log')
+  $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="'+$install+'"'),('/LOG="'+$upgradeLog+'"')) -PassThru -Wait
+  if($p.ExitCode -ne 0){
+   if(Test-Path $upgradeLog){Get-Content $upgradeLog -Tail 70|Write-Host}
+   throw "In-place reinstall failed (exit $($p.ExitCode))"
+  }
+  foreach($name in $before.Keys){if((Get-FileHash (Join-Path $data $name)).Hash -ne $before[$name]){throw "Reinstall changed persistent $name"}}
+  & "$install\deployment\windows\Server.ps1" -InstallRoot $install -DataRoot $data
+  $guest=Invoke-RestMethod $sessionUrl -SessionVariable updateCookie
+  $r=Invoke-RestMethod $actionUrl -Method Post -WebSession $updateCookie -Headers @{'X-CSRF-Token'=$guest.data.csrf} -ContentType 'application/json' -Body $login
+  if(!$r.ok -or (Invoke-RestMethod $sessionUrl -WebSession $updateCookie).data.org.id -ne $id){throw 'Owner identity lost on reinstall'}
+  $env:MYSQL_PWD=$env:MRASIM_DB_PASSWORD
+  try{$n=& "$install\runtime\mysql\bin\mysql.exe" --protocol=TCP -h 127.0.0.1 -P 43306 -u mrasim_app -D mrasim -N -B -e 'SELECT COUNT(*) FROM bookings';if($LASTEXITCODE -ne 0 -or [long]$n -ne $expectedBookingCount){throw 'Bookings lost on reinstall'}}finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
+  $env:MYSQL_PWD=[Net.NetworkCredential]::new('',(Get-Content "$data\root.dpapi"|ConvertTo-SecureString)).Password
+  try{& "$install\runtime\mysql\bin\mysqladmin.exe" --protocol=TCP -h 127.0.0.1 -P 43306 -u root shutdown;if($LASTEXITCODE -ne 0){throw 'QA shutdown failed'}}finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
+  Get-CimInstance Win32_Process|Where-Object {$_.ExecutablePath -and $_.ExecutablePath.StartsWith($install+'\',[StringComparison]::OrdinalIgnoreCase) -and $_.Name -in @('php-cgi.exe','caddy.exe')}|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop}
+  $checks.reinstallPreservedData=$true
+ }
+ $replacement=Join-Path $env:RUNNER_TEMP ('mrasim-replacement-data'+$TestSuffix)
+ & "$install\deployment\windows\Restore-NewServer.ps1" -InstallRoot $install -DataRoot $replacement -BackupFile $backup -LanIPv4 '127.0.0.1' -Passphrase $recovery -OriginalServerRetired
+ $newSettings=Get-Content -Raw -Encoding UTF8 "$replacement\installation.json"|ConvertFrom-Json
+ if($newSettings.orgId -ne $id -or $newSettings.pin -ne $pin -or (Test-Path "$replacement\recovery.pending")){throw 'Replacement identity mismatch'}
+ $checks.replacementServerRecovery=$true
+ & "$install\deployment\windows\Server.ps1" -InstallRoot $install -DataRoot $replacement
+ $guest=Invoke-RestMethod $sessionUrl -SessionVariable recoveredCookie
+ $r=Invoke-RestMethod $actionUrl -Method Post -WebSession $recoveredCookie -Headers @{'X-CSRF-Token'=$guest.data.csrf} -ContentType 'application/json' -Body $login
+ $recovered=Invoke-RestMethod $sessionUrl -WebSession $recoveredCookie
+ if(!$r.ok -or $recovered.data.org.id -ne $id -or $recovered.data.roles -notcontains 'OWNER'){throw 'Recovered owner login failed'}
+ $checks.replacementOwnerLogin=$true
+ $apk2=Join-Path (Split-Path $Report) 'MRASIM-Recovered-QA.apk'
+ & "$install\deployment\windows\Export-Android.ps1" -InstallRoot $install -Settings "$replacement\installation.json" -Destination $apk2
+ if((Get-FileHash "$replacement\signing\release.p12").Hash -ne (Get-FileHash "$data\signing\release.p12").Hash){throw 'Recovered signing identity differs'}
+ $checks.replacementApkSigning=$true
+ if($env:MRASIM_NATIVE_QA_SDK){
+  & (Join-Path $env:GITHUB_WORKSPACE 'qa\native-desktop.ps1') -InstallRoot $install -Sdk $env:MRASIM_NATIVE_QA_SDK -Report (Join-Path (Split-Path $Report) 'native-webview.json')
+  $checks.nativeWebViewRendered=$true
+ }
+ Write-Host 'Windows install, local MySQL/API and replacement recovery checks passed'
+}finally{
+ foreach($name in @('offline-setup.log','offline-setup-error.txt','vc-redist-install.log')){if(Test-Path "$install\$name"){Copy-Item "$install\$name" (Join-Path (Split-Path $Report) $name);Get-Content "$install\$name"|Write-Host}}
+ $checks|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 $Report
+ Get-CimInstance Win32_Process|Where-Object {($_.ExecutablePath -and $_.ExecutablePath.StartsWith($install+'\',[StringComparison]::OrdinalIgnoreCase)) -or ($_.Name -eq 'powershell.exe' -and $_.CommandLine -and $_.CommandLine.Contains($install+'\deployment\windows\Discovery.ps1') -and $_.CommandLine.Contains('-Listen'))}|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue}
+ if(Test-Path "$install\unins000.exe"){Start-Process "$install\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait}
+}
+){throw 'Could not snapshot booking count before backup'}
+  $expectedBookingCount=[long]$expectedBookingCount
+  if($expectedBookingCount -lt 1){throw 'Backup acceptance requires booking records'}
+  $checks.backupBookingCount=$expectedBookingCount
+ }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
+
  # Portable encrypted database and identity recovery; no customer data in CI.
  $backup=Join-Path $data 'qa.mrasim.enc'
  $recovery=('QA-backup-'+[guid]::NewGuid().ToString('N'))|ConvertTo-SecureString -AsPlainText -Force
