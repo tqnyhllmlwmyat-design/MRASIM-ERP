@@ -36,6 +36,7 @@ function Find-Control([string]$kind,[string]$pattern){
 function Later([string]$kind,[string]$pattern,[int]$seconds=40){
  $until=(Get-Date).AddSeconds($seconds)
  do{
+  if(Get-Process -Name 'WerFault' -ErrorAction SilentlyContinue){throw 'A Windows application crash dialog was detected; see the captured failure frame'}
   $el=Find-Control $kind $pattern
   if($el){return $el}
   Start-Sleep -Milliseconds 500

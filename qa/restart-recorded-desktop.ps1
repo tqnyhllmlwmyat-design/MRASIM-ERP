@@ -42,12 +42,22 @@ public static class RecordingUserHost {
    finally{CloseHandle(source);}
   }
   // Hosted runners can have UAC disabled and no Explorer/linked token.
-  // Use the same account with a LUA-restricted token and medium integrity.
+  // Use the same account with administrator membership disabled and medium integrity.
   IntPtr sourceToken;
   if(!OpenProcessToken(Process.GetCurrentProcess().Handle,0xF01FF,out sourceToken))throw new Win32Exception();
   try {
    IntPtr restricted;
-   if(!CreateRestrictedToken(sourceToken,4,0,IntPtr.Zero,0,IntPtr.Zero,0,IntPtr.Zero,out restricted))throw new Win32Exception();
+   // Avoid LUA_TOKEN: its extra restrictions can break Chromium startup.
+   // Disable administrator membership and privileges explicitly, preserving
+   // the account SID and normal profile access, then assign Medium integrity.
+   IntPtr administrators;
+   if(!ConvertStringSidToSid("S-1-5-32-544",out administrators))throw new Win32Exception();
+   try {
+    Label group=new Label();group.sid=administrators;group.attributes=0;
+    IntPtr buffer=Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Label)));
+    try {Marshal.StructureToPtr(group,buffer,false);if(!CreateRestrictedToken(sourceToken,1,1,buffer,0,IntPtr.Zero,0,IntPtr.Zero,out restricted))throw new Win32Exception();}
+    finally {Marshal.FreeHGlobal(buffer);}
+   }finally {LocalFree(administrators);}
    try {
     IntPtr sid;if(!ConvertStringSidToSid("S-1-16-8192",out sid))throw new Win32Exception();
     try {
