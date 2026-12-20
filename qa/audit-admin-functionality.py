@@ -140,6 +140,40 @@ def halls():
     f=wait_dialog();fill(f,'capacity','120');fill(f,'base_price','85000');submit(f)
     record=row('items','item_code','DEMOHALL')
     assert int(record['capacity'])==120
+def seed_hall_via_authenticated_app():
+    if len([x for x in rs('items') if x.get('item_code')=='DEMOHALL']):
+        return
+    branch=row('branches','unit_code','DEMOB')['id']
+    page.evaluate("""async branch=>{
+      const {act}=await import('/js/shared.js');
+      await act('catalog.save',{name:'قاعة الياسمين التجريبية', item_code:'DEMOHALL',
+        item_kind:'HALL', unit_id:branch, capacity:120, state:'ACTIVE', is_public:false,
+        setup_minutes:0, cleanup_minutes:0, price_unit:'FIXED', base_price:'85000',
+        price_rules:{}, photo:'hall'});
+    }""",branch)
+    item=row('items','item_code','DEMOHALL')
+    route('resources')
+    page.reload()
+    page.locator('.erp-shell').wait_for()
+    page.wait_for_function("""async id=>(await import('/js/shared.js')).state.data.items?.some(x=>x.id===id)""",arg=item['id'],timeout=10000)
+    report['fixtureBypassUi']=True
+    write()
+def audit_hall_edit_dialog():
+    item=row('items','item_code','DEMOHALL')
+    route('resource-edit','/'+item['id'])
+    click('catalog-save')
+    f=wait_dialog()
+    assert f.locator('[name=name]').is_visible(),"زر تعديل القاعة يعرض نموذج الأسعار بدل حقول القاعة"
+    assert f.locator('[name=capacity]').is_visible(),"حقل السعة غير متاح في تعديل القاعة"
+    selector('#dialog[open] .dialog-close').click()
+def audit_hall_seasonal_dialog():
+    item=row('items','item_code','DEMOHALL')
+    route('resource-edit','/'+item['id'])
+    click('catalog-price')
+    f=wait_dialog()
+    assert f.locator('[name=rules]').is_visible(),"لم تظهر القواعد الموسمية"
+    assert not f.locator('[name=capacity]').count(),"نموذج الأسعار يعرض نموذج تعديل القاعة خطأً"
+    selector('#dialog[open] .dialog-close').click()
 def media():
     stock=Path(os.environ['ProgramFiles'])/'MRASIM'/'public'/'assets'/'mrasim-startup.png'
     if not stock.is_file(): raise AssertionError("صورة القاعة المضمنة غير متاحة")
@@ -272,7 +306,10 @@ with sync_playwright() as pw:
     report['routeInventory']=page.evaluate("async()=> (await import('/js/admin.js')).adminRoutes")
     for title,fn in [('إعداد سياسة المؤسسة',manage_policy),('إنشاء وتعديل الفرع',branch_demo),
         ('إنشاء وتعديل دور مراجعة التقارير',role_demo),('إنشاء وتعديل القاعة والسعر والسعة',halls),
-        ('رفع صورة قاعة من ملف',media),('إضافة خدمة للفرع',lambda:catalog('SERVICE','تنسيق القاعة','DEMOSVC',5000)),
+        ('إضافة خدمة للفرع',lambda:catalog('SERVICE','تنسيق القاعة','DEMOSVC',5000)),
+        ('إنشاء قاعة اختبار عبر المسار البرمجي المعتمد للتحقق من بقية الواجهات',seed_hall_via_authenticated_app),
+        ('تمييز نموذج تعديل القاعة عن الأسعار',audit_hall_edit_dialog),
+        ('زر الأسعار الموسمية المنفصل',audit_hall_seasonal_dialog),('رفع صورة قاعة من ملف',media),
         ('إنشاء وتعديل سجل المورد داخل الإدارة',suppliers),('عميل داخلي ومسودة حجز وتعديلها ومراجعتها وتأكيدها',reservations),
         ('إنشاء مهمة تشغيل إدارية',work),('إصدار عرض سعر',quote),('إصدار فاتورة',invoice),('تسجيل دفعة وإظهار حالة المطابقة',receipt),
         ('فتح التقرير وتصدير CSV وPDF',capture_report),('التحقق من ملف APK المصدّر دون تشغيله',apk_export)]:
