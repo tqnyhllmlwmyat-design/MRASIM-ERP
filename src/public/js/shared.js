@@ -249,6 +249,7 @@ export function formDialog({title,body,submitLabel='حفظ',onSubmit}) {
     const button=form.querySelector('[type=submit]');
     error.hidden=true;
     form.classList.add('submitting'); button.disabled=true;
+    dialog.setAttribute('closedby','none');
     form.setAttribute('aria-busy','true');
     const cancelButtons=[...form.querySelectorAll('.dialog-close,.cancel-dialog')];
     cancelButtons.forEach(control=>control.disabled=true);
@@ -266,11 +267,19 @@ export function formDialog({title,body,submitLabel='حفظ',onSubmit}) {
       error.hidden=false;
     } finally {
       button.disabled=false; form.classList.remove('submitting');
+      dialog.removeAttribute('closedby');
       form.removeAttribute('aria-busy');
       content.inert=false;
       cancelButtons.forEach(control=>control.disabled=false);
     }
   };
   dialog.oncancel=event=>{if(form.classList.contains('submitting'))event.preventDefault();};
+  const blockPendingEscape=event=>{
+    if(dialog.open && event.key==='Escape' && form.classList.contains('submitting')){
+      event.preventDefault();event.stopPropagation();
+    }
+  };
+  document.addEventListener('keydown',blockPendingEscape,true);
+  dialog.addEventListener('close',()=>document.removeEventListener('keydown',blockPendingEscape,true),{once:true});
   dialog.showModal();
 }
