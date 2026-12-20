@@ -88,7 +88,20 @@ $startInfo.CreateNoWindow=$true
 $timer=[Diagnostics.Stopwatch]::StartNew()
 $env:MRASIM_RECORD_STARTED_UTC=[DateTime]::UtcNow.ToString("o")
 $recorder=[Diagnostics.Process]::Start($startInfo)
+$debugPolicy='HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+$policySaved=$false;$policyHadValue=$false;$policyPrevious=$null
 try{
+ # Scope the documented WebView2 override to our app on this ephemeral QA VM.
+ # Shell/UAC child processes are not guaranteed to inherit the runner environment.
+ if($RecordAllOperations){
+  $null=New-Item -Path $debugPolicy -Force
+  $existing=Get-ItemProperty -LiteralPath $debugPolicy
+  $property=$existing.PSObject.Properties['MRASIM.Desktop.exe']
+  $policyHadValue=$null -ne $property
+  if($policyHadValue){$policyPrevious=[string]$property.Value}
+  $policySaved=$true
+  $null=New-ItemProperty -LiteralPath $debugPolicy -Name 'MRASIM.Desktop.exe' -Value '--force-renderer-accessibility --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1' -PropertyType String -Force
+ }
  Start-Sleep -Seconds 2
  if($recorder.HasExited){throw "Windows desktop capture could not start (FFmpeg $($recorder.ExitCode))"}
  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=if($RecordAllOperations){'--force-renderer-accessibility --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1'}else{'--force-renderer-accessibility'}
@@ -127,6 +140,10 @@ try{
 }catch{
  $captureFailure=$_
 }finally{
+ if($policySaved){
+  if($policyHadValue){$null=New-ItemProperty -LiteralPath $debugPolicy -Name 'MRASIM.Desktop.exe' -Value $policyPrevious -PropertyType String -Force}
+  else{Remove-ItemProperty -LiteralPath $debugPolicy -Name 'MRASIM.Desktop.exe' -ErrorAction SilentlyContinue}
+ }
  Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS,Env:MRASIM_RECORD_ALL,Env:MRASIM_RECORD_STARTED_UTC,Env:MRASIM_VIDEO_OFFSET_SECONDS -ErrorAction SilentlyContinue
  if(!$recorder.HasExited){
   try{$recorder.StandardInput.WriteLine('q');$recorder.StandardInput.Flush()}catch [IO.IOException]{}

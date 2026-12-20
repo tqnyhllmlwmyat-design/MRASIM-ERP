@@ -8,7 +8,21 @@ import shutil
 import sys
 import time
 from playwright.sync_api import sync_playwright
-import ctypes
+from urllib.request import urlopen
+from urllib.error import URLError
+
+def wait_native_debug_endpoint(timeout=60):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        try:
+            with urlopen("http://127.0.0.1:9222/json/version",timeout=2) as response:
+                metadata=json.load(response)
+            if metadata.get("webSocketDebuggerUrl"):
+                return
+        except (URLError,TimeoutError,ConnectionError,ValueError):
+            pass
+        time.sleep(0.5)
+    raise AssertionError("The installed native WebView2 debugging endpoint never became ready; no alternate browser was used")
 
 out = Path(sys.argv[1]).resolve()
 exports = out / "exports"
@@ -318,6 +332,7 @@ def apk_export():
     target=exports/'MRASIM_Demo_Organization.apk';shutil.copyfile(existing[0],target)
     report.setdefault('exports',[]).append(target.name)
 password=os.environ["QA_OWNER_PASSWORD"]
+wait_native_debug_endpoint()
 with sync_playwright() as pw:
     browser=pw.chromium.connect_over_cdp('http://127.0.0.1:9222',timeout=45000,slow_mo=100)
     pages=[p for context in browser.contexts for p in context.pages if p.url.startswith(base+'/')]
