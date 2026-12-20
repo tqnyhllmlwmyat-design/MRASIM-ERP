@@ -58,6 +58,8 @@ def enabled_option(parent,name,value):
 def submit(f=None):
     f=f or wait_dialog()
     f.locator('button[type=submit]').first.click(timeout=6000)
+    invalid=f.locator(':invalid').evaluate_all("(els)=>els.filter(e=>e.name).map(e=>e.name)")
+    if invalid: raise AssertionError("حقول النموذج غير الصالحة: "+', '.join(invalid))
     deadline=time.monotonic()+9
     while time.monotonic()<deadline:
         error=selector('#dialog[open] .form-error:not([hidden])')
@@ -168,8 +170,8 @@ def audit_hall_edit_dialog():
     selector('#dialog[open] .dialog-close').click()
 def audit_hall_seasonal_dialog():
     item=row('items','item_code','DEMOHALL')
-    route('resource-edit','/'+item['id'])
-    click('catalog-price')
+    route('pricing')
+    click('catalog-price',f'[data-id="{item["id"]}"]')
     f=wait_dialog()
     assert f.locator('[name=rules]').is_visible(),"لم تظهر القواعد الموسمية"
     assert not f.locator('[name=capacity]').count(),"نموذج الأسعار يعرض نموذج تعديل القاعة خطأً"
@@ -229,8 +231,8 @@ def document(kind, route_name):
         fill(f,'due_at',(datetime.now()+timedelta(days=2)).strftime('%Y-%m-%dT16:00'))
     if kind=='INVOICE' and report.get('quoteId') and f.locator(f'select[name=related_doc_id] option[value="{report["quoteId"]}"]').count():
         choose(f,'related_doc_id',report['quoteId'])
-    else:
-        fill(f,'line_description','استئجار قاعة الياسمين');fill(f,'line_quantity','1');fill(f,'line_price','85000')
+    # The existing form validates its line inputs even when a source document is selected.
+    fill(f,'line_description','استئجار قاعة الياسمين');fill(f,'line_quantity','1');fill(f,'line_price','85000')
     submit(f)
     docs=[d for d in rs('documents') if d.get('booking_id')==bid and d.get('doc_kind')==kind]
     assert docs,"المستند لم يُحفظ"
