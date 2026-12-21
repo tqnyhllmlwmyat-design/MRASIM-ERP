@@ -1,0 +1,5 @@
+# Build 34: Windows provisioning review
+- Baseline: ce1e649192999fdebe28fc6f1df9c289fa8db6cc. Linux wizard, API acceptance, cloud and isolated branch passed.
+- Windows Inno Setup compilation succeeded. Failure was later in the installed-program test, when Test-Windows.ps1:110 collected output from the native provisioning bridge. Android identity runtime, recording and delivery were skipped.
+- Complete-Setup.ps1 triggers Export-Android.ps1. Save-Identity creates new files with Move; the first export also updates an existing installation.json and invokes File.Replace. That was the only System.IO.File.Replace in the PowerShell sources using a null backup path. On this PowerShell/Windows binding the path was rejected as an illegal path.
+- Write through a unique temporary file as before. Atomic replacement uses an explicit same-directory backup path and deletes it after success. No fallback to delete+move, no package identity/key reset. Add a two-write Windows PowerShell regression before provisioning or downloading the full runtime; the existing installation, Android signing and runtime gates are preserved.

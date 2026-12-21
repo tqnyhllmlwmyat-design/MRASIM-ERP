@@ -5,7 +5,20 @@ function Run([string]$exe,[string[]]$argv){ & $exe @argv; if($LASTEXITCODE -ne 0
 . (Join-Path $PSScriptRoot 'Android-Branding.ps1')
 function Save-Identity($Object,[string]$Path){
  $tmp=$Path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
- try{[IO.File]::WriteAllText($tmp,($Object|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false));if(Test-Path -LiteralPath $Path){[IO.File]::Replace($tmp,$Path,$null)}else{[IO.File]::Move($tmp,$Path)}}finally{Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue}
+ $previous=$tmp+'.previous'
+ try{
+  [IO.File]::WriteAllText($tmp,($Object|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))
+  if(Test-Path -LiteralPath $Path){
+   # Windows PowerShell can bind a null string backup path as an empty string.
+   # Use an explicit backup beside the destination to retain atomic replacement.
+   [IO.File]::Replace($tmp,$Path,$previous)
+   Remove-Item -LiteralPath $previous -ErrorAction SilentlyContinue
+  }else{
+   [IO.File]::Move($tmp,$Path)
+  }
+ }finally{
+  Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue
+ }
 }
 $c=Get-Content -Raw -Encoding UTF8 $Settings | ConvertFrom-Json
 if($c.orgId -notmatch '^[a-f0-9]{32}$' -or $c.endpoint -notmatch '^https://[^?#]+/$'){throw 'Invalid organization configuration'}
