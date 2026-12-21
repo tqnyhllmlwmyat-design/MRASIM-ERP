@@ -20,14 +20,22 @@ function Send($v){[Console]::WriteLine(($v|ConvertTo-Json -Depth 8 -Compress))}
 try {
  $reader=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.UTF8Encoding]::new($false),$true)
  try{$raw=$reader.ReadToEnd().Trim([char]0xFEFF)}finally{$reader.Dispose()}
- if([Text.Encoding]::UTF8.GetByteCount($raw) -gt 16384){throw 'بيانات الطلب أكبر من الحد المسموح.'}
+ if([Text.Encoding]::UTF8.GetByteCount($raw) -gt 786432){throw 'بيانات الطلب أكبر من الحد المسموح.'}
  $p=if($raw){$raw|ConvertFrom-Json}else{@{}}
  $settings=Join-Path $data 'installation.json'
  if(!(Test-Path $settings -PathType Leaf)){throw 'أكمل تهيئة المؤسسة أولاً.'}
  $desktop=[Environment]::GetFolderPath('Desktop')
+ $targets=@()
+ if($Action -in @('status','export')){
+  & "$PSScriptRoot\Server.ps1" -InstallRoot $root -DataRoot $data -DatabaseOnly | Out-Null
+  $c=Get-Content -Raw -Encoding UTF8 $settings|ConvertFrom-Json
+  $targetJson=& "$root\runtime\php\php.exe" "$root\bin\android-targets.php" ([string]$c.orgId)
+  if($LASTEXITCODE -ne 0){throw 'تعذر قراءة القاعات والفروع للتصدير.'}
+  $targets=@(($targetJson -join "`n")|ConvertFrom-Json)
+ }
  if($Action -eq 'status'){
   $c=Get-Content -Raw -Encoding UTF8 $settings|ConvertFrom-Json
-  Send @{kind='result';data=@{name=$c.name;destination=(Join-Path $desktop 'MRASIM_Exports');scheduled=(Test-Path (Join-Path $data 'backup-schedule.json'));endpoint=$c.endpoint}}
+  Send @{kind='result';data=@{name=$c.name;targets=$targets;destination=(Join-Path $desktop 'MRASIM_Exports');scheduled=(Test-Path (Join-Path $data 'backup-schedule.json'));endpoint=$c.endpoint}}
   exit 0
  }
  if($Action -in @('export','backup','schedule')){
@@ -45,8 +53,21 @@ try {
  Send @{kind='progress';message='بدأت العملية الفعلية. لا تغلق نافذة مراسيم.'}
  switch($Action){
   'export' {
-   $file=Join-Path $dest ('MRASIM-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'.apk')
-   & "$PSScriptRoot\Export-Android.ps1" -InstallRoot $root -Settings $settings -Destination $file | Out-Null
+   $targetKind=if($p.targetKind){[string]$p.targetKind}else{'ORG'}
+   $targetId=if($p.targetId){[string]$p.targetId}else{[string]$c.orgId}
+   $target=@($targets|Where-Object {$_.id -ceq $targetId -and $_.kind -ceq $targetKind})
+   if($target.Count -ne 1){throw 'اختر مركزاً أو فرعاً أو قاعة نشطة صالحة.'}
+   $logo=$null
+   if($p.logoData){
+    if([string]$p.logoData -notmatch '^data:image/png;base64,([A-Za-z0-9+/=]+)$'){throw 'صيغة الشعار غير صالحة.'}
+    $bytes=[Convert]::FromBase64String($Matches[1]);if($bytes.Length -gt 524288){throw 'الشعار المعالج أكبر من الحد المسموح.'}
+    $temporaryLogo=Join-Path $data ('android-logo-'+[guid]::NewGuid().ToString('N')+'.png')
+    [IO.File]::WriteAllBytes($temporaryLogo,$bytes);$logo=$temporaryLogo
+   }
+   $safeName=[regex]::Replace([string]$target[0].name,'[<>:"/\\|?*\x00-\x1f]','_').Trim().TrimEnd('.')
+   if(!$safeName){$safeName='MRASIM'};if($safeName.Length -gt 70){$safeName=$safeName.Substring(0,70)}
+   $file=Join-Path $dest ($safeName+'-'+$targetId.Substring(0,8)+'-'+[guid]::NewGuid().ToString('N').Substring(0,8)+'.apk')
+   & "$PSScriptRoot\Export-Android.ps1" -InstallRoot $root -Settings $settings -Destination $file -TargetKind $targetKind -TargetId $targetId -TargetName ([string]$target[0].name) -Logo $logo | Out-Null
    if(!(Test-Path $file -PathType Leaf)){throw 'لم ينتج ملف التطبيق.'}
   }
   'backup' {
@@ -64,4 +85,4 @@ try {
  $hash=if($file){(Get-FileHash $file -Algorithm SHA256).Hash}else{$null}
  Send @{kind='result';data=@{completed=$true;file=$file;sha256=$hash;action=$Action}}
 }catch{Send @{kind='error';message=$_.Exception.Message};exit 1}
-finally{$raw=$null;$p=$null;if($secure){$secure.Dispose()}}
+finally{if($temporaryLogo){Remove-Item -LiteralPath $temporaryLogo -ErrorAction SilentlyContinue};$raw=$null;$p=$null;if($secure){$secure.Dispose()}}

@@ -24,7 +24,7 @@ window.__reply({data:{kind:'stage',stage,state:'DONE'}});
 },5);
 }
 result=m.command==='status'?{kind:'status',folder:'C:\\Program Files\\MRASIM',windows:'Windows mock',x64:true,freeBytes:10000000000}:{kind:'complete',message:'اكتمل التثبيت',log:'QA log'};
-}else{result={id:m.id,ok:true,data:m.command==='status'?{name:'مؤسسة الاختبار',destination:'C:\\Exports',scheduled:false}:{action:m.command,file:'C:\\Exports\\output',sha256:'f'.repeat(64)}};}
+}else{result={id:m.id,ok:true,data:m.command==='status'?{name:'مؤسسة الاختبار',targets:[{id:'a'.repeat(32),kind:'ORG',name:'المؤسسة'},{id:'b'.repeat(32),kind:'HALL',name:'قاعة <img src=x onerror=alert(1)>'}],destination:'C:\\Exports',scheduled:false}:{action:m.command,file:'C:\\Exports\\output',sha256:'f'.repeat(64)}};}
 setTimeout(()=>window.__reply({data:result}),10);
 }}};
 """
@@ -51,12 +51,19 @@ with sync_playwright() as p:
             else:
                 page.locator('[data-command=backup]').click()
                 page.locator('#control-status').get_by_text('اكتملت العملية بنجاح.').wait_for()
+                page.locator('#android-target').select_option('HALL:'+('b'*32))
+                assert page.locator('#android-target img').count()==0
+                page.locator('#android-logo').set_input_files(str(root/'icons/icon-512.png'))
+                page.locator('#android-preview').wait_for(state='visible')
                 for command in ['export','schedule','disable','stop']:
                     page.locator(f'[data-command={command}]').click()
                     page.locator(f'[data-command={command}]').is_enabled()
                     page.wait_for_timeout(50)
                 assert page.evaluate('__commands.filter(c=>c.command!=="status").length')==5
                 assert page.locator('input[name=passphrase]').input_value()==''
+                assert page.evaluate('__commands.find(c=>c.command==="export").payload.targetKind')=='HALL'
+                assert page.evaluate('__commands.find(c=>c.command==="export").payload.targetId')=='b'*32
+                assert page.evaluate('__commands.find(c=>c.command==="export").payload.logoData.startsWith("data:image/png;base64,")')
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(view,width,'horizontal overflow')
             assert not errors,errors
             page.screenshot(path=str(output/f'{view}-{width}.png'),full_page=True)

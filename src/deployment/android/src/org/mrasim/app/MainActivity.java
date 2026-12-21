@@ -23,6 +23,7 @@ import org.json.*;
 public final class MainActivity extends Activity {
     private static final String LOCAL = "https://app.mrasim.invalid/";
     private WebView web;
+    private android.widget.LinearLayout splash;
     private SQLiteDatabase db;
     private JSONObject config;
     private final java.net.CookieManager cookies = new java.net.CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER);
@@ -57,10 +58,19 @@ public final class MainActivity extends Activity {
             String saved=new Bridge().get("verified-connection-profile");if(!saved.isEmpty())applyProfile(saved,false);
             try{applyProfile(new String(read(getAssets().open("site/connection-profile.json"),32768),StandardCharsets.UTF_8),true);}catch(Exception ignored){}
         }catch(Exception ignored){}
-        web=new WebView(this);setContentView(web);WebView.setWebContentsDebuggingEnabled(false);
+        web=new WebView(this);
+        android.widget.FrameLayout frame=new android.widget.FrameLayout(this);frame.addView(web);
+        splash=new android.widget.LinearLayout(this);splash.setOrientation(1);splash.setGravity(android.view.Gravity.CENTER);splash.setBackgroundColor(android.graphics.Color.WHITE);
+        android.widget.ImageView logo=new android.widget.ImageView(this);logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        logo.setImageResource(getResources().getIdentifier("logo","drawable",getPackageName()));
+        int size=(int)(200*getResources().getDisplayMetrics().density);splash.addView(logo,new android.widget.LinearLayout.LayoutParams(size,size));
+        android.widget.TextView title=new android.widget.TextView(this);title.setText(config.getString("name"));title.setTextSize(24);title.setGravity(android.view.Gravity.CENTER);splash.addView(title);
+        android.widget.TextView loading=new android.widget.TextView(this);loading.setText("جارٍ التحميل…");loading.setGravity(android.view.Gravity.CENTER);splash.addView(loading);
+        frame.addView(splash,new android.widget.FrameLayout.LayoutParams(-1,-1));setContentView(frame);setTitle(config.getString("name"));WebView.setWebContentsDebuggingEnabled(false);
         WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.addJavascriptInterface(new Bridge(),"MrasimNative");
         web.setWebViewClient(new WebViewClient(){
+            @Override public void onPageFinished(WebView view,String url){if(url.startsWith(LOCAL))view.postDelayed(()->{if(splash!=null)splash.setVisibility(android.view.View.GONE);},500);}
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !r.getUrl().toString().startsWith(LOCAL);}
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
                 Uri uri=r.getUrl();if(!uri.toString().startsWith(LOCAL)||!"GET".equals(r.getMethod()))return blocked();
@@ -69,7 +79,14 @@ public final class MainActivity extends Activity {
                     return new WebResourceResponse(mime,"UTF-8",getAssets().open("site"+path));}catch(Exception e){return blocked();}
             }
             private WebResourceResponse blocked(){return new WebResourceResponse("text/plain","UTF-8",404,"Not found",null,new ByteArrayInputStream(new byte[0]));}
-        });web.loadUrl(LOCAL);
+        });
+        String start=LOCAL;
+        String target=config.optString("targetId");
+        if(target.matches("[a-f0-9]{32}")){
+            if("HALL".equals(config.optString("targetKind")))start+="#/hall/"+target;
+            else if("BRANCH".equals(config.optString("targetKind")))start+="#/branch/"+target;
+        }
+        web.loadUrl(start);
     }catch(Exception e){android.widget.TextView t=new android.widget.TextView(this);t.setText("تعذر تهيئة تطبيق مراسيم.");setContentView(t);}}
     private SecretKey secret()throws Exception{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);String alias="mrasim-local-v1";if(!ks.containsAlias(alias)){KeyGenerator g=KeyGenerator.getInstance("AES","AndroidKeyStore");g.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());g.generateKey();}return (SecretKey)ks.getKey(alias,null);}
     private String protect(String k,String value)throws Exception{Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,secret());c.updateAAD(k.getBytes(StandardCharsets.UTF_8));return Base64.encodeToString(c.getIV(),Base64.NO_WRAP)+":"+Base64.encodeToString(c.doFinal(value.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);}

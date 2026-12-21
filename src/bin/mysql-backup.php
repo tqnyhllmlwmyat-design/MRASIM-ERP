@@ -67,7 +67,8 @@ function removeStage(string $dir): void {
     @rmdir($dir);
 }
 function safeEntry(string $name): bool {
-    return in_array($name,['database.sql','storage/app.key','storage/mobile-connection.json','storage/transport-node.json','storage/hybrid-origin.json','logo.png','installation.json','server.crt','server.key','signing/release.p12'],true)
+    return in_array($name,['database.sql','storage/app.key','storage/mobile-connection.json','storage/transport-node.json','storage/hybrid-origin.json','logo.png','installation.json','server.crt','server.key','signing/release.p12','signing/identity.json','signing/logo.png'],true)
+        ||preg_match('~\Asigning/targets/(?:hall|branch)-[a-f0-9]{32}/(?:release\.p12|identity\.json|logo\.png|recovery\.txt)\z~D',$name)===1
         ||preg_match('~\Astorage/files/[a-f0-9]{48}\z~D',$name)===1;
 }
 function newStage(string $root): string {
@@ -84,7 +85,7 @@ function runDump(array $config,string $path): void {
     unset($env);if(!is_resource($proc))failBackup('Could not start mysqldump');fclose($pipes[0]);
     if(proc_close($proc)!==0||!is_file($path)||filesize($path)<100)failBackup('MySQL dump failed; check local database permissions');
 }
-function createEncryptedBackup(array $config,string $root,string $stage,string $dest,string $password,?string $sign): array {
+function createEncryptedBackup(array $config,string $root,string $stage,string $dest,string $password,?string $sign,?string $mobileEncoded=null): array {
     $lock=fopen($config['storage'].'/.maintenance.lock','c+b');
     if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))failBackup('Busy server; retry backup after active requests finish');
     try{
@@ -98,8 +99,14 @@ function createEncryptedBackup(array $config,string $root,string $stage,string $
         }
         // A standby or retired node is not an active-authority recovery source.
         if(file_exists($config['storage'].'/.migration-quarantine'))failBackup('Cannot back up a quarantined authority as an active installation');
-        foreach(['logo.png','installation.json','server.crt','server.key','signing/release.p12'] as $name){
+        foreach(['logo.png','installation.json','server.crt','server.key','signing/release.p12','signing/identity.json','signing/logo.png'] as $name){
             $p=$root.'/'.$name;if(is_file($p)&&!is_link($p))$files[$name]=$p;
+        }
+        $mobileKeys=$mobileEncoded ? json_decode(base64_decode($mobileEncoded,true),true,10,JSON_THROW_ON_ERROR) : [];
+        foreach(glob($root.'/signing/targets/*/identity.json')?:[] as $identityFile){
+            $id=basename(dirname($identityFile));
+            if(!preg_match('/\A(?:hall|branch)-[a-f0-9]{32}\z/D',$id)||!isset($mobileKeys[$id]))failBackup('Missing mobile signing recovery');
+            foreach(['identity.json','logo.png','release.p12'] as $file)$files['signing/targets/'.$id.'/'.$file]=dirname($identityFile).'/'.$file;
         }
         foreach($rows as $r){
             $k=$r['storage_key'];if(!is_string($k)||!preg_match('/\A[a-f0-9]{48}\z/D',$k))failBackup('Invalid attachment key');
@@ -124,6 +131,12 @@ function createEncryptedBackup(array $config,string $root,string $stage,string $
                 $zip->addFromString('signing/recovery.txt',$raw);
                 $manifest['entries']['signing/recovery.txt']=['size'=>strlen($raw),'sha256'=>hash('sha256',$raw)];sodium_memzero($raw);
             }
+            foreach($mobileKeys as $id=>$raw){
+                $name='signing/targets/'.$id.'/recovery.txt';
+                if(!safeEntry($name)||!is_string($raw)||strlen($raw)<16||strlen($raw)>256||!isset($files['signing/targets/'.$id.'/release.p12']))failBackup('Invalid mobile signing recovery');
+                $zip->addFromString($name,$raw);$manifest['entries'][$name]=['size'=>strlen($raw),'sha256'=>hash('sha256',$raw)];
+            }
+            unset($mobileKeys,$mobileEncoded,$raw);
             unset($sign);
             if(!$zip->addFromString('manifest.json',json_encode($manifest,JSON_THROW_ON_ERROR)))failBackup('Cannot write manifest');
         }finally{if(!$zip->close())failBackup('Archive close failed');}
@@ -144,6 +157,9 @@ function extractEncryptedBackup(string $source,string $stage,string $target,stri
         if(($manifest['version']??null)!==1||!is_array($entries)||!isset($entries['database.sql'],$entries['storage/app.key'])||$zip->numFiles!==count($entries)+1)failBackup('Invalid archive inventory');
         if(isset($entries['signing/release.p12'])!==isset($entries['signing/recovery.txt']))failBackup('Incomplete signing key recovery');
         foreach($entries as $name=>$meta){
+            if(preg_match('~\Asigning/targets/((?:hall|branch)-[a-f0-9]{32})/(?:release\.p12|recovery\.txt|identity\.json)\z~D',$name,$m)){
+                foreach(['release.p12','recovery.txt','identity.json','logo.png'] as $required){if(!isset($entries['signing/targets/'.$m[1].'/'.$required]))failBackup('Incomplete mobile signing identity');}
+            }
             if(!safeEntry($name)&&$name!=='signing/recovery.txt')failBackup('Invalid archive entry');
             $s=$zip->statName($name);$size=$meta['size']??null;$hash=$meta['sha256']??null;
             if(!$s||!is_int($size)||$size<0||$size!==$s['size']||($total+=$size)>BACKUP_LIMIT||!is_string($hash)||!preg_match('/\A[a-f0-9]{64}\z/D',$hash))failBackup('Invalid entry metadata');
@@ -158,6 +174,8 @@ function extractEncryptedBackup(string $source,string $stage,string $target,stri
     return ['extracted'=>true,'entries'=>count($entries)];
 }
 
+$mobileEncoded=getenv('MRASIM_BACKUP_MOBILE_KEYS_B64');putenv('MRASIM_BACKUP_MOBILE_KEYS_B64');
+unset($_ENV['MRASIM_BACKUP_MOBILE_KEYS_B64'],$_SERVER['MRASIM_BACKUP_MOBILE_KEYS_B64']);
 $stage=null;$password='';$status=0;$sign=getenv('MRASIM_BACKUP_SIGNING_B64');putenv('MRASIM_BACKUP_SIGNING_B64');
 unset($_ENV['MRASIM_BACKUP_SIGNING_B64'],$_SERVER['MRASIM_BACKUP_SIGNING_B64']);
 try{
@@ -171,12 +189,12 @@ try{
     $stage=newStage($root);
     if($argv[1]==='create'){
         if(strcasecmp(realpath($argv[3])?:'', $root)!==0)failBackup('Invalid data root');
-        $result=createEncryptedBackup($config,$root,$stage,$argv[2],$password,is_string($sign)?$sign:null);
+        $result=createEncryptedBackup($config,$root,$stage,$argv[2],$password,is_string($sign)?$sign:null,is_string($mobileEncoded)?$mobileEncoded:null);
     }else{
         $name=$argv[3];if(!preg_match('/\Arestore-[a-zA-Z0-9_-]{1,64}\z/D',$name))failBackup('Use a new restore-* subfolder inside private data root');
         $result=extractEncryptedBackup($argv[2],$stage,$root.'/'.$name,$password);
     }
     echo json_encode($result,JSON_THROW_ON_ERROR).PHP_EOL;
 }catch(Throwable $e){fwrite(STDERR,$e->getMessage().PHP_EOL);$status=1;}
-finally{if(is_string($password)&&$password!=='')sodium_memzero($password);if(is_string($sign)&&$sign!=='')sodium_memzero($sign);if($stage!==null)removeStage($stage);}
+finally{if(is_string($mobileEncoded)&&$mobileEncoded!=='')sodium_memzero($mobileEncoded);if(is_string($password)&&$password!=='')sodium_memzero($password);if(is_string($sign)&&$sign!=='')sodium_memzero($sign);if($stage!==null)removeStage($stage);}
 exit($status);

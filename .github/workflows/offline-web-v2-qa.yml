@@ -1,7 +1,7 @@
 name: MRASIM Offline Web V2 QA
 on:
   push:
-    branches: [development/offline-web-v2, development/unified-installer, fix/windows-installer-webview-cs1985, fix/windows-installer-ux-progress, fix/installer-admin-acceptance]
+    branches: [development/offline-web-v2, development/unified-installer, fix/windows-installer-webview-cs1985, fix/windows-installer-ux-progress, fix/installer-admin-acceptance, feature/per-venue-android]
     # Adding recording-only files must not start a build or QA rerun.
     paths-ignore:
       - '.github/workflows/record-existing-windows-installer.yml'
@@ -62,6 +62,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Parse Android export and signing recovery scripts before downloading runtime
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($file in @('src/deployment/windows/Export-Android.ps1','src/deployment/windows/Android-Branding.ps1','src/deployment/windows/Local-Backup.ps1','src/deployment/windows/Management-Bridge.ps1','qa/test-android-identities.ps1')){
+            $tokens=$null;$errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file),[ref]$tokens,[ref]$errors)|Out-Null
+            if($errors.Count){throw ($errors.Message -join '; ')}
+          }
       - name: Probe Windows environment
         run: |
           $ErrorActionPreference='Stop'
@@ -257,6 +265,14 @@ jobs:
             reports/offline-review/installer*.log
           if-no-files-found: warn
           retention-days: 7
+      - name: Upload venue APKs for real Android installation tests
+        if: success() && github.ref == 'refs/heads/feature/per-venue-android'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrasim-android-identity-tests
+          path: reports/offline-review/android-identities/
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload reports and QA outputs
         id: candidate
         if: always()
@@ -314,7 +330,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
   delivery-verification:
-    needs: [windows, record-updated-installer]
+    if: always() && needs.windows.result == 'success' && ((github.ref == 'refs/heads/feature/per-venue-android' && needs.android-identity-runtime.result == 'success') || needs.record-updated-installer.result == 'success')
+    needs: [windows, record-updated-installer, android-identity-runtime]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -355,4 +372,39 @@ jobs:
         with:
           name: MRASIM-Verified-Delivery
           path: delivery/
+          retention-days: 7
+
+  android-identity-runtime:
+    if: github.ref == 'refs/heads/feature/per-venue-android'
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: mrasim-android-identity-tests
+          path: venue-apks
+      - name: Enable emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install venues side by side and update the original venue
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: python qa/test-android-install.py venue-apks
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mrasim-android-runtime-evidence
+          path: reports/android-runtime/
+          if-no-files-found: warn
           retention-days: 7

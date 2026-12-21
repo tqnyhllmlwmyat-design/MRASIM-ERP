@@ -197,6 +197,9 @@ try {
  & "$install\deployment\windows\Export-Android.ps1" -InstallRoot $install -Settings $settings -Destination $apk
  if(!(Test-Path $apk) -or (Get-Content -Raw $settings|ConvertFrom-Json).nextVersion -ne 2){throw 'Installed APK export failed'}
  }
+ $identityOutput=Join-Path (Split-Path $Report) 'android-identities'
+ & (Join-Path $PSScriptRoot '../../../qa/test-android-identities.ps1') -InstallRoot $install -Settings $settings -OutputDirectory $identityOutput
+ $checks.independentAndroidIdentities=$true
  $checks.installedApkExport=$true
  $env:MYSQL_PWD=$env:MRASIM_DB_PASSWORD
  try{
@@ -418,6 +421,12 @@ try {
  $checks.replacementOwnerLogin=$true
  $apk2=Join-Path (Split-Path $Report) 'MRASIM-Recovered-QA.apk'
  & "$install\deployment\windows\Export-Android.ps1" -InstallRoot $install -Settings "$replacement\installation.json" -Destination $apk2
+ $restoredApk=Join-Path $identityOutput 'hall-a-restored.apk'
+ & "$install\deployment\windows\Export-Android.ps1" -InstallRoot $install -Settings "$replacement\installation.json" -Destination $restoredApk -TargetKind HALL -TargetId ('a'*32) -TargetName 'قاعة الياسمين المستعادة'
+ $old=Get-Content -Raw -Encoding UTF8 (Join-Path $identityOutput 'hall-a-v2.apk.json')|ConvertFrom-Json
+ $restored=Get-Content -Raw -Encoding UTF8 ($restoredApk+'.json')|ConvertFrom-Json
+ if($old.package -ne $restored.package -or $old.certificateSha256 -ne $restored.certificateSha256 -or $restored.versionCode -le $old.versionCode){throw 'Restored venue update changed its package/signing identity'}
+ $checks.restoredAndroidIdentity=$true
  if((Get-FileHash "$replacement\signing\release.p12").Hash -ne (Get-FileHash "$data\signing\release.p12").Hash){throw 'Recovered signing identity differs'}
  $checks.replacementApkSigning=$true
  if($env:MRASIM_NATIVE_QA_SDK){
