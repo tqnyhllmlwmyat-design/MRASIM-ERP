@@ -361,6 +361,44 @@ def capture_report():
     report['pdfExportStatus']='NOT_VERIFIED_BY_NATIVE_PRINT_DIALOG'
     printable.screenshot(path=str(exports/'MRASIM_Print_Preview.png'),full_page=True)
     printable.close()
+def native_print_attempt():
+    # Run after the administrative and role coverage, so an unrecognized
+    # browser modal cannot prevent the already-completed functional tests.
+    import subprocess
+    print_dir=out/'native-print';print_dir.mkdir(exist_ok=True)
+    target=exports/'MRASIM_Bookings_Native_Print.pdf'
+    printable=None;worker=None
+    try:
+        route('report-bookings')
+        f=page.locator('form[data-erp-report]')
+        fill(f,'from',(datetime.now()-timedelta(days=1)).strftime('%Y-%m-%d'))
+        fill(f,'to',(datetime.now()+timedelta(days=70)).strftime('%Y-%m-%d'))
+        f.locator('button[type=submit]').click();page.wait_for_timeout(350)
+        link=selector('a[href*="print.php"][href*="type=report"]:not([href*="format=csv"])')
+        with page.expect_popup(timeout=9000) as popup:link.click()
+        printable=popup.value;printable.wait_for_load_state();printable.bring_to_front()
+        button=printable.locator('#print-document')
+        button.wait_for(state='visible',timeout=10000)
+        worker=subprocess.Popen(['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','RemoteSigned','-File',str(Path(__file__).with_name('native-print-ui.ps1')),'-OutputFile',str(target),'-Evidence',str(print_dir)],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        try:button.click(timeout=10000,no_wait_after=True)
+        except Exception:pass # The native modal can block the automation reply.
+        output,_=worker.communicate(timeout=95)
+        assert worker.returncode==0 and b'NATIVE_PDF_DIALOG_OUTPUT_CONFIRMED' in output,'Native PDF dialog not verified; see captured evidence'
+        assert target.is_file() and target.stat().st_size>1000
+        with target.open('rb') as fh:assert fh.read(5)==b'%PDF-','Output does not have a PDF header'
+        report['pdfExportStatus']='VERIFIED_VIA_NATIVE_DIALOG'
+        report['nativePrintEvidence']={'bytes':target.stat().st_size,'sha256':hashlib.sha256(target.read_bytes()).hexdigest(),'button':'print-document','nativeSaveDialog':True}
+        report.setdefault('exports',[]).append(target.name)
+    except Exception as e:
+        report['pdfExportStatus']='NOT_VERIFIED_BY_NATIVE_PRINT_DIALOG'
+        report['nativePrintEvidence']={'reason':type(e).__name__+': '+str(e).splitlines()[0][:140]}
+    finally:
+        if worker is not None and worker.poll() is None:worker.kill();worker.wait()
+        if printable is not None:
+            try:printable.close()
+            except Exception:pass
+        page.bring_to_front();write()
+
 def apk_export():
     desktop=Path.home()/'Desktop'/'MRASIM-Android'
     existing=[Path(os.environ["MRASIM_QA_APK"])] if os.environ.get("MRASIM_QA_APK") else list(desktop.glob('*.apk'))
@@ -801,6 +839,7 @@ with sync_playwright() as pw:
     except Exception as exc:
         report['transportEndurance']={'status':'FAIL','reason':type(exc).__name__,'observedJsonResponses':report.get('observedJsonResponses',0)}
     write()
+    native_print_attempt()
     # The UI inventory and dialog probes do NOT prove all underlying operations.
     report['acceptancePassed']=report.get('transportEndurance',{}).get('status')=='PASS' and bool(report.get('coverage')) and not report['coverage']['notYetVerifiedInJourney'] and all(x=='PASS' for x in report['finalCases'].values()) and bool(report['inventoryByState']) and all(x.get('status')=='RENDERED' for x in report['inventoryByState'].values()) and bool(report.get('guestRoutes')) and all(x.get('status')=='RENDERED' for x in report['guestRoutes'].values()) and all_roles_passed(report.get('roleJourneys')) and 'inventoryError' not in report and 'guestInventoryError' not in report and not any(x['status'] in ('not_verified','blocked') for x in report['chapters'])
     write();browser.close()
