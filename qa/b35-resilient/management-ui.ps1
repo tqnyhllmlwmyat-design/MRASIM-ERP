@@ -21,7 +21,7 @@ function Check([string]$name,[scriptblock]$fn) {
  Write-Host "VISIBLE MANAGEMENT START $name"
  $checks[$name]=@{status='STARTED'};Save
  try {& $fn;$checks[$name]=@{status='PASS'}}catch{$checks[$name]=@{status='FAIL';reason=$_.Exception.GetType().Name+': '+$_.Exception.Message.Substring(0,[Math]::Min(170,$_.Exception.Message.Length))}}
- finally{if($checks[$name].status -eq 'FAIL'){CaptureManagementFailure};Save;Write-Host "VISIBLE MANAGEMENT $name $($checks[$name].status)"}
+ finally{if($checks[$name].status -eq 'FAIL'){CaptureManagementFailure $name};Save;Write-Host "VISIBLE MANAGEMENT $name $($checks[$name].status)"}
 }
 function Find([string]$kind,[string]$pattern,[switch]$AllowOffscreen) {
  foreach($p in @(Get-Process -Name 'MRASIM.Desktop' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and (!$script:managementPid -or $_.Id -eq $script:managementPid) } | Sort-Object StartTime -Descending)){
@@ -51,12 +51,12 @@ function FocusCenter {
  }
  if([UiWin]::GetForegroundWindow() -ne $script:managementHwnd){throw 'Maintenance window is not foreground; refusing to send keyboard input to a different window'}
 }
-function CaptureManagementFailure {
+function CaptureManagementFailure([string]$name) {
  try {
   $bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds
   $bmp=New-Object Drawing.Bitmap($bounds.Width,$bounds.Height)
   $g=[Drawing.Graphics]::FromImage($bmp)
-  try{$g.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size);$bmp.Save((Join-Path $Evidence 'management-failure.png'),[Drawing.Imaging.ImageFormat]::Png)}finally{$g.Dispose();$bmp.Dispose()}
+  try{$g.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size);$bmp.Save((Join-Path $Evidence ('management-'+$name+'-failure.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$g.Dispose();$bmp.Dispose()}
  }catch{}
 }
 function Reveal($e){

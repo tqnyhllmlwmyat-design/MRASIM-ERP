@@ -27,4 +27,48 @@ class Contract(unittest.TestCase):
         b=(ROOT/'browser.py').read_text()
         self.assertIn('conditionalInventoryExclusions',b)
         self.assertIn('No change control offered by design for terminal booking',b)
-if __name__=='__main__':unittest.main()
+    def test_resolved_predicate_waits_past_false(self):
+        # Playwright wait_for_function tests a Promise's truthiness before
+        # awaiting it. A separate evaluation resolves it on every poll.
+        from remaining_ui import wait_rendered
+        class Page:
+            def __init__(self): self.values=iter([False,False,True]);self.calls=0
+            def evaluate(self,expression,arg):
+                self.calls+=1
+                return next(self.values)
+            def wait_for_timeout(self,ms): pass
+        page=Page()
+        wait_rendered(page,'async()=>session.user?.id',timeout=1)
+        self.assertEqual(page.calls,3)
+    def test_awaited_predicate_never_succeeds_when_false(self):
+        from remaining_ui import wait_rendered
+        class Page:
+            def evaluate(self,expression,arg): return False
+            def wait_for_timeout(self,ms): pass
+        with self.assertRaises(AssertionError):
+            wait_rendered(Page(),'async()=>false',timeout=0)
+def browser_regression():
+    # A real browser reproduces the original false-positive async wait on a
+    # standalone synthetic page, without touching MRASIM data.
+    import os
+    from playwright.sync_api import sync_playwright
+    from remaining_ui import wait_rendered
+    with sync_playwright() as pw:
+        binary=os.environ.get('QA_CHROMIUM_EXECUTABLE')
+        browser=pw.chromium.launch(**({'executable_path':binary} if binary else {'channel':'msedge'}),headless=True)
+        page=browser.new_page()
+        page.set_content('<script>window.ready=false</script>')
+        result=page.wait_for_function('async()=>window.ready',timeout=3000)
+        assert result.json_value() is False, 'Original asynchronous predicate no longer reproduces early return'
+        page.evaluate('()=>setTimeout(()=>window.ready=true,350)')
+        wait_rendered(page,'async()=>window.ready',timeout=3)
+        assert page.evaluate('window.ready') is True
+        browser.close()
+    print('Real browser: resolved predicate waits for actual readiness')
+if __name__=='__main__':
+    import sys
+    real='--browser-regression' in sys.argv
+    if real:sys.argv.remove('--browser-regression')
+    result=unittest.main(exit=False).result
+    if not result.wasSuccessful():sys.exit(1)
+    if real:browser_regression()

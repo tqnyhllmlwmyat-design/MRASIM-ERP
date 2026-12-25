@@ -119,7 +119,7 @@ def recover_surface():
 def snapshot(title,status):
     try:
         img=out/'screenshots'/f'{len(report["chapters"]):04d}-{status}.png';img.parent.mkdir(parents=True,exist_ok=True)
-        page.screenshot(path=str(img),full_page=True,timeout=10000)
+        page.screenshot(path=str(img),full_page=True,timeout=10000,mask=[page.locator('input[type=password], input[name=token], .erp-copy-value')])
     except Exception:pass
 def owner_surface():
     return page.locator('.erp-shell').is_visible() and bool(page.evaluate("async()=>!!(await import('/js/shared.js')).state.session.staff"))
@@ -565,12 +565,13 @@ def continuation_logout():
 def login_owner():
     if owner_surface():
         route('overview');return
-    if page.url=='about:blank':
+    if page.url=='about:blank' or not page.locator('#app').count():
         page.goto(base+'/#/login?mode=staff',wait_until='domcontentloaded',timeout=30000)
     elif page.evaluate("async()=>!!(await import('/js/shared.js')).state.session.user"):
         navigate(page,'profile',trail=report['navigation'])
         page.locator('[data-p-action=logout]:visible').first.click(timeout=10000)
-        page.wait_for_function("async()=>!(await import('/js/shared.js')).state.session.user", timeout=15000)
+        from remaining_ui import wait_rendered
+        wait_rendered(page,"async()=>!(await import('/js/shared.js')).state.session.user",timeout=15)
     if not page.locator('form[data-p-form=login]').is_visible():
         navigate(page,'login','?mode=staff',report['navigation'])
     elif 'mode=staff' not in page.url:
@@ -650,7 +651,7 @@ def dynamic_inventory():
                     unknown=sorted({c['action'] for c in controls if c['action'] and c['action'] not in registered and c['tag']=='BUTTON'})
                     report['inventoryByState'][key]={'status':'FAIL' if not rendered or unknown or (variant and missing) else 'EMPTY_DETAIL' if missing else 'RENDERED','controls':controls,'unknownActions':unknown}
                     img=image_dir/f'{hashlib.sha256(key.encode()).hexdigest()[:14]}.png'
-                    page.screenshot(path=str(img),full_page=True,timeout=10000)
+                    page.screenshot(path=str(img),full_page=True,timeout=10000,mask=[page.locator('input[type=password], input[name=token], .erp-copy-value')])
                     report['inventoryByState'][key]['screenshot']=img.name
                     # Use a fresh matching context for an action/type/state rather than thousands of identical menu links.
                     if width==1440 and rendered and not missing:
@@ -719,7 +720,7 @@ with sync_playwright() as pw:
                 write()
         except Exception:pass
     page.on('response',observed_response)
-    page.on('requestfailed',lambda request:report['networkErrors'].append({'status':'NETWORK_FAILED','path':request.url.split('?')[0].split('#')[0]}))
+    page.on('requestfailed',lambda request:report['networkErrors'].append({'status':'NETWORK_FAILED','path':request.url.split('?')[0].split('#')[0],'error':request.failure,'elapsedSeconds':round(time.monotonic()-began,1)}))
     login_owner();mark('لوحة الإدارة عبر Edge على الخادم المثبت (ليست نافذة Native)','verified')
     for title,fn in [('إعداد سياسة المؤسسة',manage_policy),('إنشاء وتعديل الفرع',branch_demo),
         ('إنشاء وتعديل دور مراجعة التقارير',role_demo),('إنشاء وتعديل القاعة والسعر والسعة',halls),

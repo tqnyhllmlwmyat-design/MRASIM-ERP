@@ -1,5 +1,6 @@
 """Record only actual UI actions on a newly built, verified Windows candidate."""
-import json,os,pathlib,secrets,subprocess,sys
+import json,os,pathlib,secrets,subprocess,sys,socket
+from datetime import datetime, timezone
 from run import OUT,ROOT,DATA,HERE,atomic,digest,event,child
 
 def verify_candidate(folder):
@@ -18,6 +19,25 @@ def verify_candidate(folder):
     atomic(OUT/'source-identity.json',{'runId':str(meta['runId']),'commit':meta['commit'],'exeSha256':actual,'bytes':exe.stat().st_size,'verified':True,'newCandidate':True})
     return exe
 
+def runtime_snapshot(stage):
+    # Read-only connectivity and log metadata, not a transaction, API command,
+    # restart, or substitute for a visible functional action.
+    result={'utc':datetime.now(timezone.utc).isoformat(),'stage':stage,'listeners':{},'logMetadata':{}}
+    for name,port in [('mysql',43306),('php',43900),('caddy',43789)]:
+        try:
+            with socket.create_connection(('127.0.0.1',port),timeout=1): result['listeners'][name]='OPEN'
+        except OSError as error:result['listeners'][name]=type(error).__name__
+    for name in ['caddy.log','php-cgi.log','mysql-start.log']:
+        path=DATA/name
+        if not path.is_file():continue
+        try:
+            # Do not export raw logs, which might contain credentials or tokens.
+            with path.open('rb') as f:
+                stat=path.stat();f.seek(max(0,stat.st_size-65536));tail=f.read().lower()
+            result['logMetadata'][name]={'bytes':stat.st_size,'modifiedUtc':datetime.fromtimestamp(stat.st_mtime,timezone.utc).isoformat(),
+               'diagnosticCounts':{k:tail.count(k.encode()) for k in ('fatal','panic','shutdown','stopping','connection refused','access denied','error','out of memory')}}
+        except OSError as error:result['logMetadata'][name]={'readError':type(error).__name__}
+    with (OUT/'runtime-diagnostics.jsonl').open('a',encoding='utf-8') as f:f.write(json.dumps(result)+'\n')
 def main(exe):
     ident=json.loads((OUT/'source-identity.json').read_text(encoding='utf-8'))
     assert ident['verified'] and ident['exeSha256']==digest(exe)
@@ -30,9 +50,12 @@ def main(exe):
         return
     # Owner login/password change verified via real wizard, not a direct request.
     event('installed-owner','PASS',source='native wizard user-visible overview')
+    runtime_snapshot('before-browser')
     child('visible-browser-functional-and-inventory',[sys.executable,str(HERE/'browser.py'),str(OUT/'browser')],timeout=1600)
+    runtime_snapshot('after-browser')
     # Native control center via installed shortcut, all operations via UIA controls.
     child('native-management-ui',['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','RemoteSigned','-File',str(HERE/'management-ui.ps1'),'-Evidence',str(OUT)],timeout=1000)
+    runtime_snapshot('after-management')
     event('windows-journey','COMPLETED')
 
 if __name__=='__main__':

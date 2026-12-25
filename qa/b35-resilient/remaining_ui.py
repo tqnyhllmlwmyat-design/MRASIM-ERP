@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 import secrets
 import re
+import time
 from urllib.parse import urlsplit
 
 REMAINING = set("""approval-decide beneficiary-change booking-answer booking-time event-end
@@ -21,6 +22,15 @@ SEPARATE_LANES = {
     'gov-backup': 'Actual SQLite installation and its visible backup action',
     'gov-branch-node': 'Independent branch server installed via its visible setup wizard; transfer the public signed identity through the visible registration form',
 }
+def wait_rendered(page,expression,arg=None,timeout=25):
+    """Await the resolved value on every poll; never mistake a Promise for true."""
+    deadline=time.monotonic()+timeout
+    while True:
+        if page.evaluate(expression,arg): return
+        if time.monotonic()>=deadline:
+            raise AssertionError('Visible operation did not reach expected persisted state')
+        page.wait_for_timeout(100)
+
 def run_remaining(h):
     route,click,form,choose,fill,submit,row,rs,step,proof = [h[k] for k in (
         'route','click','wait_dialog','choose','fill','submit','row','rs','step','verify_action')]
@@ -73,10 +83,15 @@ def run_remaining(h):
             tab.goto(link,wait_until='domcontentloaded')
             f=tab.locator('form[data-p-form=invite]');f.wait_for(state='visible',timeout=20000)
             fill(f,'display_name','UI synthetic '+role);fill(f,'password','UiSynthetic-'+secrets.token_hex(14)+'!')
+            h['write_attempted']=True
             f.locator('button[type=submit]').click()
-            tab.wait_for_function("async()=>!!(await import('/js/shared.js')).state.session.user", timeout=25000)
+            wait_rendered(tab,"async id=> (await import('/js/shared.js')).state.session.user?.id===id",user['id'])
+            tab.locator('.erp-shell').wait_for(state='visible',timeout=25000)
             assert uid()==user['id']
             route('overview');assert tab.locator('.erp-shell').is_visible()
+        except Exception:
+            tab.screenshot(path=str(h['out']/f'role-{role}-failed.png'),full_page=True,mask=[tab.locator('input[type=password],input[name=token],.erp-copy-value')])
+            raise
         finally:
             h['page']=owner;owner.bring_to_front()
         users[role]={'id':user['id'],'role':rid,'page':tab}
@@ -279,11 +294,11 @@ def run_remaining(h):
         try:
             tab.goto(h['base']+'/#/login?mode=supplier',wait_until='domcontentloaded')
             f=tab.locator('form[data-p-form=login]');f.wait_for(timeout=20000);fill(f,'email',username);fill(f,'password',password);f.locator('button[type=submit]').click()
-            tab.wait_for_function("async()=>!!(await import('/js/shared.js')).state.session.supplier", timeout=25000)
+            wait_rendered(tab,"async()=>!!(await import('/js/shared.js')).state.session.supplier")
             route('supplier-orders');route('supplier-order','/'+wid)
             tab.locator('[data-p-action=order-respond][data-response=accept]').click()
             tab.locator('form[data-p-form=order-respond] button[type=submit]').click()
-            tab.wait_for_function("async id=>(await import('/js/shared.js')).state.data.workOrders.some(o=>o.id===id&&o.state==='ACCEPTED')",arg=wid,timeout=20000)
+            wait_rendered(tab,"async id=>(await import('/js/shared.js')).state.data.workOrders.some(o=>o.id===id&&o.state==='ACCEPTED')",wid,timeout=20)
         finally:
             h['page']=owner;owner.bring_to_front();refresh()
         assert row('workOrders','id',wid)['state']=='ACCEPTED';fixtures['order']=wid
@@ -309,7 +324,7 @@ def run_remaining(h):
         assert pending,'No unread notification fixture'
         idx=next(i for i in pending if h['action']('gov-notice',f'[data-id="{i}"]').count())
         h['write_attempted']=True;action_id('gov-notice',idx)
-        p().wait_for_function("async id=>(await import('/js/shared.js')).state.data.notifications.some(n=>n.id===id&&!!n.read_at)",arg=idx,timeout=15000)
+        wait_rendered(p(),"async id=>(await import('/js/shared.js')).state.data.notifications.some(n=>n.id===id&&!!n.read_at)",idx,timeout=15)
         proof('gov-notice','Selected previously unread notification persisted as read')
     def channels():
         route('notification-channels');click('gov-channels');f=form()

@@ -41,7 +41,7 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'UI-only contract failed'}
           python qa/b35-resilient/test_followup_contract.py
           if($LASTEXITCODE -ne 0){throw 'Regression checks failed'}
-          python qa/b35-resilient/test_remaining_contract.py
+          python qa/b35-resilient/test_remaining_contract.py --browser-regression
           if($LASTEXITCODE -ne 0){throw 'Expanded coverage contract failed'}
           python qa/b35-resilient/test_latest_continuation.py --mobile-browser
           if($LASTEXITCODE -ne 0){throw 'Latest visible navigation regression checks failed'}
