@@ -715,6 +715,8 @@ with sync_playwright() as pw:
             u=response.url
             if '/api.php' not in u:return
             ct=response.headers.get('content-type','')
+            if response.status==200 and 'json' in ct.lower():
+                report['observedJsonResponses']=report.get('observedJsonResponses',0)+1
             if response.status>=400 or 'json' not in ct.lower():
                 report['networkErrors'].append({'status':response.status,'contentType':ct[:120],'path':'/api.php'})
                 write()
@@ -767,7 +769,24 @@ with sync_playwright() as pw:
     except Exception as e:report['inventoryError']=str(e)[:180];write()
     try:guest_inventory()
     except Exception as e:report['guestInventoryError']=type(e).__name__;write()
+    # Real refreshes of the visible administrative page prove the installed
+    # standalone FastCGI service survives its original 500-request retirement.
+    # Count observed successful JSON responses of the principal page only.
+    try:
+        login_owner();route('overview')
+        from remaining_ui import wait_rendered
+        refreshes=0
+        while report.get('observedJsonResponses',0)<550 and refreshes<200:
+            page.reload(wait_until='domcontentloaded',timeout=20000)
+            wait_rendered(page,"async()=>{const {state}=await import('/js/shared.js');return state.ready&&!!state.session.staff}",timeout=20)
+            page.locator('.erp-shell').wait_for(state='visible',timeout=20000)
+            refreshes+=1
+        assert report.get('observedJsonResponses',0)>=550,'Fewer than 550 observed successful responses'
+        report['transportEndurance']={'status':'PASS','observedJsonResponses':report['observedJsonResponses'],'visiblePageRefreshes':refreshes}
+    except Exception as exc:
+        report['transportEndurance']={'status':'FAIL','reason':type(exc).__name__,'observedJsonResponses':report.get('observedJsonResponses',0)}
+    write()
     # The UI inventory and dialog probes do NOT prove all underlying operations.
-    report['acceptancePassed']=bool(report.get('coverage')) and not report['coverage']['notYetVerifiedInJourney'] and all(x=='PASS' for x in report['finalCases'].values()) and bool(report['inventoryByState']) and all(x.get('status')=='RENDERED' for x in report['inventoryByState'].values()) and bool(report.get('guestRoutes')) and all(x.get('status')=='RENDERED' for x in report['guestRoutes'].values()) and all_roles_passed(report.get('roleJourneys')) and 'inventoryError' not in report and 'guestInventoryError' not in report and not any(x['status'] in ('not_verified','blocked') for x in report['chapters'])
+    report['acceptancePassed']=report.get('transportEndurance',{}).get('status')=='PASS' and bool(report.get('coverage')) and not report['coverage']['notYetVerifiedInJourney'] and all(x=='PASS' for x in report['finalCases'].values()) and bool(report['inventoryByState']) and all(x.get('status')=='RENDERED' for x in report['inventoryByState'].values()) and bool(report.get('guestRoutes')) and all(x.get('status')=='RENDERED' for x in report['guestRoutes'].values()) and all_roles_passed(report.get('roleJourneys')) and 'inventoryError' not in report and 'guestInventoryError' not in report and not any(x['status'] in ('not_verified','blocked') for x in report['chapters'])
     write();browser.close()
     if not report['acceptancePassed']:sys.exit(2)

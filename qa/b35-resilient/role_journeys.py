@@ -9,6 +9,10 @@ import re
 from urllib.parse import urlsplit
 from followup_contract import open_invite_form, open_supplier_order_form
 
+def wait_role_link(page,href):
+    """Wait for a real visible post-authentication link, not just session state."""
+    page.locator('a[href='+json.dumps(href)+']:visible').first.wait_for(state='visible',timeout=20000)
+
 def run_roles(page,h,booking_id,out):
     route,click,fm,choose,fill,submit,row,rs,mark=[h[n] for n in ['route','click','wait_dialog','choose','fill','submit','row','rs','mark']]
     results={}
@@ -60,11 +64,16 @@ def run_roles(page,h,booking_id,out):
             route('profile')
             page.locator('[data-p-action=logout]:visible').first.click(timeout=8000)
         wait("async()=>!(await import('/js/shared.js')).state.session.user")
+        portal_form('login').wait_for(state='visible',timeout=20000)
     def login(username,password,mode='staff'):
         if session().get('user'):logout()
+        if 'mode='+mode not in page.url and mode!='staff':wait_role_link(page,'#/login?mode='+mode)
         route('login','?mode='+mode);form=portal_form('login');form.wait_for(state='visible',timeout=20000)
         fill(form,'email',username);fill(form,'password',password);portal_submit('login')
         wait("async()=>Boolean((await import('/js/shared.js')).state.session.user)")
+        if mode=='staff':page.locator('.erp-shell').wait_for(state='visible',timeout=20000)
+        elif mode=='customer':wait_role_link(page,'#/client-bookings')
+        elif mode=='supplier':wait_role_link(page,'#/supplier-orders')
     fixture={}
     supplier_password='VideoSupplier-'+secrets.token_hex(12)+'!'
     customer_password='VideoCustomer-'+secrets.token_hex(12)+'!'
@@ -139,10 +148,11 @@ def run_roles(page,h,booking_id,out):
         assert row('workOrders','id',fixture['order'])['state']=='ISSUED'
     chapter('الإدارة: نشر القاعة وإنشاء حساب مورد وتكليف فعلي مرتبط بالحجز',prepare)
     def customer():
-        note('customer-signup');logout();route('login','?mode=customer');route('signup');form=portal_form('signup');form.wait_for(state='visible',timeout=20000)
+        note('customer-signup');logout();wait_role_link(page,'#/login?mode=customer');route('login','?mode=customer');page.locator('a[href^="#/signup"]:visible').first.wait_for(state='visible',timeout=20000);route('signup');form=portal_form('signup');form.wait_for(state='visible',timeout=20000)
         fill(form,'display_name','عميل الفيديو');fill(form,'email','videocustomer');fill(form,'phone','+967777000123');fill(form,'password',customer_password)
         portal_submit('signup')
         wait("async()=>Boolean((await import('/js/shared.js')).state.session.user)")
+        wait_role_link(page,'#/client-bookings')
         def request(day,mode,guests=30):
             note('customer-booking-'+mode);route('client-request');form=portal_form('booking-request')
             choose(form,'resource_id',fixture['hall']);choose(form,'event_type','WEDDING')
@@ -191,7 +201,7 @@ def run_roles(page,h,booking_id,out):
         note('supplier-accept-invite');logout();page.goto(fixture['invite']);form=portal_form('invite');form.wait_for(state='visible',timeout=20000)
         fill(form,'display_name','مستخدم المورد التجريبي');fill(form,'password',supplier_password);portal_submit('invite')
         wait("async()=>Boolean((await import('/js/shared.js')).state.session.user)")
-        note('supplier-accept-order');route('supplier-orders');route('supplier-order','/'+fixture['order'])
+        note('supplier-accept-order');wait_role_link(page,'#/supplier-orders');route('supplier-orders');route('supplier-order','/'+fixture['order'])
         page.locator('[data-p-action=order-respond][data-response=accept]').click();portal_submit('order-respond')
         wait("async id=>(await import('/js/shared.js')).state.data.workOrders.some(o=>o.id===id&&o.state==='ACCEPTED')",fixture['order'])
         note('supplier-progress');route('supplier-progress','/'+fixture['order']);form=portal_form('work-progress')

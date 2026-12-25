@@ -295,6 +295,8 @@ def run_remaining(h):
             tab.goto(h['base']+'/#/login?mode=supplier',wait_until='domcontentloaded')
             f=tab.locator('form[data-p-form=login]');f.wait_for(timeout=20000);fill(f,'email',username);fill(f,'password',password);f.locator('button[type=submit]').click()
             wait_rendered(tab,"async()=>!!(await import('/js/shared.js')).state.session.supplier")
+            from role_journeys import wait_role_link
+            wait_role_link(tab,'#/supplier-orders')
             route('supplier-orders');route('supplier-order','/'+wid)
             tab.locator('[data-p-action=order-respond][data-response=accept]').click()
             tab.locator('form[data-p-form=order-respond] button[type=submit]').click()

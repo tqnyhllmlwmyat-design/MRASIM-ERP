@@ -47,6 +47,22 @@ class Contract(unittest.TestCase):
             def wait_for_timeout(self,ms): pass
         with self.assertRaises(AssertionError):
             wait_rendered(Page(),'async()=>false',timeout=0)
+    def test_role_waits_for_rendered_navigation(self):
+        from role_journeys import wait_role_link
+        class Locator:
+            @property
+            def first(self):return self
+            def wait_for(self,**kw): self.waited=kw
+        class Page:
+            def locator(self,selector):
+                self.selector=selector
+                self.loc=Locator()
+                return self.loc
+        page=Page()
+        wait_role_link(page,'#/supplier-orders')
+        self.assertEqual(page.loc.waited,{'state':'visible','timeout':20000})
+        self.assertIn('#/supplier-orders',page.selector)
+
 def browser_regression():
     # A real browser reproduces the original false-positive async wait on a
     # standalone synthetic page, without touching MRASIM data.
@@ -63,6 +79,10 @@ def browser_regression():
         page.evaluate('()=>setTimeout(()=>window.ready=true,350)')
         wait_rendered(page,'async()=>window.ready',timeout=3)
         assert page.evaluate('window.ready') is True
+        from role_journeys import wait_role_link
+        page.set_content("""<main>Loading</main><script>setTimeout(()=>{document.querySelector("main").innerHTML='<a href="#/supplier-orders">Orders</a>'},350)</script>""")
+        wait_role_link(page,'#/supplier-orders')
+        assert page.locator('a[href="#/supplier-orders"]').is_visible()
         browser.close()
     print('Real browser: resolved predicate waits for actual readiness')
 if __name__=='__main__':

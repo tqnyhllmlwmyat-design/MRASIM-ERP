@@ -59,6 +59,10 @@ https://:43790 {
   file_server
 }
 "@
+# PHP CGI defaults to retiring after 500 requests, but this standalone
+# local listener is not supervised by IIS/FPM. Keep it alive until the
+# explicit managed-server stop, rather than leaving Caddy with a dead upstream.
+$env:PHP_FCGI_MAX_REQUESTS='0'
 if(!(PortOpen 43900)){$cgi=Start-Process "$rt\php\php-cgi.exe" -ArgumentList @('-b','127.0.0.1:43900') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\php-cgi.log" -RedirectStandardOutput "$DataRoot\php-cgi-output.log";WaitPort 43900 $cgi}
 AssertPortOwner 43900 "$rt\php\php-cgi.exe"
 if(!(PortOpen 43789)){$caddy=Start-Process "$rt\caddy\caddy.exe" -ArgumentList @('run','--config',"`"$cfg`"",'--adapter','caddyfile') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\caddy.log" -RedirectStandardOutput "$DataRoot\caddy-output.log";WaitPort 43789 $caddy}

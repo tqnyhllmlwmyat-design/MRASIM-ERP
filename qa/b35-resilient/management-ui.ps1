@@ -75,8 +75,14 @@ function Entry([string]$name,[string]$value){
  $v=$null
  if(!$e.Current.IsPassword -and $e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$v)){$v.SetValue($value)}
  else{
-  [Windows.Forms.Clipboard]::SetText($value)
-  try{[Windows.Forms.SendKeys]::SendWait('^a');[Windows.Forms.SendKeys]::SendWait('^v');Start-Sleep -Milliseconds 500}finally{[Windows.Forms.Clipboard]::Clear()}
+  # Test phrases contain only ASCII letters, digits and hyphens. Direct
+  # visible keystrokes avoid clipboard paste timing/focus races in WebView2.
+  if($value -notmatch '^[A-Za-z0-9-]+$'){throw 'Unexpected test password character'}
+  $e.SetFocus();Start-Sleep -Milliseconds 350
+  if(!$e.Current.HasKeyboardFocus){throw 'Password control does not have keyboard focus'}
+  [Windows.Forms.SendKeys]::SendWait('^a')
+  [Windows.Forms.SendKeys]::SendWait($value)
+  Start-Sleep -Milliseconds 350
  }
 }
 function ScrollStatusIntoView($status){
