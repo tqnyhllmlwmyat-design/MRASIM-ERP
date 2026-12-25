@@ -26,16 +26,18 @@ def parts(url):
  if not frag.startswith('/'):return None,{}
  path,_,query=frag.partition('?')
  return path,dict(parse_qsl(query,keep_blank_values=True))
-def find_visible_link(page,path,query=None):
+def visible_links(page,path,query=None,scope=None):
  query=query or {}
- links=page.locator('a[href]:visible')
+ links=(scope or page).locator('a[href]:visible')
  for i in range(links.count()):
   link=links.nth(i)
   href=link.get_attribute('href') or ''
   p,q=parts(href)
   if p==path and all(q.get(k)==v for k,v in query.items()):
-   return link
- return None
+   yield link
+
+def find_visible_link(page,path,query=None):
+ return next(visible_links(page,path,query),None)
 def navigate(page,name,suffix='',trail=None):
  """Return only after selecting a real navigation control or already being on target."""
  path,query=parts('#/'+name+suffix)
@@ -50,25 +52,49 @@ def navigate(page,name,suffix='',trail=None):
   key=(p,tuple(sorted(q.items())))
   if depth>7 or key in visited:return False
   visited.add(key)
-  def click_link():
-   target=find_visible_link(page,p,q)
-   if target is None:return False
-   # Links that open a new tab are handled by the dedicated public portal context.
-   if target.get_attribute('target')=='_blank':return False
-   try:
-    target.click(timeout=6000)
-    page.wait_for_function('(expected)=>location.hash.split("?")[0]==="#"+expected',arg=p,timeout=12000)
-    if trail is not None:trail.append({'target':p,'method':'visible-link'})
-    page.locator('#app').wait_for(state='visible',timeout=10000)
-    return True
-   except Exception:return False
-  if click_link():return True
+  def click_link(scope=None):
+   for target in visible_links(page,p,q,scope):
+    # Links that open a new tab are handled by the dedicated public portal context.
+    if target.get_attribute('target')=='_blank':continue
+    try:
+     target.scroll_into_view_if_needed(timeout=3000)
+     target.click(timeout=6000)
+     page.wait_for_function("""([expected,query])=>{const [path,search='']=location.hash.slice(1).split('?');const actual=new URLSearchParams(search);return path===expected&&Object.entries(query).every(([k,v])=>actual.get(k)===v)}""",arg=[p,q],timeout=12000)
+     if trail is not None:trail.append({'target':p,'method':'visible-link'})
+     page.locator('#app').wait_for(state='visible',timeout=10000)
+     return True
+    except Exception:continue
+   return False
+  # The drawer has a CSS transition. Do not inspect its links before visibility;
+  # doing so made the previous mobile inventory report almost every screen absent.
   menu=page.locator('[data-menu]:visible').first
-  if menu.count() and menu.get_attribute('aria-expanded')!='true':
-   menu.click(timeout=3000)
+  drawer=page.locator('#erp-side')
+  if menu.count():
+   if menu.get_attribute('aria-expanded')=='true':
+    try:drawer.wait_for(state='visible',timeout=4000)
+    except Exception:pass
+    if click_link(drawer):return True
+    scrim=page.locator('.erp-scrim:visible').first
+    if scrim.count():scrim.click(timeout=4000)
+    drawer.wait_for(state='hidden',timeout=4000)
    if click_link():return True
+   menu.click(timeout=5000)
+   drawer.wait_for(state='visible',timeout=5000)
+   if click_link(drawer):return True
    scrim=page.locator('.erp-scrim:visible').first
-   if scrim.count():scrim.click(timeout=3000)
+   if scrim.count():scrim.click(timeout=5000)
+   drawer.wait_for(state='hidden',timeout=5000)
+  elif click_link():return True
+  public_menu=page.locator('[data-p-action="drawer"]:visible').first
+  if public_menu.count():
+   try:
+    public_menu.click(timeout=3000)
+    sheet=page.locator('dialog[open]').first
+    sheet.wait_for(state='visible',timeout=5000)
+    if click_link(sheet):return True
+    close=sheet.locator('[data-p-action="sheet-close"]:visible').first
+    if close.count():close.click(timeout=3000)
+   except Exception:pass
   if p=='/profile':
    summary=page.locator('.erp-profile summary:visible').first
    if summary.count():

@@ -32,7 +32,7 @@ def main(exe):
     event('installed-owner','PASS',source='native wizard user-visible overview')
     child('visible-browser-functional-and-inventory',[sys.executable,str(HERE/'browser.py'),str(OUT/'browser')],timeout=1600)
     # Native control center via installed shortcut, all operations via UIA controls.
-    child('native-management-ui',['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','RemoteSigned','-File',str(HERE/'management-ui.ps1'),'-Evidence',str(OUT)],timeout=650)
+    child('native-management-ui',['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','RemoteSigned','-File',str(HERE/'management-ui.ps1'),'-Evidence',str(OUT)],timeout=1000)
     event('windows-journey','COMPLETED')
 
 if __name__=='__main__':

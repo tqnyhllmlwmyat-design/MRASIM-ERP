@@ -11,6 +11,7 @@ public static class UiWin {
 }
 '@
 $checks=[ordered]@{}
+$script:managementPid=$null
 function Save { $checks|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $Evidence 'management-ui.json') -Encoding UTF8 }
 function Check([string]$name,[scriptblock]$fn) {
  Write-Host "VISIBLE MANAGEMENT START $name"
@@ -19,7 +20,7 @@ function Check([string]$name,[scriptblock]$fn) {
  finally{Save;Write-Host "VISIBLE MANAGEMENT $name $($checks[$name].status)"}
 }
 function Find([string]$kind,[string]$pattern,[switch]$AllowOffscreen) {
- foreach($p in @(Get-Process -Name 'MRASIM.Desktop' -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Sort-Object StartTime -Descending)){
+ foreach($p in @(Get-Process -Name 'MRASIM.Desktop' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and (!$script:managementPid -or $_.Id -eq $script:managementPid) } | Sort-Object StartTime -Descending)){
   try{
    $root=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
    $nodes=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
@@ -53,7 +54,35 @@ function Entry([string]$name,[string]$value){
   try{[Windows.Forms.SendKeys]::SendWait('^a');[Windows.Forms.SendKeys]::SendWait('^v');Start-Sleep -Milliseconds 500}finally{[Windows.Forms.Clipboard]::Clear()}
  }
 }
-function Status([string]$pattern,[int]$seconds=90){$null=Later 'Text' $pattern $seconds}
+function ScrollStatusIntoView($status){
+ if($status -and !$status.Current.IsOffscreen){return}
+ if($status){
+  $scrollItem=$null
+  if($status.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scrollItem)){
+   $scrollItem.ScrollIntoView();Start-Sleep -Milliseconds 250
+   if(!$status.Current.IsOffscreen){return}
+  }
+ }
+ # The status line is below the controls in the installed WebView; focus the
+ # last real form control, then scroll through normal keyboard input.
+ $bottom=Find 'Button' '^إيقاف الخادم بأمان$' -AllowOffscreen
+ if($bottom){try{Reveal $bottom}catch{}}
+ [Windows.Forms.SendKeys]::SendWait('^{END}');Start-Sleep -Milliseconds 400
+}
+function Status([string]$pattern,[int]$seconds=90){
+ $kind='Text';$end=(Get-Date).AddSeconds($seconds);$scrolled=$false
+ do{
+  $e=Find $kind $pattern -AllowOffscreen
+  if(!$e){$e=Find 'Group' $pattern -AllowOffscreen}
+  if($e -and !$e.Current.IsOffscreen){return}
+  if(!$scrolled -or $e){ScrollStatusIntoView $e;$scrolled=$true}
+  $e=Find $kind $pattern
+  if(!$e){$e=Find 'Group' $pattern}
+  if($e){return}
+  Start-Sleep -Milliseconds 350
+ }while((Get-Date) -lt $end)
+ throw "Control center status not visibly confirmed after scrolling: $pattern"
+}
 function Passphrase([string]$phrase){Entry 'عبارة الاستعادة' $phrase;Entry 'تأكيد العبارة' $phrase}
 $dest=Join-Path $env:RUNNER_TEMP ('ui-backup-'+[guid]::NewGuid().ToString('N'))
 $phrase='Synthetic-UI-Recovery-'+[guid]::NewGuid().ToString('N')
@@ -64,8 +93,10 @@ Check 'open_actual_control_center' {
  foreach($d in $locations){if($d -and (Test-Path $d)){$shortcut=Get-ChildItem -LiteralPath $d -Filter 'مراسيم.lnk' -File -Recurse -ErrorAction SilentlyContinue|Select-Object -First 1;if($shortcut){break}}}
  if(!$shortcut){throw 'Installed user-facing shortcut not found'}
  Start-Process -FilePath $shortcut.FullName
- $null=Later 'Button' '^إنشاء نسخة احتياطية مشفرة$' 90 -AllowOffscreen
- $p=Get-Process -Name 'MRASIM.Desktop' -ErrorAction Stop|Where-Object MainWindowHandle -ne 0|Sort-Object StartTime -Descending|Select-Object -First 1
+ $center=Later 'Button' '^إنشاء نسخة احتياطية مشفرة$' 90 -AllowOffscreen
+ $script:managementPid=$center.Current.ProcessId
+ $p=Get-Process -Id $script:managementPid -ErrorAction Stop
+ Write-Host ('Visible maintenance window selected; PID='+$script:managementPid)
  [void][UiWin]::ShowWindowAsync($p.MainWindowHandle,3);[void][UiWin]::SetForegroundWindow($p.MainWindowHandle)
  Status 'جاهز.*النسخ اليومي|النسخ اليومي مفعّل' 60
 }

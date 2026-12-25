@@ -242,6 +242,7 @@ def reservations():
     choose(f,'resource_id',row('items','item_code','DEMOHALL')['id']);choose(f,'event_type','WEDDING')
     fill(f,'start',date.strftime('%Y-%m-%d')+'T17:00');fill(f,'end',date.strftime('%Y-%m-%d')+'T21:00')
     fill(f,'customer_name','عميل تجربة الياسمين');fill(f,'phone','777000001');fill(f,'expected_guests','45')
+    fill(f,'requirements','تجهيز الطاولات قبل المناسبة\nالتحقق من مخارج الطوارئ')
     write_attempted=True
     f.locator('button[name=mode][value=draft]').click()
     page.wait_for_url('**/#/booking/*',timeout=10000)
@@ -636,7 +637,9 @@ def dynamic_inventory():
                             if c['action'] and t not in tested:
                                 tested.add(t);route(name,variant);safe_probe(name,c,key)
                 except Exception as e:
-                    report['inventoryByState'][key]={'status':'NOT_REACHED_VIA_VISIBLE_UI','reason':type(e).__name__}
+                    report['inventoryByState'][key]={'status':'NOT_REACHED_VIA_VISIBLE_UI','reason':type(e).__name__+': '+str(e).splitlines()[0][:180]}
+                    try: page.screenshot(path=str(image_dir/f'{hashlib.sha256(key.encode()).hexdigest()[:14]}-failed.png'),full_page=True,timeout=4000)
+                    except Exception: pass
                 write()
     page.set_viewport_size({'width':1440,'height':1000})
     seen={c.get('action') for v in report['inventoryByState'].values() for c in v.get('controls',[]) if c.get('action')}
@@ -724,7 +727,10 @@ with sync_playwright() as pw:
         ('نقل فرع مستقل تجريبي',continuation_branch_move),('إنشاء مسودة عمل مستقلة',continuation_work_draft),
         ('تعديل مسودة العمل',continuation_work_edit),('إصدار مسودة العمل',continuation_work_issue),
         ('تحديث تقدم العمل',continuation_work_progress),('إنجاز وإعادة فتح بند داخلي',continuation_internal_line),
+        ('إعادة إسناد العمل التجريبي',continuation_work_reassign),
         ('إلغاء العمل التجريبي وحفظ سجلّه',continuation_work_cancel),
+        ('إنشاء شكوى مرتبطة بالحجز',continuation_complaint),('إنشاء قائمة متطلبات المناسبة',continuation_requirements),
+        ('طلب إقفال الصندوق للمراجعة',continuation_cash_close_request),
         ('حفظ إعدادات المنشأة',continuation_org_setup),('رفع مرفق على حجز حقيقي',continuation_attach_booking),
         ('فتح وإغلاق قائمة الهاتف',continuation_mobile_navigation),('تسجيل الخروج من قائمة الإدارة',continuation_logout)]:
         try:step(title,fn)

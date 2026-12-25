@@ -7,7 +7,7 @@ import time
 import json
 import re
 from urllib.parse import urlsplit
-from followup_contract import open_invite_form
+from followup_contract import open_invite_form, open_supplier_order_form
 
 def run_roles(page,h,booking_id,out):
     route,click,fm,choose,fill,submit,row,rs,mark=[h[n] for n in ['route','click','wait_dialog','choose','fill','submit','row','rs','mark']]
@@ -123,13 +123,15 @@ def run_roles(page,h,booking_id,out):
             h['recover_surface']()
             raise RuntimeError('Invitation not verified via visible UI; dependent supplier flow cannot be substituted')
         note('supplier-order-create')
-        route('work-orders');click('work-new');form=fm()
+        form=open_supplier_order_form(route,click,fm)
         choose(form,'booking_id',booking_id);choose(form,'work_kind','SUPPLIER_ORDER');choose(form,'supplier_id',fixture['supplier'])
         fill(form,'title','توريد الزهور في عرض الفيديو')
         fill(form,'due_at',(datetime.now()+timedelta(days=10)).strftime('%Y-%m-%dT15:00'))
         fill(form,'response_due_at',(datetime.now()+timedelta(days=2)).strftime('%Y-%m-%dT15:00'))
         fill(form,'line_description','تجهيز وتركيب زهور القاعة');fill(form,'line_quantity','1');fill(form,'line_price','5000')
         submit(form);order=row('workOrders','title','توريد الزهور في عرض الفيديو');fixture['order']=order['id']
+        assert order.get('supplier_id')==fixture['supplier'] and order.get('booking_id')==booking_id
+        h['verify_action']('work-new','Visible supplier order form persisted the linked supplier and booking')
         if order['state']=='DRAFT':
             route('work','/'+order['id']);click('work-issue');submit()
             assert row('workOrders','id',fixture['order'])['state']=='ISSUED'
