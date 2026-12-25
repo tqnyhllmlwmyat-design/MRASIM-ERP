@@ -11,6 +11,7 @@ import hashlib
 import traceback
 from urllib.parse import quote
 from playwright.sync_api import sync_playwright
+from followup_contract import business_fingerprint, all_roles_passed
 
 out = Path(sys.argv[1]).resolve()
 exports = out / "exports"
@@ -104,12 +105,14 @@ def click(name,extra=""):
     locator=action(name,extra); locator.wait_for(state="visible",timeout=12000)
     locator.click(timeout=12000);current_actions.add(name)
     page.wait_for_timeout(270)
+def verify_action(name,reason):
+    report.setdefault('directActionProofs',{})[name]=reason
+    report['verifiedJourneyActions']=sorted(set(report['verifiedJourneyActions'])|{name})
+    write()
 def authoritative_hash():
     try:
         data=page.evaluate("async()=>await (await import('/js/shared.js')).api('state')")
-        relevant={k:v for k,v in data.items() if k not in ('audit','notifications','serverTime','now')}
-        if not any(v is not None for v in relevant.values()):return None
-        return hashlib.sha256(json.dumps(relevant,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+        return business_fingerprint(data)
     except Exception:return None
 def recover_surface():
     # Do not click again while a write may be pending. Read authoritative state first.
@@ -366,6 +369,161 @@ def apk_export():
     target=exports/'MRASIM_Demo_Organization.apk';shutil.copyfile(existing[0],target)
     report.setdefault('exports',[]).append(target.name)
 
+def maintenance_blackout():
+    hall=row('items','item_code','DEMOHALL')
+    when=(datetime.now()+timedelta(days=61)).strftime('%Y-%m-%d')
+    before={x['id'] for x in rs('blocks')}
+    route('blackouts');click('block');f=wait_dialog()
+    choose(f,'resource_id',hall['id']);fill(f,'start',when+'T08:00');fill(f,'end',when+'T10:00')
+    fill(f,'reason','B35 continuation maintenance');submit(f)
+    matches=[x for x in rs('blocks') if x['id'] not in before and x.get('resource_id')==hall['id'] and x.get('block_kind')=='BLACKOUT' and x.get('state')=='ACTIVE']
+    assert len(matches)==1,'Expected exactly one new active blackout'
+    report['continuationBlackoutId']=matches[0]['id'];write()
+    verify_action('block','New ACTIVE blackout persisted for the chosen hall after visible submission')
+
+def maintenance_release():
+    bid=report.get('continuationBlackoutId')
+    assert bid,'No independently verified blackout fixture'
+    route('blackouts');click('unblock',f'[data-id="{bid}"]');f=wait_dialog()
+    if f.locator('[name=reason]').count():fill(f,'reason','B35 continuation maintenance complete')
+    submit(f);assert row('blocks','id',bid)['state']=='RELEASED'
+    verify_action('unblock','Same persisted blackout became RELEASED after visible action')
+
+def document_revision():
+    docs=rs('documents')
+    # Original quote may have an issued dependent invoice; that must be rejected
+    # by business rules. Use the independent customer quote instead.
+    dependent={d.get('related_doc_id') for d in docs if d.get('state')=='ISSUED'}
+    previous={d.get('previous_doc_id') for d in docs}
+    candidates=[d for d in docs if d.get('doc_kind')=='QUOTE' and d.get('state')=='ISSUED' and d['id'] not in dependent and d['id'] not in previous]
+    assert candidates,'No issued quote without issued dependents'
+    original=candidates[0]['id'];prior=row('documents','id',original)
+    before={x['id'] for x in rs('documents')}
+    route('document','/'+original);click('doc-revise',f'[data-id="{original}"]')
+    f=wait_dialog();fill(f,'reason','B35 continuation revision test');submit(f)
+    new=[x for x in rs('documents') if x['id'] not in before and x.get('previous_doc_id')==original]
+    assert len(new)==1 and new[0]['state']=='DRAFT','Revision did not preserve original and create draft'
+    assert row('documents','id',original)['state']=='ISSUED'
+    report['continuationRevisionId']=new[0]['id'];write()
+    verify_action('doc-revise','A new linked DRAFT revision was saved while the original remains ISSUED')
+
+def document_revision_edit():
+    did=report.get('continuationRevisionId')
+    assert did,'No independently verified revision fixture'
+    prior=row('documents','id',did);assert prior['state']=='DRAFT'
+    route('document','/'+did);click('doc-edit',f'[data-id="{did}"]')
+    f=wait_dialog();fill(f,'terms','B35 continuation edited terms');submit(f)
+    saved=row('documents','id',did)
+    assert saved['state']=='DRAFT' and int(saved['row_version'])>int(prior['row_version'])
+    assert 'B35 continuation edited terms' in json.dumps(saved.get('terms_snapshot'),ensure_ascii=False)
+    verify_action('doc-edit','Draft edit persisted new terms and advanced row version')
+
+def continuation_branch_move():
+    root=page.evaluate("async()=> (await import('/js/shared.js')).state.data.org.id")
+    parent=row('branches','unit_code','DEMOB')
+    route('branch-edit');click('branch-save');f=wait_dialog()
+    fill(f,'display_name','B35 continuation branch');fill(f,'unit_code','B35MOVE')
+    if f.locator('[name=parent_id]').count():choose(f,'parent_id',root)
+    submit(f);record=row('branches','unit_code','B35MOVE')
+    assert record['parent_id']==root,'New move fixture must begin under organization'
+    route('branch-edit','/'+record['id']);click('branch-move',f'[data-id="{record["id"]}"]');f=wait_dialog()
+    choose(f,'parent_id',parent['id']);fill(f,'reason','B35 continuation branch move');submit(f)
+    assert row('branches','id',record['id'])['parent_id']==parent['id']
+    verify_action('branch-move','New synthetic branch moved under verified destination')
+
+def continuation_work_draft():
+    bid=bids();route('work','?kind=INTERNAL_TASK&booking_id='+bid)
+    click('work-new');f=wait_dialog();choose(f,'booking_id',bid);choose(f,'work_kind','INTERNAL_TASK')
+    fill(f,'title','B35 continuation work draft');fill(f,'due_at',(datetime.now()+timedelta(days=8)).strftime('%Y-%m-%dT15:00'))
+    if f.locator('[name=line_description]').count():fill(f,'line_description','B35 continuation internal task')
+    f.locator('input[name=draft]').check();submit(f)
+    record=row('workOrders','title','B35 continuation work draft')
+    assert record['state']=='DRAFT'
+    report['continuationWorkId']=record['id'];write()
+
+def continuation_work_edit():
+    wid=report.get('continuationWorkId');assert wid,'No draft work fixture'
+    route('work','/'+wid);click('work-edit',f'[data-id="{wid}"]');f=wait_dialog()
+    fill(f,'title','B35 continuation work edited');submit(f)
+    saved=row('workOrders','id',wid)
+    assert saved['title']=='B35 continuation work edited' and saved['state']=='DRAFT'
+    verify_action('work-edit','Synthetic saved draft retained its ID and new title')
+
+def continuation_work_issue():
+    wid=report.get('continuationWorkId');assert wid,'No draft work fixture'
+    route('work','/'+wid);click('work-issue',f'[data-id="{wid}"]');submit()
+    assert row('workOrders','id',wid)['state']=='ISSUED'
+    verify_action('work-issue','Synthetic draft issued via actual admin action')
+
+def continuation_work_progress():
+    wid=report.get('continuationWorkId');assert wid,'No issued work fixture'
+    route('work','/'+wid);click('work-progress',f'[data-id="{wid}"]');f=wait_dialog()
+    fill(f,'progress','35');fill(f,'note','B35 continuation progress test');submit(f)
+    assert row('workOrders','id',wid)['state']=='IN_PROGRESS'
+    assert any(x.get('work_order_id')==wid and x.get('state')=='IN_PROGRESS' for x in rs('workLines'))
+    verify_action('work-progress','Order and a linked work line moved to IN_PROGRESS')
+
+def continuation_internal_line():
+    wid=report.get('continuationWorkId');assert wid,'No synthetic work fixture'
+    lines=[x for x in rs('workLines') if x.get('work_order_id')==wid and x.get('state') in ('OPEN','IN_PROGRESS')]
+    assert lines,'No open line in synthetic work'
+    lid=lines[0]['id'];route('work','/'+wid)
+    click('internal-line',f'[data-line="{lid}"][data-done="1"]');submit()
+    assert row('workLines','id',lid)['state']=='ACCEPTED'
+    click('internal-line',f'[data-line="{lid}"][data-done="0"]');submit()
+    assert row('workLines','id',lid)['state']=='OPEN'
+    verify_action('internal-line','Same line accepted, then reopened and persisted OPEN')
+
+def continuation_work_cancel():
+    wid=report.get('continuationWorkId');assert wid,'No synthetic work fixture'
+    route('work','/'+wid);click('work-cancel',f'[data-id="{wid}"]');f=wait_dialog()
+    fill(f,'reason','B35 continuation cancellation');submit(f)
+    assert row('workOrders','id',wid)['state']=='CANCELLED'
+    verify_action('work-cancel','Synthetic work cancelled; persisted record remains')
+
+def continuation_org_setup():
+    route('setup');click('org-setup');f=wait_dialog()
+    fill(f,'hold_minutes','25');submit(f)
+    updated=page.evaluate("async()=> (await import('/js/shared.js')).api('state')")
+    assert int(updated['org']['hold_minutes'])==25
+    verify_action('org-setup','Actual setup save persisted a new hold duration via server read')
+
+def continuation_attach_booking():
+    bid=bids()
+    stock=Path(os.environ.get('MRASIM_QA_INSTALL',str(Path(os.environ['ProgramFiles'])/'MRASIM')))/'public'/'assets'/'mrasim-startup.png'
+    attach=out.parent/'B35_Continuation_Booking_Proof.png';shutil.copyfile(stock,attach)
+    route('booking','/'+bid);click('attach',f'[data-target="booking"][data-id="{bid}"]')
+    f=wait_dialog();choose(f,'file_purpose','CUSTOMER_DOCUMENT')
+    f.locator('input[name=attachment]').set_input_files(str(attach));submit(f)
+    saved=row('attachments','original_name',attach.name)
+    assert saved['state']=='CLEAN' and saved['target_booking_id']==bid
+    verify_action('attach','Actual attachment upload saved CLEAN file on correct booking')
+
+def continuation_mobile_navigation():
+    try:
+        page.set_viewport_size({'width':430,'height':932});route('overview')
+        nav=page.locator('[data-erp-do="toggle-nav"]').first
+        assert nav.is_visible(),'Mobile menu is not visible'
+        if nav.get_attribute('aria-expanded')=='true':click('toggle-nav')
+        click('toggle-nav');assert nav.get_attribute('aria-expanded')=='true'
+        assert page.locator('[data-erp-shell]').evaluate("(e)=>e.classList.contains('nav-open')")
+        click('toggle-nav');assert nav.get_attribute('aria-expanded')=='false'
+        assert not page.locator('[data-erp-shell]').evaluate("(e)=>e.classList.contains('nav-open')")
+        verify_action('toggle-nav','Mobile administrative menu opened and closed with matching ARIA state')
+    finally:page.set_viewport_size({'width':1440,'height':1000})
+
+def continuation_logout():
+    route('overview')
+    button=page.locator('[data-erp-do="log-out"]').first
+    if not button.is_visible():
+        owner=page.locator('details').filter(has=page.locator('[data-erp-do="log-out"]')).first
+        owner.locator('summary').click(timeout=6000)
+    click('log-out')
+    page.wait_for_url('**/#/login?mode=staff',timeout=15000)
+    assert not page.evaluate("async()=>Boolean((await (await import('/js/shared.js')).api('session')).user)")
+    verify_action('log-out','Actual admin menu logout invalidated server session')
+    login_owner()
+
 def login_owner():
     page.goto(base+'/#/login?mode=staff',wait_until='domcontentloaded',timeout=30000)
     if page.locator('[data-p-action=logout]').first.is_visible():
@@ -447,7 +605,14 @@ def dynamic_inventory():
                 write()
     page.set_viewport_size({'width':1440,'height':1000})
     seen={c.get('action') for v in report['inventoryByState'].values() for c in v.get('controls',[]) if c.get('action')}
-    report['coverage']={'registered':len(registered),'visibleKeys':sorted(set(registered)&seen),'verifiedJourneyKeys':sorted(set(registered)&set(report['verifiedJourneyActions'])),'registeredNotObserved':sorted(set(registered)-seen),'notYetVerifiedInJourney':sorted(set(registered)-set(report['verifiedJourneyActions']))}
+    verified=set(registered)&set(report['verifiedJourneyActions'])
+    report['coverage']={'registered':len(registered),'visibleKeys':sorted(set(registered)&seen),'verifiedJourneyKeys':sorted(verified),'registeredNotObserved':sorted(set(registered)-(seen|verified)),'notYetVerifiedInJourney':sorted(set(registered)-verified)}
+    report['actionMatrix']=[]
+    for name in sorted(registered):
+        probes=sorted({r['status'] for r in report['dialogProbes'] if r.get('action')==name})
+        report['actionMatrix'].append({'action':name,'status':'VERIFIED_JOURNEY' if name in verified else 'VISIBLE_NOT_VERIFIED' if name in seen else 'NOT_OBSERVED',
+            'proof':report.get('directActionProofs',{}).get(name),'probeStatuses':probes})
+    (out/'action-matrix.json').write_text(json.dumps(report['actionMatrix'],ensure_ascii=False,indent=2),encoding='utf-8')
     write()
 def guest_inventory():
     # Dedicated anonymous context, never reuse the authenticated browser context.
@@ -469,7 +634,7 @@ def guest_inventory():
                 write()
     finally:guest.close()
 with sync_playwright() as pw:
-    browser=pw.chromium.launch(channel="msedge",headless=False,args=['--start-maximized','--no-first-run'])
+    browser=pw.chromium.launch(channel="msedge",headless=False,args=['--start-maximized','--no-first-run','--disable-features=Translate,TranslateUI','--disable-translate'])
     context=browser.new_context(viewport={'width':1440,'height':1000},accept_downloads=True)
     page=context.new_page();page.set_default_timeout(10000);page_errors=[]
     page.on('pageerror',lambda error:page_errors.append(str(error)))
@@ -497,11 +662,21 @@ with sync_playwright() as pw:
         write()
         try:login_owner()
         except Exception:recover_surface()
+    for title,fn in [('حظر فترة صيانة فعلية',maintenance_blackout),('تحرير فترة الصيانة نفسها',maintenance_release),
+        ('إنشاء إصدار بديل مع حفظ الأصل',document_revision),('تعديل مسودة الإصدار البديل',document_revision_edit),
+        ('نقل فرع مستقل تجريبي',continuation_branch_move),('إنشاء مسودة عمل مستقلة',continuation_work_draft),
+        ('تعديل مسودة العمل',continuation_work_edit),('إصدار مسودة العمل',continuation_work_issue),
+        ('تحديث تقدم العمل',continuation_work_progress),('إنجاز وإعادة فتح بند داخلي',continuation_internal_line),
+        ('إلغاء العمل التجريبي وحفظ سجلّه',continuation_work_cancel),
+        ('حفظ إعدادات المنشأة',continuation_org_setup),('رفع مرفق على حجز حقيقي',continuation_attach_booking),
+        ('فتح وإغلاق قائمة الهاتف',continuation_mobile_navigation),('تسجيل الخروج من قائمة الإدارة',continuation_logout)]:
+        try:step(title,fn)
+        except Exception as exc:mark(title,'not_verified',type(exc).__name__);report['finalCases'][title]='FAIL';recover_surface();write()
     try:dynamic_inventory()
     except Exception as e:report['inventoryError']=type(e).__name__;write()
     try:guest_inventory()
     except Exception as e:report['guestInventoryError']=type(e).__name__;write()
     # The UI inventory and dialog probes do NOT prove all underlying operations.
-    report['acceptancePassed']=bool(report.get('coverage')) and not report['coverage']['notYetVerifiedInJourney'] and all(x=='PASS' for x in report['finalCases'].values()) and all(x.get('status')!='FAIL' for x in report['inventoryByState'].values()) and all(x.get('status')!='FAIL' for x in report['guestRoutes'].values()) and not any(x['status'] in ('not_verified','blocked') for x in report['chapters'])
+    report['acceptancePassed']=bool(report.get('coverage')) and not report['coverage']['notYetVerifiedInJourney'] and all(x=='PASS' for x in report['finalCases'].values()) and all(x.get('status')!='FAIL' for x in report['inventoryByState'].values()) and all(x.get('status')!='FAIL' for x in report['guestRoutes'].values()) and all_roles_passed(report.get('roleJourneys')) and 'inventoryError' not in report and 'guestInventoryError' not in report and not any(x['status'] in ('not_verified','blocked') for x in report['chapters'])
     write();browser.close()
     if not report['acceptancePassed']:sys.exit(2)

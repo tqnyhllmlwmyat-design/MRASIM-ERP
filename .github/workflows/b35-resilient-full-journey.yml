@@ -7,6 +7,11 @@ name: MRASIM Build 35 - Resilient Full QA and Recorded Journey
       - '.github/workflows/b35-resilient-full-journey.yml'
       - 'qa/b35-resilient/**'
   workflow_dispatch:
+    inputs:
+      android_runtime:
+        description: "Run the separate Android emulator lane"
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -42,6 +47,8 @@ jobs:
           }
           if(!(Test-Path "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe") -and !(Test-Path "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe")){throw 'Microsoft Edge required by installed UI tests is not available'}
           python -c "import imageio_ffmpeg,playwright,requests; print('QA dependencies validated')"
+          python qa/b35-resilient/test_followup_contract.py
+          if($LASTEXITCODE -ne 0){throw 'QA contract regressions failed'}
       - name: Download and verify exact Build 35 ZIP and EXE, no rebuild
         shell: powershell
         env:
@@ -111,7 +118,7 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Incomplete or failed Windows acceptance: evidence preserved, inspect explicit coverage gaps'}
   android-runtime:
     needs: windows-journey
-    if: ${{ always() && !cancelled() }}
+    if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.android_runtime }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

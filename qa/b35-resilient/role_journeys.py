@@ -7,6 +7,7 @@ import time
 import json
 import re
 from urllib.parse import urlsplit
+from followup_contract import open_invite_form
 
 def run_roles(page,h,booking_id,out):
     route,click,fm,choose,fill,submit,row,rs,mark=[h[n] for n in ['route','click','wait_dialog','choose','fill','submit','row','rs','mark']]
@@ -92,13 +93,30 @@ def run_roles(page,h,booking_id,out):
         note('supplier-invitation')
         request={'display_name':'مستخدم المورد التجريبي','email':'videosupplier','unit_id':branch['id'],'role_id':fixture['role'],'supplier_id':fixture['supplier'],'scope_mode':'UNIT'}
         try:
-            route('accounts-users');click('invite');form=fm()
+            form=open_invite_form(page,route,click,fm)
             for field in ('display_name','email'):fill(form,field,request[field])
             for field in ('unit_id','role_id','supplier_id','scope_mode'):choose(form,field,request[field])
             submit(form)
             page.locator('.erp-copy-value').wait_for(state='visible',timeout=10000)
             fixture['invite']=page.locator('.erp-copy-value').input_value()
             assert 'token=' in fixture['invite']
+            invited=[u for u in rs('users') if str(u.get('email_normalized','')).startswith('videosupplier@')]
+            assert len(invited)==1 and invited[0]['state']=='INVITED', 'Invitation has no uniquely saved account'
+            user=invited[0]
+            assert any(g.get('user_id')==user['id'] and g.get('role_id')==fixture['role'] and g.get('supplier_id')==fixture['supplier'] for g in rs('grants')), 'Supplier grant not saved'
+            h['verify_action']('invite','Visible invitation form, unique invited account and matching supplier grant saved')
+            mark('دعوة المورد من الواجهة','verified','Saved invitation and role assignment; token not logged')
+            # Copy is a separate UI action; a clipboard failure cannot invalidate
+            # or cause replay of an already saved supplier invitation.
+            try:
+                page.context.grant_permissions(['clipboard-read','clipboard-write'])
+                click('copy-invite')
+                copied=page.evaluate("async()=>await navigator.clipboard.readText()")
+                assert copied==fixture['invite'],'Copied value did not match visible invitation'
+                h['verify_action']('copy-invite','Clipboard value matched visible invitation in process; token not logged')
+            except Exception as copy_err:
+                mark('نسخ رابط الدعوة','not_verified',type(copy_err).__name__)
+
         except Exception as e:
             capture_failure();mark('دعوة المورد من الواجهة','not_verified',error_detail(e))
             h['recover_surface']()
@@ -120,6 +138,8 @@ def run_roles(page,h,booking_id,out):
         submit(form);order=row('workOrders','title','توريد الزهور في عرض الفيديو');fixture['order']=order['id']
         if order['state']=='DRAFT':
             route('work','/'+order['id']);click('work-issue');submit()
+            assert row('workOrders','id',fixture['order'])['state']=='ISSUED'
+            h['verify_action']('work-issue','Actual admin work issue button; persisted ISSUED state')
         assert row('workOrders','id',fixture['order'])['state']=='ISSUED'
     chapter('الإدارة: نشر القاعة وإنشاء حساب مورد وتكليف فعلي مرتبط بالحجز',prepare)
     def customer():
@@ -194,7 +214,9 @@ def run_roles(page,h,booking_id,out):
         click('line-inspect');form=fm();choose(form,'decision','approve');submit(form)
         order=row('workOrders','id',fixture['order'])
         assert order['state']=='DELIVERED',order['state']
+        h['verify_action']('line-inspect','Actual admin inspection approved supplier proof and persisted DELIVERED')
         click('work-complete');submit();assert row('workOrders','id',fixture['order'])['state']=='CLOSED'
+        h['verify_action']('work-complete','Actual admin completion persisted CLOSED')
         route('overview')
     if fixture.get('order'):chapter('الإدارة: فحص تسليم المورد واعتماده وإقفال التكليف والعودة للوحة',inspect)
     else:mark('فحص التسليم','blocked','Supplier order unavailable');results['inspect']=False
