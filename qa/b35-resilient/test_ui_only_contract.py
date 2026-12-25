@@ -23,6 +23,11 @@ class Contract(unittest.TestCase):
    body=p.read_bytes()
    if any(b>=128 for b in body):
     self.assertTrue(body.startswith(b'\xef\xbb\xbf'),p.name+' must be UTF-8 with BOM for Windows PowerShell 5.1')
+ def test_post_password_navigation_uses_visible_workspace_link(self):
+  s=(root/'wizard.ps1').read_text(encoding='utf-8-sig')
+  self.assertTrue('ActivateVisibleLink' in s)
+  self.assertTrue('workspace-link-invoked' in s)
+  self.assertNotIn("Start-Process -FilePath $desktop",s)
  def test_no_bridge_recovery_in_recorded_entry_point(self):
   src=(root/'ui_run.py').read_text(encoding='utf-8')
   for name in ('bridge_setup(', 'authenticate_owner(', 'api_checks.py','bridge_recovery.py','test-management-bridge.py','db-recovery.ps1'):

@@ -48,6 +48,17 @@ function Button([string]$name,[int]$seconds=40) {
  $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
  Start-Sleep -Milliseconds 700
 }
+function ActivateVisibleLink([string]$pattern,[int]$seconds=15){
+ $e=Later 'Hyperlink' $pattern $seconds
+ $invoker=$null
+ if($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoker)){
+  $invoker.Invoke()
+ }else{
+  $e.SetFocus()
+  [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+ }
+ Start-Sleep -Milliseconds 700
+}
 function TextEntry([string]$name,[string]$value){
  for($attempt=1;$attempt -le 3;$attempt++){
   $el=Later 'Edit' ('^'+[regex]::Escape($name)) 30
@@ -124,15 +135,35 @@ TextEntry 'كلمة المرور الحالية' $temporary
 TextEntry 'كلمة المرور الجديدة' $new
 TextEntry 'تأكيد كلمة المرور الجديدة' $new
 Button 'تحديث كلمة المرور'
-$limit=(Get-Date).AddSeconds(60)
+$limit=(Get-Date).AddSeconds(45)
 while((Get-Date) -lt $limit){
- if(Find-Control 'Text' '^حُفظت كلمة المرور الجديدة\.?$'){break}
+ if(Find-Control 'Text' '^حُفظت كلمة المرور الجديدة\.?$'){Stage 'password-update-confirmed-by-visible-message';break}
  if(Find-Control 'Button' '^تسجيل الدخول$'){break}
  if(Find-Control 'Text' '^نظرة عامة$'){break}
- Start-Sleep -Milliseconds 350
+ Start-Sleep -Milliseconds 300
 }
 if(Find-Control 'Button' '^تسجيل الدخول$'){Login $new}
-# No hidden app launch to compensate for an unsuccessful user login.
+# The actual product remains on account security after the password action.
+# A real user chooses the visible workspace link, and then the admin card if needed.
+if(!(Find-Control 'Text' '^نظرة عامة$')){
+ if(Find-Control 'Hyperlink' '^مساحة العمل$'){
+  ActivateVisibleLink '^مساحة العمل$'
+  Stage 'workspace-link-invoked'
+ }elseif(Find-Control 'Hyperlink' '^فتح مساحة العمل$'){
+  ActivateVisibleLink '^فتح مساحة العمل$'
+  Stage 'workspace-link-invoked'
+ }
+}
+$navLimit=(Get-Date).AddSeconds(30)
+while((Get-Date) -lt $navLimit -and !(Find-Control 'Text' '^نظرة عامة$')){
+ if(Find-Control 'Hyperlink' 'لوحة الإدارة'){
+  ActivateVisibleLink 'لوحة الإدارة'
+  Stage 'visible-admin-workspace-selected'
+  break
+ }
+ Start-Sleep -Milliseconds 350
+}
+# Never launch a hidden app URL or bypass the authentication UI.
 $null=Later 'Text' '^نظرة عامة$' 65
 if(Find-Control 'Button' '^تحديث كلمة المرور$'){
  # Old account window may still be alive. Verify the new active window below.

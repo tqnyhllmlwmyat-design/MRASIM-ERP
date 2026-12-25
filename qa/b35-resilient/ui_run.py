@@ -8,9 +8,13 @@ def verify_candidate(folder):
     meta=json.loads(metas[0].read_text(encoding='utf-8-sig'))
     exe=metas[0].with_name('MRASIM_Setup_Offline_QA.exe')
     assert exe.is_file() and exe.stat().st_size==int(meta['bytes'])
-    assert str(meta['runId'])==os.environ['GITHUB_RUN_ID']
-    assert meta['commit']==os.environ['GITHUB_SHA']
+    expected_run=os.environ.get('MRASIM_PINNED_BUILD_RUN',os.environ['GITHUB_RUN_ID'])
+    expected_sha=os.environ.get('MRASIM_PINNED_BUILD_SHA',os.environ['GITHUB_SHA'])
+    assert str(meta['runId'])==expected_run and meta['commit']==expected_sha
     actual=digest(exe);assert actual==meta['sha256'].lower()
+    if os.environ.get('MRASIM_PINNED_BUILD_RUN'):
+        assert actual==os.environ['MRASIM_PINNED_EXE_SHA256']
+        assert exe.stat().st_size==int(os.environ['MRASIM_PINNED_EXE_BYTES'])
     atomic(OUT/'source-identity.json',{'runId':str(meta['runId']),'commit':meta['commit'],'exeSha256':actual,'bytes':exe.stat().st_size,'verified':True,'newCandidate':True})
     return exe
 
