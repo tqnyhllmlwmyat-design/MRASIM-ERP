@@ -1,23 +1,25 @@
 ﻿param([Parameter(Mandatory=$true)][string]$Evidence)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
-Add-Type -AssemblyName System.Windows.Forms,UIAutomationClient,UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms,UIAutomationClient,UIAutomationTypes,Microsoft.VisualBasic,System.Drawing
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class UiWin {
  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int n);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 }
 '@
 $checks=[ordered]@{}
 $script:managementPid=$null
+$script:managementHwnd=[IntPtr]::Zero
 function Save { $checks|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $Evidence 'management-ui.json') -Encoding UTF8 }
 function Check([string]$name,[scriptblock]$fn) {
  Write-Host "VISIBLE MANAGEMENT START $name"
  $checks[$name]=@{status='STARTED'};Save
  try {& $fn;$checks[$name]=@{status='PASS'}}catch{$checks[$name]=@{status='FAIL';reason=$_.Exception.GetType().Name+': '+$_.Exception.Message.Substring(0,[Math]::Min(170,$_.Exception.Message.Length))}}
- finally{Save;Write-Host "VISIBLE MANAGEMENT $name $($checks[$name].status)"}
+ finally{if($checks[$name].status -eq 'FAIL'){CaptureManagementFailure};Save;Write-Host "VISIBLE MANAGEMENT $name $($checks[$name].status)"}
 }
 function Find([string]$kind,[string]$pattern,[switch]$AllowOffscreen) {
  foreach($p in @(Get-Process -Name 'MRASIM.Desktop' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and (!$script:managementPid -or $_.Id -eq $script:managementPid) } | Sort-Object StartTime -Descending)){
@@ -25,7 +27,7 @@ function Find([string]$kind,[string]$pattern,[switch]$AllowOffscreen) {
    $root=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
    $nodes=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
    foreach($e in $nodes){
-    try{$c=$e.Current;if($c.ControlType.ProgrammaticName -eq "ControlType.$kind" -and $c.Name.Trim() -match $pattern -and $c.IsEnabled -and ($AllowOffscreen -or !$c.IsOffscreen)){return $e}}catch [System.Windows.Automation.ElementNotAvailableException]{}
+    try{$c=$e.Current;if(($kind -eq "*" -or $c.ControlType.ProgrammaticName -eq "ControlType.$kind") -and $c.Name.Trim() -match $pattern -and ($kind -eq "*" -or $c.IsEnabled) -and ($AllowOffscreen -or !$c.IsOffscreen)){return $e}}catch [System.Windows.Automation.ElementNotAvailableException]{}
    }
   }catch [System.Windows.Automation.ElementNotAvailableException]{}
  }
@@ -35,7 +37,28 @@ function Later([string]$kind,[string]$pattern,[int]$seconds=30,[switch]$AllowOff
  do{$e=Find $kind $pattern -AllowOffscreen:$AllowOffscreen;if($e){return $e};Start-Sleep -Milliseconds 300}while((Get-Date) -lt $end)
  throw "Visible UI control unavailable: $kind $pattern"
 }
+function FocusCenter {
+ if($script:managementHwnd -eq [IntPtr]::Zero){throw 'Maintenance window handle not selected'}
+ if([UiWin]::GetForegroundWindow() -eq $script:managementHwnd){return}
+ [void][UiWin]::ShowWindowAsync($script:managementHwnd,3)
+ [void][UiWin]::SetForegroundWindow($script:managementHwnd)
+ Start-Sleep -Milliseconds 250
+ if([UiWin]::GetForegroundWindow() -ne $script:managementHwnd){
+  [Microsoft.VisualBasic.Interaction]::AppActivate([int]$script:managementPid)
+  Start-Sleep -Milliseconds 350
+ }
+ if([UiWin]::GetForegroundWindow() -ne $script:managementHwnd){throw 'Maintenance window is not foreground; refusing to send keyboard input to a different window'}
+}
+function CaptureManagementFailure {
+ try {
+  $bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $bmp=New-Object Drawing.Bitmap($bounds.Width,$bounds.Height)
+  $g=[Drawing.Graphics]::FromImage($bmp)
+  try{$g.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size);$bmp.Save((Join-Path $Evidence 'management-failure.png'),[Drawing.Imaging.ImageFormat]::Png)}finally{$g.Dispose();$bmp.Dispose()}
+ }catch{}
+}
 function Reveal($e){
+ FocusCenter
  $p=$null
  if($e.Current.IsOffscreen -and $e.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$p)){$p.ScrollIntoView()}
  $e.SetFocus();Start-Sleep -Milliseconds 250
@@ -55,6 +78,7 @@ function Entry([string]$name,[string]$value){
  }
 }
 function ScrollStatusIntoView($status){
+ FocusCenter
  if($status -and !$status.Current.IsOffscreen){return}
  if($status){
   $scrollItem=$null
@@ -63,21 +87,21 @@ function ScrollStatusIntoView($status){
    if(!$status.Current.IsOffscreen){return}
   }
  }
- # The status line is below the controls in the installed WebView; focus the
- # last real form control, then scroll through normal keyboard input.
+ # Focus the actual bottom form control and scroll using visible keyboard input.
  $bottom=Find 'Button' '^إيقاف الخادم بأمان$' -AllowOffscreen
  if($bottom){try{Reveal $bottom}catch{}}
+ FocusCenter
  [Windows.Forms.SendKeys]::SendWait('^{END}');Start-Sleep -Milliseconds 400
 }
 function Status([string]$pattern,[int]$seconds=90){
- $kind='Text';$end=(Get-Date).AddSeconds($seconds);$scrolled=$false
+ $end=(Get-Date).AddSeconds($seconds)
  do{
-  $e=Find $kind $pattern -AllowOffscreen
-  if(!$e){$e=Find 'Group' $pattern -AllowOffscreen}
+  FocusCenter
+  # WebView2 may expose role=status as Text, Group, Custom or StatusBar.
+  $e=Find '*' $pattern -AllowOffscreen
   if($e -and !$e.Current.IsOffscreen){return}
-  if(!$scrolled -or $e){ScrollStatusIntoView $e;$scrolled=$true}
-  $e=Find $kind $pattern
-  if(!$e){$e=Find 'Group' $pattern}
+  ScrollStatusIntoView $e
+  $e=Find '*' $pattern
   if($e){return}
   Start-Sleep -Milliseconds 350
  }while((Get-Date) -lt $end)
@@ -97,7 +121,8 @@ Check 'open_actual_control_center' {
  $script:managementPid=$center.Current.ProcessId
  $p=Get-Process -Id $script:managementPid -ErrorAction Stop
  Write-Host ('Visible maintenance window selected; PID='+$script:managementPid)
- [void][UiWin]::ShowWindowAsync($p.MainWindowHandle,3);[void][UiWin]::SetForegroundWindow($p.MainWindowHandle)
+ $script:managementHwnd=$p.MainWindowHandle
+ FocusCenter
  Status 'جاهز.*النسخ اليومي|النسخ اليومي مفعّل' 60
 }
 if($checks.open_actual_control_center.status -ne 'PASS'){exit 2}

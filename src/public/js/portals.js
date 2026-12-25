@@ -20,12 +20,12 @@ export function renderPortal(route) {
     const identity = identityRoutes.includes(route.name);
     const signed = Boolean(currentUser());
     const privateHeader = signed && (supplier ? state.session.supplier : client ? !state.session.supplier || state.session.staff : accountPages.has(route.name) || (route.name==='two-factor' && route.query.get('setup')==='1'));
-    const internalShell=identity && (route.query.get('mode')!=='customer' && !clientRoutes.includes(route.query.get('next')) || !state.session.modules?.customers) || supplier;
+    const internalShell=identity && (route.query.get('mode')!=='customer' && !clientRoutes.includes(route.query.get('next')) || !state.session.modules?.customers) || (supplier && !privateHeader);
     const view = supplier || client ? renderPrivate(route,supplier) : identity ? renderIdentity(route) : renderPublic(route);
     const current = activePublicPage(route);
     const header = internalShell ? `<header class="p-site-header"><div class="p-wrap p-header-inner"><a href="#/login?mode=staff" class="p-brand">${esc(orgName())} · مراسيم ERP</a>${state.session.modules?.customers?'<a href="#/home">بوابة عملاء المنشأة</a>':''}</div></header>` : privateHeader ? privateMasthead(route.name,supplier || Boolean(state.session.supplier && !state.session.staff)) : publicHeader(current);
     const footer = internalShell ? `<footer class="p-private-footer"><div class="p-wrap">${esc(orgName())} · نظام إدارة القاعات والفروع</div></footer>` : privateHeader
-        ? `<footer class="p-private-footer"><div class="p-wrap"><span>مراسيم · ${esc(orgName())}</span><a href="#/home">${icon('arrow-up-right',15)} موقع القاعات</a></div></footer>`
+        ? `<footer class="p-private-footer"><div class="p-wrap"><span>مراسيم · ${esc(orgName())}</span>${state.session.modules?.customers?`<a href="#/home">${icon('arrow-up-right',15)} موقع القاعات</a>`:''}</div></footer>`
         : publicFooter();
     const offline = `<div class="p-offline" role="status" data-server-offline${isOnline() ? ' hidden' : ''}>${icon('wifi',16)} تعذر الاتصال بالخادم <a href="#/offline-unlock">المسودات المحلية</a></div>`;
     return `<div class="p-portal${privateHeader ? ' p-portal-private' : ' p-portal-public'}${identity ? ' p-portal-account' : ''}">${header}${offline}<div class="p-content">${view}</div>${footer}${privateHeader || internalShell ? '' : mobileNav(current)}<dialog id="portal-sheet" class="app-dialog p-sheet" aria-labelledby="portal-sheet-title"></dialog></div>`;

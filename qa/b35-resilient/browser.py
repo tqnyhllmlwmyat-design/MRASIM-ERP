@@ -121,8 +121,19 @@ def snapshot(title,status):
         img=out/'screenshots'/f'{len(report["chapters"]):04d}-{status}.png';img.parent.mkdir(parents=True,exist_ok=True)
         page.screenshot(path=str(img),full_page=True,timeout=10000)
     except Exception:pass
+def owner_surface():
+    return page.locator('.erp-shell').is_visible() and bool(page.evaluate("async()=>!!(await import('/js/shared.js')).state.session.staff"))
 def step(title, fn):
     global write_attempted
+    # A failed role switch must not masquerade as dozens of product failures.
+    if not owner_surface():
+        try:
+            login_owner()
+            assert owner_surface(), 'Owner UI not restored'
+        except Exception as exc:
+            snapshot(title,'blocked-owner')
+            mark(title,'blocked','Administrator session unavailable; dependent operation not attempted')
+            report['finalCases'][title]='BLOCKED';write();return
     if fn in (media,reservations) and not any(x.get('item_code')=='DEMOHALL' for x in rs('items')):
         mark(title,"blocked","تعذر إنشاء القاعة اللازمة للاختبار");report['finalCases'][title]='BLOCKED';write();return
     if fn in (work,quote,invoice,receipt) and not report.get('bookingId'):
@@ -550,13 +561,14 @@ def continuation_logout():
     login_owner()
 
 def login_owner():
-    if page.locator('.erp-shell').is_visible():
+    if owner_surface():
         route('overview');return
     if page.url=='about:blank':
         page.goto(base+'/#/login?mode=staff',wait_until='domcontentloaded',timeout=30000)
-    elif not page.locator('form[data-p-form=login]').is_visible():
+    elif page.evaluate("async()=>!!(await import('/js/shared.js')).state.session.user"):
         navigate(page,'profile',trail=report['navigation'])
         page.locator('[data-p-action=logout]:visible').first.click(timeout=10000)
+        page.wait_for_function("async()=>!(await import('/js/shared.js')).state.session.user", timeout=15000)
     if not page.locator('form[data-p-form=login]').is_visible():
         navigate(page,'login','?mode=staff',report['navigation'])
     elif 'mode=staff' not in page.url:
@@ -735,8 +747,11 @@ with sync_playwright() as pw:
         ('فتح وإغلاق قائمة الهاتف',continuation_mobile_navigation),('تسجيل الخروج من قائمة الإدارة',continuation_logout)]:
         try:step(title,fn)
         except Exception as exc:mark(title,'not_verified',type(exc).__name__);report['finalCases'][title]='FAIL';recover_surface();write()
-    try:dynamic_inventory()
-    except Exception as e:report['inventoryError']=type(e).__name__;write()
+    try:
+        if not owner_surface():login_owner()
+        assert owner_surface(),'Administrator session unavailable'
+        dynamic_inventory()
+    except Exception as e:report['inventoryError']=str(e)[:180];write()
     try:guest_inventory()
     except Exception as e:report['guestInventoryError']=type(e).__name__;write()
     # The UI inventory and dialog probes do NOT prove all underlying operations.

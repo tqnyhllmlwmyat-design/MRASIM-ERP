@@ -12,7 +12,17 @@ class Regression(unittest.TestCase):
         s=(ROOT/'management-ui.ps1').read_text(encoding='utf-8-sig')
         self.assertIn('$script:managementPid',s)
         self.assertIn('ScrollStatusIntoView',s)
-        self.assertIn('Find $kind $pattern -AllowOffscreen',s)
+        self.assertIn("Find '*' $pattern -AllowOffscreen",s)
+        self.assertIn('GetForegroundWindow()',s)
+        self.assertIn('FocusCenter',s)
+        self.assertIn('refusing to send keyboard input to a different window',s)
+    def test_owner_scope_guard_precedes_fixture_lookup(self):
+        tree=ast.parse((ROOT/'browser.py').read_text(encoding='utf-8'))
+        step=next(node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=='step')
+        first_guard=step.body[1]
+        self.assertIsInstance(first_guard,ast.If)
+        self.assertEqual(first_guard.test.operand.func.id,'owner_surface')
+        self.assertIn('BLOCKED',ast.unparse(first_guard))
     def test_new_business_cases_are_scheduled(self):
         s=(ROOT/'browser.py').read_text(encoding='utf-8')
         tree=ast.parse(s)
