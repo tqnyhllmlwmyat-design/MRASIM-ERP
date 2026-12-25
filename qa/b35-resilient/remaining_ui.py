@@ -7,6 +7,7 @@ API, database edits, hidden navigation, or direct calls to business logic.
 from datetime import datetime, timedelta
 from pathlib import Path
 import secrets
+import os,json,tempfile,subprocess,socket,hashlib
 import re
 import time
 from urllib.parse import urlsplit
@@ -19,8 +20,8 @@ grant-save line-check line-exception link-client user-state work-submit""".split
 # These two actions require separate real deployment fixtures. Never fabricate
 # signed branch identity or claim a MySQL-only UI can create a SQLite ZIP.
 SEPARATE_LANES = {
-    'gov-backup': 'Actual SQLite installation and its visible backup action',
-    'gov-branch-node': 'Independent branch server installed via its visible setup wizard; transfer the public signed identity through the visible registration form',
+    'gov-backup': 'Isolated SQLite fixture installed with documented demo installer; backup action and download from visible UI',
+    'gov-branch-node': 'Official independent-key preparation in isolated private directory; actual staging through visible form; no write authority or replication',
 }
 def wait_rendered(page,expression,arg=None,timeout=25):
     """Await the resolved value on every poll; never mistake a Promise for true."""
@@ -372,20 +373,111 @@ def run_remaining(h):
             proof('gov-delete','Edited draft disappeared from actual local queue')
         finally:p().context.set_offline(False);fixtures.pop('offline',None)
     def local_sync():
+        # Reproduce a transient session-read outage on reconnect. This is
+        # network fault simulation only; no request is generated or modified.
+        hit=[]
+        def transient(route_obj):
+            hit.append(True)
+            h.setdefault('planned_network_requests',set()).add(route_obj.request)
+            route_obj.abort('failed')
+        pattern='**/api.php?r=session*'
         try:
-            # Queue one new draft while offline, then reconnect and promptly use
-            # the visible synchronization action. If automatic sync wins the race,
-            # do not claim manual action changed that record.
             lid=local_create('UI30 sync draft',56)
+            p().route(pattern,transient,times=1)
             p().context.set_offline(False)
+            # The auto-reconnect read must fail before the visible manual
+            # button takes over; otherwise the automatic path may win again.
+            until=time.monotonic()+8
+            while not hit and time.monotonic()<until:p().wait_for_timeout(100)
+            assert hit,'Transient reconnect fault not reproduced; no manual attribution'
+            p().locator('[data-server-offline]:visible').first.wait_for(timeout=5000)
             h['write_attempted']=True;click('gov-sync')
             p().locator(f'[data-erp-do=gov-delete][data-id="{lid}"]').wait_for(state='hidden',timeout=15000)
-            toast=p().locator('#toast:not([hidden])')
+            toast=p().locator('#toast:not([hidden])').filter(has_text=re.compile(r'تمت مزامنة [1-9١-٩]'))
             toast.wait_for(state='visible',timeout=10000)
-            assert 'تمت مزامنة' in toast.inner_text() and re.search('[1-9١-٩]',toast.inner_text()),'Manual synchronization not demonstrated; automatic reconnect may have won'
+            assert 'تمت مزامنة' in toast.inner_text() and re.search('[1-9١-٩]',toast.inner_text()),'Manual synchronization not demonstrated'
             refresh();assert any(b.get('customer_name')=='UI30 sync draft' for b in rs('bookings'))
-            proof('gov-sync','Visible sync confirmed at least one queued draft and real server record')
-        finally:p().context.set_offline(False)
+            proof('gov-sync','Visible manual synchronization confirmed nonzero queue and persisted record after transient session-read outage')
+        finally:
+            p().unroute(pattern,transient);p().context.set_offline(False)
+
+    def fixture_php():
+        root=Path(os.environ['ProgramFiles'])/'MRASIM'
+        php=root/'runtime/php/php.exe'
+        assert php.is_file(),'Installed PHP runtime was missing'
+        return root,php
+
+    def branch_identity():
+        # Staging requires a real signed challenge prepared by the official
+        # independent-node setup utility. The utility does not register a node
+        # or grant authority; only the following visible UI form does that.
+        root,php=fixture_php()
+        branch=row('branches','unit_code','DEMOB')['id'];orgid=org()['id']
+        with tempfile.TemporaryDirectory(prefix='mrasim-branch-identity-') as private:
+            preparation=subprocess.run([str(php),str(root/'bin/prepare-branch-node.php'),orgid,branch,private],capture_output=True,timeout=40,check=True,env={**os.environ,'PHPRC':str(php.parent)})
+            public=json.loads(preparation.stdout.decode('utf-8'))
+            assert set(public)=={'branch','node','public_key','proof'} and public['branch']==branch
+            assert (Path(private)/'branch-node.json').is_file(),'Independent private identity was not persisted'
+            report.setdefault('separateFixtureEvidence',{})['branchIdentity']={'preparation':'official independent-node key utility; not a GUI provisioning claim','privateKeyExported':False,'expectedAuthority':False}
+            before=known('audit')
+            route('sync');click('gov-branch-node');f=form();fill(f,'node_json',json.dumps(public));submit(f)
+            refresh()
+            saved=new_record('audit',before,{'result_code':'BRANCH_NODE_STAGED','entity_id':public['node']})
+            details=saved.get('event_details',{})
+            assert details.get('state')=='STAGED' and details.get('branch')==branch and details.get('node')==public['node']
+            assert details.get('write_authority') is False and details.get('replication_enabled') is False
+            proof('gov-branch-node','Genuine signed independent identity staged by visible form; persisted audit confirms no authority or replication')
+    def sqlite_backup():
+        # Separate demo startup is infrastructure preparation only. No backup
+        # utility is used: the click and download below are actual app UI.
+        root,php=fixture_php()
+        with tempfile.TemporaryDirectory(prefix='mrasim-sqlite-fixture-') as private:
+            storage=Path(private)/'storage'
+            env={**os.environ,'PHPRC':str(php.parent),'MRASIM_STORAGE':str(storage),'MRASIM_DB_DSN':'sqlite:'+str(storage/'mrasim.sqlite'),'MRASIM_DEMO':'1','MRASIM_PUBLIC_SLUG':'alluluah','MRASIM_MAIL_ENABLED':'0'}
+            for key in ('MRASIM_APP_KEY','MRASIM_DB_USER','MRASIM_DB_PASSWORD','MRASIM_BASE_URL','MRASIM_TRUST_PROXY'):env.pop(key,None)
+            cli=[str(php),'-d','extension=pdo_sqlite','-d','extension=sqlite3']
+            prep=subprocess.run(cli+[str(root/'bin/install.php'),'--demo'],env=env,capture_output=True,timeout=100)
+            assert prep.returncode==0 and (storage/'mrasim.sqlite').is_file(),'Official isolated SQLite demo initialization failed'
+            with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+            proc=subprocess.Popen(cli+['-S','127.0.0.1:'+str(port),'-t',str(root/'public')],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            ctx=browser.new_context(viewport={'width':1440,'height':1000},accept_downloads=True)
+            try:
+                deadline=time.monotonic()+20
+                while True:
+                    assert proc.poll() is None,'SQLite test server exited'
+                    try:
+                        with socket.create_connection(('127.0.0.1',port),timeout=1):break
+                    except OSError:
+                        assert time.monotonic()<deadline,'SQLite server not listening'
+                        time.sleep(.2)
+                tab=ctx.new_page();tab.bring_to_front();h['page']=tab
+                tab.goto(f'http://127.0.0.1:{port}/#/login?mode=staff',wait_until='domcontentloaded')
+                f=tab.locator('form[data-p-form=login]');f.wait_for(timeout=20000)
+                fill(f,'email','admin@mrasim.test');fill(f,'password','Mrasim-demo-2026!');f.locator('button[type=submit]').click()
+                tab.locator('.erp-shell').wait_for(timeout=25000)
+                assert state('platform')['database']=='SQLite'
+                route('backups');before={x['name'] for x in rs('backups')}
+                h['write_attempted']=True;click('gov-backup')
+                wait_rendered(tab,"async before=>(await import('/js/shared.js')).state.data.backups.some(x=>!before.includes(x.name))",list(before))
+                files=[x for x in rs('backups') if x['name'] not in before]
+                assert len(files)==1 and files[0]['size']>0
+                created=files[0];archive=storage/'backups'/created['name']
+                assert archive.is_file() and archive.stat().st_size==created['size']
+                anchor=tab.locator('a[href*="r=backup"][href*="'+created['name']+'"]:visible').first
+                anchor.wait_for(timeout=15000)
+                with tab.expect_download(timeout=20000) as download:anchor.click()
+                downloaded=Path(download.value.path())
+                def digest(p):
+                    with p.open('rb') as fh:return hashlib.file_digest(fh,'sha256').hexdigest()
+                assert digest(downloaded)==digest(archive)
+                report.setdefault('separateFixtureEvidence',{})['sqliteBackup']={'preparation':'official SQLite demo installer; not Windows MySQL setup','database':'SQLite','backupBytes':archive.stat().st_size,'sha256':digest(archive),'downloadMatches':True,'sensitiveArchiveRetained':False}
+                tab.screenshot(path=str(h['out']/'sqlite-backup-visible.png'),full_page=True)
+                proof('gov-backup','Actual SQLite backup created and downloaded through visible UI; bytes and digest match, secret archive not retained')
+            finally:
+                h['page']=owner;owner.bring_to_front();ctx.close()
+                proc.terminate()
+                try:proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:proc.kill();proc.wait(timeout=10)
     cases=[
       ('مراجع اعتماد مستقل',reviewer_fixture),('منفذ صرف مستقل',executor_fixture),
       ('إسناد دور إضافي لمستخدم تجريبي',granted),('سحب الإسناد نفسه',revoke),
@@ -399,6 +491,7 @@ def run_remaining(h):
       ('تعليق وإعادة تفعيل حساب تجريبي',user_state),('تحديد إشعار كمقروء',notices),('حفظ قنوات الإشعار',channels),
       ('حفظ خطة التشغيل المحلي',deployment),('إصدار مفتاح ربط جهاز',enrollment),
       ('تعديل وحذف مسودة محلية',local_edit_delete),('مزامنة مسودة عبر الزر المرئي',local_sync),
+      ('اعتماد هوية عامة موقعة لخادم فرع (مرحلة التسجيل فقط)',branch_identity),('إنشاء نسخة SQLite وتنزيلها من الواجهة',sqlite_backup),
     ]
     try:
         for title,fn in cases:

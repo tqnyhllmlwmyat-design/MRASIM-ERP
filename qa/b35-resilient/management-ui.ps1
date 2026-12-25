@@ -20,16 +20,17 @@ function Save { $checks|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-P
 function Check([string]$name,[scriptblock]$fn) {
  Write-Host "VISIBLE MANAGEMENT START $name"
  $checks[$name]=@{status='STARTED'};Save
- try {& $fn;$checks[$name]=@{status='PASS'}}catch{$checks[$name]=@{status='FAIL';reason=$_.Exception.GetType().Name+': '+$_.Exception.Message.Substring(0,[Math]::Min(170,$_.Exception.Message.Length))}}
+ try {& $fn;$checks[$name]=@{status='PASS'}}catch{$checks[$name]=@{status='FAIL';reason=$_.Exception.GetType().Name+': '+$_.Exception.Message.Substring(0,[Math]::Min(170,$_.Exception.Message.Length));line=$_.InvocationInfo.ScriptLineNumber}}
  finally{if($checks[$name].status -eq 'FAIL'){CaptureManagementFailure $name};Save;Write-Host "VISIBLE MANAGEMENT $name $($checks[$name].status)"}
 }
 function Find([string]$kind,[string]$pattern,[switch]$AllowOffscreen) {
  foreach($p in @(Get-Process -Name 'MRASIM.Desktop' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and (!$script:managementPid -or $_.Id -eq $script:managementPid) } | Sort-Object StartTime -Descending)){
   try{
    $root=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+   if(!$root){continue}
    $nodes=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
    foreach($e in $nodes){
-    try{$c=$e.Current;if(($kind -eq "*" -or $c.ControlType.ProgrammaticName -eq "ControlType.$kind") -and $c.Name.Trim() -match $pattern -and ($kind -eq "*" -or $c.IsEnabled) -and ($AllowOffscreen -or !$c.IsOffscreen)){$script:matchedHostPid=$p.Id;$script:matchedHostHwnd=$p.MainWindowHandle;return $e}}catch [System.Windows.Automation.ElementNotAvailableException]{}
+    try{$c=$e.Current;if(($kind -eq "*" -or $c.ControlType.ProgrammaticName -eq "ControlType.$kind") -and ([string]$c.Name).Trim() -match $pattern -and ($kind -eq "*" -or $c.IsEnabled) -and ($AllowOffscreen -or !$c.IsOffscreen)){$script:matchedHostPid=$p.Id;$script:matchedHostHwnd=$p.MainWindowHandle;return $e}}catch [System.Windows.Automation.ElementNotAvailableException]{}
    }
   }catch [System.Windows.Automation.ElementNotAvailableException]{}
  }

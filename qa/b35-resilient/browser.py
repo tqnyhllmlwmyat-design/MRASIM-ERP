@@ -643,7 +643,15 @@ def dynamic_inventory():
             for variant in variants:
                 key=f'{width}x{height}:{name}{variant}'
                 try:
-                    route(name,variant)
+                    try:route(name,variant)
+                    except AssertionError:
+                        # Reopen and clear the visible booking list filters if
+                        # an earlier inventory probe left a scoped list.
+                        if name!='booking-new' or not variant:raise
+                        route('bookings')
+                        reset=page.get_by_role('link',name='مسح',exact=True)
+                        if reset.count() and reset.first.is_visible():reset.first.click()
+                        route(name,variant)
                     page.locator('#app').wait_for(state='visible',timeout=12000)
                     body=page.locator('#app').inner_text(); controls=inventory_controls()
                     rendered=bool(body.strip()) and 'تعذر فتح هذه الشاشة' not in body and not page_errors
@@ -722,7 +730,14 @@ with sync_playwright() as pw:
                 write()
         except Exception:pass
     page.on('response',observed_response)
-    page.on('requestfailed',lambda request:report['networkErrors'].append({'status':'NETWORK_FAILED','path':request.url.split('?')[0].split('#')[0],'error':request.failure,'elapsedSeconds':round(time.monotonic()-began,1)}))
+    planned_network_requests=set()
+    def observe_failed_request(request):
+        if request in planned_network_requests:
+            planned_network_requests.discard(request)
+            report.setdefault('plannedNetworkFaults',[]).append({'reason':'Synthetic single reconnect session-read outage','path':request.url.split('?')[0],'error':request.failure})
+            return
+        report['networkErrors'].append({'status':'NETWORK_FAILED','path':request.url.split('?')[0].split('#')[0],'error':request.failure,'elapsedSeconds':round(time.monotonic()-began,1)})
+    page.on('requestfailed',observe_failed_request)
     login_owner();mark('لوحة الإدارة عبر Edge على الخادم المثبت (ليست نافذة Native)','verified')
     for title,fn in [('إعداد سياسة المؤسسة',manage_policy),('إنشاء وتعديل الفرع',branch_demo),
         ('إنشاء وتعديل دور مراجعة التقارير',role_demo),('إنشاء وتعديل القاعة والسعر والسعة',halls),

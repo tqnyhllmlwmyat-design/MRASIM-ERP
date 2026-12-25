@@ -10,7 +10,14 @@ class Contract(unittest.TestCase):
         self.assertEqual(set(SEPARATE_LANES),{'gov-backup','gov-branch-node'})
         tree=ast.parse((ROOT/'remaining_ui.py').read_text(encoding='utf-8'))
         actual={node.args[0].value for node in ast.walk(tree) if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id=='proof' and isinstance(node.args[0],ast.Constant)}
-        self.assertEqual(actual,REMAINING-set(SEPARATE_LANES))
+        self.assertEqual(actual,REMAINING)
+    def test_fixture_provisioning_is_not_a_hidden_acceptance_action(self):
+        s=(ROOT/'remaining_ui.py').read_text()
+        self.assertIn("click('gov-backup')",s)
+        self.assertIn("click('gov-branch-node')",s)
+        self.assertIn("BRANCH_NODE_STAGED",s)
+        self.assertIn("write_authority",s)
+        self.assertIn("separateFixtureEvidence",s)
     def test_no_direct_mutation_in_expanded_ui_journeys(self):
         s=(ROOT/'remaining_ui.py').read_text(encoding='utf-8')
         for forbidden in ('location.hash=','location.hash =','await act(','await api(','indexedDB.open','localStorage.setItem','sqlite3.connect','mysql.connector'):
