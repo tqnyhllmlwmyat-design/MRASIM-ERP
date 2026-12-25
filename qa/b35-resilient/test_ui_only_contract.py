@@ -18,6 +18,11 @@ class Contract(unittest.TestCase):
   self.assertTrue('id="backup-source"' in html and 'data-command="extract"' in html)
   self.assertTrue("'extract'" in bridge and '-Action Extract' in bridge)
   self.assertTrue('"extract"' in host)
+ def test_windows_powershell_arabic_requires_utf8_bom(self):
+  for p in root.glob('*.ps1'):
+   body=p.read_bytes()
+   if any(b>=128 for b in body):
+    self.assertTrue(body.startswith(b'\xef\xbb\xbf'),p.name+' must be UTF-8 with BOM for Windows PowerShell 5.1')
  def test_no_bridge_recovery_in_recorded_entry_point(self):
   src=(root/'ui_run.py').read_text(encoding='utf-8')
   for name in ('bridge_setup(', 'authenticate_owner(', 'api_checks.py','bridge_recovery.py','test-management-bridge.py','db-recovery.ps1'):

@@ -81,7 +81,7 @@ jobs:
           Get-ChildItem qa/b35-resilient -Filter '*.ps1' | ForEach-Object {
             $tokens=$null;$errors=$null
             [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
-            if($errors.Count){throw "Invalid visible-only QA script: $($_.Name)"}
+            if($errors.Count){$errors|ForEach-Object{Write-Host ("Parse error at line "+$_.Extent.StartLineNumber+": "+$_.Message)};throw "Invalid visible-only QA script: $($_.Name)"}
           }
       - name: Test atomic Android identity write and update
         run: .\qa\test-android-identity-write.ps1
@@ -326,7 +326,7 @@ jobs:
           Get-ChildItem qa/b35-resilient -Filter '*.ps1' | ForEach-Object {
             $tokens=$null;$errors=$null
             [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
-            if($errors.Count){throw "Invalid PowerShell: $($_.Name)"}
+            if($errors.Count){$errors|ForEach-Object{Write-Host ("Parse error at line "+$_.Extent.StartLineNumber+": "+$_.Message)};throw "Invalid PowerShell: $($_.Name)"}
           }
       - name: Download the exact candidate built and passed by the prerequisite job
         uses: actions/download-artifact@v4

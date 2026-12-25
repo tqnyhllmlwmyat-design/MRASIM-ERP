@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Evidence)
+﻿param([Parameter(Mandatory=$true)][string]$Evidence)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName System.Windows.Forms,UIAutomationClient,UIAutomationTypes
