@@ -27,4 +27,10 @@ class Contract(unittest.TestCase):
   src=(root/'ui_run.py').read_text(encoding='utf-8')
   for name in ('bridge_setup(', 'authenticate_owner(', 'api_checks.py','bridge_recovery.py','test-management-bridge.py','db-recovery.ps1'):
    self.assertNotIn(name,src)
+ def test_standalone_fastcgi_not_retired_without_supervisor(self):
+  server=(root.parents[1]/'src/deployment/windows/Server.ps1').read_text(encoding='utf-8-sig')
+  start=server.index('Start-Process "$rt\\php\\php-cgi.exe"')
+  setting=server.find("$env:PHP_FCGI_MAX_REQUESTS='0'")
+  self.assertGreaterEqual(setting,0,'Standalone FastCGI defaults to 500 requests then exits')
+  self.assertLess(setting,start,'Set before launching child')
 if __name__=='__main__':unittest.main()
