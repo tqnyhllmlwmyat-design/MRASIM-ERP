@@ -1,7 +1,7 @@
 """Verify the exact already tested installer ZIP and materialize only its EXE and metadata."""
 import hashlib,pathlib,shutil,sys,zipfile
-ZIP_BYTES=1195685717
-ZIP_SHA='176fb34caec242575496461554430d555255f085d560cf196fc4d1903576b65b'
+ZIP_BYTES=1195686449
+ZIP_SHA='d7102e6cad38a58336079be03025bded93e5aa6f3ccf8668ae5973573ab9cdcc'
 archive=pathlib.Path(sys.argv[1]);dest=pathlib.Path(sys.argv[2])
 assert archive.stat().st_size==ZIP_BYTES,'Previously tested ZIP byte count differs'
 with archive.open('rb') as f:assert hashlib.file_digest(f,'sha256').hexdigest()==ZIP_SHA,'Previously tested ZIP digest differs'
