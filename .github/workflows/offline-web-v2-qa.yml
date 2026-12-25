@@ -31,7 +31,7 @@ jobs:
       - run: python qa/b35-resilient/test_ui_only_contract.py
       - run: python qa/b35-resilient/test_followup_contract.py
       - run: python qa/test-shared-dialog-ui.py
-      - run: node --test src/tests/offline-drafts.mjs src/tests/form-command-identity.mjs
+      - run: node --test src/tests/offline-drafts.mjs src/tests/form-command-identity.mjs src/tests/supplier-portal-navigation.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
