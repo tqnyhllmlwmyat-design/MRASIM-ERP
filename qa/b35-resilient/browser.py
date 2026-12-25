@@ -12,7 +12,7 @@ import traceback
 from urllib.parse import quote
 from playwright.sync_api import sync_playwright
 from followup_contract import business_fingerprint, all_roles_passed
-from visible_navigation import navigate, parts
+from visible_navigation import navigate,close_mobile_drawer, parts
 
 out = Path(sys.argv[1]).resolve()
 exports = out / "exports"
@@ -539,10 +539,12 @@ def continuation_mobile_navigation():
         page.set_viewport_size({'width':430,'height':932});route('overview')
         nav=page.locator('[data-menu]:visible').first
         assert nav.is_visible(),'Mobile menu is not visible'
-        if nav.get_attribute('aria-expanded')=='true':page.locator('.erp-scrim:visible').click()
-        nav.click(timeout=5000);assert nav.get_attribute('aria-expanded')=='true'
+        if nav.get_attribute('aria-expanded')=='true':close_mobile_drawer(page)
+        nav.click(timeout=5000);page.locator('[data-menu][aria-expanded=true]').wait_for(state='visible',timeout=5000)
+        page.locator('#erp-side').wait_for(state='visible',timeout=5000)
         assert page.locator('[data-erp-shell]').evaluate("(e)=>e.classList.contains('nav-open')")
-        page.locator('.erp-scrim:visible').click(timeout=5000);assert nav.get_attribute('aria-expanded')=='false'
+        close_mobile_drawer(page);assert nav.get_attribute('aria-expanded')=='false'
+        assert page.locator('.erp-scrim').is_hidden()
         assert not page.locator('[data-erp-shell]').evaluate("(e)=>e.classList.contains('nav-open')")
         verify_action('toggle-nav','Mobile administrative menu opened and closed with matching ARIA state')
     finally:page.set_viewport_size({'width':1440,'height':1000})

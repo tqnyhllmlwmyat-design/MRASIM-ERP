@@ -1,5 +1,6 @@
 """Navigate using the installed application's real, visible hyperlinks only."""
 from urllib.parse import urlsplit, parse_qsl
+import json
 # Parents are discovery hints only. A missing visible link is not synthesized.
 PARENT={
  'policies':'branches-tree','setup':'branches-tree','branch-edit':'branches-tree',
@@ -29,12 +30,28 @@ def parts(url):
 def visible_links(page,path,query=None,scope=None):
  query=query or {}
  links=(scope or page).locator('a[href]:visible')
- for i in range(links.count()):
-  link=links.nth(i)
-  href=link.get_attribute('href') or ''
-  p,q=parts(href)
+ # Snapshot just the visible hrefs. Re-query by href, not a changing nth index.
+ for href in dict.fromkeys(links.evaluate_all("(nodes)=>nodes.map(a=>a.getAttribute('href'))")):
+  p,q=parts(href or '')
   if p==path and all(q.get(k)==v for k,v in query.items()):
-   yield link
+   for link in (scope or page).locator('a[href='+json.dumps(href,ensure_ascii=False)+']:visible').all():
+    if link.is_visible():yield link
+
+def close_mobile_drawer(page):
+ scrim=page.locator('.erp-scrim:visible').first
+ drawer=page.locator('#erp-side')
+ if not scrim.count():
+  drawer.wait_for(state='hidden',timeout=5000);return
+ # A right-hand drawer covers the scrim center. Click an exposed strip instead.
+ box=scrim.bounding_box()
+ side=drawer.bounding_box()
+ if not box or not side:raise AssertionError('Visible drawer geometry missing')
+ left=side['x']-box['x']
+ right=box['x']+box['width']-side['x']-side['width']
+ if max(left,right)<=3:raise AssertionError('No exposed backdrop outside drawer')
+ absolute_x=box['x']+left/2 if left>=right else side['x']+side['width']+right/2
+ scrim.click(position={'x':absolute_x-box['x'],'y':box['height']/2},timeout=5000)
+ drawer.wait_for(state='hidden',timeout=5000)
 
 def find_visible_link(page,path,query=None):
  return next(visible_links(page,path,query),None)
@@ -70,20 +87,17 @@ def navigate(page,name,suffix='',trail=None):
   menu=page.locator('[data-menu]:visible').first
   drawer=page.locator('#erp-side')
   if menu.count():
+   menu=page.locator('[data-menu]').first
    if menu.get_attribute('aria-expanded')=='true':
     try:drawer.wait_for(state='visible',timeout=4000)
     except Exception:pass
     if click_link(drawer):return True
-    scrim=page.locator('.erp-scrim:visible').first
-    if scrim.count():scrim.click(timeout=4000)
-    drawer.wait_for(state='hidden',timeout=4000)
+    close_mobile_drawer(page)
    if click_link():return True
    menu.click(timeout=5000)
    drawer.wait_for(state='visible',timeout=5000)
    if click_link(drawer):return True
-   scrim=page.locator('.erp-scrim:visible').first
-   if scrim.count():scrim.click(timeout=5000)
-   drawer.wait_for(state='hidden',timeout=5000)
+   close_mobile_drawer(page)
   elif click_link():return True
   public_menu=page.locator('[data-p-action="drawer"]:visible').first
   if public_menu.count():

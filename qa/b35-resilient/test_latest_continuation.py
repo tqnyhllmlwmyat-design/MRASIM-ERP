@@ -16,6 +16,11 @@ class Regression(unittest.TestCase):
         self.assertIn('GetForegroundWindow()',s)
         self.assertIn('FocusCenter',s)
         self.assertIn('refusing to send keyboard input to a different window',s)
+    def test_management_selects_host_not_webview_child_pid(self):
+        s=(ROOT/'management-ui.ps1').read_text(encoding='utf-8-sig')
+        self.assertNotIn('$script:managementPid=$center.Current.ProcessId',s)
+        self.assertIn('$script:matchedHostHwnd=$p.MainWindowHandle',s)
+        self.assertIn('$script:managementHwnd=$script:matchedHostHwnd',s)
     def test_owner_scope_guard_precedes_fixture_lookup(self):
         tree=ast.parse((ROOT/'browser.py').read_text(encoding='utf-8'))
         step=next(node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=='step')
@@ -41,6 +46,10 @@ def mobile_drawer_regression(executable=None):
         page.goto('https://mrasim-regression.invalid/#/notifications')
         navigate(page,'overview')
         assert page.locator('main').inner_text()=='Overview'
+        page.set_content("""<style>[hidden]{display:none!important}#erp-side{position:fixed;right:0;top:0;width:280px;height:100%;background:white;z-index:4}.erp-scrim{position:fixed;inset:0;z-index:3}</style><div id="app" data-erp-shell><button data-menu aria-expanded="true">Menu</button><aside id="erp-side"><a href="#/overview">Overview</a></aside><button class="erp-scrim">Close</button><main><a href="#/details">Details</a></main></div><script>(()=>{const b=document.querySelector('[data-menu]'),a=document.querySelector('#erp-side'),s=document.querySelector('.erp-scrim');b.onclick=()=>{b.setAttribute('aria-expanded','true');s.hidden=false;a.style.visibility='visible'};s.onclick=()=>{a.style.visibility='hidden';s.hidden=true;b.setAttribute('aria-expanded','false')};})();</script>""")
+        navigate(page,'details')
+        assert page.locator('[data-menu]').get_attribute('aria-expanded')=='false'
+        assert page.locator('.erp-scrim').is_hidden()
         browser.close()
 
 if __name__=='__main__':

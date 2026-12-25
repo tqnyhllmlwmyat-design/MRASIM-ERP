@@ -14,6 +14,8 @@ public static class UiWin {
 $checks=[ordered]@{}
 $script:managementPid=$null
 $script:managementHwnd=[IntPtr]::Zero
+$script:matchedHostPid=$null
+$script:matchedHostHwnd=[IntPtr]::Zero
 function Save { $checks|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $Evidence 'management-ui.json') -Encoding UTF8 }
 function Check([string]$name,[scriptblock]$fn) {
  Write-Host "VISIBLE MANAGEMENT START $name"
@@ -27,7 +29,7 @@ function Find([string]$kind,[string]$pattern,[switch]$AllowOffscreen) {
    $root=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
    $nodes=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
    foreach($e in $nodes){
-    try{$c=$e.Current;if(($kind -eq "*" -or $c.ControlType.ProgrammaticName -eq "ControlType.$kind") -and $c.Name.Trim() -match $pattern -and ($kind -eq "*" -or $c.IsEnabled) -and ($AllowOffscreen -or !$c.IsOffscreen)){return $e}}catch [System.Windows.Automation.ElementNotAvailableException]{}
+    try{$c=$e.Current;if(($kind -eq "*" -or $c.ControlType.ProgrammaticName -eq "ControlType.$kind") -and $c.Name.Trim() -match $pattern -and ($kind -eq "*" -or $c.IsEnabled) -and ($AllowOffscreen -or !$c.IsOffscreen)){$script:matchedHostPid=$p.Id;$script:matchedHostHwnd=$p.MainWindowHandle;return $e}}catch [System.Windows.Automation.ElementNotAvailableException]{}
    }
   }catch [System.Windows.Automation.ElementNotAvailableException]{}
  }
@@ -118,10 +120,9 @@ Check 'open_actual_control_center' {
  if(!$shortcut){throw 'Installed user-facing shortcut not found'}
  Start-Process -FilePath $shortcut.FullName
  $center=Later 'Button' '^إنشاء نسخة احتياطية مشفرة$' 90 -AllowOffscreen
- $script:managementPid=$center.Current.ProcessId
- $p=Get-Process -Id $script:managementPid -ErrorAction Stop
- Write-Host ('Visible maintenance window selected; PID='+$script:managementPid)
- $script:managementHwnd=$p.MainWindowHandle
+ $script:managementPid=$script:matchedHostPid
+ $script:managementHwnd=$script:matchedHostHwnd
+ Write-Host ('Visible maintenance host selected; PID='+$script:managementPid+' HWND='+$script:managementHwnd+' content PID='+$center.Current.ProcessId)
  FocusCenter
  Status 'جاهز.*النسخ اليومي|النسخ اليومي مفعّل' 60
 }
