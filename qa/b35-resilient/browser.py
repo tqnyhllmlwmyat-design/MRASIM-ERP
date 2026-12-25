@@ -1,0 +1,503 @@
+"""Test visible administrative operations without recording on the genuine installed local MRASIM server."""
+from datetime import datetime, timedelta
+from pathlib import Path
+import base64
+import json
+import os
+import shutil
+import sys
+import time
+import hashlib
+import traceback
+from urllib.parse import quote
+from playwright.sync_api import sync_playwright
+
+out = Path(sys.argv[1]).resolve()
+exports = out / "exports"
+exports.mkdir(parents=True,exist_ok=True)
+base = "http://127.0.0.1:43789"
+report = {"surface":"actual installed MRASIM administration on Windows", "synthetic":True,
+          "excluded":[], "chapters":[], "finalCases":{}, "verifiedJourneyActions":[], "dialogProbes":[], "inventoryByState":{}, "recovery":[]}
+began = time.monotonic()
+def write():
+    tmp=out/"functional-audit.tmp"; tmp.write_text(json.dumps(report, ensure_ascii=False, indent=2),encoding="utf-8"); os.replace(tmp,out/"functional-audit.json")
+def mark(title,status,reason=""):
+    report["chapters"].append({"title":title,"status":status,"adminElapsedSeconds":round(time.monotonic()-began,1),"note":reason})
+    write()
+    safe_console=f"ADMIN CHAPTER {status}: {title} {reason}".encode("utf-8").decode("utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    print(safe_console,flush=True)
+current_actions=set()
+write_attempted=False
+def selector(s):
+    return page.locator(s).first
+def action(name, extra=""):
+    return selector(f'[data-erp-do="{name}"]{extra}')
+def dialog():
+    return selector('#dialog[open] form')
+def wait_dialog():
+    f=dialog()
+    stop=time.monotonic()+9
+    while time.monotonic()<stop:
+        if f.is_visible(): return f
+        toast=selector('#toast[data-type="error"]:not([hidden])')
+        if toast.is_visible(): raise RuntimeError("رسالة الواجهة: "+toast.inner_text()[:160])
+        if page_errors: raise RuntimeError("خطأ واجهة: "+page_errors[-1][:150])
+        page.wait_for_timeout(160)
+    raise AssertionError("لم يفتح النموذج المرئي")
+def choose(parent,name,value=None,label=None):
+    loc=parent.locator(f'select[name="{name}"]').first
+    if value is None and label is None:
+        opts=loc.locator('option').evaluate_all("(opts)=>opts.filter(x=>x.value&&!x.disabled).map(x=>x.value)")
+        if not opts: raise AssertionError("لا يوجد اختيار صالح في "+name)
+        value=opts[0]
+    if label is not None: loc.select_option(label=label,timeout=6500)
+    else: loc.select_option(str(value),timeout=6500)
+def fill(parent,name,value):
+    parent.locator(f'[name="{name}"]').first.fill(str(value),timeout=6000)
+    page.wait_for_timeout(230)
+def enabled_option(parent,name,value):
+    loc=parent.locator(f'input[name="{name}"][value="{value}"]').first
+    if loc.count(): loc.check(timeout=5000)
+def submit(f=None):
+    global write_attempted
+    write_attempted=True
+    f=f or wait_dialog()
+    f.locator('button[type=submit]').first.click(timeout=6000)
+    invalid=f.locator(':invalid').evaluate_all("(els)=>els.filter(e=>e.name).map(e=>e.name)")
+    if invalid: raise AssertionError("حقول النموذج غير الصالحة: "+', '.join(invalid))
+    deadline=time.monotonic()+9
+    while time.monotonic()<deadline:
+        error=selector('#dialog[open] .form-error:not([hidden])')
+        if error.count() and error.is_visible(): raise RuntimeError(error.inner_text()[:180])
+        if not dialog().count(): return
+        page.wait_for_timeout(160)
+    raise AssertionError("لم يُغلق نموذج الحفظ")
+def rs(collection):
+    return page.evaluate("async k=>{const {state}=await import('/js/shared.js');return state.data[k]||[]}",collection)
+def row(collection,key,value):
+    limit=time.monotonic()+12
+    while time.monotonic()<limit:
+        found=[x for x in rs(collection) if str(x.get(key))==str(value)]
+        if found:return found[-1]
+        page.wait_for_timeout(200)
+    raise AssertionError("لم يظهر السجل بعد الحفظ: "+collection)
+def route(name,suffix=""):
+    page_errors.clear()
+    target=f'#/{name}{suffix}'
+    # Prefer actual visible navigation, then direct route only for detail/deep-link validation.
+    links=page.locator('a[href="'+target+'"]')
+    chosen=next((links.nth(i) for i in range(links.count()) if links.nth(i).is_visible() and links.nth(i).get_attribute('target')!='_blank'),None)
+    if chosen is not None and target!=page.evaluate('location.hash'):
+        chosen.click(timeout=10000)
+    else:page.evaluate("(dest)=>{location.hash=dest}",target)
+    deadline=time.monotonic()+20
+    while not page.evaluate("async ([route,target])=>{const {state}=await import('/js/shared.js');return state.route.name===route && location.hash===target}",[name,target]):
+        if time.monotonic()>deadline: raise AssertionError('route not active: '+name)
+        page.wait_for_timeout(40)
+    page.wait_for_timeout(350)
+def click(name,extra=""):
+    locator=action(name,extra); locator.wait_for(state="visible",timeout=12000)
+    locator.click(timeout=12000);current_actions.add(name)
+    page.wait_for_timeout(270)
+def authoritative_hash():
+    try:
+        data=page.evaluate("""async()=>{const r=await fetch('/api.php?r=state',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw new Error('state unavailable');return (await r.json()).data}""")
+        relevant={k:v for k,v in data.items() if k not in ('audit','notifications','serverTime','now')}
+        if not any(v is not None for v in relevant.values()):return None
+        return hashlib.sha256(json.dumps(relevant,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+    except Exception:return None
+def recover_surface():
+    # Do not click again while a write may be pending. Read authoritative state first.
+    try:
+        if dialog().count() and not dialog().locator('[aria-busy=true], button[type=submit]:disabled').count():
+            selector('#dialog[open] .dialog-close').click(timeout=2000)
+    except Exception:pass
+    try:
+        page.reload(wait_until='domcontentloaded',timeout=20000)
+        page.locator('#app').wait_for(state='visible',timeout=20000)
+        page.wait_for_timeout(600)
+        page.evaluate("async()=>{const x=await import('/js/shared.js');await x.updateData(true)}")
+        if not page.evaluate("async()=>!!(await import('/js/shared.js')).state.session.staff"):login_owner()
+    except Exception:
+        pass
+def snapshot(title,status):
+    try:
+        img=out/'screenshots'/f'{len(report["chapters"]):04d}-{status}.png';img.parent.mkdir(parents=True,exist_ok=True)
+        page.screenshot(path=str(img),full_page=True,timeout=10000)
+    except Exception:pass
+def step(title, fn):
+    global write_attempted
+    if fn in (media,reservations) and not any(x.get('item_code')=='DEMOHALL' for x in rs('items')):
+        mark(title,"blocked","تعذر إنشاء القاعة اللازمة للاختبار");report['finalCases'][title]='BLOCKED';write();return
+    if fn in (work,quote,invoice,receipt) and not report.get('bookingId'):
+        mark(title,"blocked","لم يتوفر حجز تجريبي صالح");report['finalCases'][title]='BLOCKED';write();return
+    for attempt in (1,2):
+        current_actions.clear(); write_attempted=False; before=authoritative_hash();mark(title,"started" if attempt==1 else "retry")
+        try:
+            fn();snapshot(title,'verified');mark(title,"verified")
+            report['finalCases'][title]='PASS';report['verifiedJourneyActions']=sorted(set(report['verifiedJourneyActions'])|current_actions);write();return
+        except Exception as err:
+            local=str(err).splitlines()[0] if str(err) else type(err).__name__
+            if any(s in local.lower() for s in ('password','token','secret','cookie')):local=type(err).__name__
+            snapshot(title,'attempt-failed')
+            # After uncertain write, only retry if an authoritative state read confirms the business collections did not change.
+            after=authoritative_hash()
+            recover_surface()
+            confirmed=authoritative_hash()
+            if attempt==1 and not write_attempted and before and before==after==confirmed:
+                report['recovery'].append({'case':title,'mechanism':'reload + authoritative unchanged-state verification','reason':local[:220]})
+                mark(title,"recovered-surface",local[:220]);continue
+            mark(title,"not_verified",local[:220]);report['finalCases'][title]='FAIL';write();return
+def manage_policy():
+    route('policies');click('org-policy');f=wait_dialog()
+    fill(f,'hold_minutes','20');fill(f,'deposit_percent','0')
+    for name,enabled in [('suppliers',True),('customers',False),('contract_required',False)]:
+        loc=f.locator(f'input[type=checkbox][name={name}]').first
+        if loc.count(): loc.set_checked(enabled,timeout=4500)
+    submit(f)
+    modules=page.evaluate("async()=> (await import('/js/shared.js')).state.session.modules || {}")
+    assert modules.get('suppliers') is True, "لم تظهر وحدة الموردين الداخلية"
+def branch_demo():
+    if not any(x.get('unit_code')=='DEMOB' for x in rs('branches')):
+        route('branch-edit');click('branch-save')
+        f=wait_dialog();fill(f,'display_name','فرع الياسمين التجريبي');fill(f,'unit_code','DEMOB');fill(f,'address','تعز - موقع تجريبي');submit(f)
+    record=row('branches','unit_code','DEMOB')
+    route('branch-edit','/'+record['id']);click('branch-save')
+    f=wait_dialog();fill(f,'display_name','فرع الياسمين - الإدارة');submit(f)
+    row('branches','display_name','فرع الياسمين - الإدارة')
+def enable_customer_portal():
+    route('policies');click('org-policy');f=wait_dialog()
+    f.locator('input[name=customers]').check();submit(f)
+    assert page.evaluate("async()=> (await import('/js/shared.js')).state.session.modules.customers")
+def role_demo():
+    route('roles');click('role-save');f=wait_dialog()
+    fill(f,'label','مراجع التقارير التجريبي');fill(f,'role_code','DEMOREPORT')
+    enabled_option(f,'permissions','reports');submit(f)
+    record=row('roles','role_code','DEMOREPORT')
+    route('role-permissions','/'+record['id']);click('role-save')
+    f=wait_dialog();fill(f,'description','قراءة التقارير فقط في العرض التجريبي');submit(f)
+    row('roles','role_code','DEMOREPORT')
+def catalog(kind,name,code,price,capacity=None):
+    existing=[x for x in rs('items') if x.get('item_code')==code]
+    if existing:return existing[-1]
+    route('resources' if kind=='HALL' else 'services')
+    page.locator('a[href*="#/resource-edit"][href*="kind='+kind+'"]').first.click(timeout=7000)
+    page.get_by_role('button',name='إضافة البيانات',exact=True).click(timeout=7000)
+    f=wait_dialog()
+    fill(f,'name',name);fill(f,'item_code',code);choose(f,'item_kind',kind)
+    choose(f,'unit_id',row('branches','unit_code','DEMOB')['id'])
+    fill(f,'base_price',price)
+    if capacity: fill(f,'capacity',capacity)
+    submit(f);return row('items','item_code',code)
+def halls():
+    record=catalog('HALL','قاعة الياسمين التجريبية','DEMOHALL',80000,100)
+    route('resource-edit','/'+record['id']);click('catalog-save')
+    f=wait_dialog();fill(f,'capacity','120');fill(f,'base_price','85000');submit(f)
+    record=row('items','item_code','DEMOHALL')
+    assert int(record['capacity'])==120
+def second_hall():
+    item=catalog('HALL','قاعة الورد التجريبية','DEMOHALLB',75000,90)
+    assert item['item_code']=='DEMOHALLB'
+def audit_hall_edit_dialog():
+    item=row('items','item_code','DEMOHALL')
+    route('resource-edit','/'+item['id'])
+    click('catalog-save')
+    f=wait_dialog()
+    assert f.locator('[name=name]').is_visible(),"زر تعديل القاعة يعرض نموذج الأسعار بدل حقول القاعة"
+    assert f.locator('[name=capacity]').is_visible(),"حقل السعة غير متاح في تعديل القاعة"
+    selector('#dialog[open] .dialog-close').click()
+def audit_hall_seasonal_dialog():
+    item=row('items','item_code','DEMOHALL')
+    route('pricing')
+    click('catalog-price',f'[data-id="{item["id"]}"]')
+    f=wait_dialog()
+    assert f.locator('[name=rules]').is_visible(),"لم تظهر القواعد الموسمية"
+    assert not f.locator('[name=capacity]').count(),"نموذج الأسعار يعرض نموذج تعديل القاعة خطأً"
+    rules=[{'priority':5,'unit_price':90000,'currency':'YER-OLD','effective_window':{
+        'from':(datetime.now()+timedelta(days=60)).strftime('%Y-%m-%dT00:00'),
+        'to':(datetime.now()+timedelta(days=90)).strftime('%Y-%m-%dT00:00')}}]
+    fill(f,'rules',json.dumps(rules));submit(f)
+    saved=row('items','id',item['id'])
+    assert int(float(saved['price_rules']['rules'][0]['unit_price']))==90000
+    assert int(saved['capacity'])==120
+def media():
+    stock=Path(os.environ.get('MRASIM_QA_INSTALL',str(Path(os.environ['ProgramFiles'])/'MRASIM')))/'public'/'assets'/'mrasim-startup.png'
+    if not stock.is_file(): raise AssertionError("صورة القاعة المضمنة غير متاحة")
+    cover=out.parent/'Demo_Hall_Cover.png'
+    shutil.copyfile(stock,cover)
+    route('media');click('media-upload');f=wait_dialog()
+    choose(f,'target_id',row('items','item_code','DEMOHALL')['id'])
+    f.locator('input[name=file]').set_input_files(str(cover))
+    page.wait_for_timeout(700);submit(f)
+    row('attachments','original_name',cover.name)
+def suppliers():
+    route('suppliers');click('supplier-save');f=wait_dialog()
+    fill(f,'supplier_name','مورد الزهور التجريبي');fill(f,'supplier_code','DEMOSUP')
+    enabled_option(f,'service_tags','FLOWERS');submit(f)
+    record=row('suppliers','supplier_code','DEMOSUP')
+    route('supplier','/'+record['id']);click('supplier-save');f=wait_dialog()
+    fill(f,'terms_summary','التسليم قبل المناسبة في الفرع التجريبي');submit(f)
+    row('suppliers','supplier_code','DEMOSUP')
+def reservations():
+    global write_attempted
+    date=datetime.now()+timedelta(days=12)
+    route('booking-new')
+    f=selector('form[data-erp-submit="booking-save"]')
+    choose(f,'resource_id',row('items','item_code','DEMOHALL')['id']);choose(f,'event_type','WEDDING')
+    fill(f,'start',date.strftime('%Y-%m-%d')+'T17:00');fill(f,'end',date.strftime('%Y-%m-%d')+'T21:00')
+    fill(f,'customer_name','عميل تجربة الياسمين');fill(f,'phone','777000001');fill(f,'expected_guests','45')
+    write_attempted=True
+    f.locator('button[name=mode][value=draft]').click()
+    page.wait_for_url('**/#/booking/*',timeout=10000)
+    # Earlier acceptance stages leave other DRAFT rows in this same real database.
+    # Bind to the newly saved booking opened by the UI, never an arbitrary draft.
+    bid=page.url.split('#/booking/',1)[1].split('?',1)[0]
+    record=row('bookings','id',bid)
+    assert record['state']=='DRAFT', 'الحجز الجديد لم يُحفظ كمسودة'
+    report['draftBookingId']=bid;write()
+    route('booking-new','/'+bid);f=selector('form[data-erp-submit="booking-save"]')
+    fill(f,'expected_guests','50');f.locator('button[value=edit]').click();page.wait_for_url('**/#/booking/'+bid,timeout=10000)
+    for cmd,status in [('submit','UNDER_REVIEW'),('hold','ON_HOLD'),('confirm','CONFIRMED')]:
+        click('booking-state',f'[data-command="{cmd}"]');submit()
+        assert row('bookings','id',bid)['state']==status, "الحالة لم تتطابق مع "+status
+    report['bookingId']=bid;write()
+    route('calendar')
+def bids():
+    if not report.get('bookingId'): raise AssertionError("الحجز التجريبي غير متاح")
+    return report['bookingId']
+def work():
+    bid=bids()
+    route('work','?kind=INTERNAL_TASK&booking_id='+bid)
+    click('work-new');f=wait_dialog()
+    choose(f,'booking_id',bid);choose(f,'work_kind','INTERNAL_TASK')
+    fill(f,'title','تجهيز قاعة الياسمين')
+    fill(f,'due_at',(datetime.now()+timedelta(days=10)).strftime('%Y-%m-%d')+'T15:00')
+    if f.locator('[name=line_description]').count(): fill(f,'line_description','ترتيب الطاولات وتجهيز الإضاءة')
+    submit(f); row('workOrders','title','تجهيز قاعة الياسمين')
+def document(kind, route_name):
+    bid=bids();route(route_name,'?booking_id='+bid);click('doc-new');f=wait_dialog()
+    choose(f,'booking_id',bid);choose(f,'doc_kind',kind)
+    choose_count=f.locator('[data-erp-form=add-line], [data-erp-do=add-line]')
+    if choose_count.count(): choose_count.first.click(timeout=4000)
+    if kind=='QUOTE' and f.locator('[name=due_at]').count():
+        fill(f,'due_at',(datetime.now()+timedelta(days=2)).strftime('%Y-%m-%dT16:00'))
+    if kind=='INVOICE' and report.get('quoteId') and f.locator(f'select[name=related_doc_id] option[value="{report["quoteId"]}"]').count():
+        choose(f,'related_doc_id',report['quoteId'])
+    # The existing form validates its line inputs even when a source document is selected.
+    fill(f,'line_description','استئجار قاعة الياسمين');fill(f,'line_quantity','1');fill(f,'line_price','85000')
+    submit(f)
+    docs=[d for d in rs('documents') if d.get('booking_id')==bid and d.get('doc_kind')==kind]
+    assert docs,"المستند لم يُحفظ"
+    did=docs[-1]['id']
+    route('document','/'+did);click('doc-issue');submit()
+    assert row('documents','id',did)['state']=='ISSUED'
+    return did
+def quote():
+    qid=document('QUOTE','quote')
+    report['quoteId']=qid
+    if action('doc-accept').count():
+        click('doc-accept');f=wait_dialog()
+        if f.locator('[name=note]').count(): fill(f,'note','موافقة تجريبية مسجلة لدى الإدارة')
+        submit(f)
+def invoice(): report['invoiceId']=document('INVOICE','invoice')
+def receipt():
+    bid=bids()
+    route('receipts','?booking_id='+bid);click('receipt-new')
+    f=wait_dialog();choose(f,'booking_id',bid)
+    if report.get('invoiceId'):
+        choose(f,'purpose','RENT');choose(f,'invoice_id',report['invoiceId'])
+    else: choose(f,'purpose','ADVANCE')
+    choose(f,'channel','CASH');fill(f,'amount','15000');fill(f,'reference','DEMO-CASH-01')
+    submit(f)
+    ops=[o for o in rs('operations') if o.get('external_reference')=='DEMO-CASH-01']
+    assert ops,"لم تظهر الدفعة في السجل"
+    assert ops[-1]['state'] in ('PENDING_VERIFICATION','POSTED'), ops[-1]['state']
+    report['receiptState']=ops[-1]['state']
+    route('reconciliation')
+def cash_account():
+    route('accounts');click('finance-account');f=wait_dialog()
+    fill(f,'account_name','صندوق فرع الياسمين');fill(f,'account_code','DEMOBOX')
+    choose(f,'unit_id',row('branches','unit_code','DEMOB')['id']);choose(f,'account_kind','CASH')
+    submit(f);row('accounts','account_code','DEMOBOX')
+def archive_unused_records():
+    service=row('items','item_code','DEMOSVC')
+    route('resource-edit','/'+service['id']);click('catalog-save');f=wait_dialog()
+    choose(f,'state','ARCHIVED');submit(f)
+    assert row('items','id',service['id'])['state']=='ARCHIVED'
+    supplier=row('suppliers','supplier_code','DEMOSUP')
+    route('supplier','/'+supplier['id']);click('supplier-save');f=wait_dialog()
+    choose(f,'state','ARCHIVED');submit(f)
+    assert row('suppliers','id',supplier['id'])['state']=='ARCHIVED'
+    role=row('roles','role_code','DEMOREPORT')
+    route('role-permissions','/'+role['id']);click('role-save');f=wait_dialog()
+    choose(f,'state','ARCHIVED');submit(f)
+    assert row('roles','id',role['id'])['state']=='ARCHIVED'
+def capture_report():
+    start=datetime.now().strftime('%Y-%m-%d')
+    end=(datetime.now()+timedelta(days=28)).strftime('%Y-%m-%d')
+    route('report-bookings',f'?from={start}&to={end}')
+    link=selector('a[href*="format=csv"]')
+    with page.expect_download(timeout=12000) as info: link.click()
+    download=info.value
+    target=exports/'MRASIM_Demo_Bookings.csv';download.save_as(target);assert target.stat().st_size>5
+    report.setdefault('exports',[]).append(target.name)
+    link=selector('a[href*="print.php"][href*="type=report"]:not([href*="format=csv"])')
+    if not link.count(): return
+    with page.expect_popup(timeout=9000) as info: link.click()
+    printable=info.value
+    printable.wait_for_load_state()
+    assert printable.locator('body').inner_text().strip()
+    pdf=exports/'MRASIM_Demo_Bookings.pdf'
+    session=context.new_cdp_session(printable)
+    decoded=base64.b64decode(session.send("Page.printToPDF",{"printBackground":True})["data"])
+    assert decoded.startswith(b'%PDF')
+    pdf.write_bytes(decoded)
+    report.setdefault('exports',[]).append(pdf.name)
+    printable.close()
+def apk_export():
+    desktop=Path.home()/'Desktop'/'MRASIM-Android'
+    existing=[Path(os.environ["MRASIM_QA_APK"])] if os.environ.get("MRASIM_QA_APK") else list(desktop.glob('*.apk'))
+    assert existing and existing[0].stat().st_size>1024, "لم يظهر ملف APK المصدّر أثناء التهيئة"
+    target=exports/'MRASIM_Demo_Organization.apk';shutil.copyfile(existing[0],target)
+    report.setdefault('exports',[]).append(target.name)
+
+def login_owner():
+    page.goto(base+'/#/login?mode=staff',wait_until='domcontentloaded',timeout=30000)
+    if page.locator('[data-p-action=logout]').first.is_visible():
+        page.locator('[data-p-action=logout]').first.click(timeout=10000)
+    f=selector('form[data-p-form="login"]')
+    f.wait_for(state='visible',timeout=30000)
+    f.locator('input[name=email]').fill('qaowner')
+    f.locator('input[name=password]').fill(os.environ['QA_OWNER_PASSWORD'])
+    f.locator('button[type=submit]').click()
+    selector('.erp-shell').wait_for(timeout=45000)
+    assert page.evaluate("async()=>!!(await import('/js/shared.js')).state.session.staff")
+    route('overview')
+
+# Actions verified by opening and cancelling a dialog are deliberately not counted as business-operation passes.
+SAFE_DIALOGS=set("""block unblock booking-state booking-time booking-answer link-client doc-new doc-edit doc-issue doc-accept doc-revise org-setup org-policy branch-save branch-move invite user-state role-save grant-save grant-revoke catalog-save catalog-price media-upload supplier-save beneficiary-change work-new work-edit work-issue work-progress work-reassign work-complete work-cancel work-submit complaint-new event-end line-inspect internal-line line-check line-exception approval-decide finance-account cash-request receipt-new finance-match finance-source expense-new finance-execute finance-advance finance-credit finance-reverse finance-transfer finance-cancel attach""".split())
+def inventory_controls():
+    return page.locator('#app button, #app a[href], #app input, #app select, #app textarea, #app summary, #app [role=button], #app [role=tab], #app [contenteditable], dialog[open] input, dialog[open] select, dialog[open] textarea, dialog[open] button').evaluate_all("""els=>els.filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden').map(e=>({tag:e.tagName,label:(e.getAttribute('aria-label')||e.getAttribute('title')||e.labels?.[0]?.textContent||e.textContent||e.name||'').trim().slice(0,100),name:e.name||null,type:e.type||null,action:e.dataset.erpDo||e.dataset.pAction||null,command:e.dataset.command||null,id:e.dataset.id||null,href:e.tagName==='A'?e.getAttribute('href'):null,disabled:!!e.disabled||e.getAttribute('aria-disabled')==='true',required:!!e.required}))""")
+def safe_probe(name, ctl, key):
+    if not ctl['action'] in SAFE_DIALOGS or ctl['disabled']:return
+    actname=ctl['action']
+    locator=page.locator('[data-erp-do="'+actname+'"]')
+    if ctl['id']:locator=locator.and_(page.locator('[data-id="'+ctl['id']+'"]'))
+    if ctl['command']:locator=locator.and_(page.locator('[data-command="'+ctl['command']+'"]'))
+    visible=next((locator.nth(i) for i in range(locator.count()) if locator.nth(i).is_visible() and locator.nth(i).is_enabled()),None)
+    if visible is None:return
+    record={'route':name,'action':actname,'command':ctl['command'],'entity':ctl['id'],'context':key,'status':'NOT_RUN'}
+    before=authoritative_hash()
+    try:
+        visible.click(timeout=5000); form=dialog()
+        if form.is_visible():
+            record['fields']=inventory_controls()
+            page.locator('#dialog[open] .dialog-close').click(timeout=4000)
+            page.locator('#dialog[open]').wait_for(state='hidden',timeout=3000)
+            after=authoritative_hash()
+            record['status']='OPEN_CANCELLED_NO_BUSINESS_CHANGE' if before and before==after else 'OPEN_CANCELLED_UNVERIFIED_STATE'
+        else:record['status']='NO_DIALOG_OR_CONDITIONAL_ACTION'
+    except Exception as e:
+        record['status']='PROBE_FAILED';record['reason']=type(e).__name__
+        recover_surface()
+    report['dialogProbes'].append(record);write()
+def dynamic_inventory():
+    # Details are visited with persisted record IDs, not just empty placeholders.
+    collection={'booking':'bookings','booking-new':'bookings','booking-change':'bookings','event':'bookings','document':'documents','work':'workOrders','approval':'approvals','supplier':'suppliers','account-user':'users','role-permissions':'roles','resource-edit':'items','branch-edit':'branches','audit-event':'audit'}
+    names=page.evaluate("async()=> (await import('/js/admin.js')).adminRoutes")
+    registered=page.evaluate("async()=> (await import('/js/admin.js')).registeredAdminActions")
+    report['registeredAdminActions']=registered; report['routeInventory']=names
+    tested=set()
+    image_dir=out/'route-screenshots';image_dir.mkdir(exist_ok=True)
+    for width,height in [(1440,1000),(430,932)]:
+        page.set_viewport_size({'width':width,'height':height})
+        for name in names:
+            records=rs(collection[name]) if name in collection else []
+            distinct={}
+            for row_ in records:
+                if row_.get('id'):distinct.setdefault(str(row_.get('state',row_.get('doc_kind',row_.get('item_kind','DEFAULT')))),row_)
+            variants=['']+['/'+x['id'] for x in list(distinct.values())[:12]]
+            for variant in variants:
+                key=f'{width}x{height}:{name}{variant}'
+                try:
+                    route(name,variant)
+                    page.locator('#app').wait_for(state='visible',timeout=12000)
+                    body=page.locator('#app').inner_text(); controls=inventory_controls()
+                    rendered=bool(body.strip()) and 'تعذر فتح هذه الشاشة' not in body and not page_errors
+                    missing='السجل غير متاح' in body
+                    unknown=sorted({c['action'] for c in controls if c['action'] and c['action'] not in registered and c['tag']=='BUTTON'})
+                    report['inventoryByState'][key]={'status':'FAIL' if not rendered or unknown or (variant and missing) else 'EMPTY_DETAIL' if missing else 'RENDERED','controls':controls,'unknownActions':unknown}
+                    img=image_dir/f'{hashlib.sha256(key.encode()).hexdigest()[:14]}.png'
+                    page.screenshot(path=str(img),full_page=True,timeout=10000)
+                    report['inventoryByState'][key]['screenshot']=img.name
+                    # Use a fresh matching context for an action/type/state rather than thousands of identical menu links.
+                    if width==1440 and rendered and not missing:
+                        for c in controls:
+                            t=(name,c['action'],c['command'],bool(variant))
+                            if c['action'] and t not in tested:
+                                tested.add(t);route(name,variant);safe_probe(name,c,key)
+                except Exception as e:
+                    report['inventoryByState'][key]={'status':'FAIL','reason':type(e).__name__};recover_surface()
+                write()
+    page.set_viewport_size({'width':1440,'height':1000})
+    seen={c.get('action') for v in report['inventoryByState'].values() for c in v.get('controls',[]) if c.get('action')}
+    report['coverage']={'registered':len(registered),'visibleKeys':sorted(set(registered)&seen),'verifiedJourneyKeys':sorted(set(registered)&set(report['verifiedJourneyActions'])),'registeredNotObserved':sorted(set(registered)-seen),'notYetVerifiedInJourney':sorted(set(registered)-set(report['verifiedJourneyActions']))}
+    write()
+def guest_inventory():
+    # Dedicated anonymous context, never reuse the authenticated browser context.
+    guest=browser.new_context(viewport={'width':1440,'height':1000})
+    g=guest.new_page(); report['guestRoutes']={}
+    try:
+        g.goto(base+'/#/home',timeout=30000);g.wait_for_timeout(700)
+        public=g.evaluate("async()=> (await import('/js/portal-common.js')).publicRoutes")
+        identity=g.evaluate("async()=> (await import('/js/portal-common.js')).identityRoutes")
+        for dest in list(public)+[x for x in identity if x not in ('notifications','profile','security','sessions','notification-prefs','context')]+['login?mode=staff','login?mode=customer','login?mode=supplier']:
+            for w,h in [(1440,1000),(430,932)]:
+                key=f'{w}x{h}:{dest}'
+                try:
+                    g.set_viewport_size({'width':w,'height':h});g.goto(base+'/#/'+dest,timeout=20000);g.locator('#app').wait_for(state='visible')
+                    g.wait_for_timeout(500)
+                    body=g.locator('#app').inner_text()
+                    report['guestRoutes'][key]={'status':'RENDERED' if len(body.strip())>10 and 'تعذر فتح هذه الشاشة' not in body else 'FAIL','actual':g.url.split('#')[-1],'controls':g.locator('#app button,#app input,#app select,#app textarea,#app a[href]').count()}
+                except Exception as e:report['guestRoutes'][key]={'status':'FAIL','error':type(e).__name__}
+                write()
+    finally:guest.close()
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(channel="msedge",headless=False,args=['--start-maximized','--no-first-run'])
+    context=browser.new_context(viewport={'width':1440,'height':1000},accept_downloads=True)
+    page=context.new_page();page.set_default_timeout(10000);page_errors=[]
+    page.on('pageerror',lambda error:page_errors.append(str(error)))
+    login_owner();mark('لوحة الإدارة عبر Edge على الخادم المثبت (ليست نافذة Native)','verified')
+    for title,fn in [('إعداد سياسة المؤسسة',manage_policy),('إنشاء وتعديل الفرع',branch_demo),
+        ('إنشاء وتعديل دور مراجعة التقارير',role_demo),('إنشاء وتعديل القاعة والسعر والسعة',halls),
+        ('إنشاء القاعة الثانية بهوية مستقلة',second_hall),('إضافة خدمة للفرع',lambda:catalog('SERVICE','تنسيق القاعة','DEMOSVC',5000)),
+        ('تمييز نموذج تعديل القاعة عن الأسعار',audit_hall_edit_dialog),
+        ('زر الأسعار الموسمية المنفصل',audit_hall_seasonal_dialog),('رفع صورة قاعة من ملف',media),
+        ('إنشاء وتعديل سجل المورد داخل الإدارة',suppliers),('عميل داخلي ومسودة حجز وتعديلها ومراجعتها وتأكيدها',reservations),
+        ('إنشاء مهمة تشغيل إدارية',work),('إصدار عرض سعر',quote),('إصدار فاتورة',invoice),
+        ('إنشاء صندوق مالي للفرع من الواجهة',cash_account),('تسجيل دفعة وإظهار حالة المطابقة',receipt),
+        ('أرشفة الخدمة والمورد والدور دون حذف التاريخ',archive_unused_records),
+        ('تفعيل بوابة العملاء بعد اكتمال الحجز الداخلي',enable_customer_portal),
+        ('فتح التقرير وتصدير CSV وPDF',capture_report),('التحقق من ملف APK المصدّر دون تشغيله',apk_export)]:
+        try:step(title,fn)
+        except Exception as exc:mark(title,'not_verified',type(exc).__name__);report['finalCases'][title]='FAIL';recover_surface();write()
+    try:
+        if report.get('bookingId'):
+            from role_journeys import run_roles
+            report['roleJourneys']=run_roles(page,globals(),report['bookingId'],out)
+        else:report['roleJourneys']={'status':'BLOCKED','reason':'No confirmed booking'}
+    except Exception as e:report['roleJourneys']={'status':'FAIL','reason':type(e).__name__};snapshot('roles','failed')
+    finally:
+        write()
+        try:login_owner()
+        except Exception:recover_surface()
+    try:dynamic_inventory()
+    except Exception as e:report['inventoryError']=type(e).__name__;write()
+    try:guest_inventory()
+    except Exception as e:report['guestInventoryError']=type(e).__name__;write()
+    # The UI inventory and dialog probes do NOT prove all underlying operations.
+    report['acceptancePassed']=bool(report.get('coverage')) and not report['coverage']['notYetVerifiedInJourney'] and all(x=='PASS' for x in report['finalCases'].values()) and all(x.get('status')!='FAIL' for x in report['inventoryByState'].values()) and all(x.get('status')!='FAIL' for x in report['guestRoutes'].values()) and not any(x['status'] in ('not_verified','blocked') for x in report['chapters'])
+    write();browser.close()
+    if not report['acceptancePassed']:sys.exit(2)

@@ -1,0 +1,164 @@
+name: MRASIM Build 35 - Resilient Full QA and Recorded Journey
+"on":
+  push:
+    branches:
+      - qa/b35-resilient-full-journey
+    paths:
+      - '.github/workflows/b35-resilient-full-journey.yml'
+      - 'qa/b35-resilient/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: b35-resilient-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  windows-journey:
+    runs-on: windows-2025
+    timeout-minutes: 240
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      B35_EVIDENCE: evidence
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Preflight Python and Windows PowerShell syntax and dependencies
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          python -m pip install --disable-pip-version-check imageio-ffmpeg==0.6.0 playwright==1.51.0 requests==2.32.5
+          if($LASTEXITCODE -ne 0){throw 'QA dependency installation failed'}
+          Get-ChildItem qa/b35-resilient -Filter '*.py' | ForEach-Object { python -m py_compile $_.FullName; if($LASTEXITCODE -ne 0){throw "Invalid Python: $($_.Name)"} }
+          Get-ChildItem qa/b35-resilient -Filter '*.ps1' | ForEach-Object {
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if($errors.Count){$errors | Out-String | Write-Host;throw "Invalid Windows PowerShell: $($_.Name)"}
+          }
+          if(!(Test-Path "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe") -and !(Test-Path "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe")){throw 'Microsoft Edge required by installed UI tests is not available'}
+          python -c "import imageio_ffmpeg,playwright,requests; print('QA dependencies validated')"
+      - name: Download and verify exact Build 35 ZIP and EXE, no rebuild
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $zip=Join-Path $env:RUNNER_TEMP 'mrasim-b35-original.zip'
+          $url='https://api.github.com/repos/tqnyhllmlwmyat-design/MRASIM-ERP/actions/artifacts/17488628948/zip'
+          curl.exe --fail --location --retry 4 --retry-delay 3 --connect-timeout 30 --max-time 1200 --header "Authorization: Bearer $env:GH_TOKEN" --header "Accept: application/vnd.github+json" --output "$zip" "$url"
+          if($LASTEXITCODE -ne 0){throw 'Pinned artifact download failed'}
+          $dest=Join-Path $env:RUNNER_TEMP 'mrasim-b35-verified'
+          python qa/b35-resilient/run.py verify "$zip" "$dest"
+          if($LASTEXITCODE -ne 0){throw 'Original installer fingerprint verification failed'}
+          "B35_INSTALLER=$dest\MRASIM_Setup_Offline_QA.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: START RECORDING - confirm real desktop video frames before installation
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          Add-Type -AssemblyName System.Windows.Forms
+          $screen=[Windows.Forms.Screen]::PrimaryScreen
+          if(!$screen -or $screen.Bounds.Width -lt 800 -or $screen.Bounds.Height -lt 600){throw 'No usable interactive desktop'}
+          $out=(Resolve-Path evidence).Path
+          $py=(Get-Command python).Source
+          $script=(Resolve-Path qa/b35-resilient/capture.py).Path
+          $p=Start-Process -FilePath $py -ArgumentList ('"{0}" record "{1}"' -f $script,$out) -WindowStyle Hidden -RedirectStandardOutput "$out\capture-supervisor.stdout.log" -RedirectStandardError "$out\capture-supervisor.stderr.log" -PassThru
+          $deadline=[DateTime]::UtcNow.AddSeconds(105)
+          do {
+            if(Test-Path "$out\capture-ready.json"){
+              $ready=Get-Content -Raw "$out\capture-ready.json"|ConvertFrom-Json
+              if(Get-Process -Id ([int]$ready.pid) -ErrorAction SilentlyContinue){Write-Host 'CAPTURE_CONFIRMED: real desktop frames are being recorded';exit 0}
+            }
+            if($p.HasExited){throw 'Recorder supervisor exited before video evidence'}
+            Start-Sleep -Seconds 2
+          } while([DateTime]::UtcNow -lt $deadline)
+          throw 'Recording did not reach the verified first-frame checkpoint'
+      - name: Record installer, owner, functional UI, roles, recovery, API, DB and APK journeys
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          python -u qa/b35-resilient/run.py run "$env:B35_INSTALLER"
+          if($LASTEXITCODE -ne 0){throw 'Journey runner stopped unexpectedly'}
+      - name: Finalize recording and preserve completed segments even after a failed scenario
+        if: always()
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          python -u qa/b35-resilient/capture.py finalize evidence
+          if($LASTEXITCODE -ne 0){Write-Warning 'Video finalization failed; completed raw segments will still be uploaded'}
+      - name: Create strict per-stage acceptance and coverage summary
+        if: always()
+        shell: powershell
+        run: |
+          python qa/b35-resilient/gate.py evidence summary
+      - name: Upload original video segments, merged video, screenshots and failure checkpoints
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-B35-Resilient-QA-Evidence
+          path: |
+            evidence/**
+            !evidence/venue-apks/raw/**
+            !evidence/venue-apks/*.apk
+            !evidence/management-outputs/*.mrasim.enc
+            !evidence/capture.stop
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+      - name: Preserve actual venue APKs independently for Android verification
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: b35-venue-apks
+          path: |
+            evidence/venue-apks/*.apk
+            evidence/venue-apks/*.apk.json
+            evidence/venue-apks/export-report.json
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: warn
+      - name: Enforce strict acceptance after uploading evidence
+        if: always()
+        shell: powershell
+        run: |
+          python qa/b35-resilient/gate.py evidence enforce
+          if($LASTEXITCODE -ne 0){throw 'Incomplete or failed Windows acceptance: evidence preserved, inspect explicit coverage gaps'}
+  android-runtime:
+    needs: windows-journey
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: b35-venue-apks
+          path: venue-apks
+      - name: Enable emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install halls together and verify independent update on a real emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: python qa/b35-resilient/android_runtime.py venue-apks
+      - name: Preserve Android runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-B35-Android-Runtime
+          path: android-evidence/
+          retention-days: 14
+          if-no-files-found: warn
