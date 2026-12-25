@@ -31,7 +31,11 @@ try {
   $c=Get-Content -Raw -Encoding UTF8 $settings|ConvertFrom-Json
   $targetJson=& "$root\runtime\php\php.exe" "$root\bin\android-targets.php" ([string]$c.orgId)
   if($LASTEXITCODE -ne 0){throw 'تعذر قراءة القاعات والفروع للتصدير.'}
-  $targets=@(($targetJson -join "`n")|ConvertFrom-Json)
+  $parsedTargets=ConvertFrom-Json -InputObject ($targetJson -join "`n")
+  $targets=@(foreach($entry in $parsedTargets){
+   if(!$entry.id -or !$entry.kind -or !$entry.name -or $entry.id -is [Array] -or $entry.kind -is [Array]){throw "Invalid Android export target record"}
+   [pscustomobject]@{id=[string]$entry.id;kind=[string]$entry.kind;name=[string]$entry.name;unitId=[string]$entry.unitId}
+  })
  }
  if($Action -eq 'status'){
   $c=Get-Content -Raw -Encoding UTF8 $settings|ConvertFrom-Json

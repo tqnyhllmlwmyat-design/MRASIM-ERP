@@ -142,6 +142,7 @@ def main(exe):
     child('visible-browser-functional-and-inventory',[sys.executable,str(HERE/'browser.py'),str(OUT/'browser')],timeout=3300)
     # Test real installed bridge, separately from GUI, regardless of earlier browser results.
     child('independent-api-scenarios',[sys.executable,str(HERE/'api_checks.py')],timeout=600)
+    child('target-list-original-and-recovery',[sys.executable,str(HERE/'bridge_recovery.py')],timeout=360)
     child('native-management-bridge',[sys.executable,str(HERE.parent/'test-management-bridge.py')],timeout=1800)
     child('per-target-android-export',[sys.executable,str(HERE/'targets.py'),str(OUT/'venue-apks')],timeout=1800)
     child('isolated-database-backup-restore',['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','RemoteSigned','-File',str(HERE/'db-recovery.ps1'),'-Evidence',str(OUT)],timeout=1800)

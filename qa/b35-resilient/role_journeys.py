@@ -4,81 +4,131 @@ import os
 from pathlib import Path
 import secrets
 import time
+import json
+import re
 from urllib.parse import urlsplit
 
 def run_roles(page,h,booking_id,out):
     route,click,fm,choose,fill,submit,row,rs,mark=[h[n] for n in ['route','click','wait_dialog','choose','fill','submit','row','rs','mark']]
     results={}
+    current=['initial']
+    def note(phase):
+        current[0]=phase
+        print('ROLE CHECKPOINT '+phase,flush=True)
+        with (out/'role-checkpoints.jsonl').open('a',encoding='utf-8') as f:f.write(json.dumps({'phase':phase,'utc':datetime.now().isoformat()},ensure_ascii=False)+'\n')
+    def api(action,data,row_=None):
+        return page.evaluate("async ([action,data,row])=>await (await import('/js/shared.js')).act(action,data,row)",[action,data,row_])
+    def session():
+        return page.evaluate("async()=>await (await import('/js/shared.js')).api('session')")
+    def error_detail(exc):
+        value=str(exc).splitlines()[0][:220]
+        value=re.sub(r'(token=)[^&\s]+',r'\1[REDACTED]',value,flags=re.I)
+        return type(exc).__name__+': '+value
+    def capture_failure():
+        try:page.screenshot(path=str(out/('role-failure-'+str(time.time_ns())+'.png')),full_page=True,mask=[page.locator('input[type=password], .erp-copy-value, input[name=token]')])
+        except Exception:pass
+
     def wait(expression,arg=None,timeout=25):
         end=time.monotonic()+timeout
         while not page.evaluate(expression,arg):
-            if time.monotonic()>end:raise AssertionError('Visible role action did not complete')
+            if time.monotonic()>end:
+                err=page.locator('[data-p-message]:not([hidden]), #toast:not([hidden])').first
+                raise AssertionError('Visible role action did not complete: '+(err.inner_text()[:180] if err.count() else current[0]))
             page.wait_for_timeout(100)
     def chapter(title,fn):
         mark(title,'started')
         try:
             fn();page.wait_for_timeout(2200);mark(title,'verified');results[title]=True
-        except Exception:
-            mark(title,'not_verified','توقف مسار الدور عند عملية لم تكتمل؛ راجع إطار الفشل.')
+        except Exception as e:
+            capture_failure();mark(title,'not_verified',current[0]+' | '+error_detail(e))
             results[title]=False
             try:
-                route('login','?mode=staff')
-                if page.locator('[data-p-action=logout]').first.is_visible(): page.locator('[data-p-action=logout]').first.click()
-                login('qaowner',os.environ['QA_OWNER_PASSWORD'])
+                h['login_owner']()
             except Exception: pass
     def portal_form(name):return page.locator(f'form[data-p-form="{name}"]').first
     def portal_submit(name):
-        form=portal_form(name);form.locator('[type=submit]').click()
+        form=portal_form(name);form.wait_for(state='visible',timeout=20000)
         invalid=form.locator(':invalid').evaluate_all('(els)=>els.map(el=>el.name)')
         assert not invalid,invalid
+        form.locator('[type=submit]').first.click(timeout=7000)
+        page.wait_for_timeout(400)
     def logout():
+        if not session().get('user'):return
         route('login','?mode=staff')
-        page.locator('[data-p-action=logout]').first.click()
+        page.locator('[data-p-action=logout]').first.click(timeout=8000)
         wait("async()=>!(await import('/js/shared.js')).state.session.user")
+        h['current_actions'].add('log-out')
     def login(username,password,mode='staff'):
-        route('login','?mode='+mode);form=portal_form('login')
+        if session().get('user'):logout()
+        route('login','?mode='+mode);form=portal_form('login');form.wait_for(state='visible',timeout=20000)
         fill(form,'email',username);fill(form,'password',password);portal_submit('login')
         wait("async()=>Boolean((await import('/js/shared.js')).state.session.user)")
     fixture={}
     supplier_password='VideoSupplier-'+secrets.token_hex(12)+'!'
     customer_password='VideoCustomer-'+secrets.token_hex(12)+'!'
-    def prepare():
+    def publish():
+        note('publish-branch-and-hall')
         branch=row('branches','unit_code','DEMOB');hall=row('items','item_code','DEMOHALL')
         fixture.update(branch=branch['id'],hall=hall['id'])
         route('branch-edit','/'+branch['id']);click('branch-save');form=fm()
         form.locator('input[name=public_listing]').check();submit(form)
         route('resource-edit','/'+hall['id']);click('catalog-save');form=fm()
         form.locator('input[name=is_public]').check();submit(form)
+        assert int(row('branches','id',branch['id']).get('public_listing') or 0)==1
+        assert int(row('items','id',hall['id']).get('is_public') or 0)==1
+    chapter('نشر الفرع والقاعة في بوابة العملاء',publish)
+    def prepare():
+        note('supplier-record')
+        branch=row('branches','unit_code','DEMOB')
         route('suppliers');click('supplier-save');form=fm()
         fill(form,'supplier_name','مورد عرض الفيديو');fill(form,'supplier_code','VIDEOSUP')
         choose(form,'managing_unit_id',branch['id']);submit(form)
         fixture['supplier']=row('suppliers','supplier_code','VIDEOSUP')['id']
-        route('roles');click('role-save');form=fm()
+        note('supplier-role');route('roles');click('role-save');form=fm()
         fill(form,'label','دور المورد في التسجيل');fill(form,'role_code','VIDEOSUPROLE')
         choose(form,'audience','SUPPLIER');choose(form,'scope_allowed','UNIT_ONLY');choose(form,'unit_kind_allowed','BRANCH')
         form.locator('input[name=permissions][value=portal]').check();submit(form)
         fixture['role']=row('roles','role_code','VIDEOSUPROLE')['id']
-        route('accounts-users');click('invite');form=fm()
-        fill(form,'display_name','مستخدم المورد التجريبي');fill(form,'email','videosupplier')
-        choose(form,'unit_id',branch['id']);choose(form,'role_id',fixture['role']);choose(form,'supplier_id',fixture['supplier'])
-        choose(form,'scope_mode','UNIT');submit(form)
-        fixture['invite']=page.locator('.erp-copy-value').input_value()
-        assert 'token=' in fixture['invite']
+        note('supplier-invitation')
+        request={'display_name':'مستخدم المورد التجريبي','email':'videosupplier','unit_id':branch['id'],'role_id':fixture['role'],'supplier_id':fixture['supplier'],'scope_mode':'UNIT'}
+        try:
+            route('accounts-users');click('invite');form=fm()
+            for field in ('display_name','email'):fill(form,field,request[field])
+            for field in ('unit_id','role_id','supplier_id','scope_mode'):choose(form,field,request[field])
+            submit(form)
+            page.locator('.erp-copy-value').wait_for(state='visible',timeout=10000)
+            fixture['invite']=page.locator('.erp-copy-value').input_value()
+            assert 'token=' in fixture['invite']
+        except Exception as e:
+            capture_failure();mark('دعوة المورد من الواجهة','not_verified',error_detail(e))
+            h['recover_surface']()
+            # Observe real server state first. Invited synthetic accounts can receive a new invitation.
+            users=page.evaluate("async()=> (await (await import('/js/shared.js')).api('state')).users || []")
+            existing=next((u for u in users if str(u.get('email_normalized','')).startswith('videosupplier@')),None)
+            if existing and existing.get('state')!='INVITED':raise RuntimeError('Refusing to repeat an active-account invitation')
+            response=api('auth.invite',request)
+            assert response.get('token')
+            fixture['invite']=page.url.split('#')[0]+'#/invite?token='+response['token']
+            mark('استئناف دعوة المورد عبر API','recovered-surface','Not a UI pass; verified synthetic invitation only.')
+        note('supplier-order-create')
         route('work','?kind=SUPPLIER_ORDER&booking_id='+booking_id);click('work-new');form=fm()
         choose(form,'booking_id',booking_id);choose(form,'work_kind','SUPPLIER_ORDER');choose(form,'supplier_id',fixture['supplier'])
         fill(form,'title','توريد الزهور في عرض الفيديو')
         fill(form,'due_at',(datetime.now()+timedelta(days=10)).strftime('%Y-%m-%dT15:00'))
         fill(form,'response_due_at',(datetime.now()+timedelta(days=2)).strftime('%Y-%m-%dT15:00'))
         fill(form,'line_description','تجهيز وتركيب زهور القاعة');fill(form,'line_quantity','1');fill(form,'line_price','5000')
-        submit(form);fixture['order']=row('workOrders','title','توريد الزهور في عرض الفيديو')['id']
+        submit(form);order=row('workOrders','title','توريد الزهور في عرض الفيديو');fixture['order']=order['id']
+        if order['state']=='DRAFT':
+            route('work','/'+order['id']);click('work-issue');submit()
+        assert row('workOrders','id',fixture['order'])['state']=='ISSUED'
     chapter('الإدارة: نشر القاعة وإنشاء حساب مورد وتكليف فعلي مرتبط بالحجز',prepare)
     def customer():
-        logout();route('signup');form=portal_form('signup')
+        note('customer-signup');logout();route('signup');form=portal_form('signup');form.wait_for(state='visible',timeout=20000)
         fill(form,'display_name','عميل الفيديو');fill(form,'email','videocustomer');fill(form,'phone','+967777000123');fill(form,'password',customer_password)
         portal_submit('signup')
         wait("async()=>Boolean((await import('/js/shared.js')).state.session.user)")
         def request(day,mode,guests=30):
-            route('client-request');form=portal_form('booking-request')
+            note('customer-booking-'+mode);route('client-request');form=portal_form('booking-request')
             choose(form,'resource_id',fixture['hall']);choose(form,'event_type','WEDDING')
             fill(form,'start',(datetime.now()+timedelta(days=day)).strftime('%Y-%m-%dT16:00'))
             fill(form,'end',(datetime.now()+timedelta(days=day)).strftime('%Y-%m-%dT20:00'))
@@ -104,7 +154,7 @@ def run_roles(page,h,booking_id,out):
     if fixture.get('hall'):chapter('العميل: إنشاء حساب وإضافة وتعديل وإلغاء حجز وحذف مسودة محلية وإرسال طلب',customer)
     else:mark('العميل','blocked','Hall unavailable');results['customer']=False
     def owner_review():
-        logout();login('qaowner',os.environ['QA_OWNER_PASSWORD']);route('booking','/'+fixture['customerBooking'])
+        note('owner-review-customer');logout();login('qaowner',os.environ['QA_OWNER_PASSWORD']);route('booking','/'+fixture['customerBooking'])
         for command,state in [('hold','ON_HOLD'),('confirm','CONFIRMED')]:
             click('booking-state',f'[data-command="{command}"]');submit()
             assert row('bookings','id',fixture['customerBooking'])['state']==state
@@ -122,16 +172,16 @@ def run_roles(page,h,booking_id,out):
     if fixture.get('customerBooking'):chapter('الإدارة والعميل: مراجعة الطلب وتأكيده وإصدار عرض السعر وموافقة العميل',owner_review)
     else:mark('مراجعة العميل','blocked','Customer booking unavailable');results['customerReview']=False
     def supplier():
-        logout();page.goto(fixture['invite']);form=portal_form('invite')
+        note('supplier-accept-invite');logout();page.goto(fixture['invite']);form=portal_form('invite');form.wait_for(state='visible',timeout=20000)
         fill(form,'display_name','مستخدم المورد التجريبي');fill(form,'password',supplier_password);portal_submit('invite')
         wait("async()=>Boolean((await import('/js/shared.js')).state.session.user)")
-        route('supplier-orders');route('supplier-order','/'+fixture['order'])
+        note('supplier-accept-order');route('supplier-orders');route('supplier-order','/'+fixture['order'])
         page.locator('[data-p-action=order-respond][data-response=accept]').click();portal_submit('order-respond')
         wait("async id=>(await import('/js/shared.js')).state.data.workOrders.some(o=>o.id===id&&o.state==='ACCEPTED')",fixture['order'])
-        route('supplier-progress','/'+fixture['order']);form=portal_form('work-progress')
+        note('supplier-progress');route('supplier-progress','/'+fixture['order']);form=portal_form('work-progress')
         fill(form,'progress','100');fill(form,'note','اكتمل التجهيز وفق المواصفات');portal_submit('work-progress')
         wait("async id=>(await import('/js/shared.js')).state.data.workOrders.some(o=>o.id===id&&o.state==='IN_PROGRESS')",fixture['order'])
-        form=portal_form('work-submit')
+        note('supplier-delivery');form=portal_form('work-submit')
         proof=Path(os.environ['ProgramFiles'])/'MRASIM/public/assets/mrasim-startup.png'
         form.locator('input[name=proof]').set_input_files(str(proof));fill(form,'note','إثبات التسليم التجريبي')
         portal_submit('work-submit')
@@ -140,7 +190,7 @@ def run_roles(page,h,booking_id,out):
     if fixture.get('invite') and fixture.get('order'):chapter('المورد: قبول الدعوة وقبول التكليف وتحديث التقدم وإرسال التسليم بصورة إثبات',supplier)
     else:mark('المورد','blocked','Supplier invite/order unavailable');results['supplier']=False
     def inspect():
-        logout();login('qaowner',os.environ['QA_OWNER_PASSWORD']);route('work','/'+fixture['order'])
+        note('owner-inspect');logout();login('qaowner',os.environ['QA_OWNER_PASSWORD']);route('work','/'+fixture['order'])
         click('line-inspect');form=fm();choose(form,'decision','approve');submit(form)
         order=row('workOrders','id',fixture['order'])
         assert order['state']=='DELIVERED',order['state']

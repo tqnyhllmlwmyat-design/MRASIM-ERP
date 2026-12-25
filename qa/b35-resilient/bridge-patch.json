@@ -1,0 +1,4 @@
+{
+  "old": "  $targets=@(($targetJson -join \"`n\")|ConvertFrom-Json)",
+  "corrected": "  $parsedTargets=ConvertFrom-Json -InputObject ($targetJson -join \"`n\")\n  $targets=@(foreach($entry in $parsedTargets){\n   if(!$entry.id -or !$entry.kind -or !$entry.name -or $entry.id -is [Array] -or $entry.kind -is [Array]){throw \"Invalid Android export target record\"}\n   [pscustomobject]@{id=[string]$entry.id;kind=[string]$entry.kind;name=[string]$entry.name;unitId=[string]$entry.unitId}\n  })"
+}

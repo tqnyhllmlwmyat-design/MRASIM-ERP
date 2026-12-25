@@ -15,10 +15,12 @@ def export(label,target):
     assert source.is_file() and meta.is_file()
     final=out/(label+'.apk');shutil.copyfile(source,final);shutil.copyfile(meta,out/(label+'.apk.json'))
     m=json.loads(meta.read_text(encoding='utf-8-sig'))
+    assert m.get('kind')==target['kind'] and m.get('targetId')==target['id'] and m.get('name')==target['name'],'Export target identity/name mismatch'
     report[label]={'status':'PASS','package':m['package'],'cert':m['certificateSha256'],'version':m['versionCode'],'target':target['id']}
     atomic(out/'export-report.json',report)
     return m
 targets=invoke('status')['targets']
+assert isinstance(targets,list) and all(isinstance(x,dict) and isinstance(x.get('kind'),str) and isinstance(x.get('id'),str) for x in targets),'Malformed target list: do not export ambiguous targets'
 halls=[x for x in targets if x['kind']=='HALL'];branches=[x for x in targets if x['kind']=='BRANCH']
 # No fabricated target IDs. If the fixture generation failed, use valid actual active records if available.
 if len(halls)<2 or not branches:
@@ -27,7 +29,7 @@ jobs=[('hall-a-v1',halls[0]),('hall-b-v1',halls[1]),('branch-a-v1',branches[0]),
 meta={}
 for label,target in jobs:
     try:meta[label]=export(label,target)
-    except Exception as e:report[label]={'status':'FAIL','reason':type(e).__name__};atomic(out/'export-report.json',report)
+    except Exception as e:report[label]={'status':'FAIL','reason':type(e).__name__+': '+str(e)[:180]};atomic(out/'export-report.json',report)
 try:
     a,b,br,v2=[meta[k] for k in ('hall-a-v1','hall-b-v1','branch-a-v1','hall-a-v2')]
     assert len({a['package'],b['package'],br['package']})==3 and len({a['certificateSha256'],b['certificateSha256'],br['certificateSha256']})==3

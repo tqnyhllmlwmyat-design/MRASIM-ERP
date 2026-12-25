@@ -56,33 +56,15 @@ jobs:
           python qa/b35-resilient/run.py verify "$zip" "$dest"
           if($LASTEXITCODE -ne 0){throw 'Original installer fingerprint verification failed'}
           "B35_INSTALLER=$dest\MRASIM_Setup_Offline_QA.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: START RECORDING - confirm real desktop video frames before installation
+      - name: START RECORDING and run journey in same Windows job step
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
           Add-Type -AssemblyName System.Windows.Forms
           $screen=[Windows.Forms.Screen]::PrimaryScreen
           if(!$screen -or $screen.Bounds.Width -lt 800 -or $screen.Bounds.Height -lt 600){throw 'No usable interactive desktop'}
-          $out=(Resolve-Path evidence).Path
-          $py=(Get-Command python).Source
-          $script=(Resolve-Path qa/b35-resilient/capture.py).Path
-          $p=Start-Process -FilePath $py -ArgumentList ('"{0}" record "{1}"' -f $script,$out) -WindowStyle Hidden -RedirectStandardOutput "$out\capture-supervisor.stdout.log" -RedirectStandardError "$out\capture-supervisor.stderr.log" -PassThru
-          $deadline=[DateTime]::UtcNow.AddSeconds(105)
-          do {
-            if(Test-Path "$out\capture-ready.json"){
-              $ready=Get-Content -Raw "$out\capture-ready.json"|ConvertFrom-Json
-              if(Get-Process -Id ([int]$ready.pid) -ErrorAction SilentlyContinue){Write-Host 'CAPTURE_CONFIRMED: real desktop frames are being recorded';exit 0}
-            }
-            if($p.HasExited){throw 'Recorder supervisor exited before video evidence'}
-            Start-Sleep -Seconds 2
-          } while([DateTime]::UtcNow -lt $deadline)
-          throw 'Recording did not reach the verified first-frame checkpoint'
-      - name: Record installer, owner, functional UI, roles, recovery, API, DB and APK journeys
-        shell: powershell
-        run: |
-          $ErrorActionPreference='Stop'
-          python -u qa/b35-resilient/run.py run "$env:B35_INSTALLER"
-          if($LASTEXITCODE -ne 0){throw 'Journey runner stopped unexpectedly'}
+          python -u qa/b35-resilient/recorded-run.py "$env:B35_INSTALLER"
+          if($LASTEXITCODE -ne 0){throw 'Recorded journey runner stopped unexpectedly'}
       - name: Finalize recording and preserve completed segments even after a failed scenario
         if: always()
         shell: powershell

@@ -90,7 +90,10 @@ def route(name,suffix=""):
     links=page.locator('a[href="'+target+'"]')
     chosen=next((links.nth(i) for i in range(links.count()) if links.nth(i).is_visible() and links.nth(i).get_attribute('target')!='_blank'),None)
     if chosen is not None and target!=page.evaluate('location.hash'):
-        chosen.click(timeout=10000)
+        try:chosen.click(timeout=2500)
+        except Exception:
+            page.evaluate("(dest)=>{location.hash=dest}",target)
+            report['recovery'].append({'route':name,'mechanism':'blocked navigation link; verified direct hash navigation'})
     else:page.evaluate("(dest)=>{location.hash=dest}",target)
     deadline=time.monotonic()+20
     while not page.evaluate("async ([route,target])=>{const {state}=await import('/js/shared.js');return state.route.name===route && location.hash===target}",[name,target]):
@@ -103,7 +106,7 @@ def click(name,extra=""):
     page.wait_for_timeout(270)
 def authoritative_hash():
     try:
-        data=page.evaluate("""async()=>{const r=await fetch('/api.php?r=state',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw new Error('state unavailable');return (await r.json()).data}""")
+        data=page.evaluate("async()=>await (await import('/js/shared.js')).api('state')")
         relevant={k:v for k,v in data.items() if k not in ('audit','notifications','serverTime','now')}
         if not any(v is not None for v in relevant.values()):return None
         return hashlib.sha256(json.dumps(relevant,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -415,6 +418,7 @@ def dynamic_inventory():
         page.set_viewport_size({'width':width,'height':height})
         for name in names:
             records=rs(collection[name]) if name in collection else []
+            if name=='booking-new':records=[x for x in records if x.get('state')=='DRAFT']
             distinct={}
             for row_ in records:
                 if row_.get('id'):distinct.setdefault(str(row_.get('state',row_.get('doc_kind',row_.get('item_kind','DEFAULT')))),row_)
