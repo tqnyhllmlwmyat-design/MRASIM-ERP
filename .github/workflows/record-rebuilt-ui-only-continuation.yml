@@ -1,8 +1,8 @@
-name: MRASIM Rebuilt Candidate - UI-only Recorded Continuation
+name: MRASIM Build39 - Native PDF Supplement
 "on":
   push:
     branches:
-      - qa/rebuilt-ui-only-continuation
+      - qa/build39-native-print
     paths:
       - '.github/workflows/record-rebuilt-ui-only-continuation.yml'
       - 'qa/b35-resilient/**'
@@ -11,17 +11,18 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: mrasim-rebuilt-ui-only-continuation
+  group: mrasim-native-print-supplement
   cancel-in-progress: false
 jobs:
   record-ui-only:
     runs-on: windows-2025
     timeout-minutes: 95
     env:
+      MRASIM_PRINT_ONLY: '1'
       PYTHONUTF8: '1'
       PYTHONIOENCODING: utf-8
       B35_EVIDENCE: ui-evidence
-      MRASIM_VIDEO_NAME: MRASIM_Rebuilt_UI_Only_Continuation.mp4
+      MRASIM_VIDEO_NAME: MRASIM_Native_Print_Supplement.mp4
       MRASIM_PINNED_BUILD_RUN: '51852676924'
       MRASIM_PINNED_BUILD_SHA: '44c41b3a5895b6261536269cc552e59671a39454'
       MRASIM_PINNED_EXE_SHA256: '4f4a2029810222477f93e7e7c1cb8f29483399c211f7cc9471b316e08e5e8a70'
@@ -99,7 +100,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: MRASIM-Rebuilt-UI-Only-Continuation-Evidence
+          name: MRASIM-Native-Print-Supplement-Evidence
           path: |
             ui-evidence/**
             !ui-evidence/**/*.mrasim.enc

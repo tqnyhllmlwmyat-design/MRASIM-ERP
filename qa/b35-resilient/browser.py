@@ -387,7 +387,7 @@ def native_print_attempt():
         assert target.is_file() and target.stat().st_size>1000
         with target.open('rb') as fh:assert fh.read(5)==b'%PDF-','Output does not have a PDF header'
         report['pdfExportStatus']='VERIFIED_VIA_NATIVE_DIALOG'
-        report['nativePrintEvidence']={'bytes':target.stat().st_size,'sha256':hashlib.sha256(target.read_bytes()).hexdigest(),'button':'print-document','nativeSaveDialog':True}
+        report['nativePrintEvidence']={'bytes':target.stat().st_size,'sha256':hashlib.sha256(target.read_bytes()).hexdigest(),'button':'print-document','nativeSaveDialog':True,'virtualPrinter':output.decode('utf-8',errors='replace').strip().split('NATIVE_PDF_DIALOG_OUTPUT_CONFIRMED',1)[-1].strip()}
         report.setdefault('exports',[]).append(target.name)
     except Exception as e:
         report['pdfExportStatus']='NOT_VERIFIED_BY_NATIVE_PRINT_DIALOG'
@@ -777,6 +777,17 @@ with sync_playwright() as pw:
         report['networkErrors'].append({'status':'NETWORK_FAILED','path':request.url.split('?')[0].split('#')[0],'error':request.failure,'elapsedSeconds':round(time.monotonic()-began,1)})
     page.on('requestfailed',observe_failed_request)
     login_owner();mark('لوحة الإدارة عبر Edge على الخادم المثبت (ليست نافذة Native)','verified')
+    if os.environ.get('MRASIM_PRINT_ONLY')=='1':
+        # Focused supplemental recording on the same verified installer. The
+        # separate 66/66 administrative acceptance remains authoritative.
+        report['scope']='native-print-only'
+        for title,fn in [('تهيئة بيانات الطباعة التجريبية',manage_policy),('إنشاء فرع الطباعة',branch_demo),('إنشاء قاعة الطباعة',halls),('إنشاء حجز للطباعة',reservations),('عرض التقرير وتصدير CSV',capture_report)]:
+            step(title,fn)
+        native_print_attempt()
+        report['nativePrintAcceptance']=report.get('pdfExportStatus')=='VERIFIED_VIA_NATIVE_DIALOG' and all(x=='PASS' for x in report['finalCases'].values())
+        write();browser.close()
+        sys.exit(0 if report['nativePrintAcceptance'] else 2)
+
     for title,fn in [('إعداد سياسة المؤسسة',manage_policy),('إنشاء وتعديل الفرع',branch_demo),
         ('إنشاء وتعديل دور مراجعة التقارير',role_demo),('إنشاء وتعديل القاعة والسعر والسعة',halls),
         ('إنشاء القاعة الثانية بهوية مستقلة',second_hall),('إضافة خدمة للفرع',lambda:catalog('SERVICE','تنسيق القاعة','DEMOSVC',5000)),

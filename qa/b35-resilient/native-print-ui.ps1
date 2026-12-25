@@ -7,17 +7,25 @@ using System;
 using System.Runtime.InteropServices;
 public static class PrintUI {
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int command);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint id);
 }
 '@
-function Surface {
+function Surface([switch]$SaveDialog) {
  $handle=[PrintUI]::GetForegroundWindow()
  if($handle -eq [IntPtr]::Zero){return}
  [uint32]$id=0
  [void][PrintUI]::GetWindowThreadProcessId($handle,[ref]$id)
  $process=Get-Process -Id $id -ErrorAction SilentlyContinue
  # Never send input to another program, or a physical printer.
- if(!$process -or $process.ProcessName -ne 'msedge'){return}
+ if(!$process){return}
+ if($process.ProcessName -ne 'msedge'){
+  # The Microsoft PDF virtual printer can own its own native file dialog.
+  # Accept only the genuine Windows print processes, and only after Print.
+  if(!$SaveDialog -or $process.ProcessName -notin @('splwow64','PrintIsolationHost','PrintDialog')){return}
+  $path=$process.Path
+  if(!$path -or !$path.StartsWith($env:SystemRoot+'\',[StringComparison]::OrdinalIgnoreCase)){return}
+ }
  $root=[System.Windows.Automation.AutomationElement]::FromHandle($handle)
  if(!$root){return}
  return $root
@@ -26,16 +34,22 @@ function Nodes($root){
  if(!$root){return}
  $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
 }
-function Visible($root,[string]$pattern,[string]$kind='*'){
+function Visible($root,[string]$pattern,[string]$kind='*',[switch]$AllowOffscreen){
  foreach($n in (Nodes $root)){
   try{
    $c=$n.Current
-   if(!$c.IsOffscreen -and ($kind -eq '*' -or $c.ControlType.ProgrammaticName -eq "ControlType.$kind") -and ([string]$c.Name).Trim() -match $pattern){return $n}
+   if(($AllowOffscreen -or !$c.IsOffscreen) -and ($kind -eq '*' -or $c.ControlType.ProgrammaticName -eq "ControlType.$kind") -and ([string]$c.Name).Trim() -match $pattern){return $n}
   }catch [System.Windows.Automation.ElementNotAvailableException]{}
  }
 }
 function InvokeButton($e){
  if(!$e -or !$e.Current.IsEnabled){throw 'No enabled, matching visible print control'}
+ if($e.Current.IsOffscreen){
+  $scroll=$null
+  if($e.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll) -and $scroll){$scroll.ScrollIntoView()}
+  $e.SetFocus();Start-Sleep -Milliseconds 250
+  if($e.Current.IsOffscreen){throw 'Print action is not visibly reachable'}
+ }
  $p=$null
  if(!$e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$p) -or !$p){throw 'UI control has no InvokePattern'}
  $p.Invoke()
@@ -52,39 +66,50 @@ $stage='wait-print-preview'
 try{
  if(Test-Path -LiteralPath $OutputFile){throw 'Print output already exists'}
  $deadline=(Get-Date).AddSeconds(35)
- $save=$null
+ $save=$null;$pdf=$null;$destinationName=$null
  while((Get-Date) -lt $deadline){
+  $save=$null;$pdf=$null;$destinationName=$null
   $root=Surface
   if($root){
-   # The action must be the browser's PDF export, never Print to physical device.
-   $pdf=Visible $root '^Save as PDF$|^حفظ كملف PDF$|^حفظ بتنسيق PDF$'
-   $save=Visible $root '^Save$|^حفظ$' 'Button'
-   if($pdf -and $save -and $save.Current.IsEnabled){break}
-   # If destination is a combo box, expand just that UI control and select the
-   # exact built-in PDF entry. Never click a generic Print button.
-   $destination=Visible $root '^Destination$|^الوجهة$' 'ComboBox'
-   if($destination -and $destination.Current.IsEnabled){
-    $expand=$null
-    if($destination.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$expand) -and $expand){
-     if($expand.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Collapsed){$expand.Expand();Start-Sleep -Milliseconds 350}
-     $root=Surface;$choice=Visible $root '^Save as PDF$|^حفظ كملف PDF$|^حفظ بتنسيق PDF$' 'ListItem'
-     if($choice){
-      $select=$null
-      if($choice.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$select) -and $select){$select.Select()}
-     }
+   # Maximize the verified foreground browser window and dismiss its
+   # optional translation popup, which covered the captured report.
+   [void][PrintUI]::ShowWindowAsync([PrintUI]::GetForegroundWindow(),3)
+   $dismiss=Visible $root '^Not now$' 'Button'
+   if($dismiss -and $dismiss.Current.IsEnabled){try{InvokeButton $dismiss}catch{}}
+   $root=Surface
+   $preview=Visible $root '^Print$|^طباعة$'
+   if(!$preview){Start-Sleep -Milliseconds 250;continue}
+   # The evidence from the previous run shows Microsoft's built-in
+   # virtual PDF printer selected under Printer (not a physical printer).
+   $builtin=Visible $root '^Microsoft Print to PDF$'
+   $saveAs=Visible $root '^Save as PDF$|^حفظ كملف PDF$|^حفظ بتنسيق PDF$'
+   $printer=Visible $root '^Printer$|^Destination$|^الطابعة$|^الوجهة$' 'ComboBox'
+   $collapsed=$true
+   if($printer){
+    $ep=$null
+    if($printer.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$ep) -and $ep){
+     $collapsed=$ep.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Collapsed
     }
    }
+   if($collapsed -and $builtin -and $builtin.Current.ControlType.ProgrammaticName -ne 'ControlType.ListItem'){
+    $pdf=$builtin;$destinationName='Microsoft Print to PDF'
+    $save=Visible $root '^Print$|^طباعة$' 'Button' -AllowOffscreen
+   }elseif($collapsed -and $saveAs -and $saveAs.Current.ControlType.ProgrammaticName -ne 'ControlType.ListItem'){
+    $pdf=$saveAs;$destinationName='Save as PDF'
+    $save=Visible $root '^Save$|^حفظ$' 'Button' -AllowOffscreen
+   }
+   if($pdf -and $save -and $save.Current.IsEnabled){break}
   }
   Start-Sleep -Milliseconds 250
  }
- if(!$pdf -or !$save -or !$save.Current.IsEnabled){throw 'Visible Save as PDF destination and Save button not demonstrated'}
+ if(!$pdf -or !$save -or !$save.Current.IsEnabled -or $destinationName -notin @('Microsoft Print to PDF','Save as PDF')){throw 'Confirmed selected virtual PDF printer and action not demonstrated'}
  Snap 'native-print-preview.png'
  $stage='save-dialog'
  InvokeButton $save
  $deadline=(Get-Date).AddSeconds(25)
  $edit=$null;$saveFile=$null
  while((Get-Date) -lt $deadline){
-  $root=Surface
+  $root=Surface -SaveDialog
   if($root -and ([string]$root.Current.Name) -match 'Save As|Save Print Output As|حفظ باسم'){
    $edit=Visible $root '^File name:?$|^اسم الملف:?$' 'Edit'
    $saveFile=Visible $root '^Save$|^حفظ$' 'Button'
@@ -108,11 +133,11 @@ try{
   Start-Sleep -Milliseconds 250
  }while((Get-Date) -lt $deadline)
  if(!(Test-Path -LiteralPath $OutputFile -PathType Leaf) -or (Get-Item $OutputFile).Length -le 1000){throw 'PDF file was not produced through the Save dialog'}
- [Console]::WriteLine('NATIVE_PDF_DIALOG_OUTPUT_CONFIRMED')
+ [Console]::WriteLine('NATIVE_PDF_DIALOG_OUTPUT_CONFIRMED '+$destinationName)
  exit 0
 }catch{
  Snap 'native-print-failure.png'
- $r=Surface
+ $r=Surface -SaveDialog
  $names=@(Nodes $r|ForEach-Object{try{if(!$_.Current.IsOffscreen){[string]$_.Current.Name}}catch{}}|Where-Object{$_}|Select-Object -Unique -First 40)
  @{stage=$stage;reason=$_.Exception.Message;visibleControlNames=$names}|ConvertTo-Json -Depth 3|Set-Content -Encoding UTF8 (Join-Path $Evidence 'native-print-failure.json')
  # Only escape a browser print or save dialog that we can positively identify.

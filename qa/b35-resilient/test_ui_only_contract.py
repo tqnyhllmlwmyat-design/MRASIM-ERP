@@ -47,6 +47,8 @@ class Contract(unittest.TestCase):
   self.assertNotIn('Page.printToPDF',browser)
   ps=(root/'native-print-ui.ps1').read_text(encoding='utf-8-sig')
   self.assertIn("Save as PDF",ps)
+  self.assertIn("Microsoft Print to PDF",ps)
+  self.assertIn("native-print-only",browser)
   self.assertIn("GetForegroundWindow",ps)
   self.assertIn("InvokePattern",ps)
 if __name__=='__main__':unittest.main()
