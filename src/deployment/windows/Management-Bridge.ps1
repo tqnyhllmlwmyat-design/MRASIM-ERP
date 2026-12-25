@@ -1,4 +1,4 @@
-﻿param([ValidateSet('status','export','backup','schedule','disable','stop')][string]$Action='status',[string]$DataRoot)
+﻿param([ValidateSet('status','export','backup','extract','schedule','disable','stop')][string]$Action='status',[string]$DataRoot)
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -17,6 +17,15 @@ foreach($streamId in @(-10,-11,-12)){
 $root=(Resolve-Path "$PSScriptRoot\..\..").Path
 $data=if($DataRoot){[IO.Path]::GetFullPath($DataRoot)}else{Join-Path $env:LOCALAPPDATA 'MRASIM'}
 function Send($v){[Console]::WriteLine(($v|ConvertTo-Json -Depth 8 -Compress))}
+function Convert-MrasimExportTargets([string]$json) {
+ $parsedTargets=ConvertFrom-Json -InputObject $json
+ $targets=@(foreach($entry in $parsedTargets){
+  if(!$entry.id -or !$entry.kind -or !$entry.name -or $entry.id -is [Array] -or $entry.kind -is [Array]){throw "Invalid Android export target record"}
+  [pscustomobject]@{id=[string]$entry.id;kind=[string]$entry.kind;name=[string]$entry.name;unitId=[string]$entry.unitId}
+ })
+ return ,$targets
+}
+
 try {
  $reader=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.UTF8Encoding]::new($false),$true)
  try{$raw=$reader.ReadToEnd().Trim([char]0xFEFF)}finally{$reader.Dispose()}
@@ -25,17 +34,13 @@ try {
  $settings=Join-Path $data 'installation.json'
  if(!(Test-Path $settings -PathType Leaf)){throw 'أكمل تهيئة المؤسسة أولاً.'}
  $desktop=[Environment]::GetFolderPath('Desktop')
- $targets=@()
+ $targets=@();$file=$null;$restoreFolder=$null;$secure=$null;$temporaryLogo=$null
  if($Action -in @('status','export')){
   & "$PSScriptRoot\Server.ps1" -InstallRoot $root -DataRoot $data -DatabaseOnly | Out-Null
   $c=Get-Content -Raw -Encoding UTF8 $settings|ConvertFrom-Json
   $targetJson=& "$root\runtime\php\php.exe" "$root\bin\android-targets.php" ([string]$c.orgId)
   if($LASTEXITCODE -ne 0){throw 'تعذر قراءة القاعات والفروع للتصدير.'}
-  $parsedTargets=ConvertFrom-Json -InputObject ($targetJson -join "`n")
-  $targets=@(foreach($entry in $parsedTargets){
-   if(!$entry.id -or !$entry.kind -or !$entry.name -or $entry.id -is [Array] -or $entry.kind -is [Array]){throw "Invalid Android export target record"}
-   [pscustomobject]@{id=[string]$entry.id;kind=[string]$entry.kind;name=[string]$entry.name;unitId=[string]$entry.unitId}
-  })
+  $targets=Convert-MrasimExportTargets ($targetJson -join "`n")
  }
  if($Action -eq 'status'){
   $c=Get-Content -Raw -Encoding UTF8 $settings|ConvertFrom-Json
@@ -50,7 +55,7 @@ try {
   }
   New-Item -ItemType Directory -Force $dest|Out-Null
  }
- if($Action -in @('backup','schedule')){
+ if($Action -in @('backup','extract','schedule')){
   if([string]$p.passphrase -cne [string]$p.confirm -or [Text.Encoding]::UTF8.GetByteCount([string]$p.passphrase) -lt 16){throw 'عبارتا الاستعادة يجب أن تتطابقا وألا تقل عن 16 بايت.'}
   $secure=ConvertTo-SecureString ([string]$p.passphrase) -AsPlainText -Force
  }
@@ -78,6 +83,16 @@ try {
    $file=Join-Path $dest ('MRASIM-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'.mrasim.enc')
    & "$PSScriptRoot\Local-Backup.ps1" -InstallRoot $root -DataRoot $data -Action Create -BackupFile $file -Passphrase $secure | Out-Null
   }
+  'extract' {
+   if(!$p.backupSource -or ![IO.Path]::IsPathRooted([string]$p.backupSource)){throw 'أدخل المسار المطلق للنسخة المشفرة.'}
+   $source=[IO.Path]::GetFullPath([string]$p.backupSource)
+   $item=Get-Item -LiteralPath $source -ErrorAction Stop
+   if($item.PSIsContainer -or $source -notmatch '\.mrasim\.enc$' -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'اختر ملف نسخة مراسيم مشفرة صالحاً.'}
+   $restoreName='restore-ui-'+[guid]::NewGuid().ToString('N')
+   & "$PSScriptRoot\Local-Backup.ps1" -InstallRoot $root -DataRoot $data -Action Extract -BackupFile $source -RestoreName $restoreName -Passphrase $secure | Out-Null
+   $restoreFolder=Join-Path $data $restoreName
+   if(!(Test-Path (Join-Path $restoreFolder 'database.sql') -PathType Leaf)){throw 'لم تكتمل عملية استخراج بيانات الاستعادة.'}
+  }
   'schedule' {& "$PSScriptRoot\Scheduled-Backup.ps1" -InstallRoot $root -DataRoot $data -Mode Configure -Destination $dest -DailyAt ([string]$p.time) -Passphrase $secure | Out-Null}
   'disable' {& "$PSScriptRoot\Scheduled-Backup.ps1" -InstallRoot $root -DataRoot $data -Mode Disable | Out-Null}
   'stop' {
@@ -87,6 +102,6 @@ try {
   }
  }
  $hash=if($file){(Get-FileHash $file -Algorithm SHA256).Hash}else{$null}
- Send @{kind='result';data=@{completed=$true;file=$file;sha256=$hash;action=$Action}}
+ Send @{kind='result';data=@{completed=$true;file=$file;restoreFolder=$restoreFolder;sha256=$hash;action=$Action}}
 }catch{Send @{kind='error';message=$_.Exception.Message};exit 1}
 finally{if($temporaryLogo){Remove-Item -LiteralPath $temporaryLogo -ErrorAction SilentlyContinue};$raw=$null;$p=$null;if($secure){$secure.Dispose()}}

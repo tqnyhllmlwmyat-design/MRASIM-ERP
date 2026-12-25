@@ -72,7 +72,7 @@ def finalize(out):
     recap={'validSegments':[p.name for p in valid],'invalidSegments':[p.name for p in invalid],'totalSegments':len(videos),'captureConfirmed':(out/'capture-ready.json').exists(),'segments':segment_reports,'decodedSeconds':round(seconds,2),'wallSeconds':round(wall,2),'continuous':bool(valid) and not invalid and len(starts)==1 and bool(exits) and exits[-1]['expected'] and exits[-1]['exit']==0 and wall>=5 and seconds>=max(1,wall-12),'joined':False}
     if valid:
         listing=out/'concat.txt';listing.write_text(''.join("file '"+p.relative_to(out).as_posix()+"'\n" for p in valid),encoding='utf-8')
-        v=out/'MRASIM_B35_Recorded_Journey.mp4'
+        v=out/os.environ.get('MRASIM_VIDEO_NAME','MRASIM_B35_Recorded_Journey.mp4')
         ret=subprocess.run([ff,'-hide_banner','-v','error','-y','-f','concat','-safe','0','-i',str(listing),'-c','copy','-movflags','+faststart',str(v)],capture_output=True,timeout=600)
         recap['joined']=ret.returncode==0 and v.exists() and v.stat().st_size>2048
         if recap['joined']:

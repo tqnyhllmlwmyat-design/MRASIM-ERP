@@ -17,10 +17,8 @@ def run_roles(page,h,booking_id,out):
         current[0]=phase
         print('ROLE CHECKPOINT '+phase,flush=True)
         with (out/'role-checkpoints.jsonl').open('a',encoding='utf-8') as f:f.write(json.dumps({'phase':phase,'utc':datetime.now().isoformat()},ensure_ascii=False)+'\n')
-    def api(action,data,row_=None):
-        return page.evaluate("async ([action,data,row])=>await (await import('/js/shared.js')).act(action,data,row)",[action,data,row_])
     def session():
-        return page.evaluate("async()=>await (await import('/js/shared.js')).api('session')")
+        return page.evaluate("async()=> (await import('/js/shared.js')).state.session")
     def error_detail(exc):
         value=str(exc).splitlines()[0][:220]
         value=re.sub(r'(token=)[^&\s]+',r'\1[REDACTED]',value,flags=re.I)
@@ -55,10 +53,13 @@ def run_roles(page,h,booking_id,out):
         page.wait_for_timeout(400)
     def logout():
         if not session().get('user'):return
-        route('login','?mode=staff')
-        page.locator('[data-p-action=logout]').first.click(timeout=8000)
+        if page.locator('.erp-shell').is_visible():
+            page.locator('.erp-profile summary:visible').first.click(timeout=6000)
+            page.locator('[data-erp-do=log-out]:visible').first.click(timeout=6000)
+        else:
+            route('profile')
+            page.locator('[data-p-action=logout]:visible').first.click(timeout=8000)
         wait("async()=>!(await import('/js/shared.js')).state.session.user")
-        h['current_actions'].add('log-out')
     def login(username,password,mode='staff'):
         if session().get('user'):logout()
         route('login','?mode='+mode);form=portal_form('login');form.wait_for(state='visible',timeout=20000)
@@ -120,16 +121,9 @@ def run_roles(page,h,booking_id,out):
         except Exception as e:
             capture_failure();mark('دعوة المورد من الواجهة','not_verified',error_detail(e))
             h['recover_surface']()
-            # Observe real server state first. Invited synthetic accounts can receive a new invitation.
-            users=page.evaluate("async()=> (await (await import('/js/shared.js')).api('state')).users || []")
-            existing=next((u for u in users if str(u.get('email_normalized','')).startswith('videosupplier@')),None)
-            if existing and existing.get('state')!='INVITED':raise RuntimeError('Refusing to repeat an active-account invitation')
-            response=api('auth.invite',request)
-            assert response.get('token')
-            fixture['invite']=page.url.split('#')[0]+'#/invite?token='+response['token']
-            mark('استئناف دعوة المورد عبر API','recovered-surface','Not a UI pass; verified synthetic invitation only.')
+            raise RuntimeError('Invitation not verified via visible UI; dependent supplier flow cannot be substituted')
         note('supplier-order-create')
-        route('work','?kind=SUPPLIER_ORDER&booking_id='+booking_id);click('work-new');form=fm()
+        route('work-orders');click('work-new');form=fm()
         choose(form,'booking_id',booking_id);choose(form,'work_kind','SUPPLIER_ORDER');choose(form,'supplier_id',fixture['supplier'])
         fill(form,'title','توريد الزهور في عرض الفيديو')
         fill(form,'due_at',(datetime.now()+timedelta(days=10)).strftime('%Y-%m-%dT15:00'))
@@ -143,7 +137,7 @@ def run_roles(page,h,booking_id,out):
         assert row('workOrders','id',fixture['order'])['state']=='ISSUED'
     chapter('الإدارة: نشر القاعة وإنشاء حساب مورد وتكليف فعلي مرتبط بالحجز',prepare)
     def customer():
-        note('customer-signup');logout();route('signup');form=portal_form('signup');form.wait_for(state='visible',timeout=20000)
+        note('customer-signup');logout();route('login','?mode=customer');route('signup');form=portal_form('signup');form.wait_for(state='visible',timeout=20000)
         fill(form,'display_name','عميل الفيديو');fill(form,'email','videocustomer');fill(form,'phone','+967777000123');fill(form,'password',customer_password)
         portal_submit('signup')
         wait("async()=>Boolean((await import('/js/shared.js')).state.session.user)")
@@ -178,7 +172,7 @@ def run_roles(page,h,booking_id,out):
         for command,state in [('hold','ON_HOLD'),('confirm','CONFIRMED')]:
             click('booking-state',f'[data-command="{command}"]');submit()
             assert row('bookings','id',fixture['customerBooking'])['state']==state
-        route('quote','?booking_id='+fixture['customerBooking']);click('doc-new');form=fm()
+        route('quote');click('doc-new');form=fm()
         choose(form,'booking_id',fixture['customerBooking']);choose(form,'doc_kind','QUOTE')
         fill(form,'due_at',(datetime.now()+timedelta(days=3)).strftime('%Y-%m-%dT16:00'))
         form.locator('[data-erp-form=add-line]').first.click()

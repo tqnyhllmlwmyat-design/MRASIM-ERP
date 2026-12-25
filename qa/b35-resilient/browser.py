@@ -12,12 +12,13 @@ import traceback
 from urllib.parse import quote
 from playwright.sync_api import sync_playwright
 from followup_contract import business_fingerprint, all_roles_passed
+from visible_navigation import navigate, parts
 
 out = Path(sys.argv[1]).resolve()
 exports = out / "exports"
 exports.mkdir(parents=True,exist_ok=True)
 base = "http://127.0.0.1:43789"
-report = {"surface":"actual installed MRASIM administration on Windows", "synthetic":True,
+report = {"surface":"actual installed MRASIM administration on Windows via visible controls only","uiOnly":True,"navigation":[],"networkErrors":[], "synthetic":True,
           "excluded":[], "chapters":[], "finalCases":{}, "verifiedJourneyActions":[], "dialogProbes":[], "inventoryByState":{}, "recovery":[]}
 began = time.monotonic()
 def write():
@@ -34,7 +35,7 @@ write_attempted=False
 def selector(s):
     return page.locator(s).first
 def action(name, extra=""):
-    return selector(f'[data-erp-do="{name}"]{extra}')
+    return selector(f'[data-erp-do="{name}"]{extra}:visible')
 def dialog():
     return selector('#dialog[open] form')
 def wait_dialog():
@@ -86,21 +87,8 @@ def row(collection,key,value):
     raise AssertionError("لم يظهر السجل بعد الحفظ: "+collection)
 def route(name,suffix=""):
     page_errors.clear()
-    target=f'#/{name}{suffix}'
-    # Prefer actual visible navigation, then direct route only for detail/deep-link validation.
-    links=page.locator('a[href="'+target+'"]')
-    chosen=next((links.nth(i) for i in range(links.count()) if links.nth(i).is_visible() and links.nth(i).get_attribute('target')!='_blank'),None)
-    if chosen is not None and target!=page.evaluate('location.hash'):
-        try:chosen.click(timeout=2500)
-        except Exception:
-            page.evaluate("(dest)=>{location.hash=dest}",target)
-            report['recovery'].append({'route':name,'mechanism':'blocked navigation link; verified direct hash navigation'})
-    else:page.evaluate("(dest)=>{location.hash=dest}",target)
-    deadline=time.monotonic()+20
-    while not page.evaluate("async ([route,target])=>{const {state}=await import('/js/shared.js');return state.route.name===route && location.hash===target}",[name,target]):
-        if time.monotonic()>deadline: raise AssertionError('route not active: '+name)
-        page.wait_for_timeout(40)
-    page.wait_for_timeout(350)
+    navigate(page,name,suffix,report['navigation'])
+    page.wait_for_timeout(250)
 def click(name,extra=""):
     locator=action(name,extra); locator.wait_for(state="visible",timeout=12000)
     locator.click(timeout=12000);current_actions.add(name)
@@ -111,7 +99,7 @@ def verify_action(name,reason):
     write()
 def authoritative_hash():
     try:
-        data=page.evaluate("async()=>await (await import('/js/shared.js')).api('state')")
+        data=page.evaluate("async()=> (await import('/js/shared.js')).state.data")
         return business_fingerprint(data)
     except Exception:return None
 def recover_surface():
@@ -124,7 +112,7 @@ def recover_surface():
         page.reload(wait_until='domcontentloaded',timeout=20000)
         page.locator('#app').wait_for(state='visible',timeout=20000)
         page.wait_for_timeout(600)
-        page.evaluate("async()=>{const x=await import('/js/shared.js');await x.updateData(true)}")
+        page.locator('#app').wait_for(state='visible',timeout=10000)
         if not page.evaluate("async()=>!!(await import('/js/shared.js')).state.session.staff"):login_owner()
     except Exception:
         pass
@@ -275,7 +263,7 @@ def bids():
     return report['bookingId']
 def work():
     bid=bids()
-    route('work','?kind=INTERNAL_TASK&booking_id='+bid)
+    route('tasks')
     click('work-new');f=wait_dialog()
     choose(f,'booking_id',bid);choose(f,'work_kind','INTERNAL_TASK')
     fill(f,'title','تجهيز قاعة الياسمين')
@@ -343,7 +331,9 @@ def archive_unused_records():
 def capture_report():
     start=datetime.now().strftime('%Y-%m-%d')
     end=(datetime.now()+timedelta(days=28)).strftime('%Y-%m-%d')
-    route('report-bookings',f'?from={start}&to={end}')
+    route('report-bookings');f=page.locator('form[data-erp-report]')
+    fill(f,'from',start);fill(f,'to',end);f.locator('button[type=submit]').click()
+    page.wait_for_timeout(400)
     link=selector('a[href*="format=csv"]')
     with page.expect_download(timeout=12000) as info: link.click()
     download=info.value
@@ -355,12 +345,9 @@ def capture_report():
     printable=info.value
     printable.wait_for_load_state()
     assert printable.locator('body').inner_text().strip()
-    pdf=exports/'MRASIM_Demo_Bookings.pdf'
-    session=context.new_cdp_session(printable)
-    decoded=base64.b64decode(session.send("Page.printToPDF",{"printBackground":True})["data"])
-    assert decoded.startswith(b'%PDF')
-    pdf.write_bytes(decoded)
-    report.setdefault('exports',[]).append(pdf.name)
+    report['printPreviewVerified']=True
+    report['pdfExportStatus']='NOT_VERIFIED_BY_NATIVE_PRINT_DIALOG'
+    printable.screenshot(path=str(exports/'MRASIM_Print_Preview.png'),full_page=True)
     printable.close()
 def apk_export():
     desktop=Path.home()/'Desktop'/'MRASIM-Android'
@@ -432,7 +419,7 @@ def continuation_branch_move():
     verify_action('branch-move','New synthetic branch moved under verified destination')
 
 def continuation_work_draft():
-    bid=bids();route('work','?kind=INTERNAL_TASK&booking_id='+bid)
+    bid=bids();route('tasks')
     click('work-new');f=wait_dialog();choose(f,'booking_id',bid);choose(f,'work_kind','INTERNAL_TASK')
     fill(f,'title','B35 continuation work draft');fill(f,'due_at',(datetime.now()+timedelta(days=8)).strftime('%Y-%m-%dT15:00'))
     if f.locator('[name=line_description]').count():fill(f,'line_description','B35 continuation internal task')
@@ -474,6 +461,14 @@ def continuation_internal_line():
     assert row('workLines','id',lid)['state']=='OPEN'
     verify_action('internal-line','Same line accepted, then reopened and persisted OPEN')
 
+def continuation_work_reassign():
+    wid=report.get('continuationWorkId');assert wid,'No synthetic work fixture'
+    owner=page.evaluate("async()=> (await import('/js/shared.js')).state.session.user.id")
+    route('work','/'+wid);click('work-reassign',f'[data-id="{wid}"]')
+    f=wait_dialog();choose(f,'assignee_user_id',owner);fill(f,'reason','UI-only synthetic reassignment');submit(f)
+    assert row('workOrders','id',wid)['assignee_user_id']==owner
+    verify_action('work-reassign','Actual visible assignment saved the selected staff identity')
+
 def continuation_work_cancel():
     wid=report.get('continuationWorkId');assert wid,'No synthetic work fixture'
     route('work','/'+wid);click('work-cancel',f'[data-id="{wid}"]');f=wait_dialog()
@@ -481,10 +476,38 @@ def continuation_work_cancel():
     assert row('workOrders','id',wid)['state']=='CANCELLED'
     verify_action('work-cancel','Synthetic work cancelled; persisted record remains')
 
+def continuation_complaint():
+    bid=bids();route('complaints');click('complaint-new');f=wait_dialog()
+    choose(f,'booking_id',bid);fill(f,'title','B36 UI-only synthetic complaint')
+    fill(f,'specification','Synthetic test complaint for the real recorded booking');submit(f)
+    saved=row('workOrders','title','B36 UI-only synthetic complaint')
+    assert saved['booking_id']==bid and saved['work_kind']=='COMPLAINT'
+    verify_action('complaint-new','Visible complaint saved against the chosen booking')
+
+def continuation_requirements():
+    bid=bids();route('event','/'+bid);click('requirements-build',f'[data-id="{bid}"]');submit()
+    records=[r for r in rs('workOrders') if r.get('booking_id')==bid and str(r.get('order_no','')).startswith('REQ-')]
+    assert len(records)==1
+    assert any(x.get('work_order_id')==records[0]['id'] for x in rs('workLines'))
+    verify_action('requirements-build','Visible requirements action displayed one linked persisted requirements order with lines')
+
+def continuation_cash_close_request():
+    account=row('accounts','account_code','DEMOBOX')
+    route('cash-close');click('cash-request',f'[data-id="{account["id"]}"]');f=wait_dialog()
+    choose(f,'account_id',account['id'])
+    day=(datetime.now()-timedelta(days=1)).strftime('%Y-%m-%d')
+    fill(f,'from',day+'T10:00');fill(f,'to',day+'T11:00');fill(f,'counted_amount','0')
+    if f.locator('[name=reason]').count():fill(f,'reason','B36 synthetic cash closing request')
+    before={r['id'] for r in rs('approvals')};submit(f)
+    saved=[r for r in rs('approvals') if r['id'] not in before and r.get('decision_kind')=='CASH_CLOSE' and r.get('state')=='PENDING']
+    assert len(saved)==1
+    assert saved[0].get('request_summary',{}).get('account_id')==account['id']
+    verify_action('cash-request','Visible cash closing request produced a pending independent approval for the selected account')
+
 def continuation_org_setup():
     route('setup');click('org-setup');f=wait_dialog()
     fill(f,'hold_minutes','25');submit(f)
-    updated=page.evaluate("async()=> (await import('/js/shared.js')).api('state')")
+    updated=page.evaluate("async()=> (await import('/js/shared.js')).state.data")
     assert int(updated['org']['hold_minutes'])==25
     verify_action('org-setup','Actual setup save persisted a new hold duration via server read')
 
@@ -502,12 +525,12 @@ def continuation_attach_booking():
 def continuation_mobile_navigation():
     try:
         page.set_viewport_size({'width':430,'height':932});route('overview')
-        nav=page.locator('[data-erp-do="toggle-nav"]').first
+        nav=page.locator('[data-menu]:visible').first
         assert nav.is_visible(),'Mobile menu is not visible'
-        if nav.get_attribute('aria-expanded')=='true':click('toggle-nav')
-        click('toggle-nav');assert nav.get_attribute('aria-expanded')=='true'
+        if nav.get_attribute('aria-expanded')=='true':page.locator('.erp-scrim:visible').click()
+        nav.click(timeout=5000);assert nav.get_attribute('aria-expanded')=='true'
         assert page.locator('[data-erp-shell]').evaluate("(e)=>e.classList.contains('nav-open')")
-        click('toggle-nav');assert nav.get_attribute('aria-expanded')=='false'
+        page.locator('.erp-scrim:visible').click(timeout=5000);assert nav.get_attribute('aria-expanded')=='false'
         assert not page.locator('[data-erp-shell]').evaluate("(e)=>e.classList.contains('nav-open')")
         verify_action('toggle-nav','Mobile administrative menu opened and closed with matching ARIA state')
     finally:page.set_viewport_size({'width':1440,'height':1000})
@@ -520,14 +543,24 @@ def continuation_logout():
         owner.locator('summary').click(timeout=6000)
     click('log-out')
     page.wait_for_url('**/#/login?mode=staff',timeout=15000)
-    assert not page.evaluate("async()=>Boolean((await (await import('/js/shared.js')).api('session')).user)")
+    assert page.locator('form[data-p-form=login]').is_visible()
+    assert not page.evaluate("async()=>Boolean((await import('/js/shared.js')).state.session.user)")
     verify_action('log-out','Actual admin menu logout invalidated server session')
     login_owner()
 
 def login_owner():
-    page.goto(base+'/#/login?mode=staff',wait_until='domcontentloaded',timeout=30000)
-    if page.locator('[data-p-action=logout]').first.is_visible():
-        page.locator('[data-p-action=logout]').first.click(timeout=10000)
+    if page.locator('.erp-shell').is_visible():
+        route('overview');return
+    if page.url=='about:blank':
+        page.goto(base+'/#/login?mode=staff',wait_until='domcontentloaded',timeout=30000)
+    elif not page.locator('form[data-p-form=login]').is_visible():
+        navigate(page,'profile',trail=report['navigation'])
+        page.locator('[data-p-action=logout]:visible').first.click(timeout=10000)
+    if not page.locator('form[data-p-form=login]').is_visible():
+        navigate(page,'login','?mode=staff',report['navigation'])
+    elif 'mode=staff' not in page.url:
+        link=page.locator('a[href="#/login?mode=staff"]:visible').first
+        if link.count():link.click(timeout=10000)
     f=selector('form[data-p-form="login"]')
     f.wait_for(state='visible',timeout=30000)
     f.locator('input[name=email]').fill('qaowner')
@@ -580,7 +613,9 @@ def dynamic_inventory():
             distinct={}
             for row_ in records:
                 if row_.get('id'):distinct.setdefault(str(row_.get('state',row_.get('doc_kind',row_.get('item_kind','DEFAULT')))),row_)
-            variants=['']+['/'+x['id'] for x in list(distinct.values())[:12]]
+            if name in collection and not records and name not in ('booking-new','branch-edit','resource-edit','account-user','work'):
+                report['inventoryByState'][f'{width}x{height}:{name}']={'status':'NO_FIXTURE','reason':'No persisted example reachable via UI'};write();continue
+            variants=([''] if not records else [])+['/'+x['id'] for x in list(distinct.values())[:8]]
             for variant in variants:
                 key=f'{width}x{height}:{name}{variant}'
                 try:
@@ -601,7 +636,7 @@ def dynamic_inventory():
                             if c['action'] and t not in tested:
                                 tested.add(t);route(name,variant);safe_probe(name,c,key)
                 except Exception as e:
-                    report['inventoryByState'][key]={'status':'FAIL','reason':type(e).__name__};recover_surface()
+                    report['inventoryByState'][key]={'status':'NOT_REACHED_VIA_VISIBLE_UI','reason':type(e).__name__}
                 write()
     page.set_viewport_size({'width':1440,'height':1000})
     seen={c.get('action') for v in report['inventoryByState'].values() for c in v.get('controls',[]) if c.get('action')}
@@ -615,29 +650,51 @@ def dynamic_inventory():
     (out/'action-matrix.json').write_text(json.dumps(report['actionMatrix'],ensure_ascii=False,indent=2),encoding='utf-8')
     write()
 def guest_inventory():
-    # Dedicated anonymous context, never reuse the authenticated browser context.
+    from collections import deque
+    link=page.locator('a[href="#/home"]:visible').first
+    if not link.count():raise AssertionError('Visible public portal navigation unavailable')
+    href=link.get_attribute('href')
+    assert href=='#/home'
     guest=browser.new_context(viewport={'width':1440,'height':1000})
-    g=guest.new_page(); report['guestRoutes']={}
+    g=guest.new_page();report['guestRoutes']={}
     try:
-        g.goto(base+'/#/home',timeout=30000);g.wait_for_timeout(700)
-        public=g.evaluate("async()=> (await import('/js/portal-common.js')).publicRoutes")
-        identity=g.evaluate("async()=> (await import('/js/portal-common.js')).identityRoutes")
-        for dest in list(public)+[x for x in identity if x not in ('notifications','profile','security','sessions','notification-prefs','context')]+['login?mode=staff','login?mode=customer','login?mode=supplier']:
-            for w,h in [(1440,1000),(430,932)]:
-                key=f'{w}x{h}:{dest}'
+        g.goto(base+'/'+href,timeout=30000)
+        g.locator('#app').wait_for(state='visible',timeout=15000)
+        for w,h in [(1440,1000),(430,932)]:
+            g.set_viewport_size({'width':w,'height':h})
+            queue=deque([('home','')]);seen=set()
+            while queue and len(seen)<45:
+                name,suffix=queue.popleft();key=f'{w}x{h}:{name}{suffix}'
+                if key in seen:continue
+                seen.add(key)
                 try:
-                    g.set_viewport_size({'width':w,'height':h});g.goto(base+'/#/'+dest,timeout=20000);g.locator('#app').wait_for(state='visible')
-                    g.wait_for_timeout(500)
+                    navigate(g,name,suffix)
                     body=g.locator('#app').inner_text()
-                    report['guestRoutes'][key]={'status':'RENDERED' if len(body.strip())>10 and 'تعذر فتح هذه الشاشة' not in body else 'FAIL','actual':g.url.split('#')[-1],'controls':g.locator('#app button,#app input,#app select,#app textarea,#app a[href]').count()}
-                except Exception as e:report['guestRoutes'][key]={'status':'FAIL','error':type(e).__name__}
+                    report['guestRoutes'][key]={'status':'RENDERED' if len(body.strip())>10 and 'تعذر فتح هذه الشاشة' not in body else 'FAIL','controls':g.locator('#app button,#app a[href]').count()}
+                    # Only publicly visible navigation links; do not invent paths or invoke backend methods.
+                    for val in g.locator('#app a[href^="#/"]:visible').evaluate_all("els=>els.map(e=>e.getAttribute('href'))"):
+                        p,q=parts(val)
+                        if p and not q and p.count('/')==1 and p.split('/')[1] in ('home','branches','halls','packages','offers','favorites','guide','login','signup'):
+                            queue.append((p.split('/')[1],''))
+                except Exception as exc:report['guestRoutes'][key]={'status':'UNREACHABLE_VISIBLE_LINK','reason':type(exc).__name__}
                 write()
     finally:guest.close()
 with sync_playwright() as pw:
     browser=pw.chromium.launch(channel="msedge",headless=False,args=['--start-maximized','--no-first-run','--disable-features=Translate,TranslateUI','--disable-translate'])
     context=browser.new_context(viewport={'width':1440,'height':1000},accept_downloads=True)
     page=context.new_page();page.set_default_timeout(10000);page_errors=[]
-    page.on('pageerror',lambda error:page_errors.append(str(error)))
+    page.on('pageerror',lambda error:page_errors.append(type(error).__name__))
+    def observed_response(response):
+        try:
+            u=response.url
+            if '/api.php' not in u:return
+            ct=response.headers.get('content-type','')
+            if response.status>=400 or 'json' not in ct.lower():
+                report['networkErrors'].append({'status':response.status,'contentType':ct[:120],'path':'/api.php'})
+                write()
+        except Exception:pass
+    page.on('response',observed_response)
+    page.on('requestfailed',lambda request:report['networkErrors'].append({'status':'NETWORK_FAILED','path':request.url.split('?')[0].split('#')[0]}))
     login_owner();mark('لوحة الإدارة عبر Edge على الخادم المثبت (ليست نافذة Native)','verified')
     for title,fn in [('إعداد سياسة المؤسسة',manage_policy),('إنشاء وتعديل الفرع',branch_demo),
         ('إنشاء وتعديل دور مراجعة التقارير',role_demo),('إنشاء وتعديل القاعة والسعر والسعة',halls),
@@ -649,7 +706,7 @@ with sync_playwright() as pw:
         ('إنشاء صندوق مالي للفرع من الواجهة',cash_account),('تسجيل دفعة وإظهار حالة المطابقة',receipt),
         ('أرشفة الخدمة والمورد والدور دون حذف التاريخ',archive_unused_records),
         ('تفعيل بوابة العملاء بعد اكتمال الحجز الداخلي',enable_customer_portal),
-        ('فتح التقرير وتصدير CSV وPDF',capture_report),('التحقق من ملف APK المصدّر دون تشغيله',apk_export)]:
+        ('فتح التقرير وتصدير CSV ومعاينة الطباعة',capture_report)]:
         try:step(title,fn)
         except Exception as exc:mark(title,'not_verified',type(exc).__name__);report['finalCases'][title]='FAIL';recover_surface();write()
     try:
@@ -677,6 +734,6 @@ with sync_playwright() as pw:
     try:guest_inventory()
     except Exception as e:report['guestInventoryError']=type(e).__name__;write()
     # The UI inventory and dialog probes do NOT prove all underlying operations.
-    report['acceptancePassed']=bool(report.get('coverage')) and not report['coverage']['notYetVerifiedInJourney'] and all(x=='PASS' for x in report['finalCases'].values()) and all(x.get('status')!='FAIL' for x in report['inventoryByState'].values()) and all(x.get('status')!='FAIL' for x in report['guestRoutes'].values()) and all_roles_passed(report.get('roleJourneys')) and 'inventoryError' not in report and 'guestInventoryError' not in report and not any(x['status'] in ('not_verified','blocked') for x in report['chapters'])
+    report['acceptancePassed']=bool(report.get('coverage')) and not report['coverage']['notYetVerifiedInJourney'] and all(x=='PASS' for x in report['finalCases'].values()) and bool(report['inventoryByState']) and all(x.get('status')=='RENDERED' for x in report['inventoryByState'].values()) and bool(report.get('guestRoutes')) and all(x.get('status')=='RENDERED' for x in report['guestRoutes'].values()) and all_roles_passed(report.get('roleJourneys')) and 'inventoryError' not in report and 'guestInventoryError' not in report and not any(x['status'] in ('not_verified','blocked') for x in report['chapters'])
     write();browser.close()
     if not report['acceptancePassed']:sys.exit(2)

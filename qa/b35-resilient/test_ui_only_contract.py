@@ -1,0 +1,25 @@
+"""Reject previous bypasses before a new recorded candidate can run."""
+import ast,pathlib,re,unittest
+root=pathlib.Path(__file__).parent
+class Contract(unittest.TestCase):
+ def test_no_test_driven_product_api_or_hash_assignment(self):
+  for name in ('browser.py','role_journeys.py'):
+   src=(root/name).read_text(encoding='utf-8')
+   self.assertFalse(re.search(r"\.act\(|\.api\(|location\.hash\s*=\s*\w",src),name)
+ def test_mobile_menu_is_not_hidden_scrim(self):
+  src=(root/'browser.py').read_text(encoding='utf-8')
+  self.assertIn('[data-menu]',src)
+  self.assertIn('.erp-scrim',src)
+ def test_safe_extract_is_user_visible_and_bridge_has_whitelist(self):
+  src=root.parents[1]/'src'
+  html=(src/'public/setup/control.html').read_text(encoding='utf-8')
+  bridge=(src/'deployment/windows/Management-Bridge.ps1').read_text(encoding='utf-8-sig')
+  host=(src/'deployment/windows/DesktopHost.cs').read_text(encoding='utf-8')
+  self.assertTrue('id="backup-source"' in html and 'data-command="extract"' in html)
+  self.assertTrue("'extract'" in bridge and '-Action Extract' in bridge)
+  self.assertTrue('"extract"' in host)
+ def test_no_bridge_recovery_in_recorded_entry_point(self):
+  src=(root/'ui_run.py').read_text(encoding='utf-8')
+  for name in ('bridge_setup(', 'authenticate_owner(', 'api_checks.py','bridge_recovery.py','test-management-bridge.py','db-recovery.ps1'):
+   self.assertNotIn(name,src)
+if __name__=='__main__':unittest.main()

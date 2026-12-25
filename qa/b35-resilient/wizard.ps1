@@ -132,13 +132,7 @@ while((Get-Date) -lt $limit){
  Start-Sleep -Milliseconds 350
 }
 if(Find-Control 'Button' '^تسجيل الدخول$'){Login $new}
-if(!(Find-Control 'Text' '^نظرة عامة$')){
- # Open the real application overview through its installed DesktopHost and same session.
- $desktop=Join-Path $env:ProgramFiles 'MRASIM\deployment\windows\MRASIM.Desktop.exe'
- Start-Process -FilePath $desktop -ArgumentList @('--app','"http://127.0.0.1:43789/#/overview"')
- Start-Sleep -Seconds 3
- if(Find-Control 'Button' '^تسجيل الدخول$'){Login $new}
-}
+# No hidden app launch to compensate for an unsuccessful user login.
 $null=Later 'Text' '^نظرة عامة$' 65
 if(Find-Control 'Button' '^تحديث كلمة المرور$'){
  # Old account window may still be alive. Verify the new active window below.

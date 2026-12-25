@@ -33,11 +33,11 @@ def serve(route):
     route.fulfill(path=str(file),content_type=mimetypes.guess_type(str(file))[0] or 'application/octet-stream') if file.is_file() else route.fulfill(status=404)
 
 with sync_playwright() as p:
-    browser=p.chromium.launch(**({'channel':'msedge'} if os.name=='nt' else {}))
+    browser=p.chromium.launch(**({'channel':'msedge'} if os.name=='nt' else ({'executable_path':os.environ['MRASIM_TEST_CHROMIUM']} if os.environ.get('MRASIM_TEST_CHROMIUM') else {})))
     for width,height in [(1440,1000),(430,932)]:
         for view in ['install','control']:
             page=browser.new_page(viewport={'width':width,'height':height})
-            errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+            page.set_default_timeout(5000);errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
             page.add_init_script(bridge);page.route('**/*',serve)
             page.goto(f'http://127.0.0.1:43184/setup/{view}.html')
             if view=='install':
@@ -59,7 +59,13 @@ with sync_playwright() as p:
                     page.locator(f'[data-command={command}]').click()
                     page.locator(f'[data-command={command}]').is_enabled()
                     page.wait_for_timeout(50)
-                assert page.evaluate('__commands.filter(c=>c.command!=="status").length')==5
+                page.locator('#backup-source').fill('C:\\Exports\\sample.mrasim.enc')
+                page.locator('input[name=passphrase]').fill('synthetic-restore-phrase')
+                page.locator('input[name=confirm]').fill('synthetic-restore-phrase')
+                page.locator('[data-command=extract]').click()
+                page.wait_for_timeout(50)
+                assert page.evaluate('__commands.find(c=>c.command==="extract").payload.backupSource.endsWith("sample.mrasim.enc")')
+                assert page.evaluate('__commands.filter(c=>c.command!=="status").length')==6
                 assert page.locator('input[name=passphrase]').input_value()==''
                 assert page.evaluate('__commands.find(c=>c.command==="export").payload.targetKind')=='HALL'
                 assert page.evaluate('__commands.find(c=>c.command==="export").payload.targetId')=='b'*32

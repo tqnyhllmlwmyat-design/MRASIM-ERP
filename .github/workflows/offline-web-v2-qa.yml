@@ -1,7 +1,7 @@
 name: MRASIM Offline Web V2 QA
 on:
   push:
-    branches: [development/offline-web-v2, development/unified-installer, fix/windows-installer-webview-cs1985, fix/windows-installer-ux-progress, fix/installer-admin-acceptance, feature/per-venue-android, fix/per-venue-android-atomic-identity]
+    branches: [development/offline-web-v2, development/unified-installer, fix/windows-installer-webview-cs1985, fix/windows-installer-ux-progress, fix/installer-admin-acceptance, feature/per-venue-android, fix/per-venue-android-atomic-identity, fix/ui-only-acceptance-b36]
     # Adding recording-only files must not start a build or QA rerun.
     paths-ignore:
       - '.github/workflows/record-existing-windows-installer.yml'
@@ -28,6 +28,8 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: python qa/test-windows-setup-ui.py
       - run: python qa/test-desktop-control-ui.py
+      - run: python qa/b35-resilient/test_ui_only_contract.py
+      - run: python qa/b35-resilient/test_followup_contract.py
       - run: python qa/test-shared-dialog-ui.py
       - run: node --test src/tests/offline-drafts.mjs src/tests/form-command-identity.mjs
       - uses: actions/upload-artifact@v4
@@ -69,6 +71,17 @@ jobs:
             $tokens=$null;$errors=$null
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file),[ref]$tokens,[ref]$errors)|Out-Null
             if($errors.Count){throw ($errors.Message -join '; ')}
+          }
+      - name: Verify product target projection before packaging
+        run: .\qa\b35-resilient\test-target-projection.ps1
+      - name: Parse all visible-only journey PowerShell scripts
+        if: github.ref == 'refs/heads/fix/ui-only-acceptance-b36'
+        run: |
+          $ErrorActionPreference='Stop'
+          Get-ChildItem qa/b35-resilient -Filter '*.ps1' | ForEach-Object {
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw "Invalid visible-only QA script: $($_.Name)"}
           }
       - name: Test atomic Android identity write and update
         run: .\qa\test-android-identity-write.ps1
@@ -285,6 +298,76 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
           compression-level: 0
+
+  record-ui-only-rebuilt:
+    if: github.ref == 'refs/heads/fix/ui-only-acceptance-b36'
+    needs: [wizard-ui, windows]
+    runs-on: windows-2025
+    timeout-minutes: 95
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      B35_EVIDENCE: ui-evidence
+      MRASIM_VIDEO_NAME: MRASIM_Rebuilt_UI_Only_Recorded_Journey.mp4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate UI-only runner and all PowerShell syntax before recording
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m pip install --disable-pip-version-check imageio-ffmpeg==0.6.0 playwright==1.51.0 requests==2.32.5
+          if($LASTEXITCODE -ne 0){throw 'Dependency installation failed'}
+          python qa/b35-resilient/test_ui_only_contract.py
+          if($LASTEXITCODE -ne 0){throw 'UI-only contract failed'}
+          Get-ChildItem qa/b35-resilient -Filter '*.py' | ForEach-Object {python -m py_compile $_.FullName;if($LASTEXITCODE -ne 0){throw 'Invalid Python'}}
+          Get-ChildItem qa/b35-resilient -Filter '*.ps1' | ForEach-Object {
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw "Invalid PowerShell: $($_.Name)"}
+          }
+      - name: Download the exact candidate built and passed by the prerequisite job
+        uses: actions/download-artifact@v4
+        with:
+          name: mrasim-offline-web-v2-private-qa
+          path: verified-candidate
+      - name: START RECORDING only after required build and engineering tests passed
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          python -u qa/b35-resilient/ui_recorded_run.py verified-candidate
+          if($LASTEXITCODE -ne 0){throw 'Visible-only journey failed; evidence will be preserved'}
+      - name: Finalize the continuous recording
+        if: always()
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force ui-evidence | Out-Null
+          python -u qa/b35-resilient/capture.py finalize ui-evidence
+          if($LASTEXITCODE -ne 0){Write-Warning 'Recording incomplete; preserve raw segments'}
+      - name: Create strict UI-only acceptance summary
+        if: always()
+        shell: powershell
+        run: python qa/b35-resilient/gate_ui.py ui-evidence summary
+      - name: Preserve UI-only video and evidence regardless of result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-Rebuilt-UI-Only-Evidence
+          path: |
+            ui-evidence/**
+            !ui-evidence/**/*.mrasim.enc
+            !ui-evidence/**/capture.stop
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: Enforce required visible operation evidence
+        if: always()
+        shell: powershell
+        run: |
+          python qa/b35-resilient/gate_ui.py ui-evidence enforce
+          if($LASTEXITCODE -ne 0){throw 'UI-only acceptance incomplete; see recorded proof and explicit unverified actions'}
 
   record-updated-installer:
     if: github.ref == 'refs/heads/fix/windows-installer-ux-progress' || github.ref == 'refs/heads/fix/installer-admin-acceptance'
