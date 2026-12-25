@@ -625,9 +625,17 @@ def dynamic_inventory():
         for name in names:
             records=rs(collection[name]) if name in collection else []
             if name=='booking-new':records=[x for x in records if x.get('state')=='DRAFT']
+            if name=='booking-change':
+                # The product deliberately omits the change link for terminal bookings.
+                # Record the exclusion, never fabricate a hidden route or a PASS for it.
+                terminal=[x for x in records if x.get('state') not in ('DRAFT','UNDER_REVIEW','AWAITING_ALTERNATIVE','ON_HOLD','CONFIRMED','IN_PROGRESS')]
+                for x in terminal:
+                    report.setdefault('conditionalInventoryExclusions',{})[f'{width}x{height}:{name}/{x["id"]}']={'state':x.get('state'),'reason':'No change control offered by design for terminal booking'}
+                records=[x for x in records if x not in terminal]
             distinct={}
             for row_ in records:
                 if row_.get('id'):distinct.setdefault(str(row_.get('state',row_.get('doc_kind',row_.get('item_kind','DEFAULT')))),row_)
+            if name=='booking-change' and not records:continue
             if name in collection and not records and name not in ('booking-new','branch-edit','resource-edit','account-user','work'):
                 report['inventoryByState'][f'{width}x{height}:{name}']={'status':'NO_FIXTURE','reason':'No persisted example reachable via UI'};write();continue
             variants=([''] if not records else [])+['/'+x['id'] for x in list(distinct.values())[:8]]
@@ -749,6 +757,8 @@ with sync_playwright() as pw:
         ('فتح وإغلاق قائمة الهاتف',continuation_mobile_navigation),('تسجيل الخروج من قائمة الإدارة',continuation_logout)]:
         try:step(title,fn)
         except Exception as exc:mark(title,'not_verified',type(exc).__name__);report['finalCases'][title]='FAIL';recover_surface();write()
+    from remaining_ui import run_remaining
+    run_remaining(globals())
     try:
         if not owner_surface():login_owner()
         assert owner_surface(),'Administrator session unavailable'

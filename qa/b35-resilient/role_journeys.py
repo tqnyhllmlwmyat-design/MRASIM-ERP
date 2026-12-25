@@ -203,6 +203,8 @@ def run_roles(page,h,booking_id,out):
         portal_submit('work-submit')
         page.wait_for_url('**/#/supplier-order/'+fixture['order'],timeout=25000)
         assert row('workOrders','id',fixture['order'])['state']=='SUBMITTED'
+        # Retain synthetic credentials in process memory for the additional supplier journey only.
+        h['qa_supplier_login']=('videosupplier',supplier_password)
     if fixture.get('invite') and fixture.get('order'):chapter('المورد: قبول الدعوة وقبول التكليف وتحديث التقدم وإرسال التسليم بصورة إثبات',supplier)
     else:mark('المورد','blocked','Supplier invite/order unavailable');results['supplier']=False
     def inspect():

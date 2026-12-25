@@ -122,7 +122,7 @@ def navigate(page,name,suffix='',trail=None):
   parents=[PARENT.get(root)]
   if root=='work':parents+=['work-orders','operations']
   if root=='resource-edit':parents+=['services']
-  if root in ('booking-new','booking-change') and p.count('/')>1:
+  if root in ('booking-new','booking-change','booking-client','event') and p.count('/')>1:
    parents=[('booking/'+p.split('/')[-1])]+parents
   if root=='supplier-progress' and p.count('/')>1:
    parents=[('supplier-order/'+p.split('/')[-1])]+parents
