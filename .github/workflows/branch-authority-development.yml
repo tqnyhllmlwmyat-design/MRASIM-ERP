@@ -20,3 +20,5 @@ jobs:
           php -r 'exit(extension_loaded("sodium") ? 0 : 1);'
           php -l src/sync/test-branch-authority-manifest.php
           php src/sync/test-branch-authority-manifest.php
+          php -l src/sync/test-branch-ownership.php
+          php src/sync/test-branch-ownership.php
