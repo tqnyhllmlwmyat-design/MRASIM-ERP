@@ -24,8 +24,8 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
-          $product='922e8a6a835cc73aeccb7605ce6eac4bc215515a'
-          if((git rev-parse "$product^{tree}").Trim() -ne '4cd5e789a8931a9d98f754dd6aaf434958368775'){throw 'Exact final product source commit/tree mismatch'}
+          $product='bf3b5b46be3b88e9a123c60d41d5f1db966eb1ab'
+          if((git rev-parse "$product^{tree}").Trim() -ne 'dc43032b1c96815d3f13d4164a520d9bee029c2f'){throw 'Exact final product source commit/tree mismatch'}
           if((git rev-parse "${product}:src").Trim() -ne (git rev-parse HEAD:src).Trim()){throw 'Recorder src differs from exact final product'}
           git diff --exit-code $product HEAD -- src
           if($LASTEXITCODE -ne 0){throw 'Recorder altered product source'}

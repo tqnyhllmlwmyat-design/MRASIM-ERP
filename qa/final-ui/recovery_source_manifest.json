@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "purpose": "MRASIM_PRECONSTRUCTION_ENCODING_RECOVERY",
+  "predecessor": "922e8a6a835cc73aeccb7605ce6eac4bc215515a",
+  "failed_run_id": 51887353062,
+  "failed_windows_job_id": 160421729700,
+  "files": {
+    ".github/workflows/final-release-build-guard-qa.yml": "a3f738eea18b65001d7ab318a28f48a651dd99b87752aa640837caec87cb38bc",
+    ".github/workflows/installer-source-inventory-qa.yml": "fff22b25870eebd1f3fbe351543f9cfa2fe47efd88e6d599bb28ee1110ffca88",
+    ".github/workflows/offline-web-v2-qa.yml": "cb772cc4ddd0dd44acda248e709fb1e4e74d36a8aa05d0d518c34d1b0e1b7ae8",
+    "qa/final-ui/recovery_official_preflight.py": "ad9fc14405c94a47e72688c4d830d4664bbcb63b1b7c07d7d14590277c3ce878",
+    "qa/final-ui/release_build_guard.py": "2629a188e85032f9e55b15cdde4ccc07a733c83005a04e5fada2649c6e558985",
+    "qa/final-ui/test_release_recovery_guard.py": "474ec859f27e52236a57f67ca512f0586d947b9f24a7dd914e0635326d4b9ee3",
+    "qa/test-windows-script-encoding-regression.ps1": "194ab54cd9cb93645194c9476b8d33e247a3e8c01441f13a95f6e6fbba6c6d02",
+    "qa/test-windows-script-encoding.ps1": "e6ad298f722322bc54e4c318908391b3afa37fb86615f03377fc2b6ff57e5b7c",
+    "src/deployment/windows/setup-online.iss": "da11e851f4aa28033d2d4be7801a34f71f73497fe498007f3aba75c5bb4567f9"
+  }
+}
