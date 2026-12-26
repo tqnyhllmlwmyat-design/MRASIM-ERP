@@ -1,6 +1,7 @@
 ﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[ValidatePattern('^[a-f0-9]{32}$')][string]$AttemptId=([Guid]::NewGuid().ToString('N')))
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Runtime-FileSha256.ps1"
+. "$PSScriptRoot\Runtime-Authenticode.ps1"
 $log=Join-Path $InstallRoot 'offline-setup.log'
 function Log([string]$message){[IO.File]::AppendAllText($log,([DateTime]::UtcNow.ToString('o')+' '+$message+[Environment]::NewLine))}
 function Probe([string]$name,[string]$exe,[string]$arguments){
@@ -65,7 +66,7 @@ try{
  if(Test-Path $webview -PathType Leaf){
   $meta=Get-Content -Raw -Encoding UTF8 (Join-Path $rt 'prerequisites\webview2-x64.json')|ConvertFrom-Json
   if($meta.sha256 -ne (Get-MrasimRuntimeFileSha256 -LiteralPath $webview)){throw 'WebView2 prerequisite digest mismatch'}
-  $signature=Get-AuthenticodeSignature $webview
+  $signature=Get-MrasimTrustedAuthenticodeSignature -LiteralPath $webview
   if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation'){throw 'WebView2 prerequisite signature invalid'}
   $installedWebView=Installed-WebViewVersion
   if($installedWebView){Log "Using installed WebView2 runtime $installedWebView"}

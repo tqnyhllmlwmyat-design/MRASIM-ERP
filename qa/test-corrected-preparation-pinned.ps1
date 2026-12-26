@@ -6,11 +6,12 @@ $root=Join-Path $env:ProgramFiles 'MRASIM'
 $native=Join-Path $root 'deployment\windows'
 $runtime=Join-Path $root 'runtime'
 $src=(Resolve-Path "$PSScriptRoot\..\src\deployment\windows").Path
-foreach($file in @('Prepare-Offline.ps1','Runtime-FileSha256.ps1')){
+foreach($file in @('Prepare-Offline.ps1','Runtime-FileSha256.ps1','Runtime-Authenticode.ps1')){
  Copy-Item -LiteralPath (Join-Path $src $file) -Destination (Join-Path $native ('source-test-'+$file))
 }
 # Test-only separate installed source file; helper filename is exact product dependency.
 Copy-Item -LiteralPath (Join-Path $src 'Runtime-FileSha256.ps1') -Destination (Join-Path $native 'Runtime-FileSha256.ps1')
+Copy-Item -LiteralPath (Join-Path $src 'Runtime-Authenticode.ps1') -Destination (Join-Path $native 'Runtime-Authenticode.ps1')
 $prepare=Join-Path $native 'source-test-Prepare-Offline.ps1'
 $attempt=[Guid]::NewGuid().ToString('N')
 $runner=Join-Path $env:RUNNER_TEMP 'mrasim-corrected-preparation-child.ps1'
@@ -22,9 +23,35 @@ foreach($name in @('Get-FileHash','Get-Content','ConvertFrom-Json','Get-Authenti
  $cmd=Get-Command -Name $name -ErrorAction SilentlyContinue
  $commandStatus[$name]=[bool]$cmd
 }
-@{psVersion=$PSVersionTable.PSVersion.ToString();is64Bit=[Environment]::Is64BitProcess;modulePathEntryCount=@($env:PSModulePath -split ';'|Where-Object{$_}).Count;builtInUtilityModulePresent=(Test-Path (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility'));commandAvailable=$commandStatus}|ConvertTo-Json -Depth 4|Set-Content -LiteralPath $Report -Encoding UTF8
+$moduleCandidates=@(Get-Module -ListAvailable -Name Microsoft.PowerShell.Security,Microsoft.PowerShell.Utility | ForEach-Object{@{name=$_.Name;version=$_.Version.ToString();nativeBuiltIn=$_.Path.StartsWith((Join-Path $PSHOME 'Modules'),[StringComparison]::OrdinalIgnoreCase)}})
+@{moduleCandidates=$moduleCandidates;psVersion=$PSVersionTable.PSVersion.ToString();is64Bit=[Environment]::Is64BitProcess;modulePathEntryCount=@($env:PSModulePath -split ';'|Where-Object{$_}).Count;builtInUtilityModulePresent=(Test-Path (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility'));commandAvailable=$commandStatus}|ConvertTo-Json -Depth 4|Set-Content -LiteralPath $Report -Encoding UTF8
 function Get-FileHash { throw 'QA forced Get-FileHash unavailable' }
-& $Prepare -InstallRoot $InstallRoot -AttemptId $Attempt
+. (Join-Path (Split-Path $Prepare) 'Runtime-FileSha256.ps1')
+. (Join-Path (Split-Path $Prepare) 'Runtime-Authenticode.ps1')
+$bundle=Join-Path $InstallRoot 'runtime\prerequisites\webview2-x64.exe'
+$meta=Get-Content -LiteralPath (Join-Path $InstallRoot 'runtime\prerequisites\webview2-x64.json') -Raw -Encoding UTF8|ConvertFrom-Json
+if((Get-MrasimRuntimeFileSha256 -LiteralPath $bundle) -ne $meta.sha256){throw 'Exact bundled signature test source digest differs'}
+$fakeRoot=Join-Path $env:TEMP ('mrasim-fake-signature-module-'+[Guid]::NewGuid().ToString('N'))
+$fake=Join-Path $fakeRoot 'Microsoft.PowerShell.Security';[IO.Directory]::CreateDirectory($fake)|Out-Null
+[IO.File]::WriteAllText((Join-Path $fake 'Microsoft.PowerShell.Security.psm1'),"throw 'Untrusted synthetic module loaded'")
+$prior=$env:PSModulePath;$env:PSModulePath=$fakeRoot+';'+$prior
+try {
+ $contaminated=$env:PSModulePath
+ $sig=Get-MrasimTrustedAuthenticodeSignature -LiteralPath $bundle
+ if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation'){throw 'Actual exact signed bundled WebView prerequisite invalid'}
+ if($env:PSModulePath -cne $contaminated){throw 'Original process module path not restored'}
+ $tampered=Join-Path $fakeRoot 'tampered-webview.exe'
+ Copy-Item -LiteralPath $bundle -Destination $tampered
+ $stream=[IO.File]::Open($tampered,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+ try{$stream.Position=4096;$byte=$stream.ReadByte();$stream.Position=4096;$stream.WriteByte([byte]($byte -bxor 1));$stream.Flush($true)}finally{$stream.Dispose()}
+ $bad=Get-MrasimTrustedAuthenticodeSignature -LiteralPath $tampered
+ if($bad.Status -eq 'Valid' -or (Get-MrasimRuntimeFileSha256 -LiteralPath $tampered) -eq $meta.sha256){throw 'Tampered signed bundle accepted'}
+ @{exactBundledSha256=$meta.sha256;realSignatureStatus=[string]$sig.Status;microsoftSignerConfirmed=$true;tamperedSignatureStatus=[string]$bad.Status;tamperedDigestRejected=$true;contaminatedModulePathIgnored=$true;priorModulePathRestored=$true}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path (Split-Path $Report) 'corrected-bundle-signature-proof.json') -Encoding UTF8
+ # Keep the contaminated inherited path while exercising actual corrected preparation.
+ & $Prepare -InstallRoot $InstallRoot -AttemptId $Attempt
+ $exitCode=$LASTEXITCODE
+}finally{$env:PSModulePath=$prior;[IO.Directory]::Delete($fakeRoot,$true)}
+exit $exitCode
 '@|Set-Content -LiteralPath $runner -Encoding UTF8
 $reportPath=Join-Path $ReportDirectory 'corrected-command-availability.json'
 $ps=Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'

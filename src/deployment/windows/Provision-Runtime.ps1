@@ -1,6 +1,7 @@
 param([Parameter(Mandatory=$true)][string]$InstallRoot)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Runtime-FileSha256.ps1"
+. "$PSScriptRoot\Runtime-Authenticode.ps1"
 Add-Type -AssemblyName System.Windows.Forms
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
 $rt=Join-Path $InstallRoot 'runtime'
@@ -29,7 +30,7 @@ try{
  Write-Host '1/6 - Visual C++ runtime'
  $vc=Join-Path $cache 'vc_redist.x64.exe'
  Run 'curl.exe' @('--fail','--location','--retry','3','--proto','=https','--proto-redir','=https','--output',$vc,'https://aka.ms/vc14/vc_redist.x64.exe')
- $sig=Get-AuthenticodeSignature $vc
+ $sig=Get-MrasimTrustedAuthenticodeSignature -LiteralPath $vc
  if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation'){throw 'Microsoft signature verification failed'}
  $p=Start-Process $vc -ArgumentList '/install /passive /norestart' -Wait -PassThru
  if($p.ExitCode -notin @(0,1638,3010)){throw "VC runtime: $($p.ExitCode)"}

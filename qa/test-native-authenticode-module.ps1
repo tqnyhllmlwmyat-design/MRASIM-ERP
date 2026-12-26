@@ -7,7 +7,6 @@ if(!(Test-Path -LiteralPath $helper -PathType Leaf)){throw 'RED missing explicit
 $fixture=Join-Path $env:TEMP ('mrasim-signature-module-'+[Guid]::NewGuid().ToString('N'))
 $fake=Join-Path $fixture 'Microsoft.PowerShell.Security'
 New-Item -ItemType Directory $fake -Force|Out-Null
-$sentinel=Join-Path $fixture 'untrusted-module-executed.txt'
 $fakePayload="throw 'Untrusted signature module was loaded'"
 [IO.File]::WriteAllText((Join-Path $fake 'Microsoft.PowerShell.Security.psm1'),$fakePayload)
 $prior=$env:PSModulePath

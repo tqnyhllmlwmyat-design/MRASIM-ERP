@@ -78,6 +78,7 @@
     "deployment/windows/MRASIM.ico",
     "deployment/windows/php.ini.template",
     "deployment/windows/Renew-BranchLease.ps1",
+    "deployment/windows/Runtime-Authenticode.ps1",
     "deployment/windows/Runtime-FileSha256.ps1",
     "deployment/windows/Restore-NewServer.ps1",
     "deployment/windows/Scheduled-Backup.ps1",
