@@ -553,3 +553,5 @@ a.p-row-main:hover strong { text-decoration:underline; text-underline-offset:3px
 .remote-intent-actions,.branch-external-ui .erp-actions{display:flex;gap:8px;flex-wrap:wrap;margin-block-start:10px}
 .branch-external-ui,.remote-intent-owner{min-width:0;overflow-wrap:anywhere}
 .branch-external-ui [data-external-access-proof]{padding:12px;margin-block-start:12px;border:1px solid #b9935b;border-radius:12px}
+
+.remote-intent-request-details{margin:.75rem 0;padding:.65rem .8rem;border:1px solid var(--p-line,#ddd);border-radius:10px;min-width:0;overflow-wrap:anywhere}.remote-intent-request-details summary{font-weight:700;cursor:pointer}.remote-intent-request-details dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.65rem;margin:.7rem 0 0}.remote-intent-request-details dl div{min-width:0}.remote-intent-request-details dt{font-weight:700;font-size:.88rem;color:var(--p-muted,#566)}.remote-intent-request-details dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}

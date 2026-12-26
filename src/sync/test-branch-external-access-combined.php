@@ -295,6 +295,20 @@ ck($revokeRecovered['sequence']===3,'normal successor continues exact recovered 
 authClearSession();ck(BranchExternalAccess::redeem(new Context($branchDb),['wire'=>$revokeRecovered['wire']])['state']==='REVOKED','recovered identity can subsequently be revoked exactly');
 deny(fn()=>authLogin(new Context($branchDb),['email'=>'short-supplier','password'=>'Recovered-supplier-!2026']),'revoked recovered supplier cannot login');
 
+
+// Actual accepted status reconciliation: no new authorization or local rights.
+authActivateSession($localStaffSession);$staffCtx=new Context($branchDb);
+$acceptedProof=BranchExternalAccess::recoveryProof($staffCtx,['user'=>hex($otherCustomer),'prior_issue_sha256'=>$revokeRecovered['sha256']]);
+$acceptedBody=unpackJson(base64_decode(unpackJson($acceptedProof['wire'])['body']));
+ck($acceptedBody['accepted_sequence']===3&&$acceptedBody['accepted_sha256']===$revokeRecovered['sha256'],'actual node confirms exact latest accepted revoke frontier');
+authActivateSession($ownerSession);$csrf=$_SESSION['csrf'];
+$statusInput=['org'=>$o,'proof_wire'=>$acceptedProof['wire'],'confirm_recovery'=>true,'expected_node'=>$bn,'expected_user'=>hex($otherCustomer),'expected_prior_issue_sha256'=>$revokeRecovered['sha256']];
+$before=(int)$centerDb->one("SELECT COUNT(*) n FROM audit_events WHERE result_code IN ('BRANCH_EXTERNAL_ACCESS_AUTHORIZED_V1','BRANCH_EXTERNAL_ACCESS_RECOVERED_V1')")['n'];
+$confirmed=BranchSeedExport::recoverExternalAccess($cc,$statusInput,$csrf);
+$after=(int)$centerDb->one("SELECT COUNT(*) n FROM audit_events WHERE result_code IN ('BRANCH_EXTERNAL_ACCESS_AUTHORIZED_V1','BRANCH_EXTERNAL_ACCESS_RECOVERED_V1')")['n'];
+ck($confirmed['state']==='ALREADY_ACCEPTED'&&$confirmed['sequence']===3&&$confirmed['accepted_sha256']===$revokeRecovered['sha256']&&!isset($confirmed['wire'])&&$before===$after,'actual accepted status reconciliation emits no successor or new authority');
+deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,$statusInput,$csrf),'accepted status proof replay refused');
+authClearSession();deny(fn()=>authLogin(new Context($branchDb),['email'=>'short-supplier','password'=>'Recovered-supplier-!2026']),'status reconciliation never reactivates revoked local user');
 echo "COMBINED CENTER TO BRANCH EXTERNAL ACCESS CONTRACT PASSED\n";
 
 ob_end_flush();

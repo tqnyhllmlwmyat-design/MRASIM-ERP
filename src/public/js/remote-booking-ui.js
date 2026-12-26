@@ -60,6 +60,20 @@ export function intentDecisionAllowed(row,context,decision='REJECT') {
         &&idPattern.test(row.id||'')&&digestPattern.test(row.expected_digest||'')&&['ACCEPT','REJECT'].includes(decision)
         &&(decision!=='ACCEPT'||row.can_accept===true);
 }
+function renderSummary(row){
+    const labels=[];
+    if(typeof row.event_type==='string'&&row.event_type)labels.push('المناسبة: '+row.event_type);
+    if((typeof row.expected_guests==='number'||typeof row.expected_guests==='string')&&String(row.expected_guests)!=='')labels.push('عدد الضيوف: '+row.expected_guests);
+    return labels.length?'<p>'+labels.map(esc).join(' · ')+'</p>':'';
+}
+function renderStaffDetail(row){
+    const d=row.request_detail;
+    if(row.state!=='RECEIVED_UNCONFIRMED'||!d||typeof d!=='object')return '';
+    const fields=[['نوع المناسبة',d.event_type],['عدد الضيوف',d.expected_guests],['الباقة أو العرض',d.package?.name],['المتطلبات',d.requirements],['الملاحظة',d.note],['العميل',d.customer_name],['الهاتف',d.phone],['البريد',d.email]];
+    const resources=Array.isArray(d.resources)?d.resources.filter(r=>r&&typeof r.name==='string').map(r=>esc(r.name)):[];
+    const extras=Array.isArray(d.extras)?d.extras.filter(extra=>extra&&typeof extra.name==='string').map(extra=>esc(extra.name)+' × '+esc(extra.quantity)): [];
+    return '<details class="remote-intent-request-details" open><summary>تفاصيل الطلب الموثّق</summary><dl>'+fields.filter(([,v])=>v!==null&&v!==undefined&&v!=='').map(([label,v])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+(resources.length?'<div><dt>القاعات والموارد المختارة</dt><dd>'+resources.join('، ')+'</dd></div>':'')+(extras.length?'<div><dt>الخدمات الإضافية</dt><dd>'+extras.join('، ')+'</dd></div>':'')+'</dl></details>';
+}
 export function renderIntentList(result,context) {
     const scope=result?.scope;
     const authorized=(scope==='CENTER_CUSTOMER'&&context?.mode==='CENTER'&&context.can_create===true)
@@ -72,9 +86,9 @@ export function renderIntentList(result,context) {
         const decisions=scope==='BRANCH_STAFF'&&intentDecisionAllowed(row,context)?`<div class="remote-intent-actions">
           ${intentDecisionAllowed(row,context,'ACCEPT')?`<button type="button" class="btn primary" data-erp-do="remote-intent-decision" data-remote-intent-decision="ACCEPT" data-remote-intent-id="${esc(row.id)}">قبول الطلب للمراجعة</button>`:'<p class="p-muted">تعذر التحقق من سياسة الفرع الحالية؛ قبول الطلب غير متاح الآن.</p>'}
           <button type="button" class="btn secondary" data-erp-do="remote-intent-decision" data-remote-intent-decision="REJECT" data-remote-intent-id="${esc(row.id)}">رفض الطلب</button></div>`:'';
-        return `<article class="remote-intent-row p-panel"><h3>${esc(row.resource_name || 'طلب حجز')} · ${esc(row.branch_name || 'الفرع')}</h3><p><strong>${esc(intentStateLabel(row.state))}</strong></p>
+        return `<article class="remote-intent-row p-panel" data-remote-intent-row="${esc(row.id)}"><h3>${esc(row.resource_name || 'طلب حجز')} · ${esc(row.branch_name || 'الفرع')}</h3><p>رقم الطلب: <b dir="ltr">${esc(row.id)}</b></p><p><strong>${esc(intentStateLabel(row.state))}</strong></p>
           <p>الموعد: ${esc(displayTime(row.start))} — ${esc(displayTime(row.end))}</p><p>آخر تحديث: ${esc(displayTime(row.updated_at))} · انتهاء المدة: ${esc(displayTime(row.expires_at))}</p>
-          ${row.message?`<p>${esc(row.message)}</p>`:''}${row.state==='UNDER_REVIEW'&&row.booking_id?`<p>مرجع الطلب لدى الفرع: <b dir="ltr">${esc(row.booking_id)}</b></p>`:''}${decisions}</article>`;
+          ${renderSummary(row)}${scope==='BRANCH_STAFF'?renderStaffDetail(row):''}${row.message?`<p>${esc(row.message)}</p>`:''}${row.state==='UNDER_REVIEW'&&row.booking_id?`<p>مرجع الطلب لدى الفرع: <b dir="ltr" data-remote-intent-booking>${esc(row.booking_id)}</b></p>`:''}${decisions}</article>`;
     }).join('')}</div>`;
 }
 
