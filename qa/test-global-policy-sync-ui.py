@@ -87,14 +87,14 @@ def sync(page,key,expected,delivered,pending):
         toast=page.locator('#toast');expect(toast).to_be_visible();expect(toast).to_contain_text('لم يتم التحقق من سياسة المركز');expect(toast).to_have_attribute('data-type','info')
         check(True,f'{key} visible retry alert is informative, not success')
     else:
-        expected_routes=['/branch-policy.php']+['/branch-sync.php']*delivered
+        expected_routes=[('/branch-policy.php','POLICY')]+[('/branch-sync.php','BATCH')]*delivered+[('/branch-policy.php','INTENT')]
+        check(v['intent']['status']=='APPLIED',f'{key} exact signed intent exchange applied after policy and FIFO')
         # Route log may be flushed immediately after response; wait bounded.
         for _ in range(20):
             trace=routes()[before:]
             if len(trace)>=len(expected_routes):break
             time.sleep(.05)
-        print('TRACE '+key+' '+json.dumps({'routes':[{'path':x['path'],'status':x['status']} for x in trace],'intent_status':(v.get('intent') or {}).get('status'),'expected':expected_routes}),flush=True)
-        check([x['path'] for x in trace]==expected_routes and all(x['status']==200 for x in trace),f'{key} pinned HTTPS policy-first then exact FIFO receipt')
+        check([(x['path'],x['kind']) for x in trace]==expected_routes and all(x['status']==200 for x in trace),f'{key} pinned HTTPS exact signed policy then FIFO receipts then intent exchange')
     for _ in range(30):
         s=status(page)
         if s['outbox']['pending']==pending:break
