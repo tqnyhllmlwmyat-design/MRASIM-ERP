@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 ob_start(); // CLI fixture prints evidence while switching synthetic authenticated sessions.
+require_once __DIR__.'/../app/bootstrap.php';
 require_once __DIR__.'/../app/BranchSeedExport.php';
 require_once __DIR__.'/BranchRuntimeBootstrap.php';
 require_once __DIR__.'/BranchLocalCredential.php';
