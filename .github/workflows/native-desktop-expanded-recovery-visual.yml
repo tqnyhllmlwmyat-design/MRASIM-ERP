@@ -1,0 +1,106 @@
+name: Expanded-Recovery actual native desktop visual baseline (QA-only)
+on:
+  push:
+    branches: [qa/native-desktop-expanded-recovery-visual]
+    paths: ['qa/native-desktop-ux/**', '.github/workflows/native-desktop-expanded-recovery-visual.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  static-native:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exact source overlay and recorder syntax
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git rev-parse HEAD:src).Trim() -cne (git rev-parse 633bc936f79bd5fb68a3e1cf16acb0f0173bc2b3:src).Trim()){throw 'Product source differs'}
+          Get-ChildItem qa/native-desktop-ux -Filter '*.py' | ForEach-Object {python -m py_compile $_.FullName;if($LASTEXITCODE){throw 'Invalid Python'}}
+          $generated=Join-Path $env:RUNNER_TEMP 'final-native-wizard-parser-only.ps1'
+          python qa/native-desktop-ux/test_final_visual_contract.py $generated
+          if($LASTEXITCODE){throw 'Native visual contract failed'}
+          $files=@(Get-ChildItem qa/native-desktop-ux -Filter '*.ps1'|ForEach-Object FullName)+@($generated)+@((Resolve-Path 'qa/final-installed-standard/native.ps1').Path)
+          foreach($path in $files){
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
+            if($errors.Count){$errors|ForEach-Object {Write-Host $_.Message};throw "PowerShell parse failed: $path"}
+          }
+          python -c "import sys,subprocess,hashlib,json; sys.path.insert(0,'qa/final-ui'); from final_ui_contract import validate_plan; raw=subprocess.check_output(['git','show','HEAD:qa/final-ui/acceptance-plan.json']); validate_plan(json.loads(raw.decode('utf-8-sig'))); print('Exact raw plan SHA256:',hashlib.sha256(raw).hexdigest())"
+          if($LASTEXITCODE){throw 'Exact raw plan validation failed'}
+          python -m pip install --disable-pip-version-check pillow==11.2.1
+          $absent=@(git ls-tree --name-only HEAD^ -- qa/native-desktop-ux/candidate-pin.json)
+          if($LASTEXITCODE -ne 0 -or $absent.Count -ne 0){throw 'Parent pin absence check failed'}
+          $present=@(git ls-tree --name-only HEAD^ -- qa/final-ui/acceptance-plan.json)
+          if($LASTEXITCODE -ne 0 -or $present.Count -ne 1 -or $present[0] -cne 'qa/final-ui/acceptance-plan.json'){throw 'Parent existing-file control failed'}
+          Write-Host 'Exact parent pin absence and existing-file control passed, no stderr/failing git command.'
+          foreach($mode in @('1920x1080','1366x768')){
+            $pair=$mode.Split('x')
+            $probe=python qa/native-desktop-ux/display.py $pair[0] $pair[1]
+            if($LASTEXITCODE){throw 'Actual Windows resolution observation failed'}
+            $value=$probe|ConvertFrom-Json
+            Write-Host ($value | ConvertTo-Json -Depth 6 -Compress)
+            if($value.target_confirmed -ne $true){throw 'Requested actual resolution unavailable; no simulated acceptance'}
+          }
+          Write-Host 'Actual Windows two-mode preflight passed; no installer downloaded or launched.'
+  genuine-windows-visual:
+    if: github.ref == 'refs/heads/qa/native-desktop-expanded-recovery-visual' && github.run_attempt == 1 && !github.event.created && !github.event.forced
+    needs: static-native
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: First exact pin-only child
+        id: pin
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $changed=@(git diff --name-only HEAD^ HEAD)
+          if($changed.Count -eq 1 -and $changed[0] -ceq 'qa/native-desktop-ux/candidate-pin.json'){
+            $prior=@(git ls-tree --name-only HEAD^ -- qa/native-desktop-ux/candidate-pin.json)
+            if($LASTEXITCODE -ne 0 -or $prior.Count -ne 0){throw 'Pin previously existed or parent inspection failed'}
+            "valid=true" >> $env:GITHUB_OUTPUT
+          }else{"valid=false" >> $env:GITHUB_OUTPUT}
+      - uses: actions/setup-python@v5
+        if: steps.pin.outputs.valid == 'true'
+        with:
+          python-version: '3.12'
+      - name: Verify immutable official Expanded-Recovery ZIP, EXE, receipt and product source
+        if: steps.pin.outputs.valid == 'true'
+        shell: powershell
+        env:
+          MRASIM_ARTIFACT_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install --disable-pip-version-check requests==2.32.5 pillow==11.2.1 imageio-ffmpeg==0.6.0
+          if($LASTEXITCODE){throw 'Dependency install failed'}
+          python qa/native-desktop-ux/pin_fetch.py verified-candidate
+          if($LASTEXITCODE){throw 'Exact candidate provenance rejected'}
+      - name: Actual full-screen installed MRASIM DesktopHost visual sequence
+        if: steps.pin.outputs.valid == 'true'
+        shell: powershell
+        run: |
+          python -u qa/native-desktop-ux/record.py verified-candidate native-visual-evidence
+          if($LASTEXITCODE){throw 'Actual native visual recording interrupted'}
+      - name: Retain actual original video and visual screenshots
+        if: always() && steps.pin.outputs.valid == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-Expanded-Recovery-Actual-Native-Desktop-Visual
+          path: |
+            native-visual-evidence/**/*.json
+            native-visual-evidence/**/*.jsonl
+            native-visual-evidence/**/*.png
+            native-visual-evidence/**/*.mp4
+            native-visual-evidence/**/*.mkv
+          if-no-files-found: warn
+          retention-days: 7
