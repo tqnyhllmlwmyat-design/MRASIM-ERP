@@ -13,6 +13,41 @@ public static class RenewalRecorderInput {
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
 }
 '@
+Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+[ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IRenewalShellLinkW {
+ void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file,int cch,IntPtr data,uint flags);
+ void GetIDList(out IntPtr id); void SetIDList(IntPtr id);
+ void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder text,int cch);
+ void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+ void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder dir,int cch);
+ void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string dir);
+ void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder args,int cch);
+ void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+ void GetHotkey(out short key);void SetHotkey(short key);
+ void GetShowCmd(out int cmd);void SetShowCmd(int cmd);
+ void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder icon,int cch,out int index);
+ void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string icon,int index);
+ void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path,uint reserved);
+ void Resolve(IntPtr owner,uint flags);
+ void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+}
+public static class RenewalShortcutRead {
+ public static string[] Read(string file) {
+  object o=Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
+  try {
+   ((IPersistFile)o).Load(file,0);
+   var l=(IRenewalShellLinkW)o;var p=new StringBuilder(32768);var a=new StringBuilder(32768);var d=new StringBuilder(32768);
+   l.GetPath(p,p.Capacity,IntPtr.Zero,0);l.GetArguments(a,a.Capacity);l.GetWorkingDirectory(d,d.Capacity);
+   return new[]{p.ToString(),a.ToString(),d.ToString()};
+  } finally {Marshal.FinalReleaseComObject(o);}
+ }
+}
+'@
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $installFull=(Get-Item -LiteralPath $Install -Force).FullName
 $installedScript=Join-Path $installFull 'deployment\windows\Renew-BranchLease.ps1'
@@ -127,8 +162,8 @@ function OpenInstalledShortcut{
  $links=@($paths|Where-Object {Test-Path -LiteralPath $_ -PathType Leaf})
  if($links.Count -ne 1){throw 'Installed renewal Start Menu shortcut not unique'}
  $link=(Get-Item -LiteralPath $links[0] -Force).FullName
- $shell=New-Object -ComObject WScript.Shell;$shortcut=$shell.CreateShortcut($link)
- if([IO.Path]::GetFullPath($shortcut.TargetPath) -ine $ps -or $shortcut.Arguments -cne ('-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "'+$installedScript+'"') -or $shortcut.WorkingDirectory -ine $installFull){throw 'Visible shortcut does not target exact installed maintenance'}
+ $shortcut=[RenewalShortcutRead]::Read($link)
+ if($shortcut.Count -ne 3 -or [IO.Path]::GetFullPath($shortcut[0]) -ine $ps -or $shortcut[1] -cne ('-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "'+$installedScript+'"') -or $shortcut[2] -ine $installFull){throw 'Visible shortcut does not target exact installed maintenance'}
  # Close the actual prior installed WebView window using a visible keyboard
  # action; no process kill, no direct application/maintenance command.
  $before=Foreground
