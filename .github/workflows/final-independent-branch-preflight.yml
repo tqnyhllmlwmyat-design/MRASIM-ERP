@@ -75,7 +75,16 @@ jobs:
           $app=Start-Process (Join-Path $native 'MRASIM.Desktop.exe') -PassThru
           try{
             python qa/final-ui/test-independent-cdp-welcome.py $port
-            if($LASTEXITCODE -ne 0){throw 'Actual non-QA source native welcome attach failed'}
+            if($LASTEXITCODE -ne 0){
+              Write-Host ('CDP listener count: '+@(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue).Count)
+              Write-Host ('Native app exited: '+$app.HasExited)
+              $procs=@(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue)
+              Write-Host ('WebView2 child count: '+$procs.Count+' remote port argument count: '+@($procs|Where-Object {$_.CommandLine -match ('--remote-debugging-port='+$port+'(?: |$)')}).Count)
+              Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+              $app.Refresh()
+              if($app.MainWindowHandle -ne [IntPtr]::Zero){$root=[System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle);$controls=@(foreach($el in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)){try{$v=$el.Current;if(!$v.IsOffscreen -and $v.Name){@{name=$v.Name;id=$v.AutomationId;type=$v.ControlType.ProgrammaticName;class=$v.ClassName}}}catch{}});Write-Host ('Disposable visible native welcome UIA inventory: '+($controls|ConvertTo-Json -Compress -Depth 5))}
+              throw 'Actual non-QA source native welcome attach failed'
+            }
             if(Test-Path (Join-Path $env:LOCALAPPDATA 'MRASIM')){throw 'Welcome-only test unexpectedly created product DataRoot'}
           }finally{
             Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
