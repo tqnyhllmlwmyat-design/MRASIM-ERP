@@ -34,11 +34,6 @@ jobs:
         options: >-
           --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
           --health-interval=5s --health-timeout=5s --health-retries=30
-    env:
-      SYNC_QA_PORT_A: ${{ job.services.branch-a.ports['3306'] }}
-      SYNC_QA_PORT_B: ${{ job.services.branch-b.ports['3306'] }}
-      SYNC_QA_ROOT_PASSWORD: qa-root-only
-      SYNC_QA_PASSWORD: qa-transport-only
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,11 +44,19 @@ jobs:
           extensions: sodium, pdo_mysql
           coverage: none
       - name: Actual additive journal, fresh seed, restricted privilege and recovery gates
+        env:
+          SYNC_QA_PORT_A: ${{ job.services['branch-a'].ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
+          SYNC_QA_ROOT_PASSWORD: qa-root-only
+          SYNC_QA_PASSWORD: qa-transport-only
         run: php src/sync/test-native-intent-schema.php
       - name: Actual full schema-scoped MySQL dump and fresh import
         env:
-          SOURCE_CONTAINER: ${{ job.services.branch-a.id }}
-          TARGET_CONTAINER: ${{ job.services.branch-b.id }}
+          SOURCE_CONTAINER: ${{ job.services['branch-a'].id }}
+          TARGET_CONTAINER: ${{ job.services['branch-b'].id }}
+          SYNC_QA_PORT_A: ${{ job.services['branch-a'].ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
+          SYNC_QA_PASSWORD: qa-transport-only
         shell: bash
         run: |
           set -euo pipefail
