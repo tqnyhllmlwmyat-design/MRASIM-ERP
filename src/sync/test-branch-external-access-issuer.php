@@ -146,7 +146,7 @@ deny(fn()=>$invoke(array_replace($input,['username'=>'admin@invalid'])),'malform
 $centerDb->tx($org,fn()=>$centerDb->update('org_units',$centerDb->get('org_units',$org),['booking_policy'=>['modules'=>['customers'=>false,'suppliers'=>true]]],'fixture'));
 deny(fn()=>$invoke($input),'disabled customer portal cannot issue invitation');
 $centerDb->tx($org,fn()=>$centerDb->update('org_units',$centerDb->get('org_units',$org),['booking_policy'=>['modules'=>['customers'=>true,'suppliers'=>true]]],'fixture'));
-$staffSession=authCreateSession($centerDb,$centerDb->get('users',$staff),false);authActivateSession($staffSession);
+$staffSession=$centerDb->tx($org,fn()=>authCreateSession($centerDb,$centerDb->get('users',$staff),false));authActivateSession($staffSession);
 deny(fn()=>BranchSeedExport::externalAccessOptions($cc,$o,$_SESSION['csrf']),'staff cannot list owner external authorization options');
 deny(fn()=>BranchSeedExport::authorizeExternalAccess($cc,$input+['org'=>$o,'confirm_external_access'=>true],$_SESSION['csrf']),'staff cannot issue signed external access');
 authActivateSession($ownerSession);$csrf=$_SESSION['csrf'];
@@ -156,6 +156,13 @@ $enroll=BranchSeedExport::authorizeExternalAccess($cc,$input+['org'=>$o,'confirm
 ck($body['action']==='ENROLL'&&$body['audience']==='CUSTOMER'&&$body['user']===hex($customer)&&$body['role']===null&&$body['lease_sha256']===$result['sha256']&&$body['expires_at']<=$lease['expires_at'],'exact customer identity and current branch lease bound');
 ck(sodium_crypto_sign_verify_detached(base64_decode(unpackJson($enroll['wire'])['sig']),packJson($body),$rootPub),'root verifies exact invitation');
 deny(fn()=>$invoke($input),'duplicate enrollment refused');
+ck(method_exists(BranchSeedExport::class,'reexportExternalAccess'),'explicit owner re-export implemented');
+$exportInput=['org'=>$o,'node'=>$bn,'user'=>hex($customer),'sha256'=>$enroll['sha256'],'confirm_reexport'=>true];
+$again=BranchSeedExport::reexportExternalAccess($cc,$exportInput,$csrf);
+ck($again===$enroll&&(int)$centerDb->one("SELECT COUNT(*) n FROM audit_events WHERE result_code='BRANCH_EXTERNAL_ACCESS_AUTHORIZED_V1'")['n']===1,'same-wire re-export has no new signature, sequence or journal');
+deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,array_replace($exportInput,['sha256'=>str_repeat('b',64)]),$csrf),'wrong re-export fingerprint refused');
+deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$exportInput,'invalid-csrf'),'re-export requires owner CSRF');
+deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,array_replace($exportInput,['confirm_reexport'=>false]),$csrf),'re-export requires explicit owner confirmation');
 deny(fn()=>$invoke(array_replace($input,['user'=>hex($otherCustomer)])),'same local alias for other user refused');
 deny(fn()=>$invoke(array_replace($input,['user'=>hex($supplierUser),'username'=>'local-supplier'])),'supplier grant history cannot become customer');
 $si=array_replace($input,['user'=>hex($supplierUser),'username'=>'local-supplier','audience'=>'SUPPLIER']);
@@ -169,10 +176,13 @@ ck($sr['action']==='REVOKE','revocation remains possible after current role/gran
 $renew=$invoke(array_replace($input,['action'=>'RENEW','previous_sha256'=>$enroll['sha256']]));
 $rb=unpackJson(base64_decode(unpackJson($renew['wire'])['body']));
 ck($rb['sequence']===2&&$rb['previous_sha256']===$enroll['sha256'],'renewal binds exact predecessor');
+deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$exportInput,$csrf),'superseded authorization re-export refused');
+ck(BranchSeedExport::reexportExternalAccess($cc,array_replace($exportInput,['sha256'=>$renew['sha256']]),$csrf)===$renew,'latest renewal re-export exact');
 deny(fn()=>$invoke(array_replace($input,['action'=>'RENEW','previous_sha256'=>$enroll['sha256']])),'stale predecessor refused');
 $revoke=$invoke(array_replace($input,['action'=>'REVOKE','previous_sha256'=>$renew['sha256']]));
 $rv=unpackJson(base64_decode(unpackJson($revoke['wire'])['body']));
 ck($rv['sequence']===3&&$rv['action']==='REVOKE','explicit revocation monotonic');
+ck(BranchSeedExport::reexportExternalAccess($cc,array_replace($exportInput,['sha256'=>$revoke['sha256']]),$csrf)===$revoke,'latest revocation exact re-export');
 deny(fn()=>$invoke(array_replace($input,['action'=>'RENEW','previous_sha256'=>$revoke['sha256']])),'revoked invitation cannot renew');
 $done=BranchSeedExport::externalAccessOptions($cc,$o,$csrf);
 $issued=array_column($done['branches'][0]['issued'],'state','user');
