@@ -152,8 +152,9 @@ try:
     original=root/'sync'/'BranchAttachmentDelivery.php'; correction=HERE/'overlay'/'BranchAttachmentDelivery.php'
     def git_blob_sha(raw):return hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()
     assert original.is_file() and not original.is_symlink() and correction.is_file() and not correction.is_symlink()
-    before=original.read_bytes();after=correction.read_bytes().replace(b'\r\n',b'\n')
-    assert git_blob_sha(before.replace(b'\r\n',b'\n'))=='e3fa1384d8d5376d0c3e2e4536474bc1b6617aa1','Actual installed original source does not match Build45'
+    before=original.read_bytes();after=subprocess.check_output(['git','show','HEAD:qa/final-installed-remote/overlay/BranchAttachmentDelivery.php'],cwd=HERE.parents[1])
+    original_blob=subprocess.check_output(['git','show','HEAD:src/sync/BranchAttachmentDelivery.php'],cwd=HERE.parents[1])
+    assert git_blob_sha(original_blob)=='e3fa1384d8d5376d0c3e2e4536474bc1b6617aa1' and before.replace(b'\r\n',b'\n')==original_blob.replace(b'\r\n',b'\n'),'Actual installed original source does not match Build45'
     assert git_blob_sha(after)=='5e04ea3d3acca61a298b3925eb19a4f3ad42be5f','Overlay correction does not match verified source'
     temp=original.with_name('BranchAttachmentDelivery.qa-'+secrets.token_hex(8)+'.tmp')
     with temp.open('xb') as h:h.write(after);h.flush();os.fsync(h.fileno())
