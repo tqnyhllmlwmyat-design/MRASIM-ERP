@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {externalActionPolicy,externalInstantLabel,recoveryRequestData,parseRecoveryRequest,recoveryOwnerPayload} from '../src/public/js/branch-external-ui.js';
+import {externalActionPolicy,externalInstantLabel,recoveryRequestData,parseRecoveryRequest,recoveryOwnerPayload,saveBytes} from '../src/public/js/branch-external-ui.js';
 const user='a'.repeat(32),now=1760000000;
 const eligible={state:'ELIGIBLE',lease_expires_at:now+1000,eligible:[{user,audience:'SUPPLIER'}]};
 const issued={user,audience:'SUPPLIER',state:'ISSUED',redeem_by:now+100,expires_at:now+1000,can_renew:true,can_revoke:true,can_reexport:true,can_recover:true};
@@ -29,3 +29,25 @@ const owner=recoveryOwnerPayload(org,{node},{user,sha256:old},'signed-record');
 assert.deepEqual(owner,{org,proof_wire:'signed-record',confirm_recovery:true,expected_node:node,expected_user:user,expected_prior_issue_sha256:old});
 assert.throws(()=>recoveryOwnerPayload(org,{node},{user,sha256:old},'x'.repeat(16385)));
 console.log('PASS recovery request carries only exact safe frontier and owner confirmation scope');
+
+const bytes=new TextEncoder().encode('signed fixture');
+let nativeCalls=0;
+globalThis.MrasimFiles={saveBytes:async(value,name,mime)=>{nativeCalls++;assert.deepEqual(value,bytes);assert.equal(name,'mrasim-fixture.mrasimaccess');assert.equal(mime,'application/octet-stream');return true;}};
+assert.equal(await saveBytes(bytes,'mrasim-fixture.mrasimaccess'),true);
+assert.equal(nativeCalls,1);
+for(const result of [false,undefined,null]){
+ globalThis.MrasimFiles={saveBytes:async()=>{nativeCalls++;return result;}};
+ await assert.rejects(saveBytes(bytes,'mrasim-fixture.mrasimaccess'),/حفظ/);
+}
+globalThis.MrasimFiles={saveBytes:async()=>{nativeCalls++;throw new Error('cancel');}};
+await assert.rejects(saveBytes(bytes,'mrasim-fixture.mrasimaccess'),/حفظ/);
+assert.equal(nativeCalls,5); // no browser fallback, DOM intentionally absent
+delete globalThis.MrasimFiles;
+let clicks=0,blobType='';
+const originalCreate=URL.createObjectURL,originalRevoke=URL.revokeObjectURL,originalTimeout=globalThis.setTimeout;
+URL.createObjectURL=blob=>{blobType=blob.type;return 'blob:fixture'};
+URL.revokeObjectURL=()=>{};
+globalThis.setTimeout=fn=>{fn();return 0;};
+globalThis.document={createElement:()=>({click(){clicks++;assert.equal(this.download,'mrasim-fixture.mrasimrecoveryrequest')},remove(){}}),body:{append(){}}};
+try{assert.equal(await saveBytes(bytes,'mrasim-fixture.mrasimrecoveryrequest','application/json'),true);assert.equal(clicks,1);assert.equal(blobType,'application/json');}finally{delete globalThis.document;URL.createObjectURL=originalCreate;URL.revokeObjectURL=originalRevoke;globalThis.setTimeout=originalTimeout;}
+console.log('PASS exact native save receipt and cancel no fallback; ordinary browser Blob remains unchanged');
