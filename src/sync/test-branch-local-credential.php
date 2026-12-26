@@ -34,8 +34,12 @@ $source->tx(null,function()use($source,$org,$branch,$sibling,$alice,$bob,$foreig
 $seed=BranchFreshSeed::export($source,hex($org),hex($branch),$node,$nodePub,$root,time()+300);$seedHash=hash('sha256',$seed);
 $pre=BranchFreshSeed::preflight($seed,$seedHash,hex($org),hex($branch),$node,$nodeSecret,$rootPub);
 verify($pre['counts']['users']===2,'seed selected staff only');
+reject(fn()=>BranchFreshSeed::import($local,$seed,str_repeat('a',64),hex($org),hex($branch),$node,$nodeSecret,$rootPub),'wrong seed import digest rejected');
+verify(countTable($local,'audit_events')===0&&countTable($local,'org_units')===0,'failed seed import has no provenance or topology');
 BranchFreshSeed::import($local,$seed,$seedHash,hex($org),hex($branch),$node,$nodeSecret,$rootPub);
 verify(countTable($local,'users')===2&&countTable($local,'auth_records')===0,'fresh seed has no imported credentials');
+$marker=$local->one("SELECT event_details FROM audit_events WHERE result_code='BRANCH_FRESH_SEED_IMPORTED_V1'");
+verify(is_array($marker)&&unpackJson($marker['event_details'])['seed_sha256']===$seedHash&&!str_contains($marker['event_details'],$seed),'successful seed import records exact digest without wire');
 $helper=new BranchLocalCredential($local,hex($org),hex($branch),$node,$seedHash,$rootPub,$nodePub);
 reject(fn()=>(new BranchLocalCredential($local,hex($org),hex($branch),$node,str_repeat('a',64),$rootPub,$nodePub))->prepare(hex($alice),[hex($role)],[hex($aliceGrant)],'alice-qa'),'independently mismatched seed digest rejected');
 reject(fn()=>(new BranchLocalCredential($local,hex($org),hex($branch),$node,$seedHash,sodium_crypto_sign_publickey_from_secretkey($badRoot),$nodePub))->prepare(hex($alice),[hex($role)],[hex($aliceGrant)],'alice-qa'),'wrong independently pinned root rejected');
@@ -47,6 +51,8 @@ reject(fn()=>$helper->prepare(hex($alice),[hex($role)],[hex($aliceGrant)],'alice
 $challenge=$helper->prepare(hex($alice),[hex($role)],[hex($aliceGrant)],'alice-qa');
 $pass='Local-only-QA-password-2026!';
 $wire=signed($challenge,$root);
+$bad=$challenge;$bad['seed_sha256']=str_repeat('a',64);reject(fn()=>$helper->stage(signed($bad,$root),$pass),'root-signed wrong seed context rejected');
+$bad=$challenge;$bad['challenge']=str_repeat('b',64);reject(fn()=>$helper->stage(signed($bad,$root),$pass),'root-signed unknown challenge rejected');
 $bad=$challenge;$bad['node']=hex(newId());reject(fn()=>$helper->stage(signed($bad,$root),$pass),'valid signature with wrong node rejected');
 $bad=$challenge;$bad['user']=hex($bob);reject(fn()=>$helper->stage(signed($bad,$root),$pass),'valid signature with altered subject rejected');
 $bad=$challenge;$bad['grant_ids']=[hex($bobGrant)];reject(fn()=>$helper->stage(signed($bad,$root),$pass),'valid signature with altered grants rejected');
@@ -57,11 +63,13 @@ reject(fn()=>$helper->stage(signed($challenge,$badRoot),$pass),'wrong signing ke
 $tampered=$wire;$tampered[40]=$tampered[40]==='A'?'B':'A';reject(fn()=>$helper->stage($tampered,$pass),'tampered authorization rejected');
 reject(fn()=>$helper->stage($wire,'short'),'invalid local password rejected');
 verify(countTable($local,'auth_records')===0&&$local->get('users',$alice)['email_normalized']===null,'all rejected attempts leave users and credentials unchanged');
+reject(fn()=>$local->tx($org,function()use($helper,$wire,$pass){$helper->stage($wire,$pass);throw new Fault(409,'Synthetic transaction rollback');}),'outer transaction abort rolls back successful internal stage');
+verify(countTable($local,'auth_records')===0&&$local->get('users',$alice)['email_normalized']===null&&!$local->one("SELECT id FROM audit_events WHERE result_code='BRANCH_LOCAL_CREDENTIAL_STAGED_V1'"),'rollback removes prepared hash, alias and challenge consumption');
 $stage=$helper->stage($wire,$pass);
 verify($stage['state']==='CREDENTIAL_STAGED'&&$stage['login_enabled']===false,'credential staged without activation');
 $row=$local->get('users',$alice);$record=authCredential($local,$alice,'PASSWORD');
 verify($row['state']==='SUSPENDED'&&$row['email_normalized']==='alice-qa@local.mrasim.invalid'&&is_array($record)&&password_verify($pass,$record['secret_digest']),'local alias and original auth password hash staged');
-verify($row['auth_epoch']===1&&$local->get('roles',$role)['state']==='DISABLED'&&$local->get('role_grants',$aliceGrant)['state']==='PENDING'&&$local->get('org_units',$branch)['state']==='RESTRICTED'&&$local->get('org_units',$org)['state']==='RESTRICTED','all original authority gates remain restricted');
+verify((int)$row['auth_epoch']===1&&$local->get('roles',$role)['state']==='DISABLED'&&$local->get('role_grants',$aliceGrant)['state']==='PENDING'&&$local->get('org_units',$branch)['state']==='RESTRICTED'&&$local->get('org_units',$org)['state']==='RESTRICTED','all original authority gates remain restricted');
 verify(countTable($local,'users')===2&&countTable($local,'auth_records')===1&&$local->get('users',$bob)['email_normalized']===null,'no global or other user created');
 $ctx=new Context($local);
 reject(fn()=>authLogin($ctx,['email'=>'alice-qa','password'=>$pass]),'actual authLogin refuses suspended user despite valid password');
@@ -69,6 +77,8 @@ verify(!$local->one("SELECT id FROM auth_records WHERE credential_kind='SESSION'
 reject(fn()=>$helper->stage($wire,'Another-local-password-2026!'),'one-use signed challenge refuses replay');
 reject(fn()=>$helper->prepare(hex($alice),[hex($role)],[hex($aliceGrant)],'another-alias'),'existing staged credential cannot be overwritten');
 verify($record['secret_digest']===authCredential($local,$alice,'PASSWORD')['secret_digest'],'existing password hash unchanged');
+$exp=$helper->prepare(hex($bob),[hex($role)],[hex($bobGrant)],'bob-expire',1);sleep(2);
+reject(fn()=>$helper->stage(signed($exp,$root),'Bob-valid-password-2026!'),'actual expired local challenge rejected');
 $dup=$helper->prepare(hex($bob),[hex($role)],[hex($bobGrant)],'bob-qa');
 $local->tx($org,fn()=>$local->insert('auth_records',['user_id'=>$bob,'credential_kind'=>'PASSWORD','issuer_key'=>'LOCAL','secret_digest'=>'existing-hash-sentinel','state'=>'REVOKED'],'fixture'));
 reject(fn()=>$helper->stage(signed($dup,$root),'Bob-valid-password-2026!'),'revoked preexisting credential also blocks staging');
