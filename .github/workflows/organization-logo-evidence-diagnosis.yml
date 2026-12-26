@@ -1,0 +1,27 @@
+name: Organization native logo recorder read-only evidence diagnosis
+on:
+  push:
+    branches: [feature/org-mobile-branding-build44]
+    paths: ['.github/workflows/organization-logo-evidence-diagnosis.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnosis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MRASIM-Windows-Source-Only-Org-A
+          run-id: 51953407519
+          github-token: ${{ github.token }}
+          path: proof
+      - name: Inspect exact synthetic recorder reason, not private data
+        run: |
+          python - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('proof/org-a-first/management-ui.json')
+          d=json.loads(p.read_text(encoding='utf-8-sig'))
+          print(json.dumps({k:{'status':v.get('status'),'reason':v.get('reason'),'line':v.get('line')} for k,v in d.items()},ensure_ascii=False))
+          PY
