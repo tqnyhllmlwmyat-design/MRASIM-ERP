@@ -28,6 +28,15 @@ jobs:
           php-version: '8.4'
           extensions: sodium, pdo_mysql
           coverage: none
+      - name: Parse changed PowerShell source before runtime setup
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($f in @('Setup-Bridge.ps1','Branch-Seed-Stage.ps1','Server.ps1','Launch.ps1','Complete-Setup.ps1')){
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ('src/deployment/windows/'+$f)).Path,[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw ($f+': '+(($errors|ForEach-Object Message) -join '; '))}
+          }
       - name: Stage isolated PHP and pinned MySQL 8.4 runtime (no installer)
         shell: powershell
         run: |

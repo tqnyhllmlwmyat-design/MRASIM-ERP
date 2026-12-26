@@ -1,4 +1,4 @@
-# Private first-run bridge helpers. Caller holds the common first-run mutex.
+﻿# Private first-run bridge helpers. Caller holds the common first-run mutex.
 function SeedDigest($value){return ($value -is [string] -and $value -cmatch '\A[a-f0-9]{64}\z')}
 function Assert-SeedDirectory([string]$path){
  $item=Get-Item -LiteralPath $path -Force

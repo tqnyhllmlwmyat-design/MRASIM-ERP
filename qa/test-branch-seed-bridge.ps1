@@ -20,6 +20,7 @@ function CallBridge([string]$action,$payload=@{}) {
   $out=$p.StandardOutput.ReadToEndAsync();$err=$p.StandardError.ReadToEndAsync()
   if(!$p.WaitForExit(180000)){throw 'Bridge test timed out; quarantine preserved'}
   $lines=@($out.Result -split '\r?\n'|Where-Object {$_ -ne ''})
+  if(!$lines.Count){throw ('Bridge '+$action+' returned no JSON, exit '+$p.ExitCode+': '+($err.Result -replace '[A-Za-z0-9+/]{48,}={0,2}','[redacted]'))}
   return @{exit=$p.ExitCode;raw=$out.Result;error=$err.Result;body=($lines[-1]|ConvertFrom-Json)}
  }finally{$p.Dispose()}
 }
