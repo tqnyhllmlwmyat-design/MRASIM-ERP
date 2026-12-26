@@ -196,6 +196,13 @@ class Database
         $this->branchWriteFence = $fence;
     }
 
+    /** Receiver guard: exact bound fence, not an equivalent standalone object. */
+    public function hasBoundBranchFence(BranchWriteFence $expected): bool
+    {
+        return $this->mysql && $this->branchWriteFence === $expected && $this->branchMutationJournal === null
+            && $this->depth === 0 && !$this->pdo->inTransaction();
+    }
+
     public function bindBranchMutationJournal(BranchMutationJournal $journal): void
     {
         if ($this->branchWriteFence === null || $this->branchMutationJournal !== null || $this->depth !== 0) {

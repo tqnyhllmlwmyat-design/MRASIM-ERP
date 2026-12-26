@@ -27,6 +27,11 @@ final class BranchWriteFence
             throw new Fault(409,'مرجعية كتابة غير صالحة أو منتهية.');
         $this->partition=$partition;
     }
+    /** Read-only proof that this fence was issued for the exact central authority. */
+    public function isCentralReceiver(BranchAuthorityManifest $manifest,string $node):bool{
+        return $this->manifest===$manifest&&$this->node===$node&&$this->partition===$manifest->organization()&&
+            $manifest->permits($node,$this->partition,$this->epoch);
+    }
     private function check(string $owner):void{
         // Local session and audit rows stay node-local, never replicated.
         if($owner==='LOCAL')return;
