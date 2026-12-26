@@ -1,4 +1,4 @@
-import {esc,dt,icon} from './shared.js';
+import {esc,dt,icon,api,state} from './shared.js';
 
 const modes=new Set(['PENDING_REQUEST','STOP_WHEN_UNVERIFIED']);
 const freshness=new Set(['CURRENT','STALE','UNVERIFIED']);
@@ -68,10 +68,41 @@ export function renderIntentList(result,context) {
     if(!items.length)return '<p class="p-note">لا توجد طلبات متاحة في هذه المساحة.</p>';
     return `<div class="remote-intent-list" aria-live="polite">${items.map(row=>{
         const decisions=scope==='BRANCH_STAFF'&&intentDecisionAllowed(row,context)?`<div class="remote-intent-actions">
-          <button type="button" class="btn primary" data-remote-intent-decision="ACCEPT" data-remote-intent-id="${esc(row.id)}">قبول الطلب للمراجعة</button>
-          <button type="button" class="btn secondary" data-remote-intent-decision="REJECT" data-remote-intent-id="${esc(row.id)}">رفض الطلب</button></div>`:'';
+          <button type="button" class="btn primary" data-erp-do="remote-intent-decision" data-remote-intent-decision="ACCEPT" data-remote-intent-id="${esc(row.id)}">قبول الطلب للمراجعة</button>
+          <button type="button" class="btn secondary" data-erp-do="remote-intent-decision" data-remote-intent-decision="REJECT" data-remote-intent-id="${esc(row.id)}">رفض الطلب</button></div>`:'';
         return `<article class="remote-intent-row p-panel"><h3>${esc(row.resource_name || 'طلب حجز')} · ${esc(row.branch_name || 'الفرع')}</h3><p><strong>${esc(intentStateLabel(row.state))}</strong></p>
           <p>الموعد: ${esc(displayTime(row.start))} — ${esc(displayTime(row.end))}</p><p>آخر تحديث: ${esc(displayTime(row.updated_at))} · انتهاء المدة: ${esc(displayTime(row.expires_at))}</p>
           ${row.message?`<p>${esc(row.message)}</p>`:''}${row.state==='UNDER_REVIEW'&&row.booking_id?`<p>مرجع الطلب لدى الفرع: <b dir="ltr">${esc(row.booking_id)}</b></p>`:''}${decisions}</article>`;
     }).join('')}</div>`;
+}
+
+export function renderRemoteBadge(branch){
+    const r=remoteBranchInfo(branch);
+    if(!r)return '';
+    return `<p class="remote-intent-badge"><strong>إتاحة غير مؤكدة</strong> · ${esc(freshnessLabel(r.freshness))}<br>آخر اتصال موثّق: ${esc(displayTime(r.last_sync_at))}</p>`;
+}
+export function renderRemoteOwnerMode(branch,context){
+    const r=remoteBranchInfo(branch);
+    if(!r || context?.mode!=='CENTER'||context.can_manage_mode!==true||!r.can_manage_mode)return '';
+    return `<section class="erp-panel remote-intent-owner"><h2>وضع استقبال طلبات الفرع المستقل</h2>${renderRemoteNotice(branch)}
+    <button type="button" class="erp-btn erp-primary" data-erp-do="branch-remote-mode" data-id="${esc(branch.id)}">تغيير وضع استقبال طلبات الفرع</button>
+    <a class="erp-btn erp-subtle" href="#/branch-external-access/${esc(branch.id)}">إدارة إذن الوصول المحلي</a></section>`;
+}
+export function renderIntentRegion(){
+    return '<div class="remote-intent-region" data-remote-intent-region aria-live="polite">جارٍ تحميل حالة الطلبات…</div>';
+}
+export async function loadIntentRegion(expectedScope,region){
+    if(!region)return null;
+    const uid=state.session.user?.id;
+    const context=state.session.remote_booking_context;
+    try{
+        const result=await api('branch-intents');
+        if(!region.isConnected || state.session.user?.id!==uid || state.session.remote_booking_context?.mode!==context?.mode)return null;
+        if(result?.scope!==expectedScope){region.textContent='هذه الطلبات غير متاحة لهذا الحساب.';return null;}
+        region.innerHTML=renderIntentList(result,state.session.remote_booking_context);
+        return result;
+    }catch(error){
+        if(region.isConnected&&state.session.user?.id===uid)region.textContent='تعذر تحميل حالة الطلبات. أعد المحاولة عند الاتصال.';
+        return null;
+    }
 }

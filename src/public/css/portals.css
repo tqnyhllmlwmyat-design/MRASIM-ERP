@@ -541,3 +541,15 @@ a.p-row-main:hover strong { text-decoration:underline; text-underline-offset:3px
   .p-portal-public .p-header-inner>.p-site-nav a{padding-block:9px}
   .p-portal-public .p-header-inner>.p-site-nav a[aria-current]::after{inset-block-end:2px}
 }
+
+/* Scoped independent branch intent UI; no changes to existing card/header rules. */
+.remote-intent-badge{margin-block:6px;color:var(--p-muted,#526b61);font-size:.83rem;overflow-wrap:anywhere}
+.remote-intent-badge strong,.remote-intent-notice strong{color:var(--green,#123e35)}
+.remote-intent-notice{margin-block:10px;overflow-wrap:anywhere}
+.remote-intent-notice p{margin-block:4px}
+.remote-intent-list{display:grid;gap:12px;min-width:0}
+.remote-intent-row{min-width:0;overflow-wrap:anywhere;padding:12px;border:1px solid var(--p-line,#dce7df);border-radius:12px;background:#fff}
+.remote-intent-row p{margin-block:5px}
+.remote-intent-actions,.branch-external-ui .erp-actions{display:flex;gap:8px;flex-wrap:wrap;margin-block-start:10px}
+.branch-external-ui,.remote-intent-owner{min-width:0;overflow-wrap:anywhere}
+.branch-external-ui [data-external-access-proof]{padding:12px;margin-block-start:12px;border:1px solid #b9935b;border-radius:12px}

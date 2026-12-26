@@ -3,8 +3,8 @@ import {esc, fmtMoney, num, dt, localDateTime, icon, api, act, state, go, link, 
 export {esc, fmtMoney, num, dt, localDateTime, icon, api, act, state, go, link, notify, alertBox, formDialog, updateData};
 
 export const publicRoutes = ['home','catalog','branches','branch','halls','hall','packages','offers','offer','favorites','guide'];
-export const identityRoutes = ['login','signup','invites','invite','verify','forgot','reset','two-factor','context','profile','security','sessions','notification-prefs','offline-unlock','notifications'];
-export const clientRoutes = ['client','client-bookings','client-request','client-booking','client-change','client-docs','client-payments','client-pay','client-attempt','client-complaint'];
+export const identityRoutes = ['login','signup','branch-external-redeem','invites','invite','verify','forgot','reset','two-factor','context','profile','security','sessions','notification-prefs','offline-unlock','notifications'];
+export const clientRoutes = ['client','client-bookings','client-intents','client-request','client-booking','client-change','client-docs','client-payments','client-pay','client-attempt','client-complaint'];
 export const supplierRoutes = ['supplier','supplier-orders','supplier-order','supplier-progress','supplier-statement'];
 
 export const rows = key => Array.isArray(state.data?.[key]) ? state.data[key] : [];
