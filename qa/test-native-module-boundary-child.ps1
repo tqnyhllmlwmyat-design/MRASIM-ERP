@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $nativeModules=[IO.Path]::Combine([Environment]::SystemDirectory,'WindowsPowerShell','v1.0','Modules')
 # If this runner's PowerShell startup sanitizes its inherited path, recreate the
 # exact observed post-start contamination from Build42's native child.
-if($env:PSModulePath -cne $ObservedModulePath){Write-Host 'Native startup adjusted inherited module list; reproducing observed Build42 child state before first cmdlet';$env:PSModulePath=$ObservedModulePath}
+if($env:PSModulePath -cne $ObservedModulePath){[Console]::WriteLine('Native startup adjusted inherited module list; reproducing observed Build42 child state before first cmdlet');$env:PSModulePath=$ObservedModulePath}
 if($Mode -eq 'Original'){
  try{
   # Exact failing Server.ps1 operation; disposable synthetic value only.
@@ -28,7 +28,7 @@ $windowsRoot=[IO.Directory]::GetParent([Environment]::SystemDirectory).FullName
 foreach($m in @(Microsoft.PowerShell.Core\Get-Module -Name Microsoft.PowerShell.Security,Microsoft.PowerShell.Utility,Microsoft.PowerShell.Management)){
  $native=[bool]($m.Path -and $m.Path.StartsWith($windowsRoot+'\',[StringComparison]::OrdinalIgnoreCase))
  $path=if($native){$m.Path}else{'[NON_OS_PATH_OMITTED]'}
- Write-Host "PRELOADED module=$($m.Name) version=$($m.Version) path=$path"
+ [Console]::WriteLine("PRELOADED module=$($m.Name) version=$($m.Version) path=$path")
 }
 . $Helper
 if($env:PSModulePath -cne $nativeModules){throw 'Process module path not exact trusted native built-ins'}
