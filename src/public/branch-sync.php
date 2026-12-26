@@ -11,7 +11,7 @@ try{
     $tls=($_SERVER['MRASIM_BRANCH_TLS']??null)==='1'&&strtolower((string)($_SERVER['HTTPS']??''))==='on';
     if(!$tls)throw new Fault(403,'TLS required');
     $path=$_SERVER['MRASIM_BRANCH_PATH']??null;
-    if(!is_string($path)||!in_array($path,['/branch-sync.php','/branch-attachment/begin','/branch-attachment/chunk','/branch-attachment/publish'],true))
+    if(!is_string($path)||!in_array($path,['/branch-sync.php','/branch-policy.php','/branch-attachment/begin','/branch-attachment/chunk','/branch-attachment/publish'],true))
         throw new Fault(404,'Invalid receiver route');
     $config=require __DIR__.'/../app/config.php';$dir=$config['storage'];
     if(!str_starts_with($config['db_dsn'],'mysql:')||file_exists($dir.'/.migration-quarantine')||is_link($dir.'/.migration-quarantine'))

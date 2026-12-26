@@ -64,10 +64,13 @@ function branchSyncStatus(Context $ctx):?array
     $stop=$db->config['storage']??null;
     $stopping=is_string($stop)&&(file_exists(dirname($stop).'/.branch-sync-stop')||is_link(dirname($stop).'/.branch-sync-stop'));
     $manual=$localBranch!==null&&!$stopping&&$runtime->leaseExpiry()>time();
+    // The latest authenticated applied projection is local evidence, not a
+    // claim of continuous center connectivity or unchanged remote settings.
+    $policy=$localBranch===null?null:$runtime->sender()->policyStatus();
     return ['runtime_active'=>$runtime!==null,'manual_sync_allowed'=>$manual,'mode'=>$runtime?->mode()??'STAGING_ONLY',
         'local_partition'=>$localBranch===null?null:hex($localBranch),'local_node'=>$runtime?->identity()->node(),
         'lease_expires_at'=>$runtime?->leaseExpiry()===null?null:utc($runtime->leaseExpiry()),
-        'nodes'=>array_values($nodes),'authority'=>array_values($authority),
+        'global_policy'=>$policy,'nodes'=>array_values($nodes),'authority'=>array_values($authority),
         'outbox'=>['queued'=>$queued,'pending'=>$queued-$acked,'acknowledged'=>$acked,'last_receipt_at'=>$receipt['last_receipt_at']??null],
         'inbox'=>['applied'=>(int)($in['applied']??0),'last_applied_at'=>$in['last_applied_at']??null],
         // No durable delivery-error journal exists yet. Null explicitly means unavailable, not zero.

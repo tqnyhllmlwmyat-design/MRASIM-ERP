@@ -6,6 +6,7 @@ require_once __DIR__.'/BranchMutationJournal.php';
 require_once __DIR__.'/BranchReplicaDispatcher.php';
 require_once __DIR__.'/BranchAttachmentDelivery.php';
 require_once __DIR__.'/BranchBatchNetwork.php';
+require_once __DIR__.'/BranchGlobalPolicy.php';
 
 /** Exact activated branch runtime. Bootstrap must first bind its verified
  * local write fence. This class owns the matching source journal/outbox and
@@ -76,6 +77,47 @@ final class BranchRuntimeSender
         if(!hash_equals($this->ca,$actual)||!hash_equals($this->pin,$this->profile->attachmentSpkiPin($this->leaf)))
             throw new InvalidArgumentException('Pinned branch transport identity mismatch');
         return $this->caPath;
+    }
+    /** Authenticated policy pull before business delivery. Fixed sibling of
+     * the root-signed peer endpoint, same CA and leaf pin, no redirection. */
+    public function pullGlobalPolicy():array{
+        if(!$this->db->hasBoundBranchSource($this->fence,$this->journal)||
+            !$this->fence->isBranchSender($this->identity->authority(),$this->identity->node(),$this->identity->partition(),$this->profile->epoch()))
+            throw new InvalidArgumentException('Branch policy runtime unavailable.');
+        $ca=$this->verifiedCa();$this->fence->assertRequestWindow(9);
+        $request=BranchGlobalPolicy::request($this->identity,$this->fence);
+        $ssl=['verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false,'peer_fingerprint'=>['sha256'=>$this->profile->certificatePin()],'cafile'=>$ca];
+        $ctx=stream_context_create(['ssl'=>$ssl,'http'=>['method'=>'POST',
+            'header'=>"Content-Type: application/json\r\nAccept: application/json\r\nConnection: close\r\n",'content'=>$request,
+            'timeout'=>8,'ignore_errors'=>true,'follow_location'=>0,'max_redirects'=>0]]);
+        $f=@fopen($this->profile->policyEndpoint(),'rb',false,$ctx);
+        if(!$f)throw new RuntimeException('Verified central policy endpoint unavailable.');
+        try{$meta=stream_get_meta_data($f);$body=stream_get_contents($f,BranchGlobalPolicy::MAX_WIRE+1);}finally{fclose($f);}
+        $status=$meta['wrapper_data'][0]??'';
+        if(!is_string($status)||!preg_match('~^HTTP/\d(?:\.\d)? 200(?: |$)~',$status)||!is_string($body)||$body===''||strlen($body)>BranchGlobalPolicy::MAX_WIRE)
+            throw new RuntimeException('Verified central policy response unavailable.');
+        $this->fence->assertLeaseCurrent();
+        return BranchGlobalPolicy::apply($this->db,$this->identity,$request,$body)+['verified_at'=>utc()];
+    }
+    /** Safe durable applied policy metadata only; not a live connection claim. */
+    public function policyStatus():array{
+        if(!$this->db->hasBoundBranchSource($this->fence,$this->journal)||
+            !$this->fence->isBranchSender($this->identity->authority(),$this->identity->node(),$this->identity->partition(),$this->profile->epoch()))
+            return ['status'=>'UNVERIFIED','root_version'=>null,'branch_version'=>null,'applied_at'=>null];
+        return BranchGlobalPolicySnapshot::status($this->db,$this->identity);
+    }
+    /** Worker/manual combined contract. Existing flush API stays unchanged.
+     * A rejected/unreachable policy endpoint never claims config current and
+     * does not attempt business delivery; committed pending queue remains.
+     */
+    public function synchronize(int $limit=100):array{
+        if($limit<1||$limit>100)throw new InvalidArgumentException('Invalid branch delivery batch limit.');
+        try{$policy=$this->pullGlobalPolicy();}
+        catch(Throwable){return ['policy'=>['status'=>'RETRY','root_version'=>null,'branch_version'=>null,'verified_at'=>null],
+            'delivered'=>0,'retry'=>1,'pending'=>$this->outbox->pendingCount()];}
+        try{$delivery=$this->flush($limit);}
+        catch(Throwable){$delivery=['delivered'=>0,'retry'=>1,'pending'=>$this->outbox->pendingCount()];}
+        return ['policy'=>$policy]+$delivery;
     }
     /** Bounded FIFO; network failure or missing receipt leaves exact pending
      * wire in durable outbox. Returns counts only, no keys or raw packets. */

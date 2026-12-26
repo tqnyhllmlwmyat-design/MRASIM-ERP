@@ -251,13 +251,13 @@ final class BranchGlobalPolicySnapshot
         $b['epoch'],$b['manifest_sha256'],$b['profile_sha256'],$b['root_version'],$b['branch_version']]),true);}
     private static function details(array $b,string $wire):array{return ['root_version'=>$b['root_version'],'branch_version'=>$b['branch_version'],
         'policy_sha256'=>$b['policy_sha256'],'snapshot_sha256'=>hash('sha256',$wire),'snapshot_wire'=>$wire];}
-    public function latest(Database $db):?array{
+    public static function latestFor(Database $db,BranchRuntimeIdentity $identity):?array{
         $r=$db->one("SELECT * FROM audit_events WHERE org_id=? AND result_code=? AND created_actor=? ORDER BY reason_code DESC LIMIT 1",
-            [bytes($this->rawOrg()),self::RESULT,self::ACTOR]);
+            [bytes(requireId($identity->organization())),self::RESULT,self::ACTOR]);
         if($r===null)return null;$d=unpackJson($r['event_details']);$wire=$d['snapshot_wire']??null;
         if(!is_string($wire))throw new InvalidArgumentException('Stored global policy proof missing.');
-        $old=BranchGlobalPolicy::verifyHistorical($this->identity,$wire);$expected=self::details($old,$wire);$actual=$d;ksort($actual);$sorted=$expected;ksort($sorted);
-        if($actual!==$sorted||$r['org_id']!==$this->rawOrg()||$r['unit_id']!==$this->rawBranch()||$r['entity_id']!==requireId($old['node'])||
+        $old=BranchGlobalPolicy::verifyHistorical($identity,$wire);$expected=self::details($old,$wire);$actual=$d;ksort($actual);$sorted=$expected;ksort($sorted);
+        if($actual!==$sorted||$r['org_id']!==requireId($identity->organization())||$r['unit_id']!==requireId($identity->partition())||$r['entity_id']!==requireId($old['node'])||
             $r['created_actor']!==self::ACTOR||$r['event_kind']!=='MIGRATION_EVENT'||$r['result_code']!==self::RESULT||
             $r['reason_code']!==self::reason($old)||$r['dedupe_key']!==self::dedupe($old))
             throw new InvalidArgumentException('Stored global policy marker mismatch.');
@@ -266,7 +266,21 @@ final class BranchGlobalPolicySnapshot
             'reason_code'=>$r['reason_code'],'dedupe_key'=>$r['dedupe_key']];
         foreach($input as $k=>$v)if(is_string($v)&&binaryField($k))$input[$k]=hex($v);ksort($input);
         if(!hash_equals($r['event_digest'],hash('sha256',packJson([self::ACTOR,$input]),true)))throw new InvalidArgumentException('Stored global policy audit integrity rejected.');
-        return $old;
+        return ['body'=>$old,'applied_at'=>$r['occurred_at']];
+    }
+    public function latest(Database $db):?array{
+        return self::latestFor($db,$this->identity)['body']??null;
+    }
+    /** Last authenticated applied snapshot, not a connection/liveness claim.
+     * No raw signed request, lease, proof or credentials in status. */
+    public static function status(Database $db,BranchRuntimeIdentity $identity):array{
+        try{
+            $last=self::latestFor($db,$identity);
+            if($last===null)return ['status'=>'WAITING','root_version'=>null,'branch_version'=>null,'applied_at'=>null];
+            $v=$last['body'];[$r,$b]=BranchGlobalPolicy::rows($db,$identity->organization(),$identity->partition());
+            if(BranchGlobalPolicy::project($r,$b)!==$v['policy'])throw new InvalidArgumentException('Local policy does not match saved signed snapshot.');
+            return ['status'=>'APPLIED','root_version'=>$v['root_version'],'branch_version'=>$v['branch_version'],'applied_at'=>$last['applied_at']];
+        }catch(Throwable){return ['status'=>'UNVERIFIED','root_version'=>null,'branch_version'=>null,'applied_at'=>null];}
     }
     public function record(Database $db):void{
         if(!$db->inManagedTransaction())throw new InvalidArgumentException('Policy marker requires managed transaction.');
