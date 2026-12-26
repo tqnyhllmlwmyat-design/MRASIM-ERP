@@ -66,6 +66,10 @@ function publicState(Context $ctx): array
     if ($public['org'] === null) return $public;
     $public['org'] = decorateUnit($public['org']);
     $public['branches'] = array_map('decorateUnit', $public['branches'] ?? []);
+    if(class_exists('BranchIntentApplication',false))foreach($public['branches'] as &$remoteBranch){
+        $remote=BranchIntentApplication::projection($ctx,$remoteBranch['id']);if($remote!==null)$remoteBranch['remote_booking']=$remote;
+    }
+    unset($remoteBranch);
     $public['items'] = array_map('catalogDecoration', $public['items'] ?? []);
     $assets = rowGroup(tenantRows($ctx, 'attachments', "AND access_class='PUBLIC_ASSET' AND state='CLEAN' AND file_purpose='HALL_MEDIA' ORDER BY created_at DESC"), 'target_item_id');
     foreach ($public['items'] as &$item) {
@@ -124,7 +128,7 @@ function bookingParty(Context $ctx, array $b, array $users): array
 function stateFor(Context $ctx): array
 {
     $user = $ctx->signedIn();
-    $session = $ctx->sessionInfo();
+    $session = class_exists('BranchIntentApplication',false)?BranchIntentApplication::session($ctx):$ctx->sessionInfo();
     $root = $ctx->org['id'];
     $now = utc();
     $allBranches = $ctx->units;
@@ -267,7 +271,12 @@ function stateFor(Context $ctx): array
     $branches = [];
     foreach ($allBranches as $k => $r) {
         if ($r['unit_kind'] !== 'BRANCH') continue;
-        if (in_array($k, $session['units'] ?? [], true) || $ctx->can('org', $r['id'])) $branches[] = decorateUnit($ctx->safeUnit($r));
+        if (in_array($k, $session['units'] ?? [], true) || $ctx->can('org', $r['id'])) {
+            $decorated=decorateUnit($ctx->safeUnit($r));
+            $remote=class_exists('BranchIntentApplication',false)?BranchIntentApplication::projection($ctx,$k):null;
+            if($remote!==null)$decorated['remote_booking']=$remote;
+            $branches[]=$decorated;
+        }
     }
 
     $inspectionByLine = rowGroup($approvalsAll, 'target_line_id');

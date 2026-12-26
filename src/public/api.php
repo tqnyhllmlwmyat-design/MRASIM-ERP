@@ -76,8 +76,9 @@ try {
     if ($route==='backup') serveBackup($ctx,(string)($_GET['id'] ?? ''));
     if ($route==='availability') require_once __DIR__.'/../app/Booking.php';
     $data=match ($route) {
-        'session'=>$ctx->sessionInfo(),
+        'session'=>BranchIntentApplication::session($ctx),
         'public'=>publicState($ctx),
+        'branch-intents'=>BranchIntentApplication::list($ctx),
         'state'=>stateFor($ctx)+['backups'=>backupRows($ctx)],
         'availability'=>bookingAvailability($ctx,$_GET),
         'action'=>runAction($ctx,inputJSON()),

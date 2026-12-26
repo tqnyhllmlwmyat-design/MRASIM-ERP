@@ -45,6 +45,8 @@ final class BranchWriteFence
     /** Wall-clock lease guard for local branch runtime only. Administrative
      * rollback of system time or full-disk cloning is outside this boundary. */
     public function leaseIsCurrent():bool{return $this->notAfter===null||time()<$this->notAfter;}
+    /** Bounded branch review deadline, null only for central authority. */
+    public function leaseEndsAt():?int{return $this->notAfter;}
     public function assertLeaseCurrent():void{
         if(!$this->leaseIsCurrent())throw new Fault(409,'انتهت صلاحية التفويض المؤقت للفرع.');
     }
