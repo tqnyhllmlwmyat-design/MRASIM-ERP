@@ -29,13 +29,20 @@
     pending.delete(reply.id);
     reply.ok ? task.resolve(reply.data) : task.reject(new Error(reply.error));
   });
-  const state = {step:1,kind:'INSTITUTION',mode:'LOCAL',customers:false,suppliers:false,ip:'127.0.0.1',endpoint:'',key:'',name:'',branch:'',city:'',owner:'',username:'owner',password:'',confirm:'',logo:'',logoName:'',busy:false,done:false,progress:[]};
+  const state = {step:1,orgId:'',branchId:'',kind:'INSTITUTION',mode:'LOCAL',customers:false,suppliers:false,ip:'127.0.0.1',endpoint:'',key:'',name:'',branch:'',city:'',owner:'',username:'owner',password:'',confirm:'',logo:'',logoName:'',busy:false,done:false,progress:[]};
   let run = null;
   let environment = null;
   let resuming = false;
   const digits = value => new Intl.NumberFormat('ar-YE').format(value);
   const steps = [['نوع التهيئة','المؤسسة وطريقة التشغيل'],['الاتصال','فحص المكونات والاتصال'],['الهوية والحساب','بيانات المنشأة والمالك'],['المراجعة والتهيئة','إنشاء بيئة المنشأة'],['الدخول الموحد','فتح النظام']];
   const modes = {LOCAL:'محلي / شبكة المنشأة',CLOUD:'سحابي',HYBRID:'محلي وسحابي'};
+  const independent = () => state.kind === 'INDEPENDENT_BRANCH';
+  const validPairId = value => /^[a-f0-9]{32}$/.test(value);
+  const publicIdentity = value => {
+    if (!value || Object.keys(value).sort().join(',')!=='branch,node,org,proof,public_key' ||
+        ![value.org,value.branch,value.node].every(validPairId) || !/^[A-Za-z0-9+/]{43}=$/.test(value.public_key) || !/^[A-Za-z0-9+/]{86}==$/.test(value.proof)) throw Error('بيانات الهوية العامة غير صالحة.');
+    return {org:value.org,branch:value.branch,node:value.node,public_key:value.public_key,proof:value.proof};
+  };
   const remote = () => state.kind === 'BRANCH' || state.mode === 'CLOUD';
   const newCloud = () => state.kind === 'INSTITUTION' && state.mode === 'CLOUD';
   const identityRequired = () => !remote() || newCloud();
@@ -43,21 +50,31 @@
   const note = text => `<div class="note">${icon('info')}<span>${escape(text)}</span></div>`;
   const group = (title,body) => `<section class="group"><h2>${escape(title)}</h2>${body}</section>`;
   function field(name,title,type='text') {
-    return `<label class="field"><span>${escape(title)}</span><input name="${name}" type="${type}" value="${escape(state[name])}" ${['password','confirm','key','endpoint','username'].includes(name)?'dir="ltr"':''} ${state.busy?'disabled':''}></label>`;
+    return `<label class="field"><span>${escape(title)}</span><input name="${name}" type="${type}" value="${escape(state[name])}" ${['password','confirm','key','endpoint','username','orgId','branchId'].includes(name)?'dir="ltr"':''} ${state.busy?'disabled':''}></label>`;
   }
   function choice(name,value,title,description,glyph) {
     return `<label class="choice"><input type="radio" name="${name}" value="${value}" ${state[name]===value?'checked':''}><span class="choice-box"><span class="choice-top">${icon(glyph)}<i class="dot-radio"></i></span><strong>${title}</strong><small>${description}</small></span></label>`;
   }
   function details() {
+    if(independent()) return [['نوع التهيئة','هوية خادم فرع مستقل فقط'],['معرف المؤسسة',state.orgId||'—'],['معرف الفرع',state.branchId||'—'],['الكتابة والمزامنة','غير مفعّلة']];
     const imported=remote()&&!newCloud();
     return [['نوع التهيئة',state.kind==='BRANCH'?'ربط جهاز فرع':'مؤسسة جديدة'],['طريقة التشغيل',modes[state.mode]],['المنشأة',state.name||(imported?'تُستورد من الخادم':'لم تحدد بعد')],['الفرع',state.branch||(imported?'يُستورد من الخادم':'لم يحدد بعد')],...(!remote()?[['المدينة',state.city||'—']]:[]),['بوابة العملاء',imported?'حسب إعدادات الخادم':state.customers?'مفعلة':'داخلي فقط'],['الموردون',imported?'حسب إعدادات الخادم':state.suppliers?'مفعلة':'تنفيذ داخلي']];
   }
   function content() {
+    if(independent() && state.step===2) return ['معرّفات الربط','اطلب المعرّفين العامّين من مالك المؤسسة على الخادم المركزي.',
+      group('بيانات الربط العامة',`<div class="fields">${field('orgId','معرّف المؤسسة (32 رمزًا)')}${field('branchId','معرّف الفرع (32 رمزًا)')}</div>`)+note('لا يلزم اتصال بالخادم لإعداد الهوية ولا تُنشأ قاعدة بيانات.')];
+    if(independent() && state.step===3) return ['حماية الهوية','سيُنشأ مفتاح خاص محلي لا يُعرض ولا يُرسل.',
+      group('هوية هذا الجهاز',pairs(details()))+note('الهوية مرحلة تحضير فقط. لا يُمنح هذا الجهاز حق الكتابة أو تشغيل المزامنة.')];
+    if(independent() && state.step===4) return ['راجع إعداد هوية الفرع','تحقق من المعرّفين قبل إنشاء الهوية الوحيدة المخصصة لهذا الجهاز.',
+      group('مراجعة البيانات',pairs(details()))+note('لا يمكن استبدال هوية محفوظة. أرسل البيانات العامة الناتجة إلى مالك المؤسسة لاعتماد التسجيل.')];
+    if(independent() && state.step===5) return ['تم إعداد هوية الفرع','انسخ بيانات الهوية العامة وأرسلها إلى مالك المؤسسة.',
+      group('الهوية العامة فقط',`<label class="field"><span>بيانات JSON العامة الموقعة</span><textarea id="branch-public-identity" rows="6" dir="ltr" readonly style="width:100%;box-sizing:border-box;overflow-wrap:anywhere">${escape(JSON.stringify(state.result,null,2))}</textarea></label><button type="button" class="btn" id="select-branch-public">تحديد النص للنسخ</button>`)+note('الخادم غير مهيأ بعد. لا توجد صلاحية كتابة أو مزامنة. يلزم اعتماد مركزي ثم تهيئة مستقلة آمنة.')];
+
     if(state.step===1) return ['ابدأ إعداد مراسيم','حدد المؤسسة وطريقة تشغيل النظام.',
-      group('نوع التهيئة',`<div class="choices">${choice('kind','INSTITUTION','مؤسسة جديدة','تهيئة المنشأة والفرع الأول','building')}${choice('kind','BRANCH','ربط جهاز فرع','الاتصال بخادم معتمد باستخدام مفتاح ربط','network')}</div>`)+
-      group('طريقة التشغيل',`<div class="choices">${choice('mode','LOCAL','محلي','خادم المنشأة داخل الشبكة المحلية','monitor')}${choice('mode','CLOUD','سحابي','خادم HTTPS مجهز ومفتاح تهيئة أو ربط','cloud')}${choice('mode','HYBRID','محلي وسحابي','تهيئة محلية مع خطة اتصال سحابي','network')}</div>`)+
-      (identityRequired()?group('الوحدات الاختيارية',`<div class="fields"><label class="field"><span><input type="checkbox" name="customers" ${state.customers?'checked':''}> تفعيل بوابة العملاء</span></label><label class="field"><span><input type="checkbox" name="suppliers" ${state.suppliers?'checked':''}> تفعيل الموردين</span></label></div>`):note('تستورد إعدادات المنشأة وصلاحياتها من الخادم.'))+
-      (state.mode==='HYBRID'?note('يبقى اعتماد الحجوزات لدى مرجع الكتابة المعتمد؛ اختيار الهجين لا يمنح خادمين صلاحية تأكيد حجوزات مستقلة.'): '')];
+      group('نوع التهيئة',`<div class="choices">${choice('kind','INSTITUTION','مؤسسة جديدة','تهيئة المنشأة والفرع الأول','building')}${choice('kind','BRANCH','ربط جهاز فرع','الاتصال بخادم معتمد باستخدام مفتاح ربط','network')}${environment?.branchPreparationEligible?choice('kind','INDEPENDENT_BRANCH','خادم فرع مستقل','إعداد الهوية العامة فقط (غير مفعل)','server'):''}</div>`)+
+      (!independent()?group('طريقة التشغيل',`<div class="choices">${choice('mode','LOCAL','محلي','خادم المنشأة داخل الشبكة المحلية','monitor')}${choice('mode','CLOUD','سحابي','خادم HTTPS مجهز ومفتاح تهيئة أو ربط','cloud')}${choice('mode','HYBRID','محلي وسحابي','تهيئة محلية مع خطة اتصال سحابي','network')}</div>`):'')+
+      (!independent()?(identityRequired()?group('الوحدات الاختيارية',`<div class="fields"><label class="field"><span><input type="checkbox" name="customers" ${state.customers?'checked':''}> تفعيل بوابة العملاء</span></label><label class="field"><span><input type="checkbox" name="suppliers" ${state.suppliers?'checked':''}> تفعيل الموردين</span></label></div>`):note('تستورد إعدادات المنشأة وصلاحياتها من الخادم.')):note('لا تُنشأ مؤسسة جديدة ولا تُفعّل بوابات أو خدمات على هذا الخادم.'))+
+      (!independent()&&state.mode==='HYBRID'?note('يبقى اعتماد الحجوزات لدى مرجع الكتابة المعتمد؛ اختيار الهجين لا يمنح خادمين صلاحية تأكيد حجوزات مستقلة.'): '')];
     if(state.step===2) return ['اتصال الخادم','تحقق من مكونات التشغيل واختر عنوان الاتصال.',
       group('مكونات الجهاز',pairs([['Windows',environment?.windows||'—'],['PowerShell',environment?.powershell||'—'],['المكونات المحلية',environment?.runtimeReady?'جاهزة':'غير جاهزة']]))+
       (!remote()?group('الشبكة المحلية',`<label class="field"><span>عنوان هذا الجهاز</span><select name="ip">${(environment?.addresses||['127.0.0.1']).map(ip=>`<option ${ip===state.ip?'selected':''}>${escape(ip)}</option>`).join('')}</select></label>`):'')+
@@ -104,15 +121,16 @@
     return run?`<section class="setup-progress-card" aria-label="مراحل التهيئة"><div id="provision-status">${stageBody()}</div><details><summary>تفاصيل التنفيذ</summary><pre id="setup-progress">${escape(state.progress.join('\n'))}</pre></details></section>`:'';
   }
   function render() {
-    $('steps').innerHTML=steps.map(([title,description],i)=>`<li><button type="button" class="step-link ${i+1<state.step?'done':''}" ${i+1===state.step?'aria-current="step"':''} disabled><span class="num">${digits(i+1)}</span><span><strong>${title}</strong><small>${description}</small></span></button></li>`).join('');
+    const visibleSteps=independent()?[['نوع التهيئة','خادم فرع مستقل'],['معرّفات الربط','المؤسسة والفرع'],['حماية الهوية','مفتاح محلي خاص'],['المراجعة','إعداد الهوية'],['البيانات العامة','نسخ هوية الفرع']]:steps;
+    $('steps').innerHTML=visibleSteps.map(([title,description],i)=>`<li><button type="button" class="step-link ${i+1<state.step?'done':''}" ${i+1===state.step?'aria-current="step"':''} disabled><span class="num">${digits(i+1)}</span><span><strong>${title}</strong><small>${description}</small></span></button></li>`).join('');
     $('progress-caption').textContent=`${digits(state.step)} من ٥`;
     $('progress-fill').style.width=`${state.step*20}%`;
     $('progress').setAttribute('aria-valuenow',state.step);
     const [title,description,body]=content();
     form.dataset.step=state.step;
     form.dataset.execution=String(state.step===4 && !!run);
-    form.innerHTML=`<header class="headline"><span class="headline-mark">${icon('settings')}</span><div><h1 id="title" tabindex="-1">${title}</h1><p>${description}</p></div></header><div class="columns"><div class="form-area"><div class="error" id="error" role="alert" hidden></div>${body}</div><aside class="summary"><div class="summary-panel"><h2>ملخص الإعداد</h2><div id="setup-summary">${pairs(details())}</div></div>${note('تحفظ بيانات التشغيل في قاعدة بيانات المنشأة.')}</aside></div>`;
-    $('footer').innerHTML=`<span class="footer-status">${state.busy?'جارٍ التهيئة…':`الخطوة ${digits(state.step)} من ٥`}</span><div class="actions">${state.step>1&&!state.busy&&!state.done?'<button class="btn" type="button" data-back>رجوع</button>':''}<button type="submit" form="wizard" class="btn primary" ${state.busy?'disabled':''}>${state.step===4?'تهيئة النظام':state.step===5?'فتح تسجيل الدخول':'متابعة'}</button></div>`;
+    form.innerHTML=`<header class="headline"><span class="headline-mark">${icon('settings')}</span><div><h1 id="title" tabindex="-1">${title}</h1><p>${description}</p></div></header><div class="columns"><div class="form-area"><div class="error" id="error" role="alert" hidden></div>${body}</div><aside class="summary"><div class="summary-panel"><h2>ملخص الإعداد</h2><div id="setup-summary">${pairs(details())}</div></div>${note(independent()?'تُحفظ الهوية الخاصة محليًا في مجلد محمي، ولا تُنشأ قاعدة بيانات.':'تحفظ بيانات التشغيل في قاعدة بيانات المنشأة.')}</aside></div>`;
+    $('footer').innerHTML=`<span class="footer-status">${state.busy?(independent()?'جارٍ إعداد الهوية…':'جارٍ التهيئة…'):`الخطوة ${digits(state.step)} من ٥`}</span><div class="actions">${state.step>1&&!state.busy&&!state.done?'<button class="btn" type="button" data-back>رجوع</button>':''}<button type="submit" form="wizard" class="btn primary" ${independent()&&state.step===5?'hidden':''} ${state.busy?'disabled':''}>${state.step===4?(independent()?'إعداد الهوية':'تهيئة النظام'):state.step===5?'فتح تسجيل الدخول':'متابعة'}</button></div>`;
     const locked = new Set(['kind','mode','customers','suppliers','name','branch','city','owner','username','logoFile']);
     form.querySelectorAll('input,select').forEach(control=>control.disabled=state.busy||(resuming&&locked.has(control.name)));
   }
@@ -122,7 +140,7 @@
     if(Object.hasOwn(state,control.name)&&control.type!=='file'){
       state[control.name]=control.type==='checkbox'?control.checked:control.value;
       const summary=$('setup-summary');
-      if(summary && ['name','branch','city'].includes(control.name)) summary.innerHTML=pairs(details());
+      if(summary && ['name','branch','city','orgId','branchId'].includes(control.name)) summary.innerHTML=pairs(details());
     }
   });
   form.addEventListener('change',async event=>{
@@ -137,6 +155,17 @@
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(state.busy)return;
     try {
+      if(independent()){
+        if(state.step===5)return;
+        if(!environment?.branchPreparationEligible)throw Error('هذا الجهاز غير مؤهل لإعداد هوية جديدة.');
+        if(state.step===2&&(!validPairId(state.orgId)||!validPairId(state.branchId)))throw Error('أدخل معرّفي المؤسسة والفرع: 32 رمزًا سداسيًا عشريًا صغيرًا لكل منهما.');
+        if(state.step<4){state.step++;render();return;}
+        state.busy=true;render();
+        const result=publicIdentity(await request('prepare-branch',{orgId:state.orgId,branchId:state.branchId}));
+        if(result.org!==state.orgId||result.branch!==state.branchId)throw Error('الهوية الواردة لا تطابق معرّفات الربط.');
+        state.result=result;state.done=true;state.step=5;environment.branchPreparationEligible=false;
+        state.busy=false;render();return;
+      }
       if(state.step===5){await request('open');return;}
       if(state.step===2){
         if(!environment?.runtimeReady)throw Error('أعد تشغيل المثبت لتجهيز مكونات التشغيل المحلية.');
@@ -165,6 +194,7 @@
   });
   document.addEventListener('click',event=>{
     if(event.target.closest('[data-back]')&&!state.busy){state.step--;render();}
+    if(event.target.closest('#select-branch-public')){$('branch-public-identity').focus();$('branch-public-identity').select();}
     if(event.target.closest('#help-button'))$('help-dialog').showModal();
   });
   $('install-copy').textContent='تحقق من مكونات Windows، ثم أنشئ منشأتك وحساب المالك.';
@@ -175,6 +205,12 @@
       environment=await request('status');
       if(environment.configured){await request('open');return;}
       if(!environment.runtimeReady)throw Error('مكونات التشغيل غير جاهزة. أعد تشغيل مثبت مراسيم.');
+      if(environment.preparedBranchIdentity){
+        const result=publicIdentity(environment.preparedBranchIdentity);
+        state.kind='INDEPENDENT_BRANCH';state.orgId=result.org;state.branchId=result.branch;state.result=result;state.done=true;state.step=5;
+        $('install').hidden=true;$('setup-app').hidden=false;render();return;
+      }
+      if(environment.branchPreparationBlocked)throw Error('إعداد هوية فرع محفوظ وغير مكتمل. احتفظ بالملفات واتصل بالمسؤول.');
       if(environment.prior){
         resuming=true;
         const prior=environment.prior;

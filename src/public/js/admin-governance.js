@@ -115,7 +115,7 @@ function deploymentPanel(){
     if(!d)return '';
     return panel('إعدادات نمط التشغيل', '<p>النمط الفعلي: '+esc(d.active_mode)+' — الحالة: '+esc(d.status)+'</p>'
         +'<p>النمط المطلوب: '+esc(d.requested_mode)+' — '+esc(d.cloud_url||'محلي')+'</p>'
-        +action('gov-deployment','تعديل خطة الربط','','settings')+action('gov-enrollment','إصدار مفتاح ربط جهاز','','lock')+action('gov-branch-node','اعتماد هوية خادم فرع','','server')
+        +action('gov-deployment','تعديل خطة الربط','','settings')+action('gov-enrollment','إصدار مفتاح ربط جهاز','','lock')+(can('*')?action('gov-branch-node','اعتماد هوية خادم فرع','','server'):'')
         +'<p>لا يتم تفعيل السحابة قبل التحقق من ترحيل البيانات والمزامنة.</p>');
 }
 function syncPage(route) {
@@ -152,11 +152,26 @@ export const governanceScreens={
 };
 export const governanceActions={
     'gov-branch-node':async()=>{
-        const {formDialog}=await import('./shared.js');
-        formDialog({title:'تسجيل هوية خادم فرع مستقل',body:'<p>ألصق بيانات الهوية العامة الموقعة الصادرة من جهاز الفرع. التسجيل لا يفعّل الكتابة أو المزامنة قبل اعتماد المرجعية.</p>'+formGrid(field('node_json','بيانات الهوية العامة JSON','','textarea',{required:true})),onSubmit:async v=>{
-            const n=JSON.parse(v.node_json);await act('settings.branchNode',{branch:n.branch,node:n.node,public_key:n.public_key,proof:n.proof});
+        if(!can('*'))throw new Error('إعداد الخوادم متاح لمالك المنشأة فقط.');
+        const orgId=session().org?.id;
+        const validId=value=>typeof value==='string'&&/^[a-f0-9]{32}$/.test(value);
+        const units=list('branches').filter(u=>u.unit_kind==='BRANCH'&&u.state==='ACTIVE'&&validId(u.id));
+        if(!validId(orgId)||!units.length)throw new Error('لا يوجد فرع نشط متاح لإعداد الربط.');
+        const choices=units.map(u=>'<option value="'+esc(u.id)+'">'+esc(u.display_name)+' · '+esc(u.id)+'</option>').join('');
+        formDialog({title:'تسجيل هوية خادم فرع مستقل',body:
+            '<p>انسخ معرّف المؤسسة والفرع المطلوب إلى معالج خادم الفرع الجديد. هذه معرّفات عامة وليست مفاتيح دخول.</p>'+
+            formGrid('<label class="field"><span>معرّف المؤسسة العام</span><input id="branch-pair-org" dir="ltr" readonly value="'+esc(orgId)+'"></label>'+
+                '<label class="field"><span>اختر الفرع النشط</span><select id="branch-pair-unit" name="pair_branch">'+choices+'</select></label>'+
+                '<label class="field"><span>معرّف الفرع العام</span><input id="branch-pair-id" dir="ltr" readonly value="'+esc(units[0].id)+'"></label>')+
+            '<p>ألصق بيانات الهوية العامة الموقعة الصادرة من جهاز الفرع. التسجيل لا يفعّل الكتابة أو المزامنة قبل اعتماد المرجعية.</p>'+
+            formGrid(area('node_json','بيانات الهوية العامة JSON','',{required:true,dir:'ltr'})),onSubmit:async v=>{
+            const n=JSON.parse(v.node_json);
+            if(!n||n.branch!==v.pair_branch||(Object.hasOwn(n,'org')&&n.org!==orgId))throw new Error('بيانات الهوية لا تطابق المؤسسة أو الفرع المحدد.');
+            await act('settings.branchNode',{branch:n.branch,node:n.node,public_key:n.public_key,proof:n.proof});
             notify('تم تسجيل الهوية كخادم غير مفعل.');
         }});
+        const select=document.getElementById('branch-pair-unit'),output=document.getElementById('branch-pair-id');
+        if(select&&output)select.addEventListener('change',()=>{output.value=select.value;});
     },
     'gov-enrollment':async()=>{
         const {formDialog}=await import('./shared.js');
