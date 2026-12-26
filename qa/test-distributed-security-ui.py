@@ -95,7 +95,7 @@ with sync_playwright() as p:
         image(page,f'03-denied-{letter}.png')
         # Direct negative API checks are explicitly not counted as user flow.
         for cmd,payload in [('catalog.save',{'unit_id':f['B' if letter=='A' else 'A']['branch'],'item_kind':'HALL','name':'Forbidden QA cross scope','item_code':'CROSS-DENIED'}),('role.save',{'label':'Forbidden role','role_code':'FORBIDDEN','permissions':['*']}),('grant.save',{'user_id':f[letter]['staff'],'role_id':f['owner_role'],'unit_id':f['org'],'scope_mode':'SUBTREE'}),('settings.deployment',{})]:
-            r=action(page,cmd,payload);check(r.status in (403,404,409,422),letter+' denied '+cmd,'API defense')
+            r=action(page,cmd,payload);check(r.status in (403,404,409),letter+' denied '+cmd,'API defense')
         r=page.request.get(urls[letter]+'/api.php?r=session&org=wrong-organization');check(r.status==404,letter+' explicit wrong slug rejected','API defense')
     # Receiver adapter is engineering evidence; independent network suite separate.
     eng('transfer','A');eng('transfer','B')
@@ -123,7 +123,12 @@ with sync_playwright() as p:
     renewed=browser.new_context();ar=renewed.new_page();login(ar,'A','dist-local-a')
     check(set(session(ar)['permissions'])=={'catalog','bookings'} and f['B']['branch'] not in session(ar)['units'],'verified renewed branch exact staff scope')
     image(ar,'07-renewed-branch.png');eng('transfer','A')
-    eng('revoke-center','B');eng('denied','B');eng('revoke-local','B')
+    nav(c,'grants')
+    revoke=c.locator('[data-erp-do="grant-revoke"][data-id="'+f['B']['grant']+'"]')
+    revoke.wait_for();revoke.click()
+    with c.expect_response(lambda r:'r=action' in r.url and r.request.method=='POST') as result:c.locator('#dialog button[type=submit]').click()
+    check(result.value.status==200,'center owner revokes selected branch B grant through UI')
+    eng('denied','B');eng('revoke-local','B')
     check(api(b,'session').status==503,'revoked branch B existing session blocked','API defense')
     check(api(ar,'session').status==200,'unrevoked branch A unaffected','API defense')
     check(not errors,'no unexpected browser script exceptions')

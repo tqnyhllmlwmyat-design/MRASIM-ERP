@@ -14,13 +14,13 @@ if($mode==='transfer'){
  BranchRuntimeBootstrap::open($branch);
  check(count($packets)>0,"$letter actual UI-generated signed outbox packets");
  foreach($packets as $packet){
-  $r=$receiver->handle('POST','application/json',$path,$packet['wire'],true);
+  $r=$receiver->handle('POST','application/json',$path,$packet,true);
   check($r['status']===200,"$letter genuine signed packet through real center receiver guard");
   $outbox->acknowledge($r['body'],$peer->peerKey());
  }
 }elseif($mode==='denied'){
  check(count($packets)>0,"$letter actual queued packets retained for denial");
- foreach($packets as $packet){$r=$receiver->handle('POST','application/json',$path,$packet['wire'],true);check($r['status']===403,"$letter receiver denied expired/revoked authority");}
+ foreach($packets as $packet){$r=$receiver->handle('POST','application/json',$path,$packet,true);check($r['status']===403,"$letter receiver denied expired/revoked authority");}
 }elseif($mode==='renew'){
  startAppSession($c);$owner=$center->one("SELECT * FROM users WHERE email_normalized='distributedowner@local.mrasim.invalid'");authActivateSession(authCreateSession($center,$owner,false));
  $lease=BranchSeedExport::renewBranchLease($c,['org'=>$f['org'],'receipt_wire'=>$f[$letter]['receipt_wire'],'previous_lease_sha256'=>$f[$letter]['lease_sha256'],'confirm_renewal'=>true],$_SESSION['csrf']);
