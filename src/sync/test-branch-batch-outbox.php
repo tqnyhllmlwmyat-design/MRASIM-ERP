@@ -11,7 +11,7 @@ function testKey():string{return sodium_crypto_sign_secretkey(sodium_crypto_sign
 function signed(array $body,string $sk):string{$raw=packJson($body);return packJson(['body'=>base64_encode($raw),'sig'=>base64_encode(sodium_crypto_sign_detached($raw,$sk))]);}
 $org=newId();$a=newId();$central=hex(newId());$na=hex(newId());$root=testKey();$source=testKey();$receiver=testKey();
 $sourcePk=sodium_crypto_sign_publickey_from_secretkey($source);$receiverPk=sodium_crypto_sign_publickey_from_secretkey($receiver);
-$dbs=[new Database(['db_dsn'=>'sqlite::memory:']),new Database(['db_dsn'=>'sqlite::memory:'])];[$from,$to]=$dbs;
+$dbs=[new Database(['db_dsn'=>'sqlite::memory:','secret'=>bin2hex(random_bytes(32))]),new Database(['db_dsn'=>'sqlite::memory:','secret'=>bin2hex(random_bytes(32))])];[$from,$to]=$dbs;
 foreach($dbs as $db){
  $db->install();$db->tx(null,function()use($db,$org,$a){
   $db->insert('org_units',['id'=>$org,'org_id'=>$org,'unit_kind'=>'ORG','unit_code'=>'ORG','display_name'=>'Test org','public_slug'=>'outbox-test','state'=>'ACTIVE','timezone_name'=>'UTC','default_currency'=>'USD','hold_minutes'=>30],'fixture');

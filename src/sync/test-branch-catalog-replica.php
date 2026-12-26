@@ -12,7 +12,7 @@ function testKey():string{return sodium_crypto_sign_secretkey(sodium_crypto_sign
 function signed(array $body,string $sk):string{$raw=packJson($body);return packJson(['body'=>base64_encode($raw),'sig'=>base64_encode(sodium_crypto_sign_detached($raw,$sk))]);}
 function openDb(string $port):Database{
  if(!ctype_digit($port))throw new RuntimeException('MySQL test endpoint missing');
- return new Database(['db_dsn'=>"mysql:host=127.0.0.1;port=$port;dbname=transport;charset=utf8mb4",'db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD')]);
+ return new Database(['secret'=>bin2hex(random_bytes(32)),'db_dsn'=>"mysql:host=127.0.0.1;port=$port;dbname=transport;charset=utf8mb4",'db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD')]);
 }
 $from=openDb((string)getenv('SYNC_QA_PORT_A'));$to=openDb((string)getenv('SYNC_QA_PORT_B'));
 check($from->one('SELECT @@server_uuid AS s')['s']!==$to->one('SELECT @@server_uuid AS s')['s'],'two physical database servers');
