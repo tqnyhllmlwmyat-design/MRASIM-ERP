@@ -49,6 +49,8 @@ jobs:
             center-review/center-supplement-status.json
             center-review/center-owner-partial.json
             center-review/native-events.jsonl
+            center-review/native-install-destination.json
+            center-review/native-install-readiness.json
             center-review/native-wizard.json
             center-review/native-*.png
             center-review/screenshots/*.png
