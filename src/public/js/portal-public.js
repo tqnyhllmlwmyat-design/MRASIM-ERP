@@ -248,7 +248,7 @@ function catalogFilter(query,scope='catalog') {
         if(!unitOf(item) || (branch && item.unit_id!==branch) || (hallId && (!hall || item.unit_id!==hall.unit_id || (isHall(item)&&item.id!==hall.id))))return false;
         if(scope==='packages' && !['PACKAGE','SERVICE'].includes(kind))return false;
         if(type && kind!==type)return false;
-        return !q || searchText([item.name,item.description,nameOf(unitOf(item)),catalogTypeLabel(item),categoryName(categoryId(item))].filter(Boolean).join(' ')).includes(q);
+        return !q || searchText([item.name,item.description,nameOf(unitOf(item)),catalogTypeLabel(item),categoryId(item)?(categoryNames[categoryId(item).toUpperCase()]||categoryId(item)):''].filter(Boolean).join(' ')).includes(q);
     });
 }
 function catalogControls(query,scope) {

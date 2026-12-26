@@ -528,3 +528,16 @@ a.p-row-main:hover strong { text-decoration:underline; text-underline-offset:3px
   .p-portal-public .p-header-inner>.p-brand strong{white-space:normal;overflow-wrap:anywhere;font-size:clamp(.9rem,3.7vw,1.34rem)}
   .p-portal-public .p-header-inner>.p-brand .p-brand-mark{flex:none}
 }
+
+/* Small desktop/tablet: all existing navigation links fit in their own wrapping row. */
+@media(min-width:681px) and (max-width:1200px){
+  .p-portal-public .p-header-inner{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px;padding-block:8px}
+  .p-portal-public .p-header-inner>.p-brand{grid-column:1;grid-row:1;min-width:0;max-width:100%;justify-self:start}
+  .p-portal-public .p-header-inner>.p-brand>span:last-child{min-width:0}
+  .p-portal-public .p-header-inner>.p-brand strong{white-space:normal;overflow-wrap:anywhere}
+  .p-portal-public .p-header-inner>.p-brand .p-brand-mark{flex:none}
+  .p-portal-public .p-header-inner>.p-header-actions{grid-column:2;grid-row:1}
+  .p-portal-public .p-header-inner>.p-site-nav{grid-column:1/-1;grid-row:2;min-width:0;justify-content:center;flex-wrap:wrap;gap:5px 16px}
+  .p-portal-public .p-header-inner>.p-site-nav a{padding-block:9px}
+  .p-portal-public .p-header-inner>.p-site-nav a[aria-current]::after{inset-block-end:2px}
+}

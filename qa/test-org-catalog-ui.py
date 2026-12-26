@@ -22,15 +22,15 @@ with sync_playwright() as pw:
  check(page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'),'desktop no page-level overflow')
  # Exact viewport geometry, not synthetic CSS hiding; all header controls remain on the screen.
  mobile_ok=True
- for width in (340,390,430,768,1024):
+ for width in (340,390,430,768,1024,1366):
   page.set_viewport_size({'width':width,'height':844})
   page.wait_for_timeout(220)
   expect(page.locator('[data-p-catalog]')).to_be_visible()
-  geometry=page.evaluate("""()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth,header:[...document.querySelectorAll('.p-header-inner .p-icon-btn,.p-header-inner .p-brand')].filter(e=>e.getBoundingClientRect().width>0).map(e=>({cls:e.className,left:Math.round(e.getBoundingClientRect().left),right:Math.round(e.getBoundingClientRect().right)})),over:[...document.querySelectorAll('body *')].map(e=>({e,r:e.getBoundingClientRect()})).filter(({r})=>r.width>0&&(r.right>innerWidth+1||r.left< -1)).slice(0,18).map(({e,r})=>({cls:String(e.className).slice(0,100),left:Math.round(r.left),right:Math.round(r.right),parent:e.parentElement?.className?.toString().slice(0,100)}))})""")
+  geometry=page.evaluate("""()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth,header:[...document.querySelectorAll('.p-header-inner .p-icon-btn,.p-header-inner .p-brand,.p-header-inner .p-site-nav a,.p-header-inner .p-header-book')].filter(e=>e.getBoundingClientRect().width>0).map(e=>({cls:e.className,left:Math.round(e.getBoundingClientRect().left),right:Math.round(e.getBoundingClientRect().right)})),over:[...document.querySelectorAll('body *')].map(e=>({e,r:e.getBoundingClientRect()})).filter(({r})=>r.width>0&&(r.right>innerWidth+1||r.left< -1)).slice(0,18).map(({e,r})=>({cls:String(e.className).slice(0,100),left:Math.round(r.left),right:Math.round(r.right),parent:e.parentElement?.className?.toString().slice(0,100)}))})""")
   good=geometry['scroll']<=width+1 and all(h['left']>=-1 and h['right']<=width+1 for h in geometry['header'])
   mobile_ok=mobile_ok and good
   print(('PASS' if good else 'FAIL')+' CATALOG_GEOMETRY '+json.dumps(geometry,ensure_ascii=False),flush=True)
-  if width==390 or not good:snap(page,'01-catalog-width-'+str(width))
+  if width in (390,768,1024,1366) or not good:snap(page,'01-catalog-width-'+str(width))
  # Existing home retains its original preview layout and intentional ribbon/hero scrolling.
  page.set_viewport_size({'width':390,'height':844})
  page.locator('.p-header-inner .p-brand').click()
@@ -47,6 +47,10 @@ with sync_playwright() as pw:
  expect(catalog.locator('[data-p-catalog-item]')).to_have_count(len(f['all']))
  check(set(catalog.locator('[data-p-catalog-item]').evaluate_all('(nodes)=>nodes.map(n=>n.dataset.pCatalogItem)'))==set(f['all']),'default all public organization items, no silent cap')
  check('مؤسسة الكتالوج التجريبية' in page.locator('body').inner_text() and 'صالة اللؤلؤة' not in page.locator('body').inner_text(),'actual organization identity')
+ form=catalog.locator('form[data-p-form=catalog-search]')
+ form.locator('[name=q]').fill('قاعة');form.locator('button[type=submit]').click()
+ check(set(catalog.locator('[data-p-catalog-item]').evaluate_all('(nodes)=>nodes.map(n=>n.dataset.pCatalogItem)'))=={ids[key+'hall'+str(i)] for key in ('a','b') for i in range(1,5)},'hall search does not falsely match unclassified services')
+ catalog.get_by_role('link',name='إعادة ضبط الفلاتر').click();expect(catalog.locator('[data-p-catalog-item]')).to_have_count(len(f['all']))
  form=catalog.locator('form[data-p-form=catalog-search]')
  form.locator('[name=branch]').select_option(f['b']);form.locator('[name=type]').select_option('OFFER');form.locator('button[type=submit]').click()
  catalog=page.locator('[data-p-catalog]');expect(catalog.locator('[data-p-catalog-item]')).to_have_count(1)
