@@ -47,6 +47,13 @@ def find(label,seconds=25,exact=False,scroll=False):
         time.sleep(.8)
     raise AssertionError('Android visible control not found: '+label)
 def tap(label,**kw):tap_node(find(label,**kw))
+def search_field():
+    try:return find('رقم الحجز أو اسم القاعة',seconds=6)
+    except AssertionError:
+        assert any('حجوزاتي' in desc(n) for n in ui()), 'Not on bookings list'
+        edits=[n for n in ui() if n.get('class')=='android.widget.EditText' and bounds(n)[2]>bounds(n)[0]]
+        assert len(edits)==1, 'Expected one visible bookings search field'
+        return edits[0]
 def screenshot_pc(page,stage):page.screenshot(path=str(out/(stage+'.png')),full_page=True)
 def create_booking(page,days):
     page.locator('a[href="#/client-request"]:visible').first.click()
@@ -101,9 +108,13 @@ def do_test(p):
         adb('shell','am','start','-W','-n',pkg+'/org.mrasim.app.MainActivity')
         assert pkg in adb('shell','dumpsys','activity','activities')
         # Product native WebView remains debugging-disabled. Only actual visible controls.
-        try:tap('حسابي',seconds=20)
+        # Native ORG package opens staff login by default, unlike public browser home.
+        # API35 XML proved the real login screen and demo control already visible.
+        try:find('حسابات التجربة',seconds=12)
         except AssertionError:
-            tap('القائمة',seconds=15);tap('تسجيل الدخول',seconds=15)
+            try:tap('حسابي',seconds=15)
+            except AssertionError:
+                tap('القائمة',seconds=15);tap('تسجيل الدخول',seconds=15)
         tap('حسابات التجربة',seconds=30,scroll=True);tap('العميل',exact=True,seconds=25,scroll=True)
         tap('تسجيل الدخول',exact=True,seconds=20,scroll=True)
         tap('حجوزاتي',seconds=40)
@@ -111,11 +122,11 @@ def do_test(p):
         # Search from the visible field if the new reference isn't in the current viewport.
         try: n=find(own_ref,seconds=8)
         except AssertionError:
-            n=find('رقم الحجز أو اسم القاعة',seconds=20);tap_node(n)
+            n=search_field();tap_node(n)
             adb('shell','input','text',own_ref);adb('shell','input','keyevent','4')
             tap('بحث',exact=True,seconds=20);n=find(own_ref,seconds=20)
         tap_node(n);find('رقم الحجز',seconds=25)
-        assert any(own_ref in desc(n) for n in ui())
+        find(own_ref,seconds=15,scroll=True)
         screenshot('05-android-pc-draft-visible');check('android_saw_same_pc_booking')
         # Edit existing booking using actual UI cancellation on native runtime.
         tap('إلغاء الطلب',seconds=25,scroll=True)
@@ -139,7 +150,7 @@ def do_test(p):
         screenshot_pc(other,'08-other-booking-unchanged');check('foreign_booking_unchanged')
         # Native user's visible search cannot expose the other customer's unique reference.
         tap('حجوزاتي',seconds=25)
-        n=find('رقم الحجز أو اسم القاعة',seconds=20);tap_node(n)
+        n=search_field();tap_node(n)
         adb('shell','input','text',other_ref);adb('shell','input','keyevent','4')
         tap('بحث',exact=True,seconds=20)
         find('لا توجد حجوزات تطابق البحث',seconds=25)
