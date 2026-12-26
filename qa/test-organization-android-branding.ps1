@@ -47,7 +47,7 @@ try{
  Require ($manifest.Contains('@style/MrasimBrandTheme')) 'actual APK manifest uses brand theme'
  Require ($activity.Contains('brand_background') -and $activity.Contains('brand_foreground')) 'native splash and controls honor generated colors'
  Require ($export.Contains('organization-brand.css') -and $export.Contains('brandBackground')) 'actual APK bundles brand surface and public palette metadata'
- Require ($activity.Contains('else if("ORG".equals(config.optString("targetKind")))start+="#/home";')) 'unified organization APK starts public home, not staff-only default'
+ Require ($activity.Contains('else if("ORG".equals(config.optString("targetKind")))start+="#/catalog";')) 'unified organization APK starts direct public catalog, not staff-only default'
  Require ($control.Contains('تطبيق المؤسسة الموحد') -and $controlJs.Contains("t.kind==='ORG'")) 'organization app recommended/default visibly while legacy targets retained'
  Write-Host 'Organization Android branding engineering test complete; no installer or phone acceptance.'
 }finally{Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue}
