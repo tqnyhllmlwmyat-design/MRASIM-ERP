@@ -1,8 +1,8 @@
 # Exact-source release preflight: coordinated engineering-only QA.
-name: MRASIM central external invitation recovery QA (no installer)
+name: MRASIM central external acceptance reconciliation QA (no installer)
 on:
   push:
-    branches: [feature/branch-external-recovery-qa]
+    branches: [feature/branch-external-acceptance-qa]
   workflow_dispatch:
 permissions:
   contents: read

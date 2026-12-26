@@ -177,6 +177,24 @@ $centerDb->tx($org,fn()=>$centerDb->update('org_units',$centerDb->get('org_units
 deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$exportInput,$csrf),'disabled portal refuses bearer re-export');
 $capability=$issuedFor(hex($customer));
 ck($capability['can_renew']===false&&$capability['can_revoke']===true&&$capability['can_reexport']===false&&$capability['can_recover']===false,'disabled portal only permits owner revoke capability');
+$acceptedProof=['v'=>1,'purpose'=>'MRASIM_BRANCH_EXTERNAL_RECOVERY_PROOF','org'=>$o,'partition'=>$br,'node'=>$bn,'revision'=>$lease['revision'],
+ 'epoch'=>$lease['epoch'],'lease_sha256'=>$result['sha256'],'lease_expires_at'=>$lease['expires_at'],'user'=>hex($customer),
+ 'accepted_sequence'=>1,'accepted_sha256'=>$enroll['sha256'],'prior_issue_sha256'=>$enroll['sha256'],
+ 'issued_at'=>time(),'expires_at'=>min(time()+120,$lease['expires_at']),'challenge'=>hex(newId())];
+$acceptedWire=sig($acceptedProof,$node);
+$acceptedInput=['org'=>$o,'proof_wire'=>$acceptedWire,'confirm_recovery'=>true,'expected_node'=>$bn,'expected_user'=>hex($customer),'expected_prior_issue_sha256'=>$enroll['sha256']];
+$issuanceBefore=(int)$centerDb->one("SELECT COUNT(*) n FROM audit_events WHERE result_code IN ('BRANCH_EXTERNAL_ACCESS_AUTHORIZED_V1','BRANCH_EXTERNAL_ACCESS_RECOVERED_V1')")['n'];
+$confirmed=BranchSeedExport::recoverExternalAccess($cc,$acceptedInput,$csrf);
+ck($confirmed['state']==='ALREADY_ACCEPTED'&&$confirmed['sequence']===1&&$confirmed['accepted_sha256']===$enroll['sha256']&&
+   $confirmed['proof_sha256']===hash('sha256',$acceptedWire)&&!isset($confirmed['wire'],$confirmed['filename'])&&
+   (int)$centerDb->one("SELECT COUNT(*) n FROM audit_events WHERE result_code IN ('BRANCH_EXTERNAL_ACCESS_AUTHORIZED_V1','BRANCH_EXTERNAL_ACCESS_RECOVERED_V1')")['n']===$issuanceBefore,
+   'already accepted exact proof confirms without authority even with portal disabled');
+deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,$acceptedInput,$csrf),'same acceptance confirmation replay refused');
+$confirmedRow=$centerDb->one("SELECT * FROM audit_events WHERE result_code='BRANCH_EXTERNAL_ACCESS_ACCEPTANCE_CONFIRMED_V1' AND entity_id=?",[bytes($customer)]);
+$confirmedPrivate=unpackJson($confirmedRow['event_details']);
+ck(isset($confirmedPrivate['acceptance_proof_ciphertext'])&&decryptLocal($cc,base64_decode($confirmedPrivate['acceptance_proof_ciphertext']))===$acceptedWire&&
+   !isset(safeRow('audit_events',$confirmedRow)['event_details']['acceptance_proof_ciphertext']),'acceptance confirmation separate encrypted proof and safe audit');
+
 $centerDb->tx($org,fn()=>$centerDb->update('org_units',$centerDb->get('org_units',$org),['booking_policy'=>['modules'=>['customers'=>true,'suppliers'=>true]]],'fixture'));
 authActivateSession($staffSession);deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$exportInput,$_SESSION['csrf']),'staff cannot re-export bearer invitation');
 authActivateSession($ownerSession);$csrf=$_SESSION['csrf'];
@@ -207,7 +225,7 @@ deny(fn()=>$recovery(sig($proof,$node),array_replace($selection,['expected_user'
 deny(fn()=>$recovery(sig(array_replace($proof,['issued_at'=>$short['redeem_by']-1,'expires_at'=>min($short['redeem_by']-1+120,$lease['expires_at'])]),$node)),'recovery proof issued before prior redemption deadline refused');
 deny(fn()=>$recovery(sig(array_replace($proof,['prior_issue_sha256'=>str_repeat('b',64)]),$node)),'wrong selected latest issued wire recovery refused');
 deny(fn()=>$recovery(sig(array_replace($proof,['prior_issue_sha256'=>str_repeat('b',64)]),$node),array_replace($selection,['expected_prior_issue_sha256'=>str_repeat('b',64)])),'wrong actual latest issued wire recovery refused');
-deny(fn()=>$recovery(sig(array_replace($proof,['accepted_sequence'=>1,'accepted_sha256'=>$short['sha256']]),$node)),'already accepted latest issue cannot recover');
+deny(fn()=>$recovery(sig(array_replace($proof,['accepted_sequence'=>1,'accepted_sha256'=>str_repeat('c',64)]),$node)),'different claimed accepted latest digest refused');
 deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,['org'=>$o,'proof_wire'=>sig($proof,$node),'confirm_recovery'=>false]+$selection,$csrf),'recovery explicit owner confirmation required');
 $replacement=$recovery(sig($proof,$node));$replacementBody=unpackJson(base64_decode(unpackJson($replacement['wire'])['body']));
 ck($replacementBody['sequence']===1&&$replacementBody['previous_sha256']===null&&$replacementBody['action']==='ENROLL'&&$replacement['sha256']!==$short['sha256']&&$replacementBody['user']===hex($otherCustomer),'expired never-redeemed initial enrollment safely replaced at local frontier');
@@ -246,6 +264,12 @@ deny(fn()=>$invoke(array_replace($input,['action'=>'RENEW','previous_sha256'=>$e
 $revoke=$invoke(array_replace($input,['action'=>'REVOKE','previous_sha256'=>$renew['sha256']]));
 $rv=unpackJson(base64_decode(unpackJson($revoke['wire'])['body']));
 ck($rv['sequence']===3&&$rv['action']==='REVOKE','explicit revocation monotonic');
+$revokedProof=array_replace($acceptedProof,['accepted_sequence'=>3,'accepted_sha256'=>$revoke['sha256'],'prior_issue_sha256'=>$revoke['sha256'],'issued_at'=>time(),'expires_at'=>min(time()+120,$lease['expires_at']),'challenge'=>hex(newId())]);
+$revokedInput=array_replace($acceptedInput,['proof_wire'=>sig($revokedProof,$node),'expected_prior_issue_sha256'=>$revoke['sha256']]);
+$revokedConfirmed=BranchSeedExport::recoverExternalAccess($cc,$revokedInput,$csrf);
+ck($revokedConfirmed['state']==='ALREADY_ACCEPTED'&&$revokedConfirmed['sequence']===3&&!isset($revokedConfirmed['wire']),'already accepted revoked frontier confirms without reauthorizing');
+deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,$acceptedInput,$csrf),'stale confirmed frontier cannot replace newer revocation');
+
 ck(BranchSeedExport::reexportExternalAccess($cc,array_replace($exportInput,['sha256'=>$revoke['sha256']]),$csrf)===$revoke,'latest revocation exact re-export');
 deny(fn()=>$invoke(array_replace($input,['action'=>'RENEW','previous_sha256'=>$revoke['sha256']])),'revoked invitation cannot renew');
 $done=BranchSeedExport::externalAccessOptions($cc,$o,$csrf);
@@ -266,6 +290,10 @@ $successorBody=unpackJson(base64_decode(unpackJson($successor['wire'])['body']))
 $localRenewDb=new Database($lc);$localRenew=new BranchLocalRuntimeActivation($localRenewDb,$localId,$seed);
 $renewed=$localRenew->renew($successor['wire']);
 ck($renewed['state']==='LEASE_RENEWED'&&$renewed['lease_sha256']===$successor['sha256'],'actual isolated branch accepts verified newer signed lease before obsolete-wire proof');
+$rollbackProof=array_replace($revokedProof,['lease_sha256'=>$successor['sha256'],'lease_expires_at'=>$successorBody['expires_at'],
+    'accepted_sequence'=>0,'accepted_sha256'=>null,'issued_at'=>time(),'expires_at'=>time()+120,'challenge'=>hex(newId())]);
+deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,array_replace($revokedInput,['proof_wire'=>sig($rollbackProof,$node)]),$csrf),'signed obsolete-lease zero frontier cannot regress prior confirmed acceptance');
+
 $terminalProof=array_replace($proof,['user'=>hex($terminalUser),'lease_sha256'=>$successor['sha256'],'lease_expires_at'=>$successorBody['expires_at'],
     'prior_issue_sha256'=>$tr['sha256'],'issued_at'=>time(),'expires_at'=>time()+120,'challenge'=>hex(newId())]);
 $terminalResult=$recovery(sig($terminalProof,$node),['expected_node'=>$bn,'expected_user'=>hex($terminalUser),'expected_prior_issue_sha256'=>$tr['sha256']]);
