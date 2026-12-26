@@ -29,6 +29,6 @@ class PublicMetadataContract(unittest.TestCase):
             with self.subTest(s=s),self.assertRaises(AssertionError):m.apk_signer_sha256(s)
     def test_no_hidden_business_api_or_js_mutation(self):
         s=Path(m.__file__).read_text(encoding='utf8')
-        for forbidden in ('page.evaluate(','.request.post(','.request.put(','adb reverse','adb forward','setWebContentsDebuggingEnabled','ignore_https_errors=True'):
+        for forbidden in ('page.evaluate(','.request.post(','.request.put(','adb reverse','adb forward',"self.adb('install'","self.adb('shell','am','start'",'setWebContentsDebuggingEnabled','ignore_https_errors=True'):
             self.assertNotIn(forbidden,s)
 if __name__=='__main__':unittest.main()
