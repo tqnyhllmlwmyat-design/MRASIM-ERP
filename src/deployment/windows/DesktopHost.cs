@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Text;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -19,6 +20,7 @@ internal sealed class DesktopHost : Form {
     bool provisioning;
     Process worker;
     string selectedSeedPath, selectedSeedToken;
+    readonly Dictionary<string,StagedPublicFileExport> stagedExports = new Dictionary<string,StagedPublicFileExport>();
     readonly Dictionary<string,Tuple<string,string>> stagedSelections = new Dictionary<string,Tuple<string,string>>();
     const string SetupOrigin = "https://setup.mrasim.local";
 
@@ -112,13 +114,30 @@ internal sealed class DesktopHost : Form {
                 finally { provisioning = false; }
                 return;
             }
+            if(command == "save-stage-public") {
+                if(provisioning) { Send(new {id=id,ok=false,error="توجد عملية إعداد قيد التنفيذ."}); return; }
+                var request=message.ContainsKey("payload") ? message["payload"] as Dictionary<string,object> : null;
+                string kind=request!=null&&request.Count==1&&request.ContainsKey("kind") ? request["kind"] as string : null;
+                StagedPublicFileExport item;
+                if(kind==null||!stagedExports.TryGetValue(kind,out item)) throw new InvalidOperationException();
+                using(var picker=new SaveFileDialog()) {
+                    picker.Title="حفظ بيانات الفرع العامة الموقعة";
+                    picker.Filter="MRASIM public signed evidence|*"+item.Extension;
+                    picker.FileName=item.Filename;picker.DefaultExt=item.Extension.TrimStart('.');picker.AddExtension=true;
+                    picker.CheckPathExists=true;picker.OverwritePrompt=false;
+                    if(picker.ShowDialog(this)!=DialogResult.OK){Send(new {id=id,ok=true,data=(object)null});return;}
+                    StagedPublicFileExport.WriteNewLocalFile(picker.FileName,item.Wire,item.Sha,item.Extension);
+                    Send(new {id=id,ok=true,data=new {fileName=Path.GetFileName(picker.FileName),sha256=item.Sha}});
+                }
+                return;
+            }
             if(command == "choose-stage-package") {
                 if(provisioning) { Send(new {id=id,ok=false,error="توجد عملية إعداد قيد التنفيذ."}); return; }
                 var request = message.ContainsKey("payload") ? message["payload"] as Dictionary<string,object> : null;
                 string kind = request != null && request.Count==1 && request.ContainsKey("kind") ? request["kind"] as string : null;
-                string[] extensions = kind=="credential" ? new[]{".credential.json",".mrasimcred",".mrasim-credential"} :
+                string[] extensions = (kind=="credential"||kind=="acceptance") ? new[]{".credential.json",".mrasimcred",".mrasim-credential"} :
                     kind=="binding" ? new[]{".binding.json",".mrasimbinding",".mrasim-binding"} :
-                    kind=="grant" ? new[]{".grant.json",".mrasimgrant",".mrasim-grant"} : null;
+                    kind=="grant" ? new[]{".grant.json",".mrasimgrant",".mrasim-grant"} : kind=="topology" ? new[]{".mrasimtopology"} : kind=="lease" ? new[]{".mrasimlease"} : null;
                 if(extensions==null) throw new InvalidOperationException();
                 using(var picker = new OpenFileDialog()) {
                     picker.Title = "اختيار حزمة إعداد الفرع الموقعة";
@@ -134,17 +153,37 @@ internal sealed class DesktopHost : Form {
                 }
                 return;
             }
-            if(command=="staged-branch-status"||command=="credential-prepare"||command=="credential-inspect"||command=="credential-stage"||command=="binding-stage"||command=="grant-stage") {
+            if(command=="activation-preflight"||command=="activation-commit"||command=="activation-status") {
+                if(provisioning){Send(new {id=id,ok=false,error="توجد عملية إعداد قيد التنفيذ."});return;}
+                var payload=message.ContainsKey("payload") ? message["payload"] as Dictionary<string,object> : null;
+                string[] fields=command=="activation-status"?new[]{"rootPublicKey","centralPublicKey","centralFingerprint"}:
+                    command=="activation-commit"?new[]{"rootPublicKey","centralPublicKey","centralFingerprint","topologyToken","topologySha256","leaseToken","leaseSha256","confirmed"}:
+                    new[]{"rootPublicKey","centralPublicKey","centralFingerprint","topologyToken","topologySha256","leaseToken","leaseSha256"};
+                if(payload==null||payload.Count!=fields.Length)throw new InvalidOperationException();
+                foreach(string field in fields)if(!payload.ContainsKey(field))throw new InvalidOperationException();
+                if(command=="activation-commit"&&(!(payload["confirmed"] is bool)||!(bool)payload["confirmed"]))throw new InvalidOperationException();
+                if(command!="activation-status")foreach(string kind in new[]{"topology","lease"}){
+                    Tuple<string,string> selected;
+                    if(!stagedSelections.TryGetValue(kind,out selected)||!String.Equals(payload[kind+"Token"] as string,selected.Item2,StringComparison.Ordinal))throw new InvalidOperationException();
+                    // Both paths originate solely in the native user's own file selections.
+                    payload.Remove(kind+"Token");payload[kind+"Path"]=selected.Item1;
+                }
+                provisioning=true;
+                try{await RunBridge(id,command,json.Serialize(payload));}finally{provisioning=false;}
+                return;
+            }
+            if(command=="staged-branch-status"||command=="credential-prepare"||command=="credential-inspect"||command=="credential-stage"||command=="binding-stage"||command=="grant-stage"||command=="physical-binding-request"||command=="acceptance-stage"||command=="acceptance-current") {
                 if(provisioning) { Send(new {id=id,ok=false,error="توجد عملية إعداد قيد التنفيذ."}); return; }
                 var payload=message.ContainsKey("payload") ? message["payload"] as Dictionary<string,object> : null;
                 string[] fields;
                 string kind=null;
-                if(command=="staged-branch-status") fields=new[]{"rootPublicKey"};
+                if(command=="staged-branch-status"||command=="physical-binding-request") fields=new[]{"rootPublicKey"};
+                else if(command=="acceptance-current") fields=new[]{"rootPublicKey","centralPublicKey","centralFingerprint"};
                 else if(command=="credential-prepare") fields=new[]{"rootPublicKey","user","roleIds","grantIds","username"};
                 else if(command=="credential-inspect"){kind="credential";fields=new[]{"rootPublicKey","selectionToken","packageSha256"};}
                 else if(command=="credential-stage"){kind="credential";fields=new[]{"rootPublicKey","selectionToken","packageSha256","password","confirmPassword","confirmed"};}
                 else if(command=="binding-stage"){kind="binding";fields=new[]{"rootPublicKey","selectionToken","packageSha256","confirmed"};}
-                else{kind="grant";fields=new[]{"rootPublicKey","selectionToken","packageSha256","centralPublicKey","centralFingerprint","confirmed"};}
+                else{kind=command=="acceptance-stage"?"acceptance":"grant";fields=new[]{"rootPublicKey","selectionToken","packageSha256","centralPublicKey","centralFingerprint","confirmed"};}
                 if(payload==null||payload.Count!=fields.Length) throw new InvalidOperationException();
                 foreach(string field in fields) if(!payload.ContainsKey(field)) throw new InvalidOperationException();
                 if(kind!=null){
@@ -209,6 +248,20 @@ internal sealed class DesktopHost : Form {
             finally { if(command != "status") provisioning = false; }
         } catch(Exception) { Send(new {id=id,ok=false,error="تعذر إتمام طلب التهيئة. أعد المحاولة."}); }
     }
+    void CacheStageExport(string command,object result) {
+        string kind=null,wireField=null,shaField=null,nameField=null,extension=null;
+        if(command=="physical-binding-request"){kind="binding-request";wireField="wire";shaField="sha256";nameField="filename";extension=".mrasimbindrequest";}
+        else if(command=="binding-stage"){kind="binding-proof";wireField="proofWire";shaField="proofSha256";nameField="proofFilename";extension=".mrasimbindproof";}
+        else if(command=="acceptance-stage"||command=="acceptance-current"){kind="acceptance";wireField="receiptWire";shaField="receiptSha256";nameField="receiptFilename";extension=".mrasimaccept";}
+        else return;
+        var data=result as Dictionary<string,object>;
+        if(data==null) throw new InvalidOperationException();
+        if(command=="acceptance-current"&&data.ContainsKey("state")&&Convert.ToString(data["state"])=="NO_ACCEPTANCE"){stagedExports.Remove(kind);return;}
+        if(!data.ContainsKey(wireField)||!data.ContainsKey(shaField)||!data.ContainsKey(nameField))throw new InvalidOperationException();
+        stagedExports[kind]=new StagedPublicFileExport(data[wireField] as string,data[shaField] as string,data[nameField] as string,extension);
+        // Public wire remains in the native host until the user chooses a save location.
+        data.Remove(wireField);
+    }
     async Task RunBridge(string id,string command,string payload) {
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe"));
         start.Arguments = "-NoProfile -STA -ExecutionPolicy RemoteSigned -File \""+Path.Combine(AppDomain.CurrentDomain.BaseDirectory,management ? "Management-Bridge.ps1" : "Setup-Bridge.ps1")+"\" -Action "+command;
@@ -252,7 +305,7 @@ internal sealed class DesktopHost : Form {
             if(errors.IsCompleted) await errors;
             if(!completed || worker.ExitCode != 0 && failure == null) Send(new {id=id,ok=false,error="توقفت عملية التهيئة. أعد المحاولة لاستكمالها."});
             else if(failure != null) Send(new {id=id,ok=false,error=failure});
-            else Send(new {id=id,ok=true,data=result});
+            else { CacheStageExport(command,result); Send(new {id=id,ok=true,data=result}); }
         }
     }
     [STAThread] static int Main(string[] args) {
@@ -278,5 +331,39 @@ internal sealed class DesktopHost : Form {
         } else if(args.Length != 0 && !manage) return 2;
         Application.Run(new DesktopHost(url,manage));
         return Environment.ExitCode;
+    }
+}
+
+// Native public-file export: digest exact bytes before creation; no overwrite, no network path.
+internal sealed class StagedPublicFileExport {
+    public readonly string Wire,Sha,Filename,Extension;
+    public StagedPublicFileExport(string wire,string sha,string filename,string extension) {
+        VerifyBytes(wire,sha);
+        if(String.IsNullOrEmpty(filename)||filename!=Path.GetFileName(filename)||filename.IndexOfAny(Path.GetInvalidFileNameChars())>=0||
+           !filename.EndsWith(extension,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException();
+        Wire=wire;Sha=sha;Filename=filename;Extension=extension;
+    }
+    static byte[] VerifyBytes(string wire,string sha) {
+        if(String.IsNullOrEmpty(wire)||String.IsNullOrEmpty(sha)||sha.Length!=64)throw new InvalidOperationException();
+        byte[] bytes=new UTF8Encoding(false,true).GetBytes(wire);
+        if(bytes.Length>131072)throw new InvalidOperationException();
+        string actual;
+        using(var hash=SHA256.Create()) actual=BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
+        if(!String.Equals(actual,sha,StringComparison.Ordinal))throw new InvalidOperationException();
+        return bytes;
+    }
+    internal static void WriteNewLocalFile(string path,string wire,string sha,string extension) {
+        if(extension!=".mrasimbindrequest"&&extension!=".mrasimbindproof"&&extension!=".mrasimaccept")throw new InvalidOperationException();
+        byte[] bytes=VerifyBytes(wire,sha);
+        string full=Path.GetFullPath(path),root=Path.GetPathRoot(full);
+        if(String.IsNullOrEmpty(root)||full.StartsWith(@"\\",StringComparison.Ordinal)||full.Substring(root.Length).Contains(":")||
+            !full.EndsWith(extension,StringComparison.OrdinalIgnoreCase)||new DriveInfo(root).DriveType==DriveType.Network)
+            throw new InvalidOperationException();
+        var dir=new DirectoryInfo(Path.GetDirectoryName(full));
+        for(var at=dir;at!=null;at=at.Parent)
+            if(!at.Exists||(at.Attributes&FileAttributes.ReparsePoint)!=0)throw new InvalidOperationException();
+        using(var output=new FileStream(full,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+            output.Write(bytes,0,bytes.Length);output.Flush(true);
+        }
     }
 }

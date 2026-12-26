@@ -4,6 +4,7 @@ if(PHP_SAPI!=='cli'||PHP_OS_FAMILY!=='Windows')exit(2);
 require_once __DIR__.'/../sync/BranchImportedSeedEvidence.php';
 require_once __DIR__.'/../sync/BranchLocalCredential.php';
 require_once __DIR__.'/../sync/BranchActivationGrant.php';
+require_once __DIR__.'/../sync/BranchLocalActivationProof.php';
 
 function rejectStage():never{throw new InvalidArgumentException('Staged branch request rejected.');}
 function exactStageFields(array $v,array $expected):void{
@@ -51,11 +52,12 @@ try{
     if($argc!==2)rejectStage();
     $action=$argv[1];
     $extra=match($action){
-        'staged-branch-status'=>[],
+        'staged-branch-status','physical-binding-request'=>[],
         'credential-prepare'=>['user','roleIds','grantIds','username'],
         'credential-inspect','binding-stage'=>['packagePath','packageSha256'],
         'credential-stage'=>['packagePath','packageSha256','password'],
-        'grant-stage'=>['packagePath','packageSha256','centralPublicKey','centralFingerprint'],
+        'grant-stage','acceptance-stage'=>['packagePath','packageSha256','centralPublicKey','centralFingerprint'],
+        'acceptance-current'=>['centralPublicKey','centralFingerprint'],
         default=>rejectStage()
     };
     $q=json_decode(stream_get_contents(STDIN,65537),true,12,JSON_THROW_ON_ERROR);
@@ -95,6 +97,14 @@ try{
             'physical'=>['server_uuid'=>$actual['server_uuid'],'database_name'=>$actual['database_name']],
             'node_public_key'=>$q['nodePublicKey'],'root_key_sha256'=>hash('sha256',$rootPublic),
             'staff'=>pendingStaff($db,$org,$branch),'binding'=>$state->current()];
+    }elseif($action==='physical-binding-request'){
+        $now=time();
+        $summary=['v'=>1,'purpose'=>'MRASIM_BRANCH_PHYSICAL_BINDING_REQUEST','org'=>$org,'branch'=>$branch,'node'=>$node,
+            'node_public_key'=>$q['nodePublicKey'],'root_key_sha256'=>hash('sha256',$rootPublic),'seed_sha256'=>$seed,
+            'server_uuid'=>$actual['server_uuid'],'database_name'=>$actual['database_name'],'issued_at'=>$now,'expires_at'=>$now+900,'request_id'=>hex(newId())];
+        $body=packJson($summary);
+        $wire=packJson(['body'=>base64_encode($body),'sig'=>base64_encode(sodium_crypto_sign_detached($body,$nodeSecret))]);
+        $result=['summary'=>$summary,'wire'=>$wire,'sha256'=>hash('sha256',$wire),'filename'=>'MRASIM-branch-physical-'.substr($node,0,8).'.mrasimbindrequest'];
     }elseif($action==='credential-prepare'){
         $request=$credential->prepare($q['user'],$q['roleIds'],$q['grantIds'],$q['username']);
         $body=packJson($request);
@@ -103,7 +113,7 @@ try{
     }elseif($action==='credential-inspect'){
         $result=$credential->inspectAuthorization(stagePackage($q,32768));
     }elseif($action==='credential-stage'){
-        $result=$credential->stage(stagePackage($q,32768),$q['password']);unset($q['password']);
+        $result=$credential->stage(stagePackage($q,32768),$q['password']);sodium_memzero($q['password']);unset($q['password']);
     }elseif($action==='binding-stage'){
         $package=canonicalStage(stagePackage($q,131072),131072);
         exactStageFields($package,['manifestWire','localBindingIssuerWire']);
@@ -122,7 +132,25 @@ try{
            ($decl['manifest_sha256']??null)!==hash('sha256',$package['manifestWire']))rejectStage();
         $wire=packJson(['body'=>$issuer['body'],'issuer_sig'=>$issuer['issuer_sig'],'node_sig'=>base64_encode(sodium_crypto_sign_detached($body,$nodeSecret))]);
         $summary=$state->stage($package['manifestWire'],$wire);
-        $result=['summary'=>$summary,'summarySha256'=>hash('sha256',packJson($summary)),'bindingWire'=>$wire];
+        $summaryDigest=hash('sha256',packJson($summary));
+        $proofWire=packJson(['bindingWire'=>$wire,'summary'=>$summary,'summarySha256'=>$summaryDigest]);
+        $result=['summary'=>$summary,'summarySha256'=>$summaryDigest,'bindingWire'=>$wire,
+            'proofWire'=>$proofWire,'proofSha256'=>hash('sha256',$proofWire),'proofFilename'=>'MRASIM-branch-binding-'.substr($node,0,8).'.mrasimbindproof'];
+    }elseif($action==='acceptance-stage'||$action==='acceptance-current'){
+        $centerPublic=stageKey($q['centralPublicKey'],32);
+        if(!hash_equals(hash('sha256',$centerPublic),$q['centralFingerprint']))rejectStage();
+        $proof=new BranchLocalActivationProof($db,$org,$rootPublic,$node,$nodePublic,$nodeSecret,$centerPublic,$seed);
+        $summary=$action==='acceptance-stage'?$proof->accept(stagePackage($q,32768)):$proof->current();
+        if($summary===null)$result=['state'=>'NO_ACCEPTANCE'];
+        else{
+            if($summary['state']!=='ACTIVATION_RECORDED'||$summary['login_enabled']!==false||
+               $summary['write_authority']!==false||$summary['replication_enabled']!==false||
+               $summary['org']!==$org||$summary['node']!==$node||$summary['partition']!==$branch||$summary['seed_sha256']!==$seed)rejectStage();
+            // Read only the exact fully verified, committed public signed receipt.
+            $receipt=$proof->receiptWire();
+            $result=['summary'=>$summary,'receiptWire'=>$receipt,'receiptSha256'=>hash('sha256',$receipt),
+                'receiptFilename'=>'MRASIM-branch-acceptance-'.substr($node,0,8).'.mrasimaccept'];
+        }
     }else{
         $package=canonicalStage(stagePackage($q,131072),131072);
         exactStageFields($package,['manifestWire','centralBindingWire','fenceWire','grantWire']);

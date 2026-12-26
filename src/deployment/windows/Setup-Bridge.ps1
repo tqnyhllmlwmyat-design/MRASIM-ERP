@@ -1,4 +1,4 @@
-﻿param([ValidateSet('status','provision','prepare-branch','preflight-branch-seed','import-branch-seed','staged-branch-status','credential-prepare','credential-inspect','credential-stage','binding-stage','grant-stage')][string]$Action='status',[string]$DataRoot)
+﻿param([ValidateSet('status','provision','prepare-branch','preflight-branch-seed','import-branch-seed','staged-branch-status','credential-prepare','credential-inspect','credential-stage','binding-stage','grant-stage','physical-binding-request','acceptance-stage','acceptance-current','activation-preflight','activation-commit','activation-status')][string]$Action='status',[string]$DataRoot)
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -79,6 +79,7 @@ function Prepare-BranchIdentity($payload){
 
 . "$PSScriptRoot\Branch-Seed-Stage.ps1"
 . "$PSScriptRoot\Branch-Staged-Actions.ps1"
+. "$PSScriptRoot\Branch-Local-Activation.ps1"
 try {
  if($Action -eq 'status') {
   $prior=$null
@@ -119,9 +120,14 @@ try {
   }
   exit 0
  }
- if($Action -in @('staged-branch-status','credential-prepare','credential-inspect','credential-stage','binding-stage','grant-stage')){
+ if($Action -in @('staged-branch-status','credential-prepare','credential-inspect','credential-stage','binding-stage','grant-stage','physical-binding-request','acceptance-stage','acceptance-current')){
   try{$safe=Invoke-StagedBranchAction $Action $p;Send-Bridge @{kind='result';data=$safe}}
   catch{Send-Bridge @{kind='error';message='تعذر إتمام إعداد الفرع المحجوز. تحقق من الهوية والتوقيع والبصمة والصلاحيات المعلقة. لم تُفعّل خدمات النظام.'};exit 1}
+  exit 0
+ }
+ if($Action -in @('activation-preflight','activation-commit','activation-status')){
+  try{$safe=Invoke-LocalActivationAction $Action $p;Send-Bridge @{kind='result';data=$safe}}
+  catch{Send-Bridge @{kind='error';message='تعذر إتمام تحقق أو تسجيل التفعيل المحلي. ما زال الخادم محجوزًا؛ لا تستبدل الهوية أو الملفات المحفوظة.'};exit 1}
   exit 0
  }
  if((IdentityExists) -or (Test-Path "$data\branch-seed.pending")){throw 'هوية فرع محفوظة. لا يمكن تهيئة مؤسسة أخرى على هذا الجهاز.'}
