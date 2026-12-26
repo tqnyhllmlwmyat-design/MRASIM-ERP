@@ -51,6 +51,14 @@ jobs:
         run: |
           python -u qa/final-installed-standard/pin_fetch.py verified-candidate
           if($LASTEXITCODE -ne 0){throw 'Final candidate provenance failed; no installer or recording started'}
+      - name: Prepare FFmpeg path for Android frame evidence
+        if: matrix.lane == 'core'
+        run: |
+          $ff=(python -c "import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())").Trim()
+          $ffdir=Join-Path $env:RUNNER_TEMP 'mrasim-final-ffmpeg'
+          New-Item -ItemType Directory -Force $ffdir|Out-Null
+          Copy-Item -LiteralPath $ff -Destination (Join-Path $ffdir 'ffmpeg.exe')
+          $ffdir >> $env:GITHUB_PATH
       - name: START actual GUI installation and recorded visible workflow
         run: |
           python -u qa/final-installed-standard/record.py verified-candidate ui-evidence '${{ matrix.lane }}'
@@ -69,6 +77,13 @@ jobs:
             python -u qa/final-installed-standard/summarize.py ui-evidence
             if($LASTEXITCODE -ne 0){throw 'Visible standard segment incomplete'}
           }else{throw 'No actual candidate recording available'}
+      - name: Seal exact case evidence against original continuous video
+        if: always()
+        run: |
+          if(Test-Path ui-evidence/video-summary.json){
+            python -u qa/final-installed-standard/seal_evidence.py ui-evidence
+            if($LASTEXITCODE -ne 0){throw 'No valid original continuous evidence manifest'}
+          }else{throw 'No original video summary'}
       - name: Retain original video, public APKs and synthetic UI proof
         if: always()
         uses: actions/upload-artifact@v4

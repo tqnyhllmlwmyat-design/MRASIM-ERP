@@ -18,7 +18,7 @@ def inspect(root,out,data):
         assert digest(path)==receipt['sha256'].lower() and path.stat().st_size==receipt['bytes']
         badging=run([str(tools/'aapt2.exe'),'dump','badging',str(path)])
         m=re.search(r"package: name='([^']+)' versionCode='([0-9]+)'",badging);assert m
-        signer=run([os.environ['COMSPEC'],'/d','/c',str(tools/'apksigner.bat'),'verify','--print-certs',str(path)])
+        signer=run([str(root/'runtime/jdk/bin/java.exe'),'-jar',str(tools/'lib/apksigner.jar'),'verify','--print-certs',str(path)])
         certs=re.findall(r'Signer #\d+ certificate SHA-256 digest:\s*([a-fA-F0-9]{64})',signer)
         assert len(certs)==1
         with zipfile.ZipFile(path) as z:

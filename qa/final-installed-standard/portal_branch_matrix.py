@@ -36,8 +36,8 @@ def run_matrix(g):
                     p.locator('a[href="#/login?mode=staff"]:visible').first.click()
                     p.wait_for_url('**/#/login?mode=staff')
             p.screenshot(path=str(g['out']/f'{len(report["states"])}-guest-{pair}.png'))
+            visible_end(p,g['out'],ev,True,['org-policy'],{})
         finally:guest.close()
-        visible_end(page,g['out'],ev,True,['org-policy'],{})
         report['states'].append({'pair':pair,'policyPersisted':True,'visibleGuestLinksAndForms':True})
         g['write']()
     def set_pair(pair):

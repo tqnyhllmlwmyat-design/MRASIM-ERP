@@ -59,24 +59,29 @@ def run_lifecycle(g,fixture,customer_password,supplier_password):
             other_pwd=supplier_password if mode=='customer' else customer_password
             other,unaffected=login(other_mode,other_user,other_pwd)
             see_history(unaffected,other_mode)
-            ev=visible_start(owner,out,mode+'-disable-existing-offline-session','portal-session')
+            ev=visible_start(active,out,mode+'-disable-existing-offline-session','portal-session')
+            ev_stale=visible_start(untouched,out,mode+'-offline-stale-reconnect','portal-session')
             stale.set_offline(True)
             set_enabled(mod,False);r['disabledPolicy']=True
             # Active session contacted while disabled must be denied. 
             active.bring_to_front();active.reload(wait_until='domcontentloaded',timeout=30000)
             active.locator('form[data-p-form=login]').wait_for(state='visible',timeout=30000)
             assert not session(active).get('user');r['contactedSessionDenied']=True
-            visible_end(active,out,ev,True,[],{})
+            visible_end(active,out,ev,True,['org-policy','reload'],{})
             active.screenshot(path=str(out/f'{mode}-active-session-denied.png'))
-            isolated,p=login(mode,user,pwd,expected=False);isolated.close();r['freshLoginDenied']=True
+            ev_fresh=visible_start(owner,out,mode+'-fresh-login-denied','portal-session')
+            isolated,p=login(mode,user,pwd,expected=False);r['freshLoginDenied']=True
+            visible_end(p,out,ev_fresh,True,['login'],{});isolated.close()
+            ev_other=visible_start(owner,out,other_mode+'-unaffected','portal-session')
             unaffected.bring_to_front();unaffected.reload(wait_until='domcontentloaded',timeout=30000);see_history(unaffected,other_mode)
-            assert session(unaffected).get('user');r['otherPortalUnaffected']=True
+            assert session(unaffected).get('user');r['otherPortalUnaffected']=True;visible_end(unaffected,out,ev_other,True,['reload','visible-history'],{})
             assert owner.locator('.erp-shell').is_visible() and session(owner).get('staff');r['staffUnaffected']=True
             ev=visible_start(owner,out,mode+'-reenable-offline-session','portal-session')
             set_enabled(mod,True);r['reenabledPolicy']=True
             # Prove freshly logged in account can see existing history after re-enable.
+            ev_history=visible_start(owner,out,mode+'-reenable-fresh-history','portal-session')
             restored,p=login(mode,user,pwd);see_history(p,mode);p.screenshot(path=str(out/f'{mode}-history-restored.png'))
-            r['historyPreserved']=True;restored.close()
+            r['historyPreserved']=True;visible_end(p,out,ev_history,True,['login','visible-history'],{});restored.close()
             # A session absent for the full disable/re-enable interval must not silently revive.
             stale.set_offline(False);untouched.bring_to_front();untouched.reload(wait_until='domcontentloaded',timeout=30000)
             untouched.locator('#app').wait_for(state='visible',timeout=30000)
@@ -87,7 +92,8 @@ def run_lifecycle(g,fixture,customer_password,supplier_password):
                 untouched.wait_for_timeout(200)
             r['staleSessionDeniedAfterReenable']=not bool(session(untouched).get('user'))
             untouched.screenshot(path=str(out/f'{mode}-stale-session-reconnect.png'))
-            visible_end(untouched,out,ev,r['staleSessionDeniedAfterReenable'],[],{})
+            visible_end(untouched,out,ev,r['staleSessionDeniedAfterReenable'],['org-policy','reconnect'],{})
+            visible_end(untouched,out,ev_stale,r['staleSessionDeniedAfterReenable'],['os-network-toggle','org-policy','reconnect'],{})
             other.close()
             r['accepted']=all(r[k] is True for k in ('disabledPolicy','contactedSessionDenied','freshLoginDenied','reenabledPolicy','historyPreserved','staleSessionDeniedAfterReenable','otherPortalUnaffected','staffUnaffected'))
             g['write']()

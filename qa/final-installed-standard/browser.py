@@ -751,6 +751,12 @@ with sync_playwright() as pw:
         report['networkErrors'].append({'status':'NETWORK_FAILED','path':request.url.split('?')[0].split('#')[0],'error':request.failure,'elapsedSeconds':round(time.monotonic()-began,1)})
     page.on('requestfailed',observe_failed_request)
     login_owner();mark('لوحة الإدارة عبر Edge على الخادم المثبت (ليست نافذة Native)','verified')
+    if os.environ.get('MRASIM_SOURCE_APK_PREFLIGHT')=='1':
+        report['surface']='ENGINEERING_SOURCE: visible hall fixtures only for native APK export preflight'
+        for title,fn in [('إعداد سياسة المؤسسة',manage_policy),('إنشاء وتعديل الفرع',branch_demo),('إنشاء وتعديل القاعة والسعر والسعة',halls),('إنشاء القاعة الثانية بهوية مستقلة',second_hall)]:
+            step(title,fn)
+        report['acceptancePassed']=len(report['finalCases'])==4 and all(x=='PASS' for x in report['finalCases'].values())
+        write();browser.close();sys.exit(0 if report['acceptancePassed'] else 2)
     if os.environ.get('MRASIM_MATRIX_ONLY')=='1':
         from portal_branch_matrix import run_matrix
         try:

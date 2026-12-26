@@ -80,6 +80,10 @@ class Contract(unittest.TestCase):
                  'started_utc':'2026-12-26T00:00:00Z','ended_utc':'2026-12-26T00:20:00Z','video':{'path':video.relative_to(evidence).as_posix(),'sha256':sha(video.read_bytes()),'bytes':video.stat().st_size,'duration_seconds':1000,'continuous':True},
                  'cases':cases})
    if l['id']=='windows-core':
+    receipt=d/'official-receipt.json';write_json(receipt,{'commit':self.pin['candidate']['build_commit'],'tree':self.pin['candidate']['build_tree'],'runId':self.pin['candidate']['build_run_id'],'runAttempt':'1','ref':'refs/heads/release/mrasim-independent-final','package':{'artifactId':self.pin['candidate']['artifact_id'],'sha256':self.pin['candidate']['zip_sha256'],'bytes':self.pin['candidate']['zip_bytes']},'installer':{'sha256':self.pin['candidate']['exe_sha256'],'bytes':self.pin['candidate']['exe_bytes']}})
+    integrity=next(x for x in cases if x['case_id']=='installer-download-verified')
+    integrity.update(mutation_origin='none',actions=[{'method':'artifact_verification','visible_control':'exact verified archive and EXE'}],official_receipt={'path':receipt.relative_to(evidence).as_posix(),'sha256':sha(receipt.read_bytes()),'bytes':receipt.stat().st_size})
+    for key in ('before','after','video_start_seconds','video_end_seconds'):integrity.pop(key)
     lanes[-1]['registered_actions']=self.plan['legacy_admin_actions']+self.plan['known_new_admin_actions'];lanes[-1]['registry_source']='installed-js-read-only'
     pdf=d/'fixture.pdf';pdf.write_bytes(b'%PDF-1.4 synthetic contract fixture');lanes[-1]['pdf_output']={'path':pdf.relative_to(evidence).as_posix(),'sha256':sha(pdf.read_bytes()),'bytes':pdf.stat().st_size}
     exports=[]
@@ -100,7 +104,7 @@ class Contract(unittest.TestCase):
   lanes[0]['pin_id']=pin_id(self.pin);lanes[0]['source_scope']='ENGINEERING_SOURCE'
   with self.assertRaises(ContractError):gate_evidence(self.pin,self.plan_path,root,lanes)
  def test_hidden_api_action_and_tampered_screenshot_rejected(self):
-  root,lanes=self.fixture_evidence();c=next(c for c in lanes[0]['cases'] if c['status']=='PASS')
+  root,lanes=self.fixture_evidence();c=next(c for c in lanes[0]['cases'] if c['status']=='PASS' and 'before' in c)
   original=c['actions'];c['actions']=[{'method':'backend_api','visible_control':'not visible'}]
   with self.assertRaises(ContractError):gate_evidence(self.pin,self.plan_path,root,lanes)
   c['actions']=original;(root/c['after']['path']).write_bytes(b'tampered')
@@ -111,4 +115,19 @@ class Contract(unittest.TestCase):
   self.assertEqual(r['live_restore'],'NOT_APPROVED');self.assertNotEqual(r['status'],'FINAL_ACCEPTED')
   lanes[0]['cases']=[c for c in lanes[0]['cases'] if c['case_id']!='command:attach']
   r=gate_evidence(self.pin,self.plan_path,root,lanes);self.assertFalse(r['structural_complete']);self.assertIn('command:attach',r['missing_cases'])
+ def test_same_host_portal_uses_one_original_video(self):
+  root,lanes=self.fixture_evidence();core=next(x for x in lanes if x['lane_id']=='windows-core');portal=next(x for x in lanes if x['lane_id']=='portal-session')
+  core['additional_lanes']=[{'lane_id':'portal-session','environment':'windows-installed'}]
+  core['cases']+=portal['cases'];lanes.remove(portal)
+  report=gate_evidence(self.pin,self.plan_path,root,lanes)
+  self.assertTrue(report['structural_complete'])
+  self.assertIn('portal-session',report['timeline'][0]['covered_lanes'])
+ def test_prelaunch_integrity_requires_exact_receipt_not_fake_screenshot(self):
+  root,lanes=self.fixture_evidence();integrity=next(x for x in lanes[0]['cases'] if x['case_id']=='installer-download-verified')
+  receipt=root/integrity['official_receipt']['path'];value=json.loads(receipt.read_text());value['installer']['bytes']+=1;write_json(receipt,value)
+  integrity['official_receipt'].update(sha256=sha(receipt.read_bytes()),bytes=receipt.stat().st_size)
+  with self.assertRaises(ContractError):gate_evidence(self.pin,self.plan_path,root,lanes)
+ def test_same_host_combination_cannot_claim_branch_identity(self):
+  root,lanes=self.fixture_evidence();core=next(x for x in lanes if x['lane_id']=='windows-core');core['additional_lanes']=[{'lane_id':'branch-activation','environment':'three-independent-windows-hosts'}]
+  with self.assertRaises(ContractError):gate_evidence(self.pin,self.plan_path,root,lanes)
 if __name__=='__main__':unittest.main()

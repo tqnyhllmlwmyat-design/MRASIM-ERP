@@ -39,9 +39,16 @@ class FinalRecorderStatic(unittest.TestCase):
         for control in ['إنشاء تطبيق Android','إنشاء نسخة احتياطية مشفرة','إيقاف الخادم بأمان']:self.assertIn(control,m)
         self.assertNotIn('Management-Bridge.ps1',m)
         self.assertNotIn('Export-Android.ps1',m)
+        self.assertIn('EngineeringSourceExportOnly',m)
         self.assertEqual(m.count('function ExportVisible'),1)
         self.assertEqual(m.count("Check 'confirmed_visible_stop'"),1)
         self.assertIn("status='NOT_APPROVED'",m)
+    def test_structural_sealer_uses_real_distinct_case_frames(self):
+        s=(HERE/'seal_evidence.py').read_text(encoding='utf-8')
+        self.assertIn("a['sha256']==b_['sha256']",s)
+        self.assertIn("'status':'BLOCKED'",s)
+        self.assertIn('video.get(\'continuous\')',s)
+        self.assertIn('official-receipt',s.replace('official-delivery-receipt','official-receipt'))
     def test_programs_parse(self):
         for f in HERE.glob('*.py'):
             ast.parse(f.read_text(encoding='utf-8-sig'),filename=f.name)

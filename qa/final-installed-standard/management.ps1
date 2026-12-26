@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory=$true)][string]$Evidence,[switch]$MatrixOnly)
+﻿param([Parameter(Mandatory=$true)][string]$Evidence,[switch]$MatrixOnly,[switch]$EngineeringSourceExportOnly,[string]$NativeHost)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName System.Windows.Forms,UIAutomationClient,UIAutomationTypes,Microsoft.VisualBasic,System.Drawing
@@ -131,8 +131,11 @@ Check 'open_actual_control_center' {
  $locations=@([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('CommonDesktopDirectory'),[Environment]::GetFolderPath('CommonPrograms'))
  $shortcut=$null
  foreach($d in $locations){if($d -and (Test-Path $d)){$shortcut=Get-ChildItem -LiteralPath $d -Filter 'مراسيم.lnk' -File -Recurse -ErrorAction SilentlyContinue|Select-Object -First 1;if($shortcut){break}}}
- if(!$shortcut){throw 'Installed user-facing shortcut not found'}
- Start-Process -FilePath $shortcut.FullName
+ if(!$EngineeringSourceExportOnly -and !$shortcut){throw 'Installed user-facing shortcut not found'}
+ if($EngineeringSourceExportOnly){
+  if(!$NativeHost -or !(Test-Path -LiteralPath $NativeHost -PathType Leaf)){throw 'Source native host missing'}
+  Start-Process -FilePath $NativeHost -ArgumentList '--manage'
+ }else{Start-Process -FilePath $shortcut.FullName}
  $center=Later 'Button' '^إنشاء نسخة احتياطية مشفرة$' 90 -AllowOffscreen
  $script:managementPid=$script:matchedHostPid
  $script:managementHwnd=$script:matchedHostHwnd
@@ -172,6 +175,7 @@ if(!$MatrixOnly){
  Check 'native_apk_export_update' {ExportVisible 'قاعة الياسمين التجريبية — قاعة' 'venue-a-update'}
  Check 'native_apk_export_second_venue' {ExportVisible 'قاعة الورد التجريبية — قاعة' 'venue-b-first'}
 }
+if($EngineeringSourceExportOnly){Save;if(@($checks.Values|Where-Object {$_.status -ne 'PASS'}).Count -gt 0){exit 2};exit 0}
 if(!$MatrixOnly){
 Check 'reject_short_phrase_via_visible_form' {
  Entry 'مجلد حفظ الملفات' $dest;Passphrase 'short';Button 'إنشاء نسخة احتياطية مشفرة'
