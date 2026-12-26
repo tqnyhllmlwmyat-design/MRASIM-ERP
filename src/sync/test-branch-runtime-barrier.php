@@ -13,6 +13,8 @@ try{
  migrationAssertActive($db);ok(true,'standalone legacy normal path remains available');
  $mark('BRANCH_NODE_STAGED','user:'.hex(newId()));$mark('BRANCH_AUTHORITY_STAGED_V1','sync-authority-state:v1');
  migrationAssertActive($db);ok(true,'nonauthorizing staging evidence does not stop standalone planning');
+ $db->tx($org,fn()=>audit($db,'DOMAIN_ACTION',$org,$org,'user:'.hex(newId()),['test'=>true],['result_code'=>'BRANCH_LOCAL_CREDENTIAL_AUTHORIZED_V1']));
+ migrationAssertActive($db);ok(true,'central nonauthorizing credential approval does not block further planning');
  $p=$dir.'/branch-runtime.json';file_put_contents($p,'corrupt pending');
  deny(fn()=>migrationAssertActive($db),'any pending runtime file blocks legacy entry even if corrupt');
  unlink($p);symlink($dir.'/missing',$p);

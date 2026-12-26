@@ -83,7 +83,7 @@ final class BranchAttachmentSpool
     /** Private transfer worker only, after commit: no generic transfer-id
      * lookup and no ability to transmit orphan bundles after rollback. */
     public function forPendingBatch(BranchBatchOutbox $outbox,string $wire):array{
-        if($this->db->inManagedTransaction()||!in_array($wire,$outbox->pending(1000),true))
+        if($this->db->inManagedTransaction()||!$outbox->matchesStore($this->db)||!$outbox->isPendingWire($wire))
             throw new InvalidArgumentException('Attachment delivery requires committed pending batch');
         $batch=BranchChangeBatch::verify($wire,$this->senderKey,$this->authority,$this->recipient,$this->sender);
         if($batch['partition']!==$this->partition||$batch['epoch']!==$this->epoch)

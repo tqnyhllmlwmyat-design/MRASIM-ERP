@@ -131,6 +131,26 @@ final class BranchBatchOutbox
             [bytes($this->org),$this->actor,self::QUEUED,$this->prefix.'%',self::ACKED]);
         return array_map(fn($row)=>$this->openQueued($row)['wire'],$rows);
     }
+    /** Scoped count is metadata only: every transmitted wire is still
+     * decrypted and signature-verified individually before delivery. */
+    public function pendingCount():int{
+        $r=$this->db->one("SELECT COUNT(*) AS n FROM audit_events q WHERE q.org_id=? AND q.created_actor=? AND q.result_code=? AND q.reason_code LIKE ?
+            AND NOT EXISTS(SELECT 1 FROM audit_events d WHERE d.org_id=q.org_id AND d.created_actor=q.created_actor AND d.entity_id=q.entity_id AND d.reason_code=q.reason_code AND d.result_code=?)",
+            [bytes($this->org),$this->actor,self::QUEUED,$this->prefix.'%',self::ACKED]);
+        return (int)$r['n'];
+    }
+    public function matchesStore(Database $db):bool{return $this->db===$db;}
+    /** Verify an exact committed pending packet without materializing the queue. */
+    public function isPendingWire(string $wire):bool{
+        if($this->db->inManagedTransaction()||$this->db->pdo->inTransaction())return false;
+        $v=BranchChangeBatch::verify($wire,sodium_crypto_sign_publickey_from_secretkey($this->secret),$this->authority,$this->recipient,$this->node);
+        if($v['partition']!==$this->partition||$v['epoch']!==$this->epoch)return false;
+        $row=$this->db->one("SELECT q.entity_id,q.reason_code,q.dedupe_key,q.event_details FROM audit_events q WHERE q.org_id=? AND q.created_actor=? AND q.result_code=? AND q.reason_code=? AND q.dedupe_key=?
+            AND NOT EXISTS(SELECT 1 FROM audit_events d WHERE d.org_id=q.org_id AND d.created_actor=q.created_actor AND d.entity_id=q.entity_id AND d.reason_code=q.reason_code AND d.result_code=?)",
+            [bytes($this->org),$this->actor,self::QUEUED,$this->prefix.sprintf('%010d',$v['seq']),bytes($this->key('queue',$v['batch_id'])),self::ACKED]);
+        if(!$row)return false;
+        return hash_equals($this->openQueued($row,$v['batch_id'])['wire'],$wire);
+    }
     private static function decode(string $s):array{
         try{$v=json_decode($s,true,12,JSON_THROW_ON_ERROR);}
         catch(JsonException $e){throw new InvalidArgumentException('Bad receipt encoding',0,$e);}

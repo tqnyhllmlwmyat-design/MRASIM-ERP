@@ -43,7 +43,8 @@ final class BranchBatchNetwork
     public function flush(int $limit=100):array{
         if($limit<1||$limit>100)throw new InvalidArgumentException('Invalid branch delivery batch limit');
         $sent=0;$retry=0;
-        foreach($this->outbox->pending($limit) as $wire){
+        for($i=0;$i<$limit;$i++){
+            $front=$this->outbox->pending(1);if(!$front)break;$wire=$front[0];
             try{
                 // The outbox has already reverified the exact encrypted
                 // stored packet and signer. Parse only to detect attachment
@@ -57,6 +58,6 @@ final class BranchBatchNetwork
             }
             catch(Throwable $e){$retry++;break;} // preserve sequence and retry later
         }
-        return ['delivered'=>$sent,'retry'=>$retry,'pending'=>count($this->outbox->pending(1000))];
+        return ['delivered'=>$sent,'retry'=>$retry,'pending'=>$this->outbox->pendingCount()];
     }
 }
