@@ -25,8 +25,7 @@ def verify_hello(root,host,expected=True):
             try:
                 with ctx.wrap_socket(raw,server_hostname=host) as client:
                     client.sendall(b'GET / HTTP/1.0\r\nHost: localhost\r\n\r\n')
-                    with client.makefile('rb') as f:
-                        r=http.client.HTTPResponse(client);r.begin();assert r.status==200 and r.read()==b'ok'
+                    r=http.client.HTTPResponse(client);r.begin();assert r.status==200 and r.read()==b'ok'
                 assert expected,'unexpected hostname accepted'
             except ssl.SSLCertVerificationError:
                 if expected: raise
@@ -63,7 +62,7 @@ with tempfile.TemporaryDirectory() as tmp:
     legacy=temp/'legacy';legacy.mkdir()
     # The pre-upgrade self-signed leaf is a separate fixture, not accepted as CA for new peers.
     gen=temp/'legacy.php';gen.write_text("""<?php
-$d=$argv[1];$k=openssl_pkey_new(['private_key_bits'=>2048,'private_key_type'=>OPENSSL_KEYTYPE_RSA]);$csr=openssl_csr_new(['commonName'=>'MRASIM legacy'],$k);$c=openssl_csr_sign($csr,null,$k,30);if(!$k||!$c||!openssl_pkey_export_to_file($k,$d.'/server.key')||!openssl_x509_export_to_file($c,$d.'/server.crt'))exit(1);""")
+$d=$argv[1];$conf=dirname($d).'/legacy.cnf';file_put_contents($conf,"[req]\\ndistinguished_name=dn\\n[dn]\\nCN=MRASIM legacy\\n");$opts=['config'=>$conf,'private_key_bits'=>2048,'private_key_type'=>OPENSSL_KEYTYPE_RSA];$k=openssl_pkey_new($opts);$csr=openssl_csr_new(['commonName'=>'MRASIM legacy'],$k,$opts);$c=openssl_csr_sign($csr,null,$k,30,$opts);if(!$k||!$c||!openssl_pkey_export_to_file($k,$d.'/server.key',null,$opts)||!openssl_x509_export_to_file($c,$d.'/server.crt'))exit(1);""")
     subprocess.run([php,str(gen),str(legacy)],check=True)
     old={p.name:p.read_bytes() for p in legacy.iterdir()}
     run(legacy,'192.168.1.2');check(old=={p.name:p.read_bytes() for p in legacy.iterdir()},'legacy self-signed pair retained exactly')

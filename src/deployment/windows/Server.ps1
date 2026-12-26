@@ -40,7 +40,8 @@ $env:MRASIM_DB_PASSWORD=[Net.NetworkCredential]::new('',(Get-Content $secretFile
 if($DatabaseOnly){return}
 if(Test-Path "$DataRoot\recovery.pending"){throw 'Recovery not validated; web services must remain stopped'}
 # Pin the local server certificate to each exported APK. Loopback browser uses HTTP only.
-$cert="$DataRoot\server.crt";if(!(Test-Path $cert)){Run $php @("$InstallRoot\bin\local-certificate.php",$DataRoot)}
+$cert="$DataRoot\server.crt"
+& "$PSScriptRoot\Ensure-LocalCertificate.ps1" -Php $php -DataRoot $DataRoot -CertificateScript "$InstallRoot\bin\local-certificate.php" | Out-Null
 $env:MRASIM_BASE_URL='';$public=("$InstallRoot\public").Replace('\','/');$cert=$cert.Replace('\','/');$key=("$DataRoot\server.key").Replace('\','/');$cfg="$DataRoot\Caddyfile"
 WriteUtf8 $cfg @"
 {
