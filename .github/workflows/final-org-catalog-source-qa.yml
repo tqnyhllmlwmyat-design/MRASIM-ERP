@@ -1,7 +1,7 @@
 name: Final organization catalog source QA (no packaging)
 on:
   push:
-    branches: [feature/final-org-catalog]
+    branches: [qa/final-org-catalog-red-entry]
     paths: ['src/app/Booking.php','src/public/js/portal-*.js','qa/*org-catalog*','.github/workflows/final-org-catalog-source-qa.yml']
 permissions:
   contents: read
