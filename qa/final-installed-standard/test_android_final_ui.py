@@ -27,6 +27,13 @@ class PublicMetadataContract(unittest.TestCase):
     def test_reject_multiple_or_not_certificate(self):
         for s in ['V3.0 Signer: public key SHA-256 digest: '+'a'*64,'Signer #2 certificate SHA-256 digest: '+'a'*64,'Signer #1 certificate SHA-256 digest: '+'a'*63,'Signer #1 certificate SHA-256 digest: '+'a'*65,'Signer #1 certificate SHA-256 digest: '+'a'*64+'\nSigner #2 certificate SHA-256 digest: '+'b'*64,'V3.0 Signer: certificate SHA-256 digest: '+'a'*64+'\nV3.1 Signer: certificate SHA-256 digest: '+'b'*64]:
             with self.subTest(s=s),self.assertRaises(AssertionError):m.apk_signer_sha256(s)
+    def test_pc_fixtures_precede_cold_emulator_and_known_os_anr_only(self):
+        source=Path(m.__file__).read_text(encoding='utf8')
+        self.assertLess(source.index("e.phase('pc_visible_fixtures_complete_before_android_boot')"),source.index("android.start(a['ip'])"))
+        self.assertIn("preinstall_launcher_anr=not self.e.result.get('actual_verified_apk_ids')",source)
+        self.assertIn("Actual Android application ANR observed",source)
+        self.assertIn("e.result['failure_phase']",source)
+        self.assertIn("e.pc(active_page,'failure-pc-visible')",source)
     def test_no_hidden_business_api_or_js_mutation(self):
         s=Path(m.__file__).read_text(encoding='utf8')
         for forbidden in ('page.evaluate(','.request.post(','.request.put(','adb reverse','adb forward',"self.adb('install'","self.adb('shell','am','start'",'setWebContentsDebuggingEnabled','ignore_https_errors=True'):
