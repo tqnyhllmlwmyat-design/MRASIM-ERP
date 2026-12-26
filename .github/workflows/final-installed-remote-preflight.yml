@@ -1,0 +1,45 @@
+name: Expanded installed remote fixture recorder static QA (no package)
+on:
+  push:
+    branches: [qa/final-installed-expanded-remote]
+    paths: ['qa/final-installed-remote/**','qa/final-installed-standard/**','qa/final-ui/**','.github/workflows/final-installed-remote-supplement.yml','.github/workflows/final-installed-remote-preflight.yml','!qa/final-ui/candidate-pin.json']
+permissions:
+  contents: read
+jobs:
+  remote-static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: openssl, sodium
+          coverage: none
+      - name: Exact QA overlay and static structure; never download or launch installer
+        run: |
+          test ! -e qa/final-ui/candidate-pin.json
+          test "$(git rev-parse HEAD:src)" = "1f378a95eefecab66af1a6940740a64037a67cd9"
+          for path in $(git diff --name-only dd0edad0116b120438f96181fca6c81ca680116e HEAD); do case "$path" in qa/final-ui/*|qa/final-installed-standard/*|qa/final-installed-remote/*|.github/workflows/final-installed-remote-supplement.yml|.github/workflows/final-installed-remote-preflight.yml) ;; *) echo "Unexpected path: $path"; exit 1;; esac; done
+          python qa/final-installed-standard/plan_blob.py 51751081ecdd727edb6c3c8ef7be0c59f1545bbfe0eb2cebcc694d8ca332e5b9
+          python -m py_compile qa/final-installed-remote/*.py
+          python qa/final-installed-remote/test_static.py
+          for p in qa/final-installed-remote/*.php; do php -l "$p"; done
+      - name: Verify synthetic TLS certificate helper only (no installed app/server)
+        run: |
+          d=$(mktemp -d)
+          chmod 700 "$d"
+          trap 'rm -rf "$d"' EXIT
+          php -r 'require "qa/final-installed-remote/fixture_scope.php";qaCreateTls($argv[1]);' "$d"
+          openssl verify -CAfile "$d/cert.pem" "$d/cert.pem"
+          openssl x509 -in "$d/cert.pem" -noout -ext subjectAltName | grep -F 'DNS:localhost'
+          CERT_DIR="$d" python - <<'PY'
+          import os,ssl,pathlib
+          p=pathlib.Path(os.environ['CERT_DIR']);ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(p/'cert.pem',p/'key.pem')
+          print('PASS synthetic certificate and private key usable; no network or product launch')
+          PY

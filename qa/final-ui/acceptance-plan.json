@@ -329,13 +329,6 @@
           "exclusion_reason": "SQLite-only legacy UI; installed Windows MySQL uses native encrypted backup; no hidden SQLite fixture."
         },
         {
-          "id": "command:gov-branch-node",
-          "label": "gov-branch-node",
-          "required": true,
-          "proof": "visible-ui",
-          "readiness": "REQUIRED"
-        },
-        {
           "id": "command:gov-channels",
           "label": "gov-channels",
           "required": true,
@@ -1043,13 +1036,6 @@
           "readiness": "REQUIRED"
         },
         {
-          "id": "functional:68",
-          "label": "اعتماد هوية عامة موقعة لخادم فرع (مرحلة التسجيل فقط)",
-          "required": true,
-          "proof": "visible-ui",
-          "readiness": "REQUIRED"
-        },
-        {
           "id": "functional:69",
           "label": "إنشاء نسخة SQLite وتنزيلها من الواجهة",
           "required": false,
@@ -1191,6 +1177,27 @@
           "label": "Second venue exports independent package ID and signing identity",
           "required": true,
           "proof": "visible-file-output",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:confirmed_visible_stop",
+          "label": "Confirm session closure and stop actual managed services via native UI",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:visible_restart",
+          "label": "Relaunch installed shortcut and visibly verify owner login, persisted data and TLS identity",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:standalone_worker_inactive",
+          "label": "Standalone visible sync panel disabled; worker process absent before/after restart",
+          "required": true,
+          "proof": "visible-ui",
           "readiness": "REQUIRED"
         }
       ]
@@ -1825,6 +1832,20 @@
         {
           "id": "branch:branch-foreign-write-denied",
           "label": "A/B staff visible forbidden cross-branch mutation denied",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:gov-branch-node",
+          "label": "gov-branch-node",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:68",
+          "label": "اعتماد هوية عامة موقعة لخادم فرع (مرحلة التسجيل فقط)",
           "required": true,
           "proof": "visible-ui",
           "readiness": "REQUIRED"
