@@ -11,6 +11,9 @@ blocked4=0; blocked6=0; uid="$(id -u)"
 cleanup() {
   if [[ "$blocked6" == 1 ]]; then sudo ip6tables -D OUTPUT -m owner --uid-owner "$uid" '!' -o lo -j REJECT; fi
   if [[ "$blocked4" == 1 ]]; then sudo iptables -D OUTPUT -m owner --uid-owner "$uid" '!' -o lo -j REJECT; fi
+  adb logcat -d -s chromium:E chromium:W AndroidRuntime:E > "$out/android-chromium-errors.txt" 2>&1 || true
+  adb shell dumpsys webviewupdate > "$out/webview-provider.txt" 2>&1 || true
+  cp "$work/tls.log" "$out/tls-requests.log" || true
   kill "$php_pid" "$tls_pid" 2>/dev/null || true
 }
 trap cleanup EXIT
