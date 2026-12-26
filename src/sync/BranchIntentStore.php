@@ -17,6 +17,8 @@ final class BranchIntentStore
       self::H=>['org_id','unit_id','node_id','scope_sha256','request_sha256','pull_wire','reply_wire','issued_at','seen_at'],
     ];
     private const PK=[self::I=>['org_id','intent_id'],self::R=>['org_id','intent_id','receipt_sha256'],self::H=>['org_id','unit_id','node_id']];
+    private const INDEXES=[self::I=>['intent_owner'=>['org_id','owner_id','updated_at'],'intent_queue'=>['org_id','unit_id','node_id','state','submit_expires_at']],self::R=>['receipt_queue'=>['org_id','unit_id','scope_sha256','local_flag','ack_at','issued_at']],self::H=>[]];
+    private const CHECKS=[self::I=>["modein'PENDING_REQUEST','STOP_WHEN_UNVERIFIED'","statein'PENDING','CONTACTING','RECEIVED_UNCONFIRMED','UNDER_REVIEW','REJECTED','EXPIRED'"],self::R=>['local_flagin0,1'],self::H=>[]];
     private static function schemaSql():array{
         return [
           self::I=>"CREATE TABLE IF NOT EXISTS mrasim_booking_intents_v1 (
@@ -77,12 +79,24 @@ final class BranchIntentStore
     /** Read-only exact known technical schema assertion; no DDL. */
     public static function installed(Database $db):bool{return $db->mysql&&self::schemaValid($db);}
     public static function existingShapeValid(Database $db):bool{return $db->mysql&&self::schemaValid($db,true);}
+    private static function checkShape(string $clause):string{
+        // MySQL adds identifier quotes, character introducers and parentheses
+        // when reporting the exact CHECK expression; literal values remain exact.
+        // MySQL 8.4 CHECK_CONSTRAINTS reports quoted strings as backslash-escaped delimiters.
+        $clause=str_replace("\\'","'",$clause);
+        $parts=preg_split("/('[^']*')/",$clause,-1,PREG_SPLIT_DELIM_CAPTURE);
+        foreach($parts as &$part)if($part===''||$part[0]!=="'"){
+            $part=str_replace(['_ascii','_utf8mb4'],'',strtolower($part));
+            $part=preg_replace('/[`\\s()]/','',$part);
+        }
+        unset($part);return implode('',$parts);
+    }
     private static function schemaValid(Database $db,bool $missingAllowed=false):bool{
         foreach(self::S as $table=>$columns){
             $engine=$db->one('SELECT ENGINE e FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?',[$table]);
             if(!$engine){if($missingAllowed)continue;return false;}
             if(strcasecmp((string)$engine['e'],'InnoDB')!==0)return false;
-            $rows=$db->all('SELECT COLUMN_NAME n,COLUMN_TYPE t,IS_NULLABLE nullable FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? ORDER BY ORDINAL_POSITION',[$table]);
+            $rows=$db->all('SELECT COLUMN_NAME n,COLUMN_TYPE t,IS_NULLABLE nullable,CHARACTER_SET_NAME cs,COLLATION_NAME coll,COLUMN_DEFAULT def,EXTRA extra,GENERATION_EXPRESSION gen FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? ORDER BY ORDINAL_POSITION',[$table]);
             if(array_column($rows,'n')!==$columns)return false;
             foreach($rows as $r){
                 $n=$r['n'];$expected=match(true){
@@ -94,10 +108,25 @@ final class BranchIntentStore
                     default=>'bigint unsigned',
                 };
                 $nullable=in_array($n,['owner_id','request_digest','reason','review_expires_at','booking_id','ack_at'],true);
-                if(strtolower($r['t'])!==$expected||($r['nullable']==='YES')!==$nullable)return false;
+                $text=str_starts_with($expected,'char(')||str_starts_with($expected,'varchar(')||$expected==='mediumtext';
+                if(strtolower($r['t'])!==$expected||($r['nullable']==='YES')!==$nullable||$r['def']!==null||$r['extra']!==''||($r['gen']??'')!==''||
+                   ($text?($r['cs']!=='ascii'||$r['coll']!=='ascii_bin'):($r['cs']!==null||$r['coll']!==null)))return false;
             }
-            $pk=$db->all("SELECT COLUMN_NAME n,NON_UNIQUE u FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name=? AND index_name='PRIMARY' ORDER BY SEQ_IN_INDEX",[$table]);
-            if(array_column($pk,'n')!==self::PK[$table]||array_filter($pk,fn($r)=>(int)$r['u']!==0))return false;
+            $indexes=$db->all('SELECT INDEX_NAME name,COLUMN_NAME n,NON_UNIQUE u,COLLATION dir,SUB_PART part,INDEX_TYPE typ,IS_VISIBLE visible,EXPRESSION expr FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name=? ORDER BY INDEX_NAME,SEQ_IN_INDEX',[$table]);
+            $actual=[];foreach($indexes as $r){
+                if(($r['u']===null)||(int)$r['u']!==($r['name']==='PRIMARY'?0:1)||$r['dir']!=='A'||$r['part']!==null||$r['typ']!=='BTREE'||$r['visible']!=='YES'||$r['expr']!==null||!is_string($r['n']))return false;
+                $actual[$r['name']][]=$r['n'];
+            }
+            $declared=['PRIMARY'=>self::PK[$table]]+self::INDEXES[$table];ksort($actual);ksort($declared);if($actual!==$declared)return false;
+            $constraints=$db->all('SELECT tc.CONSTRAINT_TYPE typ,tc.ENFORCED enforced,cc.CHECK_CLAUSE clause FROM information_schema.TABLE_CONSTRAINTS tc LEFT JOIN information_schema.CHECK_CONSTRAINTS cc ON cc.CONSTRAINT_SCHEMA=tc.CONSTRAINT_SCHEMA AND cc.CONSTRAINT_NAME=tc.CONSTRAINT_NAME WHERE tc.TABLE_SCHEMA=DATABASE() AND tc.TABLE_NAME=?',[$table]);
+            $checks=[];$primary=0;foreach($constraints as $r){
+                if($r['enforced']!=='YES')return false;
+                if($r['typ']==='PRIMARY KEY'&&$r['clause']===null)$primary++;
+                elseif($r['typ']==='CHECK'&&is_string($r['clause']))$checks[]=self::checkShape($r['clause']);
+                else return false;
+            }
+            $expectedChecks=self::CHECKS[$table];sort($checks);sort($expectedChecks);if($primary!==1||$checks!==$expectedChecks)return false;
+            if((int)$db->one('SELECT COUNT(*) n FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() AND EVENT_OBJECT_TABLE=?',[$table])['n']!==0)return false;
         }
         return true;
     }
@@ -128,7 +157,8 @@ final class BranchIntentStore
     public static function scopeHash(array $s):string{return hash('sha256',packJson(BranchIntentCodec::scope($s)));}
     private static function exactBody(array $v,string $wire,array $s):void{
         foreach(BranchIntentCodec::scope($s) as $k=>$x)if(($v[$k]??null)!==$x)throw new InvalidArgumentException('Technical intent scope mismatch.');
-        if(strlen($wire)>BranchIntentCodec::MAX_WIRE)throw new InvalidArgumentException('Technical intent wire too large.');
+        $max=($v['purpose']??null)==='MRASIM_BRANCH_BOOKING_INTENT_V1'?BranchIntentCodec::MAX_INTENT:BranchIntentCodec::MAX_WIRE;
+        if(strlen($wire)>$max)throw new InvalidArgumentException('Technical intent wire too large.');
         $f=unpackJson($wire);
         if(packJson($f)!==$wire||!is_string($f['body']??null)||!is_string($f['sig']??null)||
             ($raw=base64_decode($f['body'],true))===false||packJson($v)!==$raw)
@@ -239,7 +269,7 @@ final class BranchIntentStore
     }
     public function writeHeartbeat(array $s,string $pull,string $reply,int $issued,int $seen):void{
         $this->tx();$s=BranchIntentCodec::scope($s);$sha=hash('sha256',$pull);
-        if(strlen($pull)>BranchIntentCodec::MAX_WIRE||strlen($reply)>BranchIntentCodec::MAX_WIRE||abs($issued-$seen)>60)
+        if(strlen($pull)>BranchIntentCodec::MAX_WIRE||strlen($reply)>BranchIntentCodec::MAX_REPLY||abs($issued-$seen)>60)
             throw new InvalidArgumentException('Invalid heartbeat record.');
         $old=$this->heartbeat($s);
         if($old){

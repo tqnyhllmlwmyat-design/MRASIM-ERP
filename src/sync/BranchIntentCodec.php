@@ -6,7 +6,10 @@ require_once __DIR__.'/../app/Core.php';
  * Only exact enrolled runtime services call these fixed-purpose signatures. */
 final class BranchIntentCodec
 {
-    public const MAX_WIRE=32768;
+    public const MAX_WIRE=32768; // existing policy ingress: pull and receipt only
+    public const MAX_INTENT=65536;
+    public const MAX_REPLY=131072;
+    private const MAX_SEALED=36000;
     public const LIVE_TTL=30;
     public const PENDING_TTL=86400;
     public const HEARTBEAT_FRESH=45;
@@ -43,28 +46,28 @@ final class BranchIntentCodec
             strlen($raw)>$max||base64_encode($raw)!==$v)self::fail('Invalid intent encoding.');
         return $raw;
     }
-    private static function object(string $raw):array{
-        if($raw===''||strlen($raw)>self::MAX_WIRE)self::fail('Invalid intent wire size.');
+    private static function object(string $raw,int $max=self::MAX_WIRE):array{
+        if($raw===''||strlen($raw)>$max)self::fail('Invalid intent wire size.');
         try{$v=json_decode($raw,true,24,JSON_THROW_ON_ERROR);}catch(JsonException){self::fail('Invalid intent JSON.');}
         if(!is_array($v)||packJson($v)!==$raw)self::fail('Noncanonical intent JSON.');
         return $v;
     }
-    private static function frame(string $wire):array{
-        $frame=self::object($wire);self::fields($frame,['body','sig']);
-        $raw=self::b64($frame['body'],self::MAX_WIRE);$sig=self::b64($frame['sig'],SODIUM_CRYPTO_SIGN_BYTES);
+    private static function frame(string $wire,int $max=self::MAX_WIRE):array{
+        $frame=self::object($wire,$max);self::fields($frame,['body','sig']);
+        $raw=self::b64($frame['body'],$max);$sig=self::b64($frame['sig'],SODIUM_CRYPTO_SIGN_BYTES);
         if(strlen($sig)!==SODIUM_CRYPTO_SIGN_BYTES)self::fail('Invalid intent signature.');
-        return [self::object($raw),$raw,$sig];
+        return [self::object($raw,$max),$raw,$sig];
     }
-    private static function sign(array $v,string $secret):string{
+    private static function sign(array $v,string $secret,int $max=self::MAX_WIRE):string{
         if(strlen($secret)!==SODIUM_CRYPTO_SIGN_SECRETKEYBYTES)self::fail('Invalid signing identity.');
         $body=packJson($v);
         $wire=packJson(['body'=>base64_encode($body),'sig'=>base64_encode(sodium_crypto_sign_detached($body,$secret))]);
-        if(strlen($wire)>self::MAX_WIRE)self::fail('Intent wire too large.');
+        if(strlen($wire)>$max)self::fail('Intent wire too large.');
         return $wire;
     }
-    private static function verify(string $wire,string $key):array{
+    private static function verify(string $wire,string $key,int $max=self::MAX_WIRE):array{
         if(strlen($key)!==SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES)self::fail('Invalid peer identity.');
-        [$v,$raw,$sig]=self::frame($wire);
+        [$v,$raw,$sig]=self::frame($wire,$max);
         if(!sodium_crypto_sign_verify_detached($sig,$raw,$key))self::fail('Intent signature rejected.');
         return $v;
     }
@@ -95,7 +98,7 @@ final class BranchIntentCodec
     }
     private static function text(mixed $v,int $n):string{
         if(!is_string($v)||strlen($v)>$n*4||preg_match('//u',$v)!==1)self::fail('Invalid intent text.');
-        if((function_exists('mb_strlen')?mb_strlen($v,'UTF-8'):strlen($v))>$n||str_contains($v,"\0"))self::fail('Invalid intent text length.');
+        if((function_exists('mb_strlen')?mb_strlen($v,'UTF-8'):preg_match_all('/./us',$v))>$n||preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/',$v))self::fail('Invalid intent text length.');
         return $v;
     }
     private static function date(mixed $v):string{
@@ -147,21 +150,22 @@ final class BranchIntentCodec
         $payload=packJson(['v'=>1,'purpose'=>'MRASIM_BRANCH_INTENT_SECRET_V1']+$s+['id'=>$id,'request'=>$r]);
         try{$box=sodium_crypto_box_seal($payload,sodium_crypto_sign_ed25519_pk_to_curve25519($branchPub));}
         finally{sodium_memzero($payload);}
+        if(strlen($box)>self::MAX_SEALED)self::fail('Sealed intent payload exceeds bounded packet size.');
         return self::sign(['v'=>1,'purpose'=>'MRASIM_BRANCH_BOOKING_INTENT_V1']+$s+['id'=>$id,'mode'=>$mode,'mode_version'=>$rev,
-            'issued_at'=>$issued,'expires_at'=>$expires,'summary'=>self::summary($r),'sealed_request'=>base64_encode($box)],$centerSecret);
+            'issued_at'=>$issued,'expires_at'=>$expires,'summary'=>self::summary($r),'sealed_request'=>base64_encode($box)],$centerSecret,self::MAX_INTENT);
     }
     private static function times(string $mode,int $issued,int $expires):void{
         self::timestamp($issued);self::timestamp($expires);
         if($expires<=$issued||$expires-$issued>($mode===self::MODE_STOP?self::LIVE_TTL:self::PENDING_TTL))self::fail('Intent TTL exceeds mode.');
     }
     public static function intent(string $wire,array $s,string $centerPub):array{
-        $v=self::verify($wire,$centerPub);self::sameScope($v,$s);
+        $v=self::verify($wire,$centerPub,self::MAX_INTENT);self::sameScope($v,$s);
         self::fields($v,array_merge(['v','purpose','id','mode','mode_version','issued_at','expires_at','summary','sealed_request'],self::SCOPE));
         if($v['v']!==1||$v['purpose']!=='MRASIM_BRANCH_BOOKING_INTENT_V1')self::fail('Wrong intent type.');
         self::id($v['id']);$mode=self::mode($v['mode']);self::integer($v['mode_version'],1,4294967295);
         self::times($mode,self::timestamp($v['issued_at']),self::timestamp($v['expires_at']));
         if(self::validSummary($v['summary'],$s)!==$v['summary'])self::fail('Noncanonical intent summary.');
-        $box=self::b64($v['sealed_request'],20000);if(strlen($box)<=SODIUM_CRYPTO_BOX_SEALBYTES)self::fail('Invalid sealed request.');
+        $box=self::b64($v['sealed_request'],self::MAX_SEALED);if(strlen($box)<=SODIUM_CRYPTO_BOX_SEALBYTES)self::fail('Invalid sealed request.');
         return $v;
     }
     public static function assertDispatch(array $v,int $now,string $mode,int $revision):void{
@@ -176,9 +180,9 @@ final class BranchIntentCodec
             $private=sodium_crypto_sign_ed25519_sk_to_curve25519($branchSecret);
             $public=sodium_crypto_sign_ed25519_pk_to_curve25519(sodium_crypto_sign_publickey_from_secretkey($branchSecret));
             $pair=sodium_crypto_box_keypair_from_secretkey_and_publickey($private,$public);
-            $plain=sodium_crypto_box_seal_open(self::b64($v['sealed_request'],20000),$pair);
+            $plain=sodium_crypto_box_seal_open(self::b64($v['sealed_request'],self::MAX_SEALED),$pair);
             if(!is_string($plain))self::fail('Sealed request wrong recipient.');
-            $p=self::object($plain);self::fields($p,array_merge(['v','purpose','id','request'],self::SCOPE));self::sameScope($p,$s);
+            $p=self::object($plain,self::MAX_SEALED);self::fields($p,array_merge(['v','purpose','id','request'],self::SCOPE));self::sameScope($p,$s);
             if($p['v']!==1||$p['purpose']!=='MRASIM_BRANCH_INTENT_SECRET_V1'||$p['id']!==$v['id']||!is_array($p['request']))
                 self::fail('Sealed request scope mismatch.');
             $r=self::request($p['request'],$s);
@@ -209,9 +213,9 @@ final class BranchIntentCodec
     public static function receipt(string $wire,array $s,string $branchPub):array{
         $v=self::verify($wire,$branchPub);self::receiptBody($v,$s);return $v;
     }
-    private static function wireList(mixed $v,int $max):array{
+    private static function wireList(mixed $v,int $max,int $maxWire=self::MAX_WIRE):array{
         if(!is_array($v)||!array_is_list($v)||count($v)>$max)self::fail('Invalid intent wire list.');
-        foreach($v as $w)if(!is_string($w)||strlen($w)>self::MAX_WIRE||$w==='')self::fail('Invalid nested intent wire.');
+        foreach($v as $w)if(!is_string($w)||strlen($w)>$maxWire||$w==='')self::fail('Invalid nested intent wire.');
         if(count(array_unique($v))!==count($v))self::fail('Duplicate nested wire.');
         return $v;
     }
@@ -232,14 +236,14 @@ final class BranchIntentCodec
     public static function makeReply(array $s,string $nonce,string $requestSha,int $issued,string $mode,int $version,array $intents,array $acks,string $sk):string{
         return self::sign(['v'=>1,'purpose'=>'MRASIM_BRANCH_INTENT_REPLY_V1']+self::scope($s)+['nonce'=>self::id($nonce),'request_sha256'=>self::digest($requestSha),
             'issued_at'=>self::timestamp($issued),'mode'=>self::mode($mode),'mode_version'=>self::integer($version,1,4294967295),
-            'intents'=>self::wireList($intents,1),'ack_receipts'=>self::digestList($acks,4)],$sk);
+            'intents'=>self::wireList($intents,1,self::MAX_INTENT),'ack_receipts'=>self::digestList($acks,4)],$sk,self::MAX_REPLY);
     }
     public static function reply(string $wire,array $s,string $pk,string $nonce,string $sha,int $now):array{
-        $v=self::verify($wire,$pk);self::sameScope($v,$s);
+        $v=self::verify($wire,$pk,self::MAX_REPLY);self::sameScope($v,$s);
         self::fields($v,array_merge(['v','purpose','nonce','request_sha256','issued_at','mode','mode_version','intents','ack_receipts'],self::SCOPE));
         if($v['v']!==1||$v['purpose']!=='MRASIM_BRANCH_INTENT_REPLY_V1'||self::id($v['nonce'])!==self::id($nonce)||
             self::digest($v['request_sha256'])!==self::digest($sha))self::fail('Intent reply not bound to request.');
         self::fresh($v['issued_at'],$now);self::mode($v['mode']);self::integer($v['mode_version'],1,4294967295);
-        self::wireList($v['intents'],1);self::digestList($v['ack_receipts'],4);return $v;
+        self::wireList($v['intents'],1,self::MAX_INTENT);self::digestList($v['ack_receipts'],4);return $v;
     }
 }
