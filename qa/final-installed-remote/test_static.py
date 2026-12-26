@@ -32,7 +32,7 @@ class RemoteInstalledContract(unittest.TestCase):
  def test_exact_single_overlay_no_final_credit(self):
   import hashlib,subprocess
   p=HERE/'overlay/BranchAttachmentDelivery.php';raw=subprocess.check_output(['git','show','HEAD:qa/final-installed-remote/overlay/BranchAttachmentDelivery.php'],cwd=ROOT)
-  self.assertEqual(hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\\0'+raw).hexdigest(),'5e04ea3d3acca61a298b3925eb19a4f3ad42be5f')
+  self.assertEqual(hashlib.sha1(b'blob '+str(len(raw)).encode()+bytes([0])+raw).hexdigest(),'5e04ea3d3acca61a298b3925eb19a4f3ad42be5f')
   self.assertEqual(len(list((HERE/'overlay').glob('*.php'))),1)
   r=(HERE/'record.py').read_text()
   self.assertIn('e3fa1384d8d5376d0c3e2e4536474bc1b6617aa1',r)
