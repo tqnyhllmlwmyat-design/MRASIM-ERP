@@ -1,0 +1,34 @@
+name: Expanded final installed center recorder static preflight (no packaging)
+on:
+  push:
+    branches: [qa/final-installed-expanded-center-recovery]
+    paths: ['qa/final-ui/**','qa/final-installed-standard/**','.github/workflows/final-center-owner-adapter-preflight.yml','.github/workflows/final-installed-center-supplement.yml','!qa/final-ui/candidate-pin.json']
+permissions:
+  contents: read
+jobs:
+  center-static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+      - name: Exact QA-only overlay, no installer or candidate pin
+        run: |
+          test ! -e qa/final-ui/candidate-pin.json
+          test "$(git rev-parse HEAD:src)" = "1ba9bbf35c59c1d641f6883b8579b745473ad952"
+          for path in $(git diff --name-only 633bc936f79bd5fb68a3e1cf16acb0f0173bc2b3 HEAD); do case "$path" in qa/final-ui/*|qa/final-installed-standard/*|.github/workflows/final-center-owner-adapter-preflight.yml|.github/workflows/final-installed-center-supplement.yml) ;; *) echo "Unexpected path: $path"; exit 1;; esac; done
+          python qa/final-installed-standard/plan_blob.py 81585073e679ba0b720d114ad818b6f6bc0fa1410db6414ba06d632b195452ef
+          python -m py_compile qa/final-ui/center_owner_visible.py qa/final-ui/record_center_supplement.py qa/final-ui/finalize_center_supplement.py qa/final-installed-standard/pin_fetch.py qa/final-installed-standard/capture.py
+          php -l qa/final-ui/installed_center_remote_fixture.php
+          python qa/final-ui/test_center_owner_visible.py
+          python qa/final-ui/test_center_supplement_contract.py
+          python qa/final-ui/test_center_fixture_diagnostics.py
+          python qa/final-ui/test_final_ui_contract.py
