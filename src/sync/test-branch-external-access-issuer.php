@@ -27,11 +27,11 @@ $a=new Database($cc);$b=new Database($lc);$a->install();$b->install();startAppSe
 ck(physical($a)['server_uuid']!==physical($b)['server_uuid'],'two independent physical MySQL stores');
 $org=newId();$branch=newId();$owner=newId();$staff=newId();$ownerRole=newId();$staffRole=newId();$staffGrant=newId();$perm=newId();$o=hex($org);$br=hex($branch);$cn=hex(newId());$bn=hex(newId());
 $center=keypair();$node=keypair();$wrong=keypair();
-$customer=newId();$supplierUser=newId();$supplierId=newId();$supplierRole=newId();$supplierGrant=newId();$supplierPermission=newId();$otherCustomer=newId();
-$a->tx(null,function()use($a,$org,$branch,$owner,$staff,$ownerRole,$staffRole,$staffGrant,$perm,$customer,$supplierUser,$supplierId,$supplierRole,$supplierGrant,$supplierPermission,$otherCustomer){
+$customer=newId();$supplierUser=newId();$supplierId=newId();$supplierRole=newId();$supplierGrant=newId();$supplierPermission=newId();$otherCustomer=newId();$terminalUser=newId();$revocationUser=newId();
+$a->tx(null,function()use($a,$org,$branch,$owner,$staff,$ownerRole,$staffRole,$staffGrant,$perm,$customer,$supplierUser,$supplierId,$supplierRole,$supplierGrant,$supplierPermission,$otherCustomer,$terminalUser,$revocationUser){
  $a->insert('org_units',['id'=>$org,'org_id'=>$org,'unit_kind'=>'ORG','unit_code'=>'LEASEQA','display_name'=>'Offline lease test','public_slug'=>'offline-lease-qa','state'=>'ACTIVE','timezone_name'=>'UTC','default_currency'=>'USD','hold_minutes'=>30,'booking_policy'=>['modules'=>['customers'=>true,'suppliers'=>true]]],'fixture');
  $a->insert('org_units',['id'=>$branch,'org_id'=>$org,'parent_id'=>$org,'unit_kind'=>'BRANCH','unit_code'=>'A','display_name'=>'Branch A','state'=>'ACTIVE'],'fixture');
- foreach([[$owner,'Owner'],[$staff,'Selected staff'],[$customer,'Local external customer'],[$otherCustomer,'Other customer'],[$supplierUser,'Local supplier user']] as [$id,$name])$a->insert('users',['id'=>$id,'display_name'=>$name,'state'=>'ACTIVE'],'fixture');
+ foreach([[$owner,'Owner'],[$staff,'Selected staff'],[$customer,'Local external customer'],[$otherCustomer,'Other customer'],[$terminalUser,'Never redeemed terminal customer'],[$revocationUser,'Pending revoked customer'],[$supplierUser,'Local supplier user']] as [$id,$name])$a->insert('users',['id'=>$id,'display_name'=>$name,'state'=>'ACTIVE'],'fixture');
  foreach([[$ownerRole,'OWNER','ORG','WITH_SUBTREE','*',newId(),$owner,$org,'SUBTREE',newId()],[$staffRole,'BRANCH_STAFF','BRANCH','UNIT_ONLY','bookings',$perm,$staff,$branch,'UNIT',$staffGrant]] as [$r,$code,$kind,$scope,$permission,$pid,$usr,$unit,$mode,$gid]){
   $a->insert('roles',['id'=>$r,'org_id'=>$org,'role_code'=>$code,'label'=>$code,'audience'=>'STAFF','scope_allowed'=>$scope,'unit_kind_allowed'=>$kind,'state'=>'ACTIVE'],'fixture');
   $a->insert('role_permissions',['id'=>$pid,'org_id'=>$org,'role_id'=>$r,'permission_code'=>$permission,'state'=>'ENABLED'],'fixture');
@@ -95,7 +95,7 @@ deny(fn()=>$issue($receiptWire),'current central revoked grant refused');
 $centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$staffGrant),['state'=>'ACTIVE'],'fixture'));
 ck(!$centerDb->one("SELECT id FROM audit_events WHERE result_code='BRANCH_OFFLINE_LEASE_ISSUED_V1'"),'all refusals leave lease journal untouched');
 $renewalMode=getenv('QA_LEASE_MODE')==='renewal';
-$result=$issue($receiptWire,$renewalMode?12:86400);
+$result=$issue($receiptWire,$renewalMode?12:120);
 ck($result['state']==='LEASE_ISSUED'&&$result['sha256']===hash('sha256',$result['wire']),'root offline lease issued');
 $frame=unpackJson($result['wire']);$raw=base64_decode($frame['body']);$lease=unpackJson($raw);
 ck(sodium_crypto_sign_verify_detached(base64_decode($frame['sig']),$raw,$rootPub)&&$lease['receipt_sha256']===hash('sha256',$receiptWire)&&$lease['profile_sha256']===hash('sha256',$profile),'exact root signature, receipt and profile digest');
@@ -185,22 +185,34 @@ ck(method_exists(BranchSeedExport::class,'recoverExternalAccess'),'explicit sign
 $proof=['v'=>1,'purpose'=>'MRASIM_BRANCH_EXTERNAL_RECOVERY_PROOF','org'=>$o,'partition'=>$br,'node'=>$bn,'revision'=>$lease['revision'],
  'epoch'=>$lease['epoch'],'lease_sha256'=>$result['sha256'],'lease_expires_at'=>$lease['expires_at'],'user'=>hex($otherCustomer),
  'accepted_sequence'=>0,'accepted_sha256'=>null,'prior_issue_sha256'=>$short['sha256'],'issued_at'=>time(),'expires_at'=>min(time()+120,$lease['expires_at']),'challenge'=>hex(newId())];
-$recovery=fn(string $wire)=>BranchSeedExport::recoverExternalAccess($cc,['org'=>$o,'proof_wire'=>$wire,'confirm_recovery'=>true],$csrf);
+$selection=['expected_node'=>$bn,'expected_user'=>hex($otherCustomer),'expected_prior_issue_sha256'=>$short['sha256']];
+$recovery=fn(string $wire,array $selected=[])=>BranchSeedExport::recoverExternalAccess($cc,['org'=>$o,'proof_wire'=>$wire,'confirm_recovery'=>true]+($selected?:$selection),$csrf);
 deny(fn()=>$recovery(sig($proof,$node)),'recovery cannot restore expired supplier grant');
 $centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$shortGrant),['valid_to'=>utc(time()+1800)],$centerCtx->actor));
 deny(fn()=>$recovery(sig($proof,$wrong)),'wrong branch node recovery signature refused');
-deny(fn()=>$recovery(sig(array_replace($proof,['issued_at'=>$short['redeem_by']-1,'expires_at'=>time()+120]),$node)),'recovery proof issued before prior redemption deadline refused');
-deny(fn()=>$recovery(sig(array_replace($proof,['prior_issue_sha256'=>str_repeat('b',64)]),$node)),'wrong latest issued wire recovery refused');
+deny(fn()=>$recovery(sig(array_replace($proof,['issued_at'=>$short['redeem_by']-1,'expires_at'=>min($short['redeem_by']-1+120,$lease['expires_at'])]),$node)),'recovery proof issued before prior redemption deadline refused');
+deny(fn()=>$recovery(sig(array_replace($proof,['prior_issue_sha256'=>str_repeat('b',64)]),$node)),'wrong selected latest issued wire recovery refused');
+deny(fn()=>$recovery(sig(array_replace($proof,['prior_issue_sha256'=>str_repeat('b',64)]),$node),array_replace($selection,['expected_prior_issue_sha256'=>str_repeat('b',64)])),'wrong actual latest issued wire recovery refused');
 deny(fn()=>$recovery(sig(array_replace($proof,['accepted_sequence'=>1,'accepted_sha256'=>$short['sha256']]),$node)),'already accepted latest issue cannot recover');
-deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,['org'=>$o,'proof_wire'=>sig($proof,$node),'confirm_recovery'=>false],$csrf),'recovery explicit owner confirmation required');
+deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,['org'=>$o,'proof_wire'=>sig($proof,$node),'confirm_recovery'=>false]+$selection,$csrf),'recovery explicit owner confirmation required');
 $replacement=$recovery(sig($proof,$node));$replacementBody=unpackJson(base64_decode(unpackJson($replacement['wire'])['body']));
 ck($replacementBody['sequence']===1&&$replacementBody['previous_sha256']===null&&$replacementBody['action']==='ENROLL'&&$replacement['sha256']!==$short['sha256']&&$replacementBody['user']===hex($otherCustomer),'expired never-redeemed initial enrollment safely replaced at local frontier');
 deny(fn()=>$recovery(sig($proof,$node)),'replayed recovery proof refused');
 deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$shortRequest,$csrf),'old superseded enrollment remains unavailable');
 ck(BranchSeedExport::reexportExternalAccess($cc,array_replace($shortRequest,['sha256'=>$replacement['sha256']]),$csrf)===$replacement,'recovered exact replacement re-export available');
+$centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$shortGrant),['valid_to'=>utc(time()+4)],$centerCtx->actor));
 $replacementRenewal=$invoke(array_replace($si,['user'=>hex($otherCustomer),'username'=>'short-supplier','action'=>'RENEW','previous_sha256'=>$replacement['sha256']]));
 $replacementRenewalBody=unpackJson(base64_decode(unpackJson($replacementRenewal['wire'])['body']));
 ck($replacementRenewalBody['sequence']===2&&$replacementRenewalBody['previous_sha256']===$replacement['sha256'],'normal successor follows recovered logical chain');
+sleep(max(0,$replacementRenewal['redeem_by']-time()+1));
+$centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$shortGrant),['valid_to'=>utc(time()+1800)],$centerCtx->actor));
+$proof2=array_replace($proof,['accepted_sequence'=>1,'accepted_sha256'=>$replacement['sha256'],'prior_issue_sha256'=>$replacementRenewal['sha256'],'issued_at'=>time(),'expires_at'=>min(time()+120,$lease['expires_at']),'challenge'=>hex(newId())]);
+$renewalRecovery=$recovery(sig($proof2,$node),array_replace($selection,['expected_prior_issue_sha256'=>$replacementRenewal['sha256']]));
+$rrb=unpackJson(base64_decode(unpackJson($renewalRecovery['wire'])['body']));
+ck($rrb['action']==='RENEW'&&$rrb['sequence']===2&&$rrb['previous_sha256']===$replacement['sha256'],'lost renewal safely replaced at accepted local sequence plus one');
+$afterRecovery=$invoke(array_replace($si,['user'=>hex($otherCustomer),'username'=>'short-supplier','action'=>'RENEW','previous_sha256'=>$renewalRecovery['sha256']]));
+ck($afterRecovery['sequence']===3,'fresh successor follows recovered renewal without historical dedupe collision');
+
 
 $sa=$invoke($si);$sb=unpackJson(base64_decode(unpackJson($sa['wire'])['body']));
 ck($sb['supplier']===hex($supplierId)&&$sb['role']===hex($supplierRole)&&$sb['grant']===hex($supplierGrant)&&$sb['permission']===hex($supplierPermission)&&$sb['role_code']==='LOCAL_SUPPLIER'&&$sb['seat_no']===null&&$sb['expires_at']<=time()+1800,'exact supplier, role, grant, portal permission and bounded grant expiry');
@@ -227,5 +239,34 @@ $marker=$centerDb->one("SELECT * FROM audit_events WHERE result_code='BRANCH_EXT
 $private=unpackJson($marker['event_details']);
 ck(!isset($private['authorization_wire'])&&!isset($private['username'])&&is_string($private['authorization_ciphertext']??null)&&decryptLocal($cc,base64_decode($private['authorization_ciphertext']))===$enroll['wire'],'bearer invitation encrypted at rest, exact authorized wire recoverable only with center local key');
 ck(!isset(safeRow('audit_events',$marker)['event_details']['authorization_ciphertext']),'audit projection excludes bearer ciphertext');
+
+$ti=array_replace($input,['user'=>hex($terminalUser),'username'=>'terminal-customer']);
+$te=$invoke($ti);$tr=$invoke(array_replace($ti,['action'=>'REVOKE','previous_sha256'=>$te['sha256']]));
+$ri=array_replace($input,['user'=>hex($revocationUser),'username'=>'revocation-customer']);
+$re=$invoke($ri);$rr=$invoke(array_replace($ri,['action'=>'RENEW','previous_sha256'=>$re['sha256']]));
+$rvLost=$invoke(array_replace($ri,['action'=>'REVOKE','previous_sha256'=>$rr['sha256']]));
+$successor=BranchOfflineLeaseIssuer::renew($centerCtx,$root,$runtime,$receiptWire,$result['sha256'],3600);
+$successorBody=unpackJson(base64_decode(unpackJson($successor['wire'])['body']));
+$localRenewDb=new Database($lc);$localRenew=new BranchLocalRuntimeActivation($localRenewDb,$localId,$seed);
+$renewed=$localRenew->renew($successor['wire']);
+ck($renewed['state']==='LEASE_RENEWED'&&$renewed['lease_sha256']===$successor['sha256'],'actual isolated branch accepts verified newer signed lease before obsolete-wire proof');
+$terminalProof=array_replace($proof,['user'=>hex($terminalUser),'lease_sha256'=>$successor['sha256'],'lease_expires_at'=>$successorBody['expires_at'],
+    'prior_issue_sha256'=>$tr['sha256'],'issued_at'=>time(),'expires_at'=>time()+120,'challenge'=>hex(newId())]);
+$terminalResult=$recovery(sig($terminalProof,$node),['expected_node'=>$bn,'expected_user'=>hex($terminalUser),'expected_prior_issue_sha256'=>$tr['sha256']]);
+ck($terminalResult['state']==='NO_LOCAL_ACCOUNT_REVOKED'&&!isset($terminalResult['wire']),'zero accepted frontier with pending revocation reconciles without new authority');
+deny(fn()=>$recovery(sig($terminalProof,$node),['expected_node'=>$bn,'expected_user'=>hex($terminalUser),'expected_prior_issue_sha256'=>$tr['sha256']]),'terminal recovery cannot repeat');
+deny(fn()=>$invoke($ti),'reconciled terminal revocation remains permanent');
+$revokeProof=array_replace($terminalProof,['user'=>hex($revocationUser),'accepted_sequence'=>1,'accepted_sha256'=>$re['sha256'],
+    'prior_issue_sha256'=>$rvLost['sha256'],'challenge'=>hex(newId())]);
+$recoveredRevoke=$recovery(sig($revokeProof,$node),['expected_node'=>$bn,'expected_user'=>hex($revocationUser),'expected_prior_issue_sha256'=>$rvLost['sha256']]);
+$recoveredRevokeBody=unpackJson(base64_decode(unpackJson($recoveredRevoke['wire'])['body']));
+ck($recoveredRevokeBody['action']==='REVOKE'&&$recoveredRevokeBody['sequence']===2&&$recoveredRevokeBody['previous_sha256']===$re['sha256'],'lost multi-gap suffix with revocation recovers only revocation at accepted frontier');
+$optRecovered=BranchSeedExport::externalAccessOptions($cc,$o,$csrf);
+$stateRecovered=array_column($optRecovered['branches'][0]['issued'],'state','user');
+ck(($stateRecovered[hex($terminalUser)]??null)==='REVOKE_RECONCILED_EMPTY'&&($stateRecovered[hex($revocationUser)]??null)==='REVOKE_ISSUED','safe owner projection distinguishes terminal reconciliation and issued revocation');
+$recoveryEvent=$centerDb->one("SELECT * FROM audit_events WHERE result_code='BRANCH_EXTERNAL_ACCESS_RECOVERED_V1' AND entity_id=? LIMIT 1",[bytes($otherCustomer)]);
+$recoveryPrivate=unpackJson($recoveryEvent['event_details']);
+ck(isset($recoveryPrivate['recovery_proof_ciphertext'],$recoveryPrivate['authorization_ciphertext'])&&!isset($recoveryPrivate['recovery_proof_wire'])&&!isset(safeRow('audit_events',$recoveryEvent)['event_details']['recovery_proof_ciphertext']),'recovery proof and replacement invitation encrypted and excluded from generic audit');
+
 echo "EXTERNAL ISSUER CONTRACT PASSED\n";
 ob_end_flush();
