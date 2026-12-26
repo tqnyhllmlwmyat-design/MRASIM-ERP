@@ -1,0 +1,117 @@
+name: MRASIM Central Owner Recording Source Preflight (no packaging)
+on:
+  push:
+    branches: [feature/branch-center-recording-qa]
+    paths: ['qa/record-center-branch-*', '.github/workflows/branch-center-recording-preflight.yml']
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Exact engineering source commit (not installer)
+        required: true
+        default: '8e036f02f251bd5fac14d0b28506dad95dd0e034'
+      source_tree:
+        description: Exact engineering source tree
+        required: true
+        default: '80f38dc86b26f3acb1eecdbcb489f5018bc03195'
+permissions:
+  contents: read
+jobs:
+  engineering-source-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      center:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+      branch-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+      branch-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: recorder
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          ref: ${{ inputs.source_commit || '8e036f02f251bd5fac14d0b28506dad95dd0e034' }}
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Continuous source-only Chromium recording
+        env:
+          QA_SOURCE_COMMIT: ${{ inputs.source_commit || '8e036f02f251bd5fac14d0b28506dad95dd0e034' }}
+          QA_SOURCE_TREE: ${{ inputs.source_tree || '80f38dc86b26f3acb1eecdbcb489f5018bc03195' }}
+          QA_RECORD_BRANCH_PORT_1: ${{ job.services['branch-a'].ports[3306] }}
+          QA_RECORD_BRANCH_PORT_2: ${{ job.services['branch-b'].ports[3306] }}
+          MRASIM_DB_DSN: mysql:host=127.0.0.1;port=${{ job.services.center.ports[3306] }};dbname=transport;charset=utf8mb4
+          MRASIM_DB_USER: qa
+          MRASIM_DB_PASSWORD: qa-transport-only
+          MRASIM_PUBLIC_SLUG: center-recording-qa
+        run: |
+          umask 077
+          certdir="$RUNNER_TEMP/center-recording"
+          mkdir -p "$certdir/storage" "$certdir/private" "$GITHUB_WORKSPACE/reports/center-recording"
+          export MRASIM_STORAGE="$certdir/storage"
+          export QA_CENTER_RECORD_PRIVATE="$certdir/private"
+          export QA_CENTER_RECORD_REPORT="$GITHUB_WORKSPACE/reports/center-recording"
+          export MRASIM_SOURCE_ROOT="$GITHUB_WORKSPACE/candidate"
+          export QA_RECORD_OWNER_PASSWORD="QA-Owner!$(openssl rand -hex 16)"
+          export MRASIM_APP_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$QA_RECORD_OWNER_PASSWORD"
+          echo "::add-mask::$MRASIM_APP_KEY"
+          test "$(git -C candidate rev-parse HEAD)" = "$QA_SOURCE_COMMIT"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$QA_SOURCE_TREE"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=QA-Center-CA -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout "$certdir/ca.key" -out "$certdir/server-ca.crt" >/dev/null 2>&1
+          openssl req -newkey rsa:2048 -nodes -subj /CN=center.example.test -keyout "$certdir/server.key" -out "$certdir/leaf.csr" >/dev/null 2>&1
+          printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=serverAuth' 'subjectAltName=DNS:center.example.test' >"$certdir/ext.cnf"
+          openssl x509 -req -in "$certdir/leaf.csr" -CA "$certdir/server-ca.crt" -CAkey "$certdir/ca.key" -CAcreateserial -days 1 -extfile "$certdir/ext.cnf" -out "$certdir/server.crt" >/dev/null 2>&1
+          php -l recorder/qa/record-center-branch-fixture.php
+          php recorder/qa/record-center-branch-fixture.php bootstrap
+          php -S 127.0.0.1:43185 -t candidate/src/public >"$certdir/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for try in $(seq 1 30); do curl -sSf http://127.0.0.1:43185/ >/dev/null && break; sleep 1; done
+          python recorder/qa/record-center-branch-journey.py
+          ffprobe -v error -show_entries format=duration -of default=nk=1:nw=1 reports/center-recording/video.webm
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: central-owner-engineering-source-recording
+          path: |
+            reports/center-recording/manifest.json
+            reports/center-recording/video.webm
+            reports/center-recording/screenshots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
