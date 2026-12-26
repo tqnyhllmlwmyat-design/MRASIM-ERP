@@ -42,8 +42,19 @@ ck($sa->effective($sa->get($scope,$id2),$now+31)==='EXPIRED','unanswered STOP ex
 $pendingId=hex(newId());$pw=BranchIntentCodec::makeIntent($scope,$pendingId,'PENDING_REQUEST',2,$now,$now+86400,$req,$center,pub($branch));$pv=BranchIntentCodec::intent($pw,$scope,pub($center));$a->tx($org,fn()=>$sa->create($scope,$pv,$pw,hex($owner),$requestDigest));
 ck($sa->pending($scope,$now+3600,'PENDING_REQUEST',2)===[$pw]&&$sa->pending($scope,$now+3600,'STOP_WHEN_UNVERIFIED',3)===[],'durable pending retry survives disconnection but never old mode version');
 $booking=hex(newId());$final=BranchIntentCodec::makeReceipt($scope,$id,$sha,'UNDER_REVIEW',$now+60,$now+300,$booking,'STAFF_ACCEPTED',$branch);$f=BranchIntentCodec::receipt($final,$scope,pub($branch));
-$b->tx($org,fn()=>$sb->appendReceipt($scope,$f,$final,true));$a->tx($org,fn()=>$sa->appendReceipt($scope,$f,$final,false));
+deny(fn()=>$b->tx($org,fn()=>$sb->appendReceipt($scope,$f,$final,true)),'branch cannot sign local under-review result without actual booking row');
+$b->tx($org,function()use($b,$org,$unit,$booking,$sb,$scope,$f,$final){
+ $b->insert('bookings',['id'=>requireId($booking),'org_id'=>$org,'unit_id'=>$unit,'booking_ref'=>'SYNTHETIC-INTENT-QA','source_channel'=>'DESK','event_type'=>'WEDDING','display_timezone'=>'UTC','state'=>'UNDER_REVIEW'],'fixture');
+ $sb->appendReceipt($scope,$f,$final,true);
+});$a->tx($org,fn()=>$sa->appendReceipt($scope,$f,$final,false));
 ck($sa->get($scope,$id)['state']==='UNDER_REVIEW'&&$sa->get($scope,$id)['booking_id']===$booking,'signed staff outcome only UNDER_REVIEW, booking identity retained');
 $rejected=BranchIntentCodec::makeReceipt($scope,$id,$sha,'REJECTED',$now+70,null,null,'STAFF_REJECTED',$branch);
 deny(fn()=>$a->tx($org,fn()=>$sa->appendReceipt($scope,BranchIntentCodec::receipt($rejected,$scope,pub($branch)),$rejected,false)),'terminal state cannot be overwritten');
+$pull=BranchIntentCodec::makePull($scope,hex(newId()),$now,[],$branch);$pr=BranchIntentCodec::pull($pull,$scope,pub($branch),$now);
+$reply=BranchIntentCodec::makeReply($scope,$pr['nonce'],hash('sha256',$pull),$now,'STOP_WHEN_UNVERIFIED',1,[],[],$center);
+$a->tx($org,fn()=>$sa->writeHeartbeat($scope,$pull,$reply,$now,$now));
+$a->tx($org,fn()=>$sa->writeHeartbeat($scope,$pull,$reply,$now,$now+30));
+ck((int)$sa->heartbeat($scope)['seen_at']===$now,'identical heartbeat replay never refreshes liveness');
+$conflicting=BranchIntentCodec::makePull($scope,hex(newId()),$now,[],$branch);
+deny(fn()=>$a->tx($org,fn()=>$sa->writeHeartbeat($scope,$conflicting,$reply,$now,$now+1)),'conflicting same-time heartbeat cannot refresh record');
 echo "Technical intent journal regression only, no physical/native or business booking acceptance.\n";
