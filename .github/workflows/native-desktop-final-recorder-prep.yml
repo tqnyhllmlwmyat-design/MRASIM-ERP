@@ -1,0 +1,36 @@
+name: Final native visual recorder prep (no product build or installer)
+on:
+  push:
+    branches: [qa/native-desktop-final-recorder-prep]
+    paths: ['qa/native-desktop-ux/**', '.github/workflows/native-desktop-final-recorder-prep.yml']
+permissions:
+  contents: read
+jobs:
+  static-contract:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact no-product source, final visible route contract and generated wizard parser
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git rev-parse HEAD:src).Trim() -cne (git rev-parse ce4f8bda4f89194c6bc09a29a1af34e6c16daef5:src).Trim()){throw 'Prep altered product source'}
+          $p=@(git ls-tree --name-only HEAD -- qa/native-desktop-ux/candidate-pin.json)
+          if($LASTEXITCODE -ne 0 -or $p.Count -ne 0){throw 'Prep must remain unpinned'}
+          $generated=Join-Path $env:RUNNER_TEMP 'final-native-wizard-parser-only.ps1'
+          python qa/native-desktop-ux/test_final_visual_contract.py $generated
+          if($LASTEXITCODE){throw 'Native visual contract failed'}
+          $files=@(Get-ChildItem qa/native-desktop-ux -Filter '*.ps1'|ForEach-Object FullName)+@($generated)
+          foreach($path in $files){
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
+            if($errors.Count){$errors|ForEach-Object {Write-Host $_.Message};throw "PowerShell parse failed: $path"}
+          }
+          Write-Host 'Generated native wizard and recorder syntax passed. No installer downloaded or launched.'
