@@ -23,7 +23,7 @@ jobs:
       - name: Exact QA-only overlay, no installer or candidate pin
         run: |
           test ! -e qa/final-ui/candidate-pin.json
-          test "$(git rev-parse HEAD:src)" = "1ba9bbf35c59c1d641f6883b8579b745473ad952"
+          test "$(git rev-parse HEAD:src)" = "e560a5ea7b96d96e9c47feed40c736ac07b4ca21"
           for path in $(git diff --name-only 633bc936f79bd5fb68a3e1cf16acb0f0173bc2b3 HEAD); do case "$path" in qa/final-ui/*|qa/final-installed-standard/*|.github/workflows/final-center-owner-adapter-preflight.yml|.github/workflows/final-installed-center-supplement.yml) ;; *) echo "Unexpected path: $path"; exit 1;; esac; done
           python qa/final-installed-standard/plan_blob.py 81585073e679ba0b720d114ad818b6f6bc0fa1410db6414ba06d632b195452ef
           python -m py_compile qa/final-ui/center_owner_visible.py qa/final-ui/record_center_supplement.py qa/final-ui/finalize_center_supplement.py qa/final-installed-standard/pin_fetch.py qa/final-installed-standard/capture.py
