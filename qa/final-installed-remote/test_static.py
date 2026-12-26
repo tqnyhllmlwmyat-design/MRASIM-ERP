@@ -4,7 +4,7 @@ ROOT=HERE.parents[1]
 class RemoteInstalledContract(unittest.TestCase):
  def test_pin_only_and_no_package(self):
   w=(ROOT/'.github/workflows/final-installed-remote-supplement.yml').read_text()
-  self.assertIn('branches: [qa/final-installed-attachment-remote-recovery]',w);self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
+  self.assertIn('branches: [qa/final-installed-attachment-external-renewal]',w);self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
   self.assertNotIn('workflow_dispatch:',w);self.assertNotIn('Build-Installer',w)
   self.assertIn('pin_fetch.py verified-remote-candidate',w)
  def test_exact_installed_assets_and_real_visible_browser(self):
@@ -47,4 +47,15 @@ class RemoteInstalledContract(unittest.TestCase):
    self.assertIn('release/mrasim-attachment-final',s)
   self.assertIn("EXPECTED_PRODUCT_COMMIT='5509c4d65bddb174127dcc218ff0dd174cb6332c'",pin)
   self.assertIn("EXPECTED_PRODUCT_TREE='82b90273e843d6ed0eb4555abd1d39ea1b9edc78'",pin)
+ def test_explicit_refresh_renew_ui_and_bounded_lease(self):
+  s=(HERE/'external_visible.py').read_text()
+  for label in ('تحديث الأذونات المتاحة','تجديد الإذن','جُدد الإذن المحلي؛ سجّل الدخول بحسابك المحلي.'):
+   self.assertIn(label,s)
+  for proof in ("successor['sequence']==prior['sequence']+1","successor['previous_sha256']==first_sha","successor['expires_at']<=prior['lease_expires_at']","redeem(renewed,","renewed.reload()"):
+   self.assertIn(proof,s)
+  r=(HERE/'record.py').read_text()
+  self.assertIn('PASS actual explicit external access options refresh preserves exact actors',r)
+  self.assertIn('PASS actual signed external access renewal redeemed and existing local login preserved within lease',r)
+  w=(ROOT/'.github/workflows/final-installed-remote-supplement.yml').read_text()
+  self.assertNotIn('- lane: intent',w)
 if __name__=='__main__':unittest.main()

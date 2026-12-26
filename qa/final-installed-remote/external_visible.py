@@ -1,7 +1,7 @@
 """Actual installed-source browser role-enrollment proof over two real disposable MySQL stores.
 Backend fixture provisions authority/identity only. All issue/re-export/redeem/login/revoke are visible UI actions.
 Private manifest, downloads and signed proofs remain temporary and are never included in screenshots/artifacts."""
-import os,json,tempfile,subprocess,time,hashlib
+import os,json,tempfile,subprocess,time,hashlib,base64
 from pathlib import Path
 APP=Path(os.environ['QA_INSTALLED_ROOT'])/'public'
 PHP=os.environ['QA_REMOTE_PHP'];INI=os.environ['QA_REMOTE_PHP_INI']
@@ -116,6 +116,44 @@ with tempfile.TemporaryDirectory(prefix='mrasim-external-private-',dir=os.enviro
     expect(center.locator('[data-external-access-proof]')).to_be_hidden()
     print('PASS no-wire reconciliation immediately removes old bearer download panel',flush=True)
     print('PASS actual visible safe recovery request, authorized node proof and ALREADY_ACCEPTED/no new permission',flush=True)
+    # Explicit refresh is a visible action, not just route auto-load.
+    rows=center.locator('.remote-intent-row')
+    exact_count=rows.count();assert exact_count==2
+    with center.expect_response(lambda r:'branch-external-options' in r.url and r.request.method=='POST',timeout=30000) as refresh_response:
+     center.get_by_role('button',name='تحديث الأذونات المتاحة',exact=True).click()
+    assert refresh_response.value.status==200
+    expect(rows).to_have_count(exact_count,timeout=30000)
+    expect(rows.filter(has_text=customer_alias)).to_have_count(1)
+    expect(rows.filter(has_text=supplier_alias)).to_have_count(1)
+    snap(center,'explicit-access-refresh-no-duplicate')
+    print('PASS actual explicit external access options refresh preserves exact actors',flush=True)
+    # Visible owner issues the successor using the same local account and current lease.
+    row=rows.filter(has_text=customer_alias)
+    row.get_by_role('button',name='تجديد الإذن',exact=True).click()
+    dialog=center.locator('#dialog[open]');dialog.locator('[name=confirm]').check()
+    dialog.get_by_role('button',name='تجديد الإذن',exact=True).click()
+    center.get_by_role('button',name='حفظ ملف الإذن الموقّع',exact=True).wait_for(state='visible',timeout=30000)
+    renew=private/'customer-renew.mrasimaccess';renew_sha=download(center,renew)
+    def body(path):
+     frame=json.loads(path.read_text());assert set(frame)=={'body','sig'}
+     return json.loads(base64.b64decode(frame['body'],validate=True))
+    prior=body(customer_file);successor=body(renew)
+    assert successor['action']=='RENEW' and successor['sequence']==prior['sequence']+1 and successor['previous_sha256']==first_sha and renew_sha!=first_sha
+    for key in ('org','partition','node','user','username','audience','lease_sha256','lease_expires_at'):
+     assert successor[key]==prior[key]
+    assert successor['expires_at']<=prior['lease_expires_at'] and successor['redeem_by']<=successor['expires_at']
+    snap(center,'renew-issued-same-lease-no-acceptance-claim')
+    renewed=qaPage(browser,viewport={'width':1200,'height':800})
+    redeem(renewed,'http://127.0.0.1:43199',renew)
+    expect(renewed.get_by_text('جُدد الإذن المحلي؛ سجّل الدخول بحسابك المحلي.',exact=True)).to_be_visible(timeout=15000)
+    snap(renewed,'renewed-local-import-visible')
+    f=renewed.locator('form[data-p-form=login]');f.locator('[name=email]').fill(customer_alias);f.locator('[name=password]').fill(customer_password);f.locator('button[type=submit]').click()
+    expect(renewed.locator('.p-private-brand')).to_contain_text('حساب العميل',timeout=30000)
+    renewed.get_by_role('link',name='مساحة العمل',exact=True).first.click()
+    expect(renewed.locator('body')).not_to_contain_text('لوحة الإدارة')
+    expect(renewed.locator('body')).not_to_contain_text('بوابة المورد')
+    snap(renewed,'renewed-account-same-password-scoped-login')
+    print('PASS actual signed external access renewal redeemed and existing local login preserved within lease',flush=True)
     # Owner explicitly revokes the customer; no assertion of instant propagation before signed file import.
     row=center.locator('.remote-intent-row').filter(has_text=customer_alias)
     row.get_by_role('button',name='إلغاء الإذن').click()
@@ -131,6 +169,10 @@ with tempfile.TemporaryDirectory(prefix='mrasim-external-private-',dir=os.enviro
     expect(customer.locator('.p-workspace-card').filter(has_text='حساب العميل')).to_have_count(0,timeout=15000)
     expect(customer.locator('.p-private-brand')).to_have_count(0)
     snap(customer,'revoked-existing-customer-scope-denied')
+    renewed.bring_to_front();renewed.reload()
+    expect(renewed.locator('.p-workspace-card').filter(has_text='حساب العميل')).to_have_count(0,timeout=15000)
+    expect(renewed.locator('.p-private-brand')).to_have_count(0)
+    snap(renewed,'revoked-renewed-customer-scope-denied')
     supplier.bring_to_front();supplier.reload();supplier.locator('.p-workspace-card').filter(has_text='بوابة المورد').wait_for(state='visible',timeout=30000)
     expect(supplier.locator('.p-workspace-card').filter(has_text='حساب العميل')).to_have_count(0)
     supplier.locator('.p-workspace-card').filter(has_text='بوابة المورد').click()
