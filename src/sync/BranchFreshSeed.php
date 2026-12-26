@@ -162,7 +162,7 @@ final class BranchFreshSeed
             $orgBytes=bytes(hex2bin($ctx['org']));$branchBytes=bytes(hex2bin($ctx['branch']));
             foreach(self::BUSINESS as $table)if($db->one("SELECT id FROM `$table` WHERE org_id=? LIMIT 1",[$orgBytes])!==null)
                 self::fail('Existing organization business records require migration.');
-            if($db->one("SELECT id FROM audit_events WHERE org_id=? AND (entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20') OR event_kind IN ('COMMAND_INTAKE','COMMAND_RESULT','MIGRATION_EVENT')) LIMIT 1",[$orgBytes])!==null)
+            if($db->one("SELECT id FROM audit_events WHERE org_id=? AND (entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20') OR event_kind='COMMAND_INTAKE' OR (event_kind='MIGRATION_EVENT' AND COALESCE(result_code,'')<>'BRANCH_NODE_STAGED') OR (event_kind='COMMAND_RESULT' AND (COALESCE(result_code,'')<>'SUCCESS' OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.action')),'') NOT IN ('org.update','settings.setup','branch.save','branch.move','role.save','grant.save','grant.revoke','user.state','settings.branchNode')))) LIMIT 1",[$orgBytes])!==null)
                 self::fail('Historical business or sync records require migration.');
             if($db->one('SELECT id FROM org_units WHERE org_id=? AND parent_id=? LIMIT 1',[$orgBytes,$branchBytes])!==null)self::fail('Nested branch seed requires migration.');
             // A direct non-delegated STAFF grant is the only supported seed membership.
@@ -194,7 +194,7 @@ final class BranchFreshSeed
             return $wire;
         }finally{if(is_string($plain))sodium_memzero($plain);}
     }
-    public static function import(Database $db,string $wire,string $expectedDigest,string $org,string $branch,string $recipientNode,string $recipientSecret,string $rootPublic):void{
+    private static function verified(string $wire,string $expectedDigest,string $org,string $branch,string $recipientNode,string $recipientSecret,string $rootPublic):array{
         $ctx=self::context($org,$branch,$recipientNode);
         if(strlen($wire)>self::MAX_WIRE||!hash_equals(self::digest($expectedDigest),hash('sha256',$wire))||strlen($recipientSecret)!==SODIUM_CRYPTO_SIGN_SECRETKEYBYTES||strlen($rootPublic)!==SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES)
             self::fail('Seed digest, size or key rejected.');
@@ -219,6 +219,18 @@ final class BranchFreshSeed
             if($v['meta']!==$meta||!is_array($v['rows']))self::fail('Seed sealed context rejected.');
             $rows=$v['rows'];self::validateRows($rows,$ctx);
         }finally{foreach(['sk','pair','plain'] as $k)if(is_string($$k))sodium_memzero($$k);}
+        return ['rows'=>$rows,'meta'=>$meta];
+    }
+    /** Pure preflight for a future native setup flow. Never returns seed rows, private material or creates any database. */
+    public static function preflight(string $wire,string $expectedDigest,string $org,string $branch,string $recipientNode,string $recipientSecret,string $rootPublic):array{
+        $v=self::verified($wire,$expectedDigest,$org,$branch,$recipientNode,$recipientSecret,$rootPublic);
+        $counts=[];foreach(self::TABLES as $table)$counts[$table]=count($v['rows'][$table]);
+        return self::context($org,$branch,$recipientNode)+['expires_at'=>$v['meta']['expires_at'],'sha256'=>$expectedDigest,'counts'=>$counts];
+    }
+    public static function import(Database $db,string $wire,string $expectedDigest,string $org,string $branch,string $recipientNode,string $recipientSecret,string $rootPublic):void{
+        // Preflight cannot authorize a later import: repeat all verification.
+        $v=self::verified($wire,$expectedDigest,$org,$branch,$recipientNode,$recipientSecret,$rootPublic);
+        $rows=$v['rows'];$meta=$v['meta'];
         self::schema($db);$db->execute('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
         $db->tx(null,function()use($db,$rows,$meta){
             if($meta['expires_at']<=time())self::fail('Seed expired before commit.');
