@@ -2,7 +2,7 @@ name: Remote branch intent UI contract (source-only)
 on:
   push:
     branches: [feature/final-remote-intent-ui]
-    paths: ['src/public/js/remote-booking-ui.js','src/public/js/portal-*.js','src/public/js/admin*.js','qa/test-remote-intent-ui-contract.mjs','.github/workflows/remote-intent-ui-contract-qa.yml']
+    paths: ['src/public/js/remote-booking-ui.js','src/public/js/portal-*.js','src/public/js/admin*.js','qa/test-remote-intent-ui-contract.mjs','qa/test-remote-intent-ui-render.py','qa/remote-intent-ui-harness.*','.github/workflows/remote-intent-ui-contract-qa.yml']
 permissions:
   contents: read
 jobs:
@@ -17,3 +17,14 @@ jobs:
       - run: node qa/test-remote-intent-ui-contract.mjs
       - run: |
           for f in src/public/js/remote-booking-ui.js src/public/js/portal-*.js src/public/js/admin*.js; do node --input-type=module --check < "$f"; done
+  engineering-render-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install playwright==1.51.0 && python -m playwright install --with-deps chromium
+      - run: |
+          python -m http.server 43197 --bind 127.0.0.1 > /tmp/remote-intent-ui-static.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          python -u qa/test-remote-intent-ui-render.py

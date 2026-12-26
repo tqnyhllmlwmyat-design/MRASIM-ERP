@@ -21,7 +21,7 @@ for(const state of ['CONTACTING','PENDING','RECEIVED_UNCONFIRMED','UNDER_REVIEW'
 }
 assert.match(intentStateLabel('UNDER_REVIEW'),/المراجعة/);
 assert.match(intentStateLabel('RECEIVED_UNCONFIRMED'),/غير مؤكد/);
-assert.match(intentStateLabel('REJECTED'),/رفض/);
+assert.match(intentStateLabel('REJECTED'),/رُفض/);
 assert.match(intentStateLabel('EXPIRED'),/انته/);
 assert.match(intentStateLabel('BOGUS'),/غير معروفة/);
 assert.match(renderRemoteNotice(pending),/غير مؤكدة/);
