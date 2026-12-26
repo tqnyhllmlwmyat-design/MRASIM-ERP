@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {externalActionPolicy,externalInstantLabel} from '../src/public/js/branch-external-ui.js';
+const user='a'.repeat(32),now=1760000000;
+const eligible={state:'ELIGIBLE',lease_expires_at:now+1000,eligible:[{user,audience:'SUPPLIER'}]};
+const issued={user,audience:'SUPPLIER',state:'ISSUED',redeem_by:now+100,expires_at:now+1000};
+assert.deepEqual(externalActionPolicy(eligible,issued,now),{enroll:true,renew:true,revoke:true,reexport:true});
+assert.deepEqual(externalActionPolicy({...eligible,state:'LEASE_PRESENT'},issued,now),{enroll:false,renew:false,revoke:true,reexport:false});
+assert.deepEqual(externalActionPolicy({...eligible,state:'LEASE_UNAVAILABLE'},issued,now),{enroll:false,renew:false,revoke:false,reexport:false});
+assert.equal(externalActionPolicy(eligible,{...issued,redeem_by:now-1},now).reexport,false);
+assert.equal(externalActionPolicy({...eligible,state:'LEASE_PRESENT'},{...issued,state:'REVOKE_ISSUED'},now).reexport,true);
+assert.equal(externalActionPolicy(eligible,{...issued,state:'REVOKE_ISSUED'},now).revoke,false);
+assert.equal(externalActionPolicy({...eligible,eligible:[]},issued,now).renew,false);
+assert.equal(externalActionPolicy({...eligible,state:'FUTURE_UNKNOWN'},issued,now).revoke,false);
+assert.notEqual(externalInstantLabel(now),'—');
+assert.ok(!externalInstantLabel(now).includes('1970'));
+console.log('PASS external access UI honors signed lease state/expiry and exact eligible account');
