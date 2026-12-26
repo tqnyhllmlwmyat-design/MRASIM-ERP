@@ -46,7 +46,7 @@ $w1=$branchDb->tx($org,function()use($branchDb,$out,$org,$unit,$hall,$booking,$b
 });
 ck($centralDb->get('bookings',$booking)===null&&count($out->pending())===1,'disconnected branch outbox pending; central has no booking replica yet');
 ck(!$available($branchDb)&&$available($centralDb),'OBSERVED CURRENT LIMITATION: central availability still says true while authoritative branch slot is occupied');
-$_SESSION=[];$session=authCreateSession($centralDb,$centralDb->get('users',$customer),false);authActivateSession($session);$ctx=new Context($centralDb);ck($ctx->user['id']===$customer,'genuine customer authorized in central local session, not an external credential replication');
+$_SESSION=[];$session=$centralDb->tx($org,fn()=>authCreateSession($centralDb,$centralDb->get('users',$customer),false));authActivateSession($session);$ctx=new Context($centralDb);ck($ctx->user['id']===$customer,'genuine customer authorized in central local session, not an external credential replication');
 $before=(int)$centralDb->one('SELECT COUNT(*) n FROM bookings')['n'];
 try{$centralDb->tx($org,fn()=>bookingAction($ctx,'booking.create',null,null,$data+['draft'=>true]));throw new RuntimeException('Center accepted branch-owned booking unexpectedly');}
 catch(Fault $e){ck($e->status===403&&str_contains($e->getMessage(),'مرجعية كتابة'),'real central customer booking action fails exact branch authority fence (not UI bypass)');}
