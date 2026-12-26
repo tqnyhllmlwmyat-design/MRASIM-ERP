@@ -53,12 +53,19 @@ public final class MainActivity extends Activity {
                 public void checkServerTrusted(X509Certificate[] c,String a)throws java.security.cert.CertificateException{try{if(c.length==0||!MessageDigest.isEqual(pin,MessageDigest.getInstance("SHA-256").digest(c[0].getEncoded())))throw new Exception();c[0].checkValidity();}catch(Exception e){throw new java.security.cert.CertificateException("Untrusted organization server",e);}}
             }},null);
         }
+        web=new WebView(this);
+        WebView.setWebContentsDebuggingEnabled(false);
+        String webViewUserAgent=web.getSettings().getUserAgentString();
+        if(WebViewCompatibility.isKnownUnsupported(webViewUserAgent)){
+            web.destroy();web=null;
+            showWebViewCompatibilityNotice(webViewUserAgent);
+            return;
+        }
         db=openOrCreateDatabase("mrasim.db",MODE_PRIVATE,null);db.execSQL("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
         try {
             String saved=new Bridge().get("verified-connection-profile");if(!saved.isEmpty())applyProfile(saved,false);
             try{applyProfile(new String(read(getAssets().open("site/connection-profile.json"),32768),StandardCharsets.UTF_8),true);}catch(Exception ignored){}
         }catch(Exception ignored){}
-        web=new WebView(this);
         android.widget.FrameLayout frame=new android.widget.FrameLayout(this);frame.addView(web);
         splash=new android.widget.LinearLayout(this);splash.setOrientation(1);splash.setGravity(android.view.Gravity.CENTER);splash.setBackgroundColor(android.graphics.Color.WHITE);
         android.widget.ImageView logo=new android.widget.ImageView(this);logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
@@ -66,7 +73,7 @@ public final class MainActivity extends Activity {
         int size=(int)(200*getResources().getDisplayMetrics().density);splash.addView(logo,new android.widget.LinearLayout.LayoutParams(size,size));
         android.widget.TextView title=new android.widget.TextView(this);title.setText(config.getString("name"));title.setTextSize(24);title.setGravity(android.view.Gravity.CENTER);splash.addView(title);
         android.widget.TextView loading=new android.widget.TextView(this);loading.setText("جارٍ التحميل…");loading.setGravity(android.view.Gravity.CENTER);splash.addView(loading);
-        frame.addView(splash,new android.widget.FrameLayout.LayoutParams(-1,-1));setContentView(frame);setTitle(config.getString("name"));WebView.setWebContentsDebuggingEnabled(false);
+        frame.addView(splash,new android.widget.FrameLayout.LayoutParams(-1,-1));setContentView(frame);setTitle(config.getString("name"));
         WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.addJavascriptInterface(new Bridge(),"MrasimNative");
         web.setWebViewClient(new WebViewClient(){
@@ -88,6 +95,30 @@ public final class MainActivity extends Activity {
         }
         web.loadUrl(start);
     }catch(Exception e){android.widget.TextView t=new android.widget.TextView(this);t.setText("تعذر تهيئة تطبيق مراسيم.");setContentView(t);}}
+    private void showWebViewCompatibilityNotice(String userAgent){
+        android.widget.LinearLayout panel=new android.widget.LinearLayout(this);
+        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
+        panel.setGravity(android.view.Gravity.CENTER);
+        panel.setBackgroundColor(android.graphics.Color.WHITE);
+        int padding=(int)(24*getResources().getDisplayMetrics().density);
+        panel.setPadding(padding,padding,padding,padding);
+        panel.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);
+        android.widget.TextView title=new android.widget.TextView(this);
+        title.setText("يلزم تحديث محرك عرض مراسيم");
+        title.setTextSize(22);title.setGravity(android.view.Gravity.CENTER);
+        panel.addView(title);
+        android.widget.TextView message=new android.widget.TextView(this);
+        message.setText(WebViewCompatibility.notice(userAgent));
+        message.setTextSize(16);message.setGravity(android.view.Gravity.CENTER);
+        message.setPadding(0,padding,0,padding);
+        panel.addView(message);
+        android.widget.Button retry=new android.widget.Button(this);
+        retry.setText("إعادة المحاولة");
+        retry.setOnClickListener(v->recreate());
+        panel.addView(retry);
+        setTitle(config.optString("name","مراسيم"));
+        setContentView(panel);
+    }
     private SecretKey secret()throws Exception{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);String alias="mrasim-local-v1";if(!ks.containsAlias(alias)){KeyGenerator g=KeyGenerator.getInstance("AES","AndroidKeyStore");g.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());g.generateKey();}return (SecretKey)ks.getKey(alias,null);}
     private String protect(String k,String value)throws Exception{Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,secret());c.updateAAD(k.getBytes(StandardCharsets.UTF_8));return Base64.encodeToString(c.getIV(),Base64.NO_WRAP)+":"+Base64.encodeToString(c.doFinal(value.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);}
     private String unprotect(String k,String value)throws Exception{String[] a=value.split(":",2);Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,secret(),new GCMParameterSpec(128,Base64.decode(a[0],Base64.DEFAULT)));c.updateAAD(k.getBytes(StandardCharsets.UTF_8));return new String(c.doFinal(Base64.decode(a[1],Base64.DEFAULT)),StandardCharsets.UTF_8);}

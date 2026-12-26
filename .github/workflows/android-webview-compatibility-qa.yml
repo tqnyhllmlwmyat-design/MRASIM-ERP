@@ -1,0 +1,55 @@
+name: MRASIM Native WebView Compatibility (test only)
+on:
+  push:
+    branches: [feature/android-webview-compatibility, feature/independent-branch-sync]
+    paths:
+      - src/deployment/android/**
+      - src/deployment/windows/Export-Android.ps1
+      - qa/android-compatibility/**
+      - .github/workflows/android-webview-compatibility-qa.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pure-java-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run pure Java version and notice contract
+        run: |
+          set -eu
+          source=src/deployment/android/src/org/mrasim/app/WebViewCompatibility.java
+          if ! test -f "$source"; then echo 'RED: native WebView compatibility guard not implemented'; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/compat-java"
+          javac -encoding UTF-8 -source 8 -target 8 -d "$RUNNER_TEMP/compat-java" "$source" qa/android-compatibility/WebViewCompatibilityTest.java
+          java -cp "$RUNNER_TEMP/compat-java" org.mrasim.app.WebViewCompatibilityTest
+          python3 qa/android-compatibility/verify_integration.py
+  compile-native-source:
+    needs: pure-java-contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35'
+          log-accepted-android-sdk-licenses: false
+      - name: Compile Android SDK35 sources, without APK or installer packaging
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/compat-native"
+          javac -encoding UTF-8 -source 8 -target 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d "$RUNNER_TEMP/compat-native" src/deployment/android/src/org/mrasim/app/MainActivity.java src/deployment/android/src/org/mrasim/app/WebViewCompatibility.java
+          test -f "$RUNNER_TEMP/compat-native/org/mrasim/app/MainActivity.class"
+          test -f "$RUNNER_TEMP/compat-native/org/mrasim/app/WebViewCompatibility.class"
+          echo 'PASS actual Android native Java source compile; no package build'
