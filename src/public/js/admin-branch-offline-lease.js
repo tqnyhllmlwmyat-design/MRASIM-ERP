@@ -18,7 +18,7 @@ function binary(v,max){
     const raw=atob(v);if(!raw.length||raw.length>max||btoa(raw)!==v)throw new Error('ترميز الملف غير صالح.');
     return Uint8Array.from(raw,c=>c.charCodeAt(0));
 }
-function envelope(wire){
+export function envelope(wire){
     const f=parse(wire);
     if(!exact(f,['body','sig'])||binary(f.sig,64).length!==64)throw new Error('غلاف التوقيع غير صالح.');
     return parse(dec.decode(binary(f.body,24576)),24576);
@@ -32,7 +32,7 @@ function owner(){
 export const branchLeaseAvailable=()=>owner()!==null;
 function code(v){return '<code dir="ltr" style="display:block;overflow-wrap:anywhere">'+esc(v)+'</code>';}
 const humanTime=t=>new Date(t*1000).toLocaleString('ar-YE');
-async function receiptInfo(file,org){
+export async function receiptInfo(file,org){
     if(!file||typeof file.name!=='string'||!file.name.toLowerCase().endsWith('.mrasimaccept')||file.size<1||file.size>32768)throw new Error('اختر ملف إثبات القبول المحلي الأصلي (.mrasimaccept).');
     const wire=dec.decode(await file.arrayBuffer()),p=envelope(wire);
     const keys=['v','purpose','state','write_authority','replication_enabled','login_enabled','org','partition','node','revision','epoch','server_uuid','database_name','seed_sha256','seed_marker_sha256','staged_summary_sha256','grant_sha256','grant_id','grant_expires_at','center_fence_sha256','root_key_sha256','node_key_sha256','central_key_sha256','accepted_at','user','role_ids','grant_ids','credential_id','credential_authorization_sha256','credential_marker_sha256','permission_snapshot_sha256','alias_sha256'];

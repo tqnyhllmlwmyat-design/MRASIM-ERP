@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+globalThis.document={addEventListener(){}};
+const {state}=await import('../src/public/js/shared.js');
+await import('../src/public/js/admin-screens.js');
+const {governanceScreens,governanceActions}=await import('../src/public/js/admin-governance.js');
+const org='a'.repeat(32),branch='b'.repeat(32);
+state.session={user:{id:'c'.repeat(32)},org:{id:org},permissions:['*'],units:[org,branch]};
+state.data.platform={database:'MySQL'};
+state.data.branches=[{id:branch,parent_id:org,unit_kind:'BRANCH',state:'ACTIVE',display_name:'A'}];
+state.data.branch_sync={runtime_active:true,mode:'CENTRAL_FENCED',nodes:[{node:'d'.repeat(32),branch,branch_name:'A',state:'STAGED',write_authority:false,replication_enabled:false}]};
+state.data.deployment={active_mode:'LOCAL',requested_mode:'LOCAL',status:'LOCAL_ACTIVE'};
+assert.match(governanceScreens.sync[2]({name:'sync'}),/data-erp-do="gov-branch-lease-renew"/,'central owner sees lease renewal');
+assert.equal(typeof governanceActions['gov-branch-lease-renew'],'function');
+state.session.permissions=['settings'];state.data.deployment=null;
+assert.doesNotMatch(governanceScreens.sync[2]({name:'sync'}),/data-erp-do="gov-branch-lease-renew"/);
+console.log('PASS actual governance render for fenced owner and nonowner absence');
