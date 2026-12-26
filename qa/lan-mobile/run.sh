@@ -19,6 +19,12 @@ cleanup() {
 trap cleanup EXIT
 for i in $(seq 1 25); do if curl --noproxy '*' -kfsS https://127.0.0.1:43790/ >/dev/null; then break; fi; sleep 1; done
 adb install -r "$work/test.apk"
+adb shell cmd connectivity airplane-mode disable || true
+adb shell svc wifi enable || true
+adb shell svc data enable || true
+sleep 3
+{ date -u; adb shell date -u; adb shell ip route; adb shell ip addr; } > "$out/device-network.txt"
+adb shell 'toybox nc -w 2 10.0.2.2 43790 </dev/null' > "$out/alias-before-isolation.txt" 2>&1 || echo "TCP probe exited $?" >> "$out/alias-before-isolation.txt"
 sudo iptables -I OUTPUT -m owner --uid-owner "$uid" '!' -o lo -j REJECT
 blocked4=1
 sudo ip6tables -I OUTPUT -m owner --uid-owner "$uid" '!' -o lo -j REJECT
@@ -28,4 +34,5 @@ sudo ip6tables -C OUTPUT -m owner --uid-owner "$uid" '!' -o lo -j REJECT
 if curl --noproxy '*' --connect-timeout 2 --max-time 3 -kfsS https://1.1.1.1/ > /dev/null 2>&1; then echo 'WAN isolation failed'; exit 1; fi
 curl --noproxy '*' -kfsS https://127.0.0.1:43790/ >/dev/null
 printf 'IPv4 and IPv6 non-loopback runner UID egress rejected; WAN probe blocked; loopback TLS reachable.\n' > "$out/network-isolation.txt"
+adb shell 'toybox nc -w 2 10.0.2.2 43790 </dev/null' > "$out/alias-after-isolation.txt" 2>&1 || echo "TCP probe exited $?" >> "$out/alias-after-isolation.txt"
 python qa/lan-mobile/ui.py "$work/package"

@@ -15,7 +15,8 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         try:
             c.request(self.command,self.path,body=data,headers=h)
             r=c.getresponse(); body=r.read()
-            print(self.command,self.path.split('?')[0],r.status,flush=True)
+            agent=self.headers.get('User-Agent','')
+            print(self.command,self.path.split('?')[0],r.status,'native-android' if 'Dalvik' in agent else 'other',flush=True)
             self.send_response(r.status)
             for k,v in r.getheaders():
                 if k.lower() not in ('content-length','connection','transfer-encoding','server','date'): self.send_header(k,v)

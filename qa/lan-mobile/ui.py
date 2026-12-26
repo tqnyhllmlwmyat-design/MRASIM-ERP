@@ -110,11 +110,20 @@ def do_test(p):
         # Product native WebView remains debugging-disabled. Only actual visible controls.
         # Native ORG package opens staff login by default, unlike public browser home.
         # API35 XML proved the real login screen and demo control already visible.
-        try:find('حسابات التجربة',seconds=12)
+        # Permit a bounded read-only reconnect after bringing the visible app
+        # foreground again. Never retry a business mutation after ambiguity.
+        try:find('حسابات التجربة',seconds=18)
         except AssertionError:
-            try:tap('حسابي',seconds=15)
-            except AssertionError:
-                tap('القائمة',seconds=15);tap('تسجيل الدخول',seconds=15)
+            nodes=ui('android-initial-surface')
+            if any('تعذر الاتصال بالخادم' in desc(n) for n in nodes):
+                screenshot('android-initial-offline')
+                adb('shell','input','keyevent','3')
+                adb('shell','am','start','-W','-n',pkg+'/org.mrasim.app.MainActivity')
+                find('حسابات التجربة',seconds=35)
+            else:
+                try:tap('حسابي',seconds=15)
+                except AssertionError:
+                    tap('القائمة',seconds=15);tap('تسجيل الدخول',seconds=15)
         tap('حسابات التجربة',seconds=30,scroll=True);tap('العميل',exact=True,seconds=25,scroll=True)
         tap('تسجيل الدخول',exact=True,seconds=20,scroll=True)
         tap('حجوزاتي',seconds=40)

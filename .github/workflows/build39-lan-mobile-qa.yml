@@ -36,7 +36,7 @@ jobs:
           echo 'Synthetic QA only: tool provision started.' > reports/lan-mobile/setup.txt
           sudo apt-get update
           sudo apt-get install -y php-cli php-sqlite3 php-mbstring
-          python -m pip install playwright
+          python -m pip install playwright cryptography
           python -m playwright install --with-deps chromium
           command -v sdkmanager
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"

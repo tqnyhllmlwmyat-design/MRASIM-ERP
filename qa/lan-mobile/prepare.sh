@@ -3,8 +3,22 @@ set -euo pipefail
 work="$RUNNER_TEMP/mrasim-lan"
 mkdir -p "$work/storage" "$work/tls" "$work/assets/site" "$work/res/values" "$work/res/drawable" "$work/res/mipmap" "$work/classes" "$work/dex" reports/lan-mobile
 MRASIM_STORAGE="$work/storage" MRASIM_TRUST_PROXY=1 MRASIM_BASE_URL=https://127.0.0.1:43790 php src/bin/install.php --demo
-openssl req -x509 -nodes -newkey rsa:2048 -keyout "$work/tls/server.key" -out "$work/tls/server.crt" -days 2 -subj '/CN=MRASIM LAN QA' -addext 'subjectAltName=IP:127.0.0.1,IP:10.0.2.2' > /dev/null 2>&1
-openssl x509 -in "$work/tls/server.crt" -outform DER > "$work/tls/server.der"
+# Synthetic certificate backdated 24h to rule out emulator clock drift at boot.
+python - "$work/tls" <<'PY'
+import sys, pathlib, ipaddress
+from datetime import datetime, timedelta, timezone
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
+p=pathlib.Path(sys.argv[1]); k=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+name=x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,'MRASIM LAN QA')])
+now=datetime.now(timezone.utc)
+cert=(x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(k.public_key()).serial_number(x509.random_serial_number()).not_valid_before(now-timedelta(days=1)).not_valid_after(now+timedelta(days=2)).add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address('127.0.0.1')),x509.IPAddress(ipaddress.ip_address('10.0.2.2'))]),critical=False).sign(k,hashes.SHA256()))
+(p/'server.key').write_bytes(k.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+(p/'server.crt').write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+(p/'server.der').write_bytes(cert.public_bytes(serialization.Encoding.DER))
+PY
 cp -r src/public/{css,js,assets,icons} "$work/assets/site/"
 cp src/public/icons/icon-192.png "$work/res/drawable/logo.png"
 cp src/public/icons/icon-192.png "$work/assets/site/icons/organization.png"
