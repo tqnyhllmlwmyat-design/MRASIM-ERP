@@ -396,4 +396,17 @@ final class BranchSeedExport
             $secret=self::secret($ctx,$dir);try{return BranchCentralEnrollment::issueGrant($ctx,$secret,$runtime,$node);}finally{sodium_memzero($secret);}
         },true);
     }
+
+    public static function issueBranchLease(array $config,array $input,string $csrf):array{
+        self::fields($input,['org','receipt_wire','confirm_lease']);$org=self::id($input['org']);
+        if($input['confirm_lease']!==true||!is_string($input['receipt_wire'])||strlen($input['receipt_wire'])>32768)
+            throw new Fault(422,'Explicit bounded offline lease confirmation required.');
+        require_once __DIR__.'/../sync/BranchOfflineLeaseIssuer.php';
+        return self::maintenance($config,$org,$csrf,function(Context $ctx,string $dir)use($input){
+            $runtime=BranchRuntimeBootstrap::verifiedFor($ctx->db);
+            if(!$runtime)throw new Fault(409,'Verified center runtime required.');
+            $secret=self::secret($ctx,$dir);
+            try{return BranchOfflineLeaseIssuer::issue($ctx,$secret,$runtime,$input['receipt_wire']);}finally{sodium_memzero($secret);}
+        },true);
+    }
 }

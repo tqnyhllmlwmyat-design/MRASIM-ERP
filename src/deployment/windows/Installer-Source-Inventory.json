@@ -152,6 +152,7 @@
     "sync/BranchLocalCredential.php",
     "sync/BranchLocalRuntimeActivation.php",
     "sync/BranchMutationJournal.php",
+    "sync/BranchOfflineLeaseIssuer.php",
     "sync/BranchOperationsReplica.php",
     "sync/BranchOwnership.php",
     "sync/BranchPeerProfile.php",
