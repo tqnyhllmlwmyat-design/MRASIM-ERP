@@ -70,11 +70,27 @@ deny(fn()=>$guard->stageAndBind($m,$cb,$fw),'existing business row rejected');
 $a->pdo->prepare("DELETE FROM catalog_items WHERE id=UNHEX(?)")->execute([hex($business['id'])]);
 deny(fn()=>$guard->stageAndBind($m,$cb,$fw),'historical business audit rejected despite removed row');
 $a->pdo->prepare("DELETE FROM audit_events WHERE entity_code='T08' AND entity_id=UNHEX(?)")->execute([hex($business['id'])]);
-$a->pdo->exec("CREATE TRIGGER qa_fail_fence BEFORE INSERT ON audit_events FOR EACH ROW BEGIN IF NEW.result_code='BRANCH_CENTER_FENCED_V1' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='synthetic fence failure'; END IF; END");
-try{$guard->stageAndBind($m,$cb,$fw);throw new RuntimeException('Expected trigger failure');}catch(PDOException $e){ck(str_contains($e->getMessage(),'synthetic fence failure'),'database insert failure rolls back');}
-$a->pdo->exec('DROP TRIGGER qa_fail_fence');
+// An existing unique dedupe key in unrelated local security audit forces a
+// real database constraint failure at journal insertion, without elevated SQL.
+$collision=audit($a,'ACCESS_DENIED',$org,$org,'qa',['test'=>'collision'],['dedupe_key'=>hash('sha256',packJson(['MRASIM:center-fence:v1',$o]),true)]);
+try{$guard->stageAndBind($m,$cb,$fw);throw new RuntimeException('Expected duplicate key failure');}catch(PDOException $e){ck((int)($e->errorInfo[1]??0)===1062,'database insert failure rolls back');}
+$a->pdo->prepare("DELETE FROM audit_events WHERE id=UNHEX(?)")->execute([hex($collision['id'])]);
 ck(!BranchCentralFence::markerPresent($a),'failed persistence cannot return proof');
-ck($guard->stageAndBind($m,$cb,$fw)===$fw&&BranchCentralFence::markerPresent($a),'committed exact dual-signed proof returned after guard bind');
+// Actual owner identity/policy rows and exact pre-existing registration
+// metadata are non-authorizing setup, not business activity.
+$role=$a->tx($org,fn()=>$a->insert('roles',['org_id'=>$org,'role_code'=>'OWNER','label'=>'Owner','audience'=>'STAFF','scope_allowed'=>'WITH_SUBTREE','unit_kind_allowed'=>'ORG','state'=>'ACTIVE'],'fixture'));
+$a->tx($org,function()use($a,$org,$uid,$role){
+ $a->insert('role_permissions',['org_id'=>$org,'role_id'=>$role['id'],'permission_code'=>'*','state'=>'ENABLED'],'fixture');
+ $a->insert('role_grants',['org_id'=>$org,'unit_id'=>$org,'user_id'=>$uid,'role_id'=>$role['id'],'audience'=>'STAFF','scope_mode'=>'SUBTREE','valid_from'=>'2020-01-01 00:00:00.000000','state'=>'ACTIVE'],'fixture');
+ $a->insert('auth_records',['user_id'=>$uid,'credential_kind'=>'PASSWORD','issuer_key'=>'LOCAL','state'=>'ACTIVE'],'fixture');
+});
+$reg=['org'=>$o,'branch'=>$br,'node'=>$bn,'public_key'=>base64_encode($nodePub),'state'=>'STAGED','write_authority'=>false,'replication_enabled'=>false];
+$meta=['dedupe_key'=>hash('sha256','MRASIM:branch-node:v1:'.$o.':'.$bn,true),'result_code'=>'BRANCH_NODE_STAGED','entity_id'=>requireId($bn)];
+$badRegistration=audit($a,'MIGRATION_EVENT',$org,$branch,'qa',$reg,$meta);
+deny(fn()=>$guard->stageAndBind($m,$cb,$fw),'untrusted registration actor rejected');
+$a->pdo->prepare("DELETE FROM audit_events WHERE id=UNHEX(?)")->execute([hex($badRegistration['id'])]);
+audit($a,'MIGRATION_EVENT',$org,$branch,'user:'.hex($uid),$reg,$meta);
+ck($guard->stageAndBind($m,$cb,$fw)===$fw&&BranchCentralFence::markerPresent($a),'committed proof with owner config and non-authorizing registration');
 ck($guard->stageAndBind($m,$cb,$fw)===$fw,'exact replay idempotent');
 deny(fn()=>$guard->stageAndBind($m,$cb,wire(array_replace($f,['fence_id'=>hex(newId())]),$root,$center)),'conflicting new marker rejected');
 ck((int)$a->one("SELECT COUNT(*) AS n FROM audit_events WHERE result_code='BRANCH_CENTER_FENCED_V1'")['n']===1,'one durable marker');
