@@ -39,7 +39,7 @@ $log=Join-Path $ReportDirectory 'visible-installer.log'
 $app=Start-Process -FilePath $Installer -ArgumentList @('/NORESTART',('/DIR="'+$root+'"'),('/LOG="'+$log+'"'),'/ACCEPTANDROIDSDKLICENSES=YES') -PassThru
 Snap 'launched'
 $deadline=(Get-Date).AddMinutes(55)
-$installClicked=$false;$finishClicked=$false;$nextCount=0
+$installClicked=$false;$finishClicked=$false;$nextCount=0;$journeyFailure=$null;$cleanupFailure=$null
 try{
  while((Get-Date) -lt $deadline){
   if(!$installClicked){
@@ -76,10 +76,44 @@ try{
  if(!$finishClicked){throw 'Visible Inno installer did not complete in the allowed time'}
  & "$PSScriptRoot\b35-resilient\wizard.ps1" -Report (Join-Path $ReportDirectory 'online-visible-wizard.json')
  Snap 'admin-overview'
+}catch{
+ $journeyFailure = $_
+ Write-Host ('Online visible journey failed: '+$journeyFailure.Exception.Message)
+ @{message=$journeyFailure.Exception.Message;script=$journeyFailure.InvocationInfo.ScriptName;line=$journeyFailure.InvocationInfo.ScriptLineNumber;stack=$journeyFailure.ScriptStackTrace}|ConvertTo-Json -Depth 4|Set-Content -Encoding UTF8 (Join-Path $ReportDirectory 'online-visible-failure.json')
+ try{Snap 'journey-failed'}catch{Write-Warning $_.Exception.Message}
+ # Capture only the visible labels of the installed application's controls, never values of edits or passwords.
+ try{
+  $labels=@()
+  foreach($p in @(Get-Process 'MRASIM.Desktop' -ErrorAction SilentlyContinue|Where-Object MainWindowHandle -ne 0)){
+   $window=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+   foreach($el in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)){
+    try{$c=$el.Current;if(!$c.IsOffscreen -and !$c.IsPassword -and $c.ControlType.ProgrammaticName -in @('ControlType.Button','ControlType.Text','ControlType.CheckBox')){$labels+=@{pid=$p.Id;type=$c.ControlType.ProgrammaticName;label=$c.Name;enabled=$c.IsEnabled}}}catch [System.Windows.Automation.ElementNotAvailableException]{}
+   }
+  }
+  @{controls=$labels}|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 (Join-Path $ReportDirectory 'online-visible-controls.json')
+ }catch{Write-Warning $_.Exception.Message}
 }finally{
- foreach($name in @('online-setup.log','online-setup-error.txt')){if(Test-Path "$root\$name"){Copy-Item "$root\$name" (Join-Path $ReportDirectory "visible-$name")}}
- if(Test-Path "$data\installation.json"){& "$root\deployment\windows\Stop-ManagedServer.ps1" -InstallRoot $root -DataRoot $data}
- Get-Process 'MRASIM.Desktop' -ErrorAction SilentlyContinue|Stop-Process -Force -ErrorAction SilentlyContinue
- if(Test-Path $data){Remove-Item -LiteralPath $data -Recurse -Force}
+ try{
+  foreach($name in @('online-setup.log','online-setup-error.txt')){if(Test-Path "$root\$name"){Copy-Item "$root\$name" (Join-Path $ReportDirectory "visible-$name")}}
+  # Only this disposable runner's synthetic data; the script already refused a preexisting profile.
+  if(Test-Path "$data\installation.json"){& "$root\deployment\windows\Stop-ManagedServer.ps1" -InstallRoot $root -DataRoot $data}
+  Get-Process 'MRASIM.Desktop' -ErrorAction SilentlyContinue|Stop-Process -Force -ErrorAction SilentlyContinue
+  $cleanupDeadline=(Get-Date).AddSeconds(60)
+  do{
+   # Wait for WebView2 to release handles; stop only browser processes explicitly using this app's synthetic profile.
+   Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" -ErrorAction SilentlyContinue|Where-Object {$_.CommandLine -and $_.CommandLine.IndexOf("$data\webview",[StringComparison]::OrdinalIgnoreCase) -ge 0}|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue}
+   if(!(Test-Path -LiteralPath $data)){break}
+   try{Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction Stop}catch{Start-Sleep -Milliseconds 700}
+  }while((Get-Date) -lt $cleanupDeadline)
+  if(Test-Path -LiteralPath $data){throw 'Synthetic WebView2 profile remained locked after bounded cleanup'}
+  @{cleaned=$true;productDataSynthetic=$true}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $ReportDirectory 'online-cleanup.json')
+ }catch{
+  $cleanupFailure=$_
+  @{cleaned=$false;message=$cleanupFailure.Exception.Message}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $ReportDirectory 'online-cleanup.json')
+  Write-Warning ('Online cleanup failure: '+$cleanupFailure.Exception.Message)
+ }
  foreach($name in @('QA_TEMP_PASSWORD','QA_OWNER_PASSWORD')){Remove-Item "Env:$name" -ErrorAction SilentlyContinue}
 }
+if($journeyFailure){throw $journeyFailure}
+if($cleanupFailure){throw $cleanupFailure}
+

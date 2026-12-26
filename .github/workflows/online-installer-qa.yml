@@ -88,6 +88,16 @@ jobs:
           @{bytes=(Get-Item $exe).Length;sha256=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant();commit=$env:GITHUB_SHA;version='2.5';baseBuild=46;runId=$env:GITHUB_RUN_ID;distributionApproved=$false;published=$false}|ConvertTo-Json|Set-Content reports\online\online-installer-build.json
           Copy-Item $exe reports\online\MRASIM_Setup_Online_QA.exe
           "MRASIM_ONLINE_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Retain immutable candidate for targeted QA replay (not approved)
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrasim-online-candidate-not-accepted
+          path: |
+            reports/online/MRASIM_Setup_Online_QA.exe
+            reports/online/online-installer-build.json
+            reports/online/runtime-manifest.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Refuse silent install without explicit Android SDK license opt-in
         run: |
           $ErrorActionPreference='Stop'
@@ -97,11 +107,16 @@ jobs:
           if($p.ExitCode -eq 0 -or (Test-Path "$negative\runtime\ready.json")){throw 'Silent installer falsely succeeded'}
           @{refused=$true;exitCode=$p.ExitCode;readyMarker=$false}|ConvertTo-Json|Set-Content reports\online\silent-refusal.json
       - name: Actual visible online installation and owner first-run journey
+        id: visible
         run: |
           & .\qa\test-online-ui.ps1 -Installer $env:MRASIM_ONLINE_EXE -ReportDirectory (Resolve-Path reports\online).Path
       - name: Supplement with full installed Windows engineering checks
+        if: always() && (steps.visible.outcome == 'success' || steps.visible.outcome == 'failure')
         run: |
           $ErrorActionPreference='Stop'
+          if(!(Test-Path reports\online\online-ready.json) -or !(Test-Path reports\online\online-cleanup.json)){throw 'No verified online runtime and cleanup; not starting engineering lane'}
+          $cleanup=Get-Content -Raw reports\online\online-cleanup.json|ConvertFrom-Json
+          if(!$cleanup.cleaned){throw 'Earlier synthetic profile not safely cleaned; not starting engineering lane'}
           $env:MRASIM_RUN_ADMIN_UI='1'
           & .\src\deployment\windows\Test-Windows.ps1 -Installer $env:MRASIM_ONLINE_EXE -OnlineRuntime -TestSuffix '-online' -Report (Join-Path (Resolve-Path reports\online).Path 'windows-online-smoke.json')
           $r=Get-Content -Raw reports\online\windows-online-smoke.json|ConvertFrom-Json

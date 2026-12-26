@@ -38,4 +38,12 @@ class OnlineContract(unittest.TestCase):
         self.assertIn('AcceptAndroidSdkLicenses',s)
     def test_existing_marker_not_blindly_accepted(self):
         self.assertNotIn('if(Test-Path "$rt\\ready.json"){exit 0}',read('Provision-Runtime.ps1'))
+    def test_visible_failure_and_cleanup_are_independently_observed(self):
+        s=Path('qa/test-online-ui.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('$journeyFailure = $_',s)
+        self.assertIn('if($journeyFailure){throw $journeyFailure}',s)
+        self.assertIn('online-visible-failure.json',s)
+        self.assertIn('online-cleanup.json',s)
+        self.assertIn('msedgewebview2.exe',s)
+        self.assertIn('$cleanupDeadline',s)
 if __name__=='__main__': unittest.main()
