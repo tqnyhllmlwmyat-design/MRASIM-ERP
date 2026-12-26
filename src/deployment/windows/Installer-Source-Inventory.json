@@ -165,6 +165,8 @@
     "sync/BranchCentralTopology.php",
     "sync/BranchChangeBatch.php",
     "sync/BranchContactSeal.php",
+    "sync/BranchExternalAccess.php",
+    "sync/BranchExternalAccessIssuer.php",
     "sync/BranchFinanceReplica.php",
     "sync/BranchFreshSeed.php",
     "sync/BranchInitialInstallMarker.php",

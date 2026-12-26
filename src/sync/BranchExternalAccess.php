@@ -35,7 +35,7 @@ final class BranchExternalAccess
            !in_array($b['audience'],['CUSTOMER','SUPPLIER'],true)||!is_int($b['sequence'])||$b['sequence']<1||$b['sequence']>1024||
            ($b['action']==='ENROLL'?($b['sequence']!==1||$b['previous_sha256']!==null):($b['sequence']<2||!self::hex($b['previous_sha256'],64)))||
            !is_int($b['issued_at'])||!is_int($b['redeem_by'])||!is_int($b['expires_at'])||!is_int($b['lease_expires_at'])||
-           $b['issued_at']>$b['redeem_by']||$b['redeem_by']>$b['issued_at']+600||$b['redeem_by']>$b['lease_expires_at']||
+           $b['issued_at']<1||$b['issued_at']>=$b['redeem_by']||$b['redeem_by']>$b['issued_at']+600||$b['redeem_by']>$b['expires_at']||$b['redeem_by']>$b['lease_expires_at']||
            $b['expires_at']<=$b['issued_at']||$b['expires_at']>$b['lease_expires_at'])self::fail();
         foreach(['supplier','role','grant','permission','role_code','seat_no'] as $f){
             if($b['audience']==='CUSTOMER'&&$b[$f]!==null)self::fail();
