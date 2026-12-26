@@ -1,4 +1,4 @@
-﻿param([ValidateSet('status','provision','prepare-branch','preflight-branch-seed','import-branch-seed')][string]$Action='status',[string]$DataRoot)
+﻿param([ValidateSet('status','provision','prepare-branch','preflight-branch-seed','import-branch-seed','staged-branch-status','credential-prepare','credential-inspect','credential-stage','binding-stage','grant-stage')][string]$Action='status',[string]$DataRoot)
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -78,6 +78,7 @@ function Prepare-BranchIdentity($payload){
 }
 
 . "$PSScriptRoot\Branch-Seed-Stage.ps1"
+. "$PSScriptRoot\Branch-Staged-Actions.ps1"
 try {
  if($Action -eq 'status') {
   $prior=$null
@@ -116,6 +117,11 @@ try {
    Send-Bridge @{kind='error';message=('تعذر التحقق أو الاستيراد الآمن للحزمة ('+$script:seedStage+'). لا تستبدل أي بيانات محفوظة.')}
    exit 1
   }
+  exit 0
+ }
+ if($Action -in @('staged-branch-status','credential-prepare','credential-inspect','credential-stage','binding-stage','grant-stage')){
+  try{$safe=Invoke-StagedBranchAction $Action $p;Send-Bridge @{kind='result';data=$safe}}
+  catch{Send-Bridge @{kind='error';message='تعذر إتمام إعداد الفرع المحجوز. تحقق من الهوية والتوقيع والبصمة والصلاحيات المعلقة. لم تُفعّل خدمات النظام.'};exit 1}
   exit 0
  }
  if((IdentityExists) -or (Test-Path "$data\branch-seed.pending")){throw 'هوية فرع محفوظة. لا يمكن تهيئة مؤسسة أخرى على هذا الجهاز.'}

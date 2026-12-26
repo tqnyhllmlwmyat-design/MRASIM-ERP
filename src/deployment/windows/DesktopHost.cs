@@ -19,6 +19,7 @@ internal sealed class DesktopHost : Form {
     bool provisioning;
     Process worker;
     string selectedSeedPath, selectedSeedToken;
+    readonly Dictionary<string,Tuple<string,string>> stagedSelections = new Dictionary<string,Tuple<string,string>>();
     const string SetupOrigin = "https://setup.mrasim.local";
 
     DesktopHost(string url, bool manage) {
@@ -109,6 +110,51 @@ internal sealed class DesktopHost : Form {
                 provisioning = true;
                 try { await RunBridge(id,command,message.ContainsKey("payload") ? json.Serialize(message["payload"]) : "{}"); }
                 finally { provisioning = false; }
+                return;
+            }
+            if(command == "choose-stage-package") {
+                if(provisioning) { Send(new {id=id,ok=false,error="توجد عملية إعداد قيد التنفيذ."}); return; }
+                var request = message.ContainsKey("payload") ? message["payload"] as Dictionary<string,object> : null;
+                string kind = request != null && request.Count==1 && request.ContainsKey("kind") ? request["kind"] as string : null;
+                string[] extensions = kind=="credential" ? new[]{".credential.json",".mrasimcred",".mrasim-credential"} :
+                    kind=="binding" ? new[]{".binding.json",".mrasimbinding",".mrasim-binding"} :
+                    kind=="grant" ? new[]{".grant.json",".mrasimgrant",".mrasim-grant"} : null;
+                if(extensions==null) throw new InvalidOperationException();
+                using(var picker = new OpenFileDialog()) {
+                    picker.Title = "اختيار حزمة إعداد الفرع الموقعة";
+                    picker.Filter = "MRASIM staged package|*"+String.Join(";*",extensions);
+                    picker.Multiselect=false; picker.CheckFileExists=true; picker.CheckPathExists=true; picker.DereferenceLinks=false;
+                    if(picker.ShowDialog(this)!=DialogResult.OK) { Send(new {id=id,ok=true,data=(object)null}); return; }
+                    string path=Path.GetFullPath(picker.FileName),name=Path.GetFileName(path);
+                    bool accepted=false; foreach(string extension in extensions) if(name.EndsWith(extension,StringComparison.OrdinalIgnoreCase)) accepted=true;
+                    if(!accepted||path.StartsWith(@"\\",StringComparison.Ordinal)) throw new InvalidOperationException();
+                    string token=Guid.NewGuid().ToString("N");
+                    stagedSelections[kind]=Tuple.Create(path,token);
+                    Send(new {id=id,ok=true,data=new {selectionToken=token,fileName=name}});
+                }
+                return;
+            }
+            if(command=="staged-branch-status"||command=="credential-prepare"||command=="credential-inspect"||command=="credential-stage"||command=="binding-stage"||command=="grant-stage") {
+                if(provisioning) { Send(new {id=id,ok=false,error="توجد عملية إعداد قيد التنفيذ."}); return; }
+                var payload=message.ContainsKey("payload") ? message["payload"] as Dictionary<string,object> : null;
+                string[] fields;
+                string kind=null;
+                if(command=="staged-branch-status") fields=new[]{"rootPublicKey"};
+                else if(command=="credential-prepare") fields=new[]{"rootPublicKey","user","roleIds","grantIds","username"};
+                else if(command=="credential-inspect"){kind="credential";fields=new[]{"rootPublicKey","selectionToken","packageSha256"};}
+                else if(command=="credential-stage"){kind="credential";fields=new[]{"rootPublicKey","selectionToken","packageSha256","password","confirmPassword","confirmed"};}
+                else if(command=="binding-stage"){kind="binding";fields=new[]{"rootPublicKey","selectionToken","packageSha256","confirmed"};}
+                else{kind="grant";fields=new[]{"rootPublicKey","selectionToken","packageSha256","centralPublicKey","centralFingerprint","confirmed"};}
+                if(payload==null||payload.Count!=fields.Length) throw new InvalidOperationException();
+                foreach(string field in fields) if(!payload.ContainsKey(field)) throw new InvalidOperationException();
+                if(kind!=null){
+                    Tuple<string,string> selected;
+                    if(!stagedSelections.TryGetValue(kind,out selected)||!String.Equals(payload["selectionToken"] as string,selected.Item2,StringComparison.Ordinal)) throw new InvalidOperationException();
+                    payload.Remove("selectionToken");payload["packagePath"]=selected.Item1;
+                }
+                provisioning=true;
+                try { await RunBridge(id,command,json.Serialize(payload)); }
+                finally { provisioning=false; if(payload.ContainsKey("password")){payload["password"]=null;payload["confirmPassword"]=null;} }
                 return;
             }
             if(command == "choose-branch-seed") {
