@@ -142,21 +142,35 @@ final class BranchLocalCredential
         if(!is_int($v['issued_at'])||!is_int($v['expires_at'])||$v['issued_at']>$now||$v['expires_at']<=$now||
             $v['expires_at']<=$v['issued_at']||$v['expires_at']-$v['issued_at']>self::TTL)self::fail('Credential authorization expired or outside challenge time.');
     }
+    /** Verify durable one-use challenge and current preactivation selection. */
+    private function validated(array $v):array{
+        $this->verifySeed();$this->checkTime($v);
+        $challenge=$v['challenge'];$key=$this->eventKey('challenge',$challenge);
+        $r=$this->db->one("SELECT unit_id,entity_id,created_actor,event_details FROM audit_events WHERE org_id=? AND event_kind='MIGRATION_EVENT' AND result_code=? AND dedupe_key=?",
+            [bytes($this->rawOrg),self::CHALLENGE,bytes($key)]);
+        $expected=['v'=>1,'seed_sha256'=>$this->seedSha256,'challenge_sha256'=>hash('sha256',$challenge),
+            'request_sha256'=>hash('sha256',packJson($v)),'expires_at'=>$v['expires_at']];
+        if(!$r||$r['unit_id']!==$this->rawBranch||$r['entity_id']!==requireId($v['user'])||$r['created_actor']!==self::ACTOR||!$this->equal(unpackJson($r['event_details']),$expected))self::fail('Local one-use challenge does not match authorization.');
+        $used=$this->eventKey('staged',$challenge);
+        if($this->db->one('SELECT id FROM audit_events WHERE dedupe_key=?',[bytes($used)]))self::fail('Credential challenge was already used.');
+        return ['user'=>$this->selection($v['user'],$v['role_ids'],$v['grant_ids'],$v['username']),'used'=>$used];
+    }
+    /** Local-only read-only preview; does not reserve, consume or stage a credential. */
+    public function inspectAuthorization(string $wire):array{
+        $v=$this->signed($wire);
+        return $this->db->tx($this->rawOrg,function()use($wire,$v){
+            $this->validated($v);$this->checkTime($v);
+            return ['state'=>'AUTHORIZATION_READY','login_enabled'=>false]+$this->context()+[
+                'user'=>$v['user'],'role_ids'=>$v['role_ids'],'grant_ids'=>$v['grant_ids'],'username'=>$v['username'],
+                'authorization_sha256'=>hash('sha256',$wire),'expires_at'=>$v['expires_at']];
+        });
+    }
     /** Password comes only from the local operator; it is never in the signed request. */
     public function stage(string $wire,mixed $password):array{
         $v=$this->signed($wire);$password=authNewPassword($password);
         try{
             return $this->db->tx($this->rawOrg,function()use($wire,$password,$v){
-                $this->verifySeed();$this->checkTime($v);
-                $challenge=$v['challenge'];$key=$this->eventKey('challenge',$challenge);
-                $r=$this->db->one("SELECT unit_id,entity_id,created_actor,event_details FROM audit_events WHERE org_id=? AND event_kind='MIGRATION_EVENT' AND result_code=? AND dedupe_key=?",
-                    [bytes($this->rawOrg),self::CHALLENGE,bytes($key)]);
-                $expected=['v'=>1,'seed_sha256'=>$this->seedSha256,'challenge_sha256'=>hash('sha256',$challenge),
-                    'request_sha256'=>hash('sha256',packJson($v)),'expires_at'=>$v['expires_at']];
-                if(!$r||$r['unit_id']!==$this->rawBranch||$r['entity_id']!==requireId($v['user'])||$r['created_actor']!==self::ACTOR||!$this->equal(unpackJson($r['event_details']),$expected))self::fail('Local one-use challenge does not match authorization.');
-                $used=$this->eventKey('staged',$challenge);
-                if($this->db->one('SELECT id FROM audit_events WHERE dedupe_key=?',[bytes($used)]))self::fail('Credential challenge was already used.');
-                $u=$this->selection($v['user'],$v['role_ids'],$v['grant_ids'],$v['username']);
+                $validation=$this->validated($v);$u=$validation['user'];$used=$validation['used'];$challenge=$v['challenge'];
                 // Existing password helper uses the official Argon2id/default policy.
                 // The selection checks disallow *any* prior credential.
                 $u=$this->db->update('users',$u,['email_normalized'=>authNormalizedEmail($v['username'])],self::ACTOR);
