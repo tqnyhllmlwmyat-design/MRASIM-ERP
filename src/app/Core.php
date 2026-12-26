@@ -170,6 +170,7 @@ class Database
     private int $depth = 0;
     private ?BranchWriteFence $branchWriteFence = null;
     private int $validatedMutationDepth = 0;
+    private ?BranchMutationJournal $branchMutationJournal = null;
 
     public function inManagedTransaction(): bool { return $this->depth > 0; }
 
@@ -181,6 +182,14 @@ class Database
             throw new Fault(409, 'لا يمكن استبدال مرجعية الكتابة أو تفعيلها داخل معاملة.');
         }
         $this->branchWriteFence = $fence;
+    }
+
+    public function bindBranchMutationJournal(BranchMutationJournal $journal): void
+    {
+        if ($this->branchWriteFence === null || $this->branchMutationJournal !== null || $this->depth !== 0) {
+            throw new Fault(409, 'يتطلب سجل المزامنة مرجعية كتابة موثقة ولا يمكن استبداله.');
+        }
+        $this->branchMutationJournal=$journal;
     }
 
     private function requireGuardedTransaction(string $table): void
@@ -292,6 +301,7 @@ class Database
         }
         if ($table !== 'audit_events') {
             $this->changeEvent($table, null, $row, $actor);
+            $this->branchMutationJournal?->capture($table, null, $row);
         }
         return $row;
     }
@@ -329,6 +339,7 @@ class Database
             throw new RuntimeException('Updated row could not be read.');
         }
         $this->changeEvent($table, $old, $row, $actor);
+        $this->branchMutationJournal?->capture($table, $old, $row);
         return $row;
     }
 
@@ -365,12 +376,14 @@ class Database
                 'snapshot_schema_version'=>'1','before_state'=>safeAuditState($table,$row),'after_state'=>null,
                 'changed_fields'=>['deleted'],
             ]);
+            $this->branchMutationJournal?->capture($table,$row,null);
         }
     }
 
     public function tx(?string $rawOrgId, callable $callable): mixed
     {
         $level = $this->depth;
+        $journalCheckpoint=$this->branchMutationJournal?->checkpoint();
         $savepoint = 'mrasim_' . $level;
         if ($level > 0) {
             $this->pdo->exec("SAVEPOINT $savepoint");
@@ -385,6 +398,9 @@ class Database
                 $this->one('SELECT id FROM org_units WHERE id = ? FOR UPDATE', [bytes($rawOrgId)]);
             }
             $result = $callable();
+            // Queue the exact committed changes in the same outer database
+            // transaction. Nested calls only extend the ordered buffer.
+            if ($level===0) $this->branchMutationJournal?->flush();
             if ($level > 0) {
                 $this->pdo->exec("RELEASE SAVEPOINT $savepoint");
             } elseif ($this->mysql) {
@@ -392,6 +408,7 @@ class Database
             } else {
                 $this->pdo->exec('COMMIT');
             }
+            if ($level===0) $this->branchMutationJournal?->committed();
             return $result;
         } catch (Throwable $error) {
             try {
@@ -408,6 +425,7 @@ class Database
             } catch (Throwable $rollbackError) {
                 error_log('MRASIM transaction rollback failed: ' . $rollbackError->getMessage());
             }
+            if ($journalCheckpoint!==null) $this->branchMutationJournal?->rollbackTo($journalCheckpoint);
             throw $error;
         } finally {
             $this->depth--;
