@@ -535,6 +535,45 @@ def owner_login(page,base,password):
     page.locator('.erp-shell').wait_for(timeout=45000)
 def visible_link(page,href):
     loc=page.locator('a[href="'+href+'"]:visible').first;loc.wait_for(timeout=30000);loc.click()
+def customer_create_seed_draft(page,target,hall_name,days,e,label):
+    # Public signup creates a global account without org association.
+    # First real customer booking associates it visibly with this tenant;
+    # never broaden the staff privacy projection or insert a hidden link.
+    from visible_navigation import navigate
+    e.phase('pc_customer_'+label+'_initial_visible_draft_navigation')
+    navigate(page,'client-request')
+    f=page.locator('form[data-p-form="booking-request"]');f.wait_for(state='visible',timeout=45000)
+    option=f.locator('select[name=resource_id] option[value="'+target+'"]')
+    require(option.count()==1 and hall_name in option.inner_text(),'Customer initial draft hall not exact')
+    f.locator('select[name=resource_id]').select_option(target)
+    f.locator('select[name=event_type]').select_option('WEDDING')
+    day=(datetime.now()+timedelta(days=days)).strftime('%Y-%m-%d')
+    f.locator('[name=start]').fill(day+'T16:00');f.locator('[name=end]').fill(day+'T20:00')
+    f.locator('[name=expected_guests]').fill('25');f.locator('[name=note]').fill('Final LAN initial customer association draft')
+    e.pc(page,'pc-customer-'+label+'-initial-draft-form')
+    e.phase('pc_customer_'+label+'_initial_visible_draft_submit')
+    f.locator('[data-mode=draft]:visible').click()
+    page.wait_for_url('**/#/client-booking/*',timeout=45000)
+    page.get_by_text('رقم الحجز',exact=True).wait_for(timeout=30000)
+    page.get_by_text('مسودة',exact=True).first.wait_for(timeout=30000)
+    text=page.locator('#app').inner_text()
+    m=re.search(r'MR-[A-F0-9]{12}',text);require(m,'No actual initial visible customer booking reference')
+    e.pc(page,'pc-customer-'+label+'-initial-draft-saved')
+    e.check('pc_customer_'+label+'_initial_visible_draft_created',{'reference':m.group()})
+    return page.url,m.group()
+def customer_cancel_seed(page,ref,e):
+    # Cancel only the actual initial A association draft after owner linkage.
+    # Its history remains, while A's future Android-owned draft is isolated.
+    e.phase('pc_customer_a_initial_draft_cancel_visible')
+    customer_booking_url(page,ref)
+    page.locator('[data-p-action=booking-cancel]:visible').first.click(timeout=30000)
+    f=page.locator('form[data-p-form=booking-cancel]');f.wait_for(state='visible',timeout=30000)
+    f.locator('[name=reason]').fill('Final LAN initial association draft completed')
+    f.locator('button[type=submit]').click()
+    page.get_by_text('ملغى',exact=True).first.wait_for(timeout=45000)
+    require(ref in page.locator('#app').inner_text(),'Wrong initial customer draft after cancellation')
+    e.pc(page,'pc-customer-a-initial-draft-cancelled')
+    e.check('pc_customer_a_initial_draft_cancelled',{'reference':ref})
 def owner_create_linked(page,email,target,hall_name,days,e,label):
     # Actual failure screenshot was on hall detail with the reception group
     # collapsed. Use the already-verified visible hyperlink navigator to
@@ -642,7 +681,22 @@ def main(evidence):
                         e.phase('pc_customer_'+stage+'_signup_visible_start')
                         page.bring_to_front();customer_signup(page,base,n,email,phone,passwd);e.pc(page,'pc-customer-'+stage+'-signup-complete')
                         e.check('pc_customer_'+stage+'_signup_visible')
+                    # A public signup alone must not expose unrelated global users
+                    # in the org owner's account picker. Establish tenant
+                    # association via actual customer-created visible drafts.
+                    active_page=one;one.bring_to_front()
+                    seed_a_url,seed_a_ref=customer_create_seed_draft(one,a['metadata']['targetId'],halls[0],40,e,'a')
+                    active_page=two;two.bring_to_front()
+                    seed_b_url,seed_b_ref=customer_create_seed_draft(two,a['metadata']['targetId'],halls[0],41,e,'b')
+                    require(seed_a_ref!=seed_b_ref,'Distinct initial customer references required')
                     active_page=owner;owner.bring_to_front();owner.reload(wait_until='domcontentloaded',timeout=60000);owner.locator('.erp-shell').wait_for(timeout=45000)
+                    from visible_navigation import navigate
+                    e.phase('pc_owner_visible_initial_association_refs')
+                    navigate(owner,'bookings')
+                    owner.get_by_text(seed_a_ref,exact=True).first.wait_for(state='visible',timeout=45000)
+                    owner.get_by_text(seed_b_ref,exact=True).first.wait_for(state='visible',timeout=45000)
+                    e.pc(owner,'pc-owner-visible-initial-customer-refs')
+                    e.check('pc_owner_observed_initial_customer_drafts',{'references':[seed_a_ref,seed_b_ref]})
                     e.phase('pc_owner_linked_draft_a_visible_start')
                     own_url,ref=owner_create_linked(owner,emails[0],a['metadata']['targetId'],halls[0],110,e,'a')
                     e.pc(owner,'01-pc-owner-created-client-draft');e.check('pc_owner_linked_draft_a_visible')
@@ -650,6 +704,7 @@ def main(evidence):
                     other_url,other_ref=owner_create_linked(owner,emails[1],a['metadata']['targetId'],halls[0],111,e,'b')
                     require(ref!=other_ref,'Distinct visible references required');e.pc(owner,'02-pc-owner-created-foreign-draft')
                     e.check('pc_owner_created_two_exact_linked_drafts',{'own_reference':ref,'foreign_reference':other_ref})
+                    active_page=one;one.bring_to_front();customer_cancel_seed(one,seed_a_ref,e)
                     # Distinct authorized PC customer shows its own record, then
                     # rejects actual other customer's visible record URL.
                     e.phase('pc_customer_visible_own_and_foreign_scope_start')

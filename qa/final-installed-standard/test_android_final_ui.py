@@ -46,6 +46,18 @@ class PublicMetadataContract(unittest.TestCase):
         self.assertIn("['booking-client','حساب العميل'",admin)
         self.assertIn("jump('booking-new','','تسجيل طلب له'",admin)
         self.assertIn("{customer_user_id:row.id}",admin)
+    def test_global_signup_is_associated_only_through_visible_customer_booking(self):
+        source=Path(m.__file__).read_text(encoding='utf8')
+        self.assertLess(source.index('seed_a_url,seed_a_ref=customer_create_seed_draft'),source.index("e.phase('pc_owner_linked_draft_a_visible_start')"))
+        self.assertIn("navigate(page,'client-request')",source)
+        self.assertIn("f.locator('[data-mode=draft]:visible').click()",source)
+        self.assertIn("pc_owner_observed_initial_customer_drafts",source)
+        self.assertIn('customer_cancel_seed(one,seed_a_ref,e)',source)
+        root=Path(m.__file__).parents[2]
+        auth=(root/'src/app/Auth.php').read_text(encoding='utf8').split('function authSignup(',1)[1].split('function authLogout(',1)[0]
+        read=(root/'src/app/Read.php').read_text(encoding='utf8')
+        self.assertIn("insert('users'",auth);self.assertNotIn("insert('role_grants'",auth)
+        self.assertIn('WHERE g.id IS NOT NULL OR b.id IS NOT NULL OR u.id=?',read)
     def test_no_hidden_business_api_or_js_mutation(self):
         s=Path(m.__file__).read_text(encoding='utf8')
         for forbidden in ('page.evaluate(','.request.post(','.request.put(','adb reverse','adb forward',"self.adb('install'","self.adb('shell','am','start'",'setWebContentsDebuggingEnabled','ignore_https_errors=True'):
