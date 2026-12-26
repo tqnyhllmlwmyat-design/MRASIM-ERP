@@ -1,0 +1,158 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/../app/BranchSeedExport.php';
+require_once __DIR__.'/BranchRuntimeBootstrap.php';
+require_once __DIR__.'/BranchLocalCredential.php';
+require_once __DIR__.'/BranchLocalRuntimeActivation.php';
+require_once __DIR__.'/BranchBatchNetwork.php';
+require_once __DIR__.'/BranchAttachmentSpool.php';
+if(!is_file(__DIR__.'/BranchCenterLeaseGate.php'))throw new RuntimeException('RED: central runtime lease gate missing');
+require_once __DIR__.'/BranchOfflineLeaseIssuer.php';
+function ck(bool $ok,string $label):void{if(!$ok)throw new RuntimeException($label);echo "PASS $label\n";}
+function deny(callable $f,string $label):void{try{$f();}catch(Fault|InvalidArgumentException|PDOException $e){echo "PASS $label\n";return;}throw new RuntimeException("Expected refusal: $label");}
+function config(string $port,string $path):array{
+ if(!ctype_digit($port))throw new RuntimeException('QA port missing.');
+ mkdir($path,0700,true);return ['db_dsn'=>"mysql:host=127.0.0.1;port=$port;dbname=transport;charset=utf8mb4",'db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD'),'secret'=>bin2hex(random_bytes(32)),'storage'=>$path];
+}
+function keypair():string{return sodium_crypto_sign_secretkey(sodium_crypto_sign_keypair());}
+function pub(string $sk):string{return sodium_crypto_sign_publickey_from_secretkey($sk);}
+function sig(array $v,string $root,?string $node=null):string{
+ $b=packJson($v);return $node===null?packJson(['body'=>base64_encode($b),'sig'=>base64_encode(sodium_crypto_sign_detached($b,$root))]):packJson(['body'=>base64_encode($b),'issuer_sig'=>base64_encode(sodium_crypto_sign_detached($b,$root)),'node_sig'=>base64_encode(sodium_crypto_sign_detached($b,$node))]);
+}
+function physical(Database $d):array{return $d->one('SELECT @@server_uuid server_uuid,DATABASE() database_name');}
+function binding(string $org,string $node,string $partition,string $manifest,string $pk,Database $db):array{
+ return ['v'=>1,'purpose'=>'MRASIM_BRANCH_AUTHORITY_STAGE','org'=>$org,'revision'=>1,'node'=>$node,'partition'=>$partition,'epoch'=>1,'node_public_key'=>base64_encode($pk)]+physical($db)+['manifest_sha256'=>hash('sha256',$manifest),'previous_binding_sha256'=>null,'state'=>'STAGED','write_authority'=>false,'replication_enabled'=>false];
+}
+$old=umask(0077);$dir=sys_get_temp_dir().'/mrasim-lease-issuer-'.bin2hex(random_bytes(8));$cc=config((string)getenv('SYNC_QA_PORT_A'),$dir.'/center/storage');$lc=config((string)getenv('SYNC_QA_PORT_B'),$dir.'/local/storage');umask($old);
+$a=new Database($cc);$b=new Database($lc);$a->install();$b->install();startAppSession($cc);
+ck(physical($a)['server_uuid']!==physical($b)['server_uuid'],'two independent physical MySQL stores');
+$org=newId();$branch=newId();$owner=newId();$staff=newId();$ownerRole=newId();$staffRole=newId();$staffGrant=newId();$perm=newId();$o=hex($org);$br=hex($branch);$cn=hex(newId());$bn=hex(newId());
+$center=keypair();$node=keypair();$wrong=keypair();
+$a->tx(null,function()use($a,$org,$branch,$owner,$staff,$ownerRole,$staffRole,$staffGrant,$perm){
+ $a->insert('org_units',['id'=>$org,'org_id'=>$org,'unit_kind'=>'ORG','unit_code'=>'LEASEQA','display_name'=>'Offline lease test','public_slug'=>'off-lease-gate-qa','state'=>'ACTIVE','timezone_name'=>'UTC','default_currency'=>'USD','hold_minutes'=>30],'fixture');
+ $a->insert('org_units',['id'=>$branch,'org_id'=>$org,'parent_id'=>$org,'unit_kind'=>'BRANCH','unit_code'=>'A','display_name'=>'Branch A','state'=>'ACTIVE'],'fixture');
+ foreach([[$owner,'Owner'],[$staff,'Selected staff']] as [$id,$name])$a->insert('users',['id'=>$id,'display_name'=>$name,'state'=>'ACTIVE'],'fixture');
+ foreach([[$ownerRole,'OWNER','ORG','WITH_SUBTREE','*',newId(),$owner,$org,'SUBTREE',newId()],[$staffRole,'BRANCH_STAFF','BRANCH','UNIT_ONLY','bookings',$perm,$staff,$branch,'UNIT',$staffGrant]] as [$r,$code,$kind,$scope,$permission,$pid,$usr,$unit,$mode,$gid]){
+  $a->insert('roles',['id'=>$r,'org_id'=>$org,'role_code'=>$code,'label'=>$code,'audience'=>'STAFF','scope_allowed'=>$scope,'unit_kind_allowed'=>$kind,'state'=>'ACTIVE'],'fixture');
+  $a->insert('role_permissions',['id'=>$pid,'org_id'=>$org,'role_id'=>$r,'permission_code'=>$permission,'state'=>'ENABLED'],'fixture');
+  $a->insert('role_grants',['id'=>$gid,'org_id'=>$org,'unit_id'=>$unit,'user_id'=>$usr,'role_id'=>$r,'audience'=>'STAFF','scope_mode'=>$mode,'valid_from'=>utc(),'valid_to'=>$usr===$staff?utc(time()+7200):null,'state'=>'ACTIVE'],'fixture');
+ }
+});
+$ownerSession=authCreateSession($a,$a->get('users',$owner),false);authActivateSession($ownerSession);$csrf=$_SESSION['csrf'];$ctx=new Context($a);
+$np=base64_encode(pub($node));$proof=base64_encode(sodium_crypto_sign_detached(BranchNodeRegistration::challenge($o,$br,$bn,$np),$node));
+$a->tx($org,fn()=>BranchNodeRegistration::stage($ctx,['branch'=>$br,'node'=>$bn,'public_key'=>$np,'proof'=>$proof]));
+$seedResult=BranchSeedExport::export($cc,['org'=>$o,'branch'=>$br,'node'=>$bn,'confirm_fresh_only'=>true],$csrf);
+$rootPub=base64_decode($seedResult['root_public_key']);$seed=$seedResult['sha256'];
+// Synthetic test obtains private fixture signer only to build signed topology/grant.
+// Production helper receives it only from the owner's scoped internal closure.
+$record=unpackJson(file_get_contents($cc['storage'].'/organization-seed-signer.json'));
+$plain=decryptLocal($cc,base64_decode($record['encrypted_secret']));$root=substr($plain,16);sodium_memzero($plain);
+BranchFreshSeed::import($b,$seedResult['wire'],$seed,$o,$br,$bn,$node,$rootPub);
+$helper=new BranchLocalCredential($b,$o,$br,$bn,$seed,$rootPub,pub($node));
+$challenge=$helper->prepare(hex($staff),[hex($staffRole)],[hex($staffGrant)],'lease-local-staff');
+$auth=BranchSeedExport::authorizeCredential($cc,['org'=>$o,'challenge_wire'=>sig($challenge,$node),'confirm_local_credential'=>true],$csrf);
+$helper->stage($auth['wire'],'Local-lease-test-password-2026!');
+$manifest=sig(['v'=>1,'purpose'=>'MRASIM_BRANCH_AUTHORITY','org'=>$o,'revision'=>1,'central_node'=>$cn,'branches'=>[['branch'=>$br,'node'=>$bn,'epoch'=>1]]],$root);
+$cb=binding($o,$cn,$o,$manifest,pub($center),$a);$cw=sig($cb,$root,$center);
+$lb=binding($o,$bn,$br,$manifest,pub($node),$b);$lw=sig($lb,$root,$node);
+$cs=new BranchAuthorityState($a,$o,$rootPub,$cn,pub($center));$cs->stage($manifest,$cw);
+$ls=new BranchAuthorityState($b,$o,$rootPub,$bn,pub($node),$seed);$staged=$ls->stage($manifest,$lw);
+$fence=sig(['v'=>1,'purpose'=>'MRASIM_CENTER_FENCE_DECLARATION','org'=>$o,'revision'=>1,'manifest_sha256'=>hash('sha256',$manifest),'central_node'=>$cn]+physical($a)+['center_binding_sha256'=>hash('sha256',$cw),'fence_id'=>hex(newId()),'declaration'=>'CENTRAL_PARTITION_ONLY'],$root,$center);
+$tls=$dir.'/tls';mkdir($tls,0700);$q=escapeshellarg($tls);
+exec('openssl req -x509 -newkey rsa:2048 -nodes -keyout '.$q.'/key.pem -out '.$q.'/cert.pem -days 1 -subj /CN=localhost -addext "subjectAltName=DNS:localhost" 2>/dev/null',$unused,$status);
+ck($status===0,'synthetic TLS certificate generated');
+$proc=proc_open(['python3',__DIR__.'/test-branch-runtime-receiver-peer.py',$tls,__DIR__.'/test-branch-runtime-receiver-worker.php'],
+ [0=>['pipe','r'],1=>['file',$tls.'/peer.out','a'],2=>['file',$tls.'/peer.err','a']],$pipes);
+if(!is_resource($proc))throw new RuntimeException('TLS fixture unavailable');
+register_shutdown_function(static function()use($proc){if(is_resource($proc)){proc_terminate($proc);proc_close($proc);}});
+fclose($pipes[0]);for($i=0;$i<100&&!is_file($tls.'/port');$i++)usleep(50000);
+ck(is_file($tls.'/port'),'actual local TLS peer ready');
+$endpoint='https://localhost:'.trim(file_get_contents($tls.'/port')).'/branch-sync.php';
+$pem=file_get_contents($tls.'/cert.pem');$cert=openssl_x509_read($pem);
+$profile=sig(['v'=>1,'purpose'=>'MRASIM_BRANCH_PEER_PROFILE','org'=>$o,'manifest_sha256'=>hash('sha256',$manifest),'revision'=>1,'sender'=>$bn,'recipient'=>$cn,'partition'=>$br,'epoch'=>1,
+ 'sender_public_key'=>base64_encode(pub($node)),'recipient_public_key'=>base64_encode(pub($center)),'endpoint'=>$endpoint,'certificate_sha256'=>openssl_x509_fingerprint($cert,'sha256'),'ca_sha256'=>hash('sha256',$pem)],$root);
+$runtimeBase=['v'=>1,'org'=>$o,'root_public'=>base64_encode($rootPub),'manifest'=>$manifest,'peers'=>[['wire'=>$profile,'ca'=>base64_encode($pem),'leaf'=>base64_encode($pem)]]];
+BranchRuntimeIdentity::stage($cc,$runtimeBase+['node'=>$cn,'node_secret'=>base64_encode($center)]);
+$localId=BranchRuntimeIdentity::stage($lc,$runtimeBase+['node'=>$bn,'node_secret'=>base64_encode($node)]);
+$guard=new BranchCentralFence($a,$o,$rootPub,$cn,pub($center),$center);$actualFence=$guard->stageAndBind($manifest,$cw,$fence);
+$centerDb=new Database($cc);$runtime=BranchRuntimeBootstrap::open($centerDb);
+ck($runtime!==null&&$runtime->mode()==='CENTRAL_FENCED','actual center runtime verifies durable fence and peer profile');
+authActivateSession($ownerSession);$centerCtx=new Context($centerDb);
+$grant=['v'=>1,'purpose'=>'MRASIM_BRANCH_ACTIVATION_GRANT','org'=>$o,'revision'=>1,'node'=>$bn,'partition'=>$br,'epoch'=>1]+physical($b)+[
+ 'staged_summary_sha256'=>hash('sha256',packJson($staged)),'seed_sha256'=>$seed,'center_fence_sha256'=>hash('sha256',$actualFence),'expires_at'=>time()+300,'grant_id'=>hex(newId()),'state'=>'GRANT_STAGED','write_authority'=>false,'replication_enabled'=>false];
+$grantWire=sig($grant,$root);
+// Actual root-signed grant and exact coordinator marker contract, synthetic owner fixture.
+$centerDb->tx($org,fn()=>audit($centerDb,'DOMAIN_ACTION',$org,$branch,$centerCtx->actor,['org'=>$o,'branch'=>$br,'node'=>$bn,'seed_sha256'=>$seed,'grant_wire'=>$grantWire,'grant_sha256'=>hash('sha256',$grantWire),'expires_at'=>$grant['expires_at']],
+ ['result_code'=>'BRANCH_CENTER_GRANT_ISSUED_V1','entity_id'=>requireId($bn),'dedupe_key'=>hash('sha256',packJson(['MRASIM:center-enrollment:v1','BRANCH_CENTER_GRANT_ISSUED_V1',$o,$bn]),true)]));
+(new BranchActivationGrant($b,$o,$rootPub,$bn,pub($node),pub($center),$seed))->stage($manifest,$cw,$actualFence,$grantWire,$seed);
+$accept=new BranchLocalActivationProof($b,$o,$rootPub,$bn,pub($node),$node,pub($center),$seed);
+$r=$accept->accept($auth['wire']);$receiptWire=$accept->receiptWire();
+ck($r['state']==='ACTIVATION_RECORDED'&&$r['login_enabled']===false,'actual durable node-signed receipt before activation');
+
+$call=fn($method,$type,$path,$wire,$tlsFlag=true)=>$runtime->receiver()->handle($method,$type,$path,$wire,$tlsFlag);
+$outbox=new BranchBatchOutbox($b,$localId->authority(),$bn,$cn,$node,1);
+$hall=$b->tx($org,fn()=>$b->insert('catalog_items',['org_id'=>$org,'unit_id'=>$branch,'item_kind'=>'HALL','item_code'=>'LEASE-HALL','name'=>'Lease gate hall','state'=>'ACTIVE'],'fixture'));
+$hallId=$hall['id'];$wire=$outbox->enqueue(hex(newId()),[BranchCatalogReplica::change(null,$hall)]);
+$png=base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aTJ8AAAAASUVORK5CYII=');
+$key=bin2hex(random_bytes(24));mkdir($lc['storage'].'/files',0700);file_put_contents($lc['storage'].'/files/'.$key,$png);
+$att=$b->tx($org,fn()=>$b->insert('attachments',['org_id'=>$org,'unit_id'=>$branch,'target_item_id'=>$hallId,'storage_key'=>$key,'file_purpose'=>'HALL_MEDIA','access_class'=>'PUBLIC_ASSET','original_name'=>'qa.png','verified_mime'=>'image/png','size_bytes'=>strlen($png),'sha256_digest'=>hash('sha256',$png,true),'state'=>'CLEAN','scan_at'=>utc(),'state_reason'=>'TYPE_AND_SIZE_VALIDATED'],'fixture'));
+$spool=new BranchAttachmentSpool($b,$localId->authority(),$bn,$cn,1,$node,pub($center));
+$tid=$b->tx($org,fn()=>$spool->prepare($att));
+$awire=$outbox->enqueue(hex(newId()),[BranchAttachmentReplica::change(null,$att,$tid,['org'=>$o,'sender'=>$bn,'recipient'=>$cn,'partition'=>$br,'epoch'=>1])]);
+$p=$spool->forPendingBatch($outbox,$awire)[0];$delivery=new BranchAttachmentDelivery($localId->authority(),$bn,$cn,$node,pub($center));
+$publish=$delivery->publicationRequest($p);
+ck($call('GET','application/json','/branch-sync.php',$wire)['status']===405,'wrong method refused');
+ck($call('POST','text/plain','/branch-sync.php',$wire)['status']===415,'wrong type refused');
+ck($call('POST','application/json','/branch-sync.php',$wire,false)['status']===403,'untrusted TLS refused');
+ck($call('POST','application/json','/branch-sync.php?x=1',$wire)['status']===404,'query path refused');
+ck($call('POST','application/json','/branch-sync.php',str_repeat('A',1048577))['status']===413,'oversized body refused');
+ck($call('POST','application/json','/branch-sync.php','{')['status']===400,'malformed body refused');
+$input=fopen('php://temp','w+b');fwrite($input,$wire);rewind($input);
+ck($runtime->receiver()->handleStream('POST','application/json','/branch-sync.php',$input,true,'1048577')['status']===413&&ftell($input)===0,'oversized declared stream refused before reading');
+ck($runtime->receiver()->handleStream('POST','application/json','/branch-sync.php',$input,true,'-1')['status']===400&&ftell($input)===0,'invalid stream length refused');
+ck($runtime->receiver()->handleStream('POST','application/json','/branch-sync.php',$input,false,(string)strlen($wire))['status']===403&&ftell($input)===0,'untrusted TLS refused before stream read');fclose($input);
+ck($call('POST','application/json','/branch-sync.php',$wire)['status']===403,'valid signed branch batch denied before lease');
+foreach([['begin',$p['manifest']],['chunk',$p['chunks'][0]],['publish',$publish]] as [$action,$raw])
+ ck($call('POST','application/json','/branch-attachment/'.$action,$raw)['status']===403,'valid attachment '.$action.' denied before lease');
+ck($centerDb->get('catalog_items',$hallId)===null&&$centerDb->get('attachments',$att['id'])===null,'prelease rejected without business writes');
+$result=BranchOfflineLeaseIssuer::issue($centerCtx,$root,$runtime,$receiptWire,25);
+$lease=unpackJson(base64_decode(unpackJson($result['wire'])['body']));
+ck($lease['expires_at']>time()+2,'root issued actual live lease');
+$event=$centerDb->one("SELECT * FROM audit_events WHERE result_code='BRANCH_OFFLINE_LEASE_ISSUED_V1'");
+$normal=$event['event_details'];$tampered=unpackJson($normal);$tampered['lease_sha256']=str_repeat('0',64);
+$edit=$centerDb->pdo->prepare('UPDATE audit_events SET event_details=? WHERE id=?');$edit->bindValue(1,packJson($tampered));$edit->bindValue(2,$event['id'],PDO::PARAM_LOB);$edit->execute();
+ck($call('POST','application/json','/branch-sync.php',$wire)['status']===403,'tampered durable lease marker denied');
+$edit->bindValue(1,$normal);$edit->execute();
+$centerDb->tx($org,fn()=>$centerDb->update('role_permissions',$centerDb->get('role_permissions',$perm),['state'=>'REVOKED'],'fixture'));
+ck($call('POST','application/json','/branch-sync.php',$wire)['status']===403,'current central permission revocation denies lease packet');
+$centerDb->tx($org,fn()=>$centerDb->update('role_permissions',$centerDb->get('role_permissions',$perm),['state'=>'ENABLED'],'fixture'));
+$centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$staffGrant),['state'=>'REVOKED'],'fixture'));
+ck($call('POST','application/json','/branch-attachment/begin',$p['manifest'])['status']===403,'current central revoked staff grant denies attachment');
+$centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$staffGrant),['state'=>'ACTIVE'],'fixture'));
+ck($call('POST','application/json','/branch-sync.php',$awire)['status']===409,'in-order predecessor and materialization still required');
+file_put_contents($tls.'/fixture.json',packJson(['db'=>$cc]));chmod($tls.'/fixture.json',0600);
+$sourceProfile=$localId->peers()[$bn]['profile'];
+$https=new BranchAttachmentHttps($sourceProfile->attachmentEndpoint(),$tls.'/cert.pem',$sourceProfile->attachmentSpkiPin($pem));
+$net=new BranchBatchNetwork($outbox,$endpoint,openssl_x509_fingerprint($cert,'sha256'),$tls.'/cert.pem',pub($center),fn($pending)=>$delivery->deliverPending($spool,$outbox,$pending,$https));
+$flushed=$net->flush(2);
+ck($flushed===['delivered'=>2,'retry'=>0,'pending'=>0],'actual TLS receiver verifies lease and applies exact two MySQL batches including attachment');
+ck($centerDb->get('catalog_items',$hallId)['name']==='Lease gate hall'&&$centerDb->get('attachments',$att['id'])['sha256_digest']===$att['sha256_digest'],'exact central catalog and attachment committed');
+ck($call('POST','application/json','/branch-sync.php',$wire)['status']===200,'idempotent replay accepted during live lease');
+$next=$b->tx($org,fn()=>$b->insert('catalog_items',['org_id'=>$org,'unit_id'=>$branch,'item_kind'=>'HALL','item_code'=>'LEASE-NEXT','name'=>'Expiry gate hall','state'=>'ACTIVE'],'fixture'));
+$nextWire=$outbox->enqueue(hex(newId()),[BranchCatalogReplica::change(null,$next)]);
+$gate=new BranchCenterLeaseGate($centerDb,$runtime->identity(),$runtime->identity()->authority(),$runtime->centralEvidence()['fenceWire']);
+$inbox=new BranchBatchInbox($centerDb,$runtime->identity()->authority(),$cn,$center);
+$dispatcher=new BranchReplicaDispatcher($centerDb,$runtime->identity()->authority(),$cn,$center,$cc);
+$centerProfile=$runtime->identity()->peers()[$bn]['profile'];
+$ran=false;
+deny(function()use($inbox,$nextWire,$node,$bn,$dispatcher,$gate,$centerProfile,$lease,&$ran){
+ $inbox->acceptAuthorized($nextWire,pub($node),$bn,function($batch)use($dispatcher,$lease,&$ran){
+  $dispatcher->apply($batch);$ran=true;
+  while(time()<=$lease['expires_at'])usleep(100000);
+ },$gate,$centerProfile);
+},'expiry between apply and precommit gate rolls back business row and receipt');
+ck($ran&&$centerDb->get('catalog_items',$next['id'])===null&&$outbox->pending()===[$nextWire],'in-flight expiry rollback preserves exact source pending packet');
+ck($call('POST','application/json','/branch-sync.php',$nextWire)['status']===403,'new signed batch refused after lease expiry');
+ck($call('POST','application/json','/branch-sync.php',$wire)['status']===403,'prior receipt replay refused after lease expiry');
+ck($call('POST','application/json','/branch-attachment/publish',$publish)['status']===403,'attachment publication refused after lease expiry');
+echo "CENTRAL LEASE RECEIVER CONTRACT PASSED\n";
