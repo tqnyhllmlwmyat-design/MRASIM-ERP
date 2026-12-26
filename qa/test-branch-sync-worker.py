@@ -12,7 +12,7 @@ def wait_for(test,timeout=30):
     return False
 def run(cmd,**kw): return subprocess.run(cmd,capture_output=True,text=True,**kw)
 with tempfile.TemporaryDirectory(prefix='MRASIM worker QA ') as tmp:
-    root=pathlib.Path(tmp); install=root/'install';data=root/'data';store=data/'storage'
+    root=pathlib.Path(tmp).resolve(); install=root/'install';data=root/'data';store=data/'storage'
     for d in [install/'bin',install/'app',install/'sync',install/'deployment/windows',store]: d.mkdir(parents=True)
     cli=install/'bin/branch-sync-worker.php'
     shutil.copy2(repo/'src/bin/branch-sync-worker.php',cli)
