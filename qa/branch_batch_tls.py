@@ -61,7 +61,9 @@ with tempfile.TemporaryDirectory(prefix="mrasim-branch-network-") as tmp:
         check(cli("flush",a)["retry"]==1 and not cli("inspect",b)["exists"],"quarantined receiver leaves batch pending")
         marker.unlink()
         server.drop_once=True
-        check(cli("flush",a)["retry"]==1 and cli("inspect",b)["applied"]==1 and cli("pending",a)["pending"]==1,"lost HTTPS receipt after actual commit leaves source pending")
+        lost=cli("flush",a); inspected=cli("inspect",b); pending=cli("pending",a)
+        print("Lost receipt diagnostic",json.dumps({"delivery":lost,"destination":inspected,"source":pending}),flush=True)
+        check(lost["retry"]==1 and inspected["applied"]==1 and pending["pending"]==1,"lost HTTPS receipt after actual commit leaves source pending")
         result=cli("flush",a)
         check(result["delivered"]==1 and result["pending"]==0 and cli("inspect",b)=={"exists":True,"applied":1,"version":1},"pinned TLS resends exact packet, once-only destination effect and verified receipt")
     finally:

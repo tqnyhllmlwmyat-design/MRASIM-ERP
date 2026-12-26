@@ -90,4 +90,6 @@ jobs:
           php src/sync/test-branch-booking-replica.php
           php -l src/sync/test-branch-mutation-journal.php
           php src/sync/test-branch-mutation-journal.php
+          php -l src/sync/test-branch-finance-replica.php
+          php src/sync/test-branch-finance-replica.php
           python qa/branch_batch_tls.py
