@@ -131,51 +131,11 @@ while((Get-Date) -lt $limit){
  if(Find-Control 'Text' '^نظرة عامة$'){break}
  Start-Sleep -Milliseconds 350
 }
-if(Find-Control 'Button' '^تسجيل الدخول
-$null=Later 'Text' '^نظرة عامة$' 65
-if(Find-Control 'Button' '^تحديث كلمة المرور$'){
- # Old account window may still be alive. Verify the new active window below.
- Write-Host 'Owner account window is still open in the background.'
-}
-$p=(Apps | Select-Object -First 1)
-if(!$p){throw 'Overview process not available'}
-[void][WizardWindow]::ShowWindowAsync($p.MainWindowHandle,3)
-[void][WizardWindow]::SetForegroundWindow($p.MainWindowHandle)
-Stage 'real administration overview visible'
-Start-Sleep -Seconds 5
-
-){Login $new}
-# The actual product intentionally keeps the security page after auth.password.
-# The top breadcrumb "مساحة العمل" links directly to staff overview; the
-# tab of the same label links to a context menu. Choose the top visible link.
-if(!(Find-Control 'Text' '^نظرة عامة
-$null=Later 'Text' '^نظرة عامة$' 65
-if(Find-Control 'Button' '^تحديث كلمة المرور$'){
- # Old account window may still be alive. Verify the new active window below.
- Write-Host 'Owner account window is still open in the background.'
-}
-$p=(Apps | Select-Object -First 1)
-if(!$p){throw 'Overview process not available'}
-[void][WizardWindow]::ShowWindowAsync($p.MainWindowHandle,3)
-[void][WizardWindow]::SetForegroundWindow($p.MainWindowHandle)
-Stage 'real administration overview visible'
-Start-Sleep -Seconds 5
-
-)){
- $security=Later 'Text' '^أمان الحساب
-$null=Later 'Text' '^نظرة عامة$' 65
-if(Find-Control 'Button' '^تحديث كلمة المرور$'){
- # Old account window may still be alive. Verify the new active window below.
- Write-Host 'Owner account window is still open in the background.'
-}
-$p=(Apps | Select-Object -First 1)
-if(!$p){throw 'Overview process not available'}
-[void][WizardWindow]::ShowWindowAsync($p.MainWindowHandle,3)
-[void][WizardWindow]::SetForegroundWindow($p.MainWindowHandle)
-Stage 'real administration overview visible'
-Start-Sleep -Seconds 5
-
- 20
+if(Find-Control 'Button' '^تسجيل الدخول$'){Login $new}
+# Password change can intentionally remain on the security page.
+# Click the upper workspace breadcrumb, not the identically named tab.
+if(!(Find-Control 'Text' '^نظرة عامة$')){
+ $security=Later 'Text' '^أمان الحساب$' 20
  $pidOfAccount=$security.Current.ProcessId
  $accountProcess=Get-Process -Id $pidOfAccount -ErrorAction Stop
  $accountRoot=[System.Windows.Automation.AutomationElement]::FromHandle($accountProcess.MainWindowHandle)
@@ -195,22 +155,7 @@ Start-Sleep -Seconds 5
  $pattern.Invoke()
  Stage 'back-link-to-workspace-invoked'
  Start-Sleep -Seconds 2
- # If the account tab was exposed instead of the breadcrumb, follow the
- # explicit staff workspace card, not a hidden route or API.
- if(!(Find-Control 'Text' '^نظرة عامة
-$null=Later 'Text' '^نظرة عامة$' 65
-if(Find-Control 'Button' '^تحديث كلمة المرور$'){
- # Old account window may still be alive. Verify the new active window below.
- Write-Host 'Owner account window is still open in the background.'
-}
-$p=(Apps | Select-Object -First 1)
-if(!$p){throw 'Overview process not available'}
-[void][WizardWindow]::ShowWindowAsync($p.MainWindowHandle,3)
-[void][WizardWindow]::SetForegroundWindow($p.MainWindowHandle)
-Stage 'real administration overview visible'
-Start-Sleep -Seconds 5
-
-)){
+ if(!(Find-Control 'Text' '^نظرة عامة$')){
   $context=Find-Control 'Hyperlink' '^لوحة الإدارة(?:\s|$)'
   if($context){$context.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke();Stage 'visible-admin-workspace-card-invoked'}
  }
