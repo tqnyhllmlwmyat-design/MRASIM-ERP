@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           git fetch --no-tags --depth=1 origin ce4f8bda4f89194c6bc09a29a1af34e6c16daef5
           git cat-file -e 'ce4f8bda4f89194c6bc09a29a1af34e6c16daef5^{commit}'
-          for changed in $(git diff --name-only ce4f8bda4f89194c6bc09a29a1af34e6c16daef5 HEAD -- src/); do case "$changed" in src/app/Booking.php|src/app/Core.php|src/sync/BranchWriteFence.php|src/sync/BranchIntentCodec.php|src/sync/BranchIntentStore.php|src/sync/BranchIntentExchange.php|src/sync/BranchRuntimeSender.php|src/sync/BranchRuntimeReceiver.php|src/sync/BranchCentralFence.php|src/app/BranchIntentApplication.php|src/app/bootstrap.php|src/app/Read.php|src/public/api.php|src/deployment/windows/Installer-Source-Inventory.json) ;; *) echo "Unexpected product path: $changed"; exit 1;; esac; done
+          for changed in $(git diff --name-only ce4f8bda4f89194c6bc09a29a1af34e6c16daef5 HEAD -- src/); do case "$changed" in src/app/Booking.php|src/app/Core.php|src/sync/BranchWriteFence.php|src/sync/BranchIntentCodec.php|src/sync/BranchIntentStore.php|src/sync/BranchIntentExchange.php|src/sync/BranchRuntimeSender.php|src/sync/BranchRuntimeReceiver.php|src/sync/BranchCentralFence.php|src/sync/BranchLocalActivationProof.php|src/app/BranchIntentApplication.php|src/app/bootstrap.php|src/app/Read.php|src/public/api.php|src/deployment/windows/Installer-Source-Inventory.json) ;; *) echo "Unexpected product path: $changed"; exit 1;; esac; done
           php -l qa/test-branch-intent-store.php
           php qa/test-branch-intent-store.php | tee intent-store-engineering.txt
       - uses: actions/upload-artifact@v4
