@@ -63,7 +63,7 @@ ok($identity===$again,'root key generated once and stable');
 ok(array_keys($identity)===['org','root_public_key','root_key_sha256'],'only public root identity returned');
 $keyPath=$sourceConfig['storage'].'/organization-seed-signer.json';
 ok(is_file($keyPath)&&!is_link($keyPath)&&(fileperms($keyPath)&0077)===0,'signer file has private mode');
-$stored=unpackJson(file_get_contents($keyPath));$key=decryptLocal($sourceConfig,base64_decode($stored['encrypted_secret']));
+$stored=unpackJson(file_get_contents($keyPath));$plain=decryptLocal($sourceConfig,base64_decode($stored['encrypted_secret']));$key=substr($plain,16);ok(substr($plain,0,16)===$org,'private signer envelope bound to organization');
 ok(hash_equals(base64_decode($identity['root_public_key']),sodium_crypto_sign_publickey_from_secretkey($key))&&!str_contains(file_get_contents($keyPath),base64_encode($key)),'private root key encrypted and matches public fingerprint');
 $r=BranchSeedExport::export($sourceConfig,$input,$ownerCsrf);
 ok($r['root_public_key']===$identity['root_public_key']&&$r['root_key_sha256']===$identity['root_key_sha256']&&$r['root_key_sha256']===hash('sha256',base64_decode($r['root_public_key'])),'same pinned root fingerprint for export');
