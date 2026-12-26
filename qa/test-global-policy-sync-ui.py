@@ -104,15 +104,19 @@ def sync(page,key,expected,delivered,pending):
     digits=str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789')
     # Visible panel is refreshed automatically by the real action. Compare
     # rendered pending / acknowledged counts and policy versions with safe read.
-    for _ in range(30):
+    gp=s['global_policy']
+    def versions_match(rendered):
+        return gp['status']!='APPLIED' or ('إصدار الجذر '+str(gp['root_version']) in rendered and 'إصدار الفرع '+str(gp['branch_version']) in rendered)
+    for _ in range(50):
         cells=panel.locator('table').last.locator('tbody tr').first.locator('td').all_inner_texts()
-        if len(cells)>=3 and cells[0].translate(digits).strip()==str(s['outbox']['pending']) and cells[1].translate(digits).strip()==str(s['outbox']['acknowledged']):break
+        rendered=panel.inner_text().translate(digits)
+        if len(cells)>=3 and cells[0].translate(digits).strip()==str(s['outbox']['pending']) and cells[1].translate(digits).strip()==str(s['outbox']['acknowledged']) and versions_match(rendered):break
         time.sleep(.1)
     check(len(cells)>=3 and cells[0].translate(digits).strip()==str(s['outbox']['pending']) and cells[1].translate(digits).strip()==str(s['outbox']['acknowledged']),f'{key} visible pending and acknowledged counts match durable state')
     if s['outbox']['last_receipt_at']:check(cells[2].strip() not in ('','—'),f'{key} visible last verified receipt time')
-    gp=s['global_policy'];rendered=panel.inner_text().translate(digits)
+    rendered=panel.inner_text().translate(digits)
     if gp['status']=='APPLIED':
-        check('إصدار الجذر '+str(gp['root_version']) in rendered and 'إصدار الفرع '+str(gp['branch_version']) in rendered,f'{key} visible exact root and branch policy versions')
+        check(versions_match(rendered),f'{key} visible exact root and branch policy versions')
     check('لا يثبت اتصال المركز أو حداثة السياسة الآن' in rendered,f'{key} status explicitly does not assert live center or policy freshness')
     return s
 def start_peer():
