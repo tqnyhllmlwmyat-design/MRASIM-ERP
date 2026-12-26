@@ -111,7 +111,34 @@ try{
  while((Get-Date) -lt $deadline){
   $root=Surface -SaveDialog
   if($root -and ([string]$root.Current.Name) -match 'Save As|Save Print Output As|حفظ باسم'){
+   # Windows Print Output dialog exposes the label as a ComboBox or Text,
+   # while the nested edit may have no accessible name. Bind to that exact
+   # visible filename control, never a search field or arbitrary Edit.
    $edit=Visible $root '^File name:?$|^اسم الملف:?$' 'Edit'
+   if(!$edit){
+    $combo=Visible $root '^File name:?$|^اسم الملف:?$' 'ComboBox'
+    if($combo){
+     foreach($candidate in (Nodes $combo)){
+      try{if($candidate.Current.ControlType.ProgrammaticName -eq 'ControlType.Edit' -and !$candidate.Current.IsOffscreen -and $candidate.Current.IsEnabled){$edit=$candidate;break}}catch{}
+     }
+     if(!$edit){$pattern=$null;if($combo.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern) -and $pattern){$edit=$combo}}
+    }
+   }
+   # Classic common dialog identifies the filename combo by stable automation
+   # ID 1148, associated with the label; verify PDF type first, then use the
+   # nested editor. This cannot select the unrelated Search box.
+   $pdfType=Visible $root 'PDF Document.*[.]pdf|PDF.*[.]pdf'
+   if(!$edit -and $pdfType){
+    foreach($candidate in (Nodes $root)){
+     try{
+      if($candidate.Current.AutomationId -eq '1148' -and $candidate.Current.ControlType.ProgrammaticName -eq 'ControlType.ComboBox' -and !$candidate.Current.IsOffscreen){
+       foreach($nested in (Nodes $candidate)){if($nested.Current.ControlType.ProgrammaticName -eq 'ControlType.Edit' -and !$nested.Current.IsOffscreen){$edit=$nested;break}}
+       if(!$edit){$pattern=$null;if($candidate.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern) -and $pattern){$edit=$candidate}}
+       break
+      }
+     }catch{}
+    }
+   }
    $saveFile=Visible $root '^Save$|^حفظ$' 'Button'
    if($edit -and $saveFile){break}
   }
@@ -121,6 +148,7 @@ try{
  $value=$null
  if(!$edit.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$value) -or !$value){throw 'File name field unavailable'}
  $value.SetValue($OutputFile)
+ if($value.Current.Value -cne $OutputFile){throw 'Filename field did not retain requested path'}
  Snap 'native-print-save-dialog.png'
  InvokeButton $saveFile
  $stage='pdf-output'
@@ -139,7 +167,8 @@ try{
  Snap 'native-print-failure.png'
  $r=Surface -SaveDialog
  $names=@(Nodes $r|ForEach-Object{try{if(!$_.Current.IsOffscreen){[string]$_.Current.Name}}catch{}}|Where-Object{$_}|Select-Object -Unique -First 40)
- @{stage=$stage;reason=$_.Exception.Message;visibleControlNames=$names}|ConvertTo-Json -Depth 3|Set-Content -Encoding UTF8 (Join-Path $Evidence 'native-print-failure.json')
+ $controls=@(Nodes $r|ForEach-Object{try{if(!$_.Current.IsOffscreen){@{name=[string]$_.Current.Name;automationId=[string]$_.Current.AutomationId;kind=[string]$_.Current.ControlType.ProgrammaticName}}}catch{}}|Select-Object -First 100)
+ @{stage=$stage;reason=$_.Exception.Message;visibleControlNames=$names;visibleControls=$controls;window=if($r){[string]$r.Current.Name}else{''}}|ConvertTo-Json -Depth 3|Set-Content -Encoding UTF8 (Join-Path $Evidence 'native-print-failure.json')
  # Only escape a browser print or save dialog that we can positively identify.
  if($r -and (([string]$r.Current.Name) -match 'Save As|Print|حفظ باسم|طباعة' -or (Visible $r '^Save as PDF$'))){[Windows.Forms.SendKeys]::SendWait('{ESC}')}
  exit 2
