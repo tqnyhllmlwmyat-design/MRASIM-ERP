@@ -1,12 +1,12 @@
 const base = new URL(self.registration.scope);
 const cachePrefix = `mrasim-shell:${base.pathname}:`;
-const cacheName = `${cachePrefix}5`;
+const cacheName = `${cachePrefix}6`;
 const shell = new URL('index.php', base);
 
 const assets = new Set([
     'manifest.webmanifest',
     'css/base.css', 'css/admin.css', 'css/portals.css', 'css/print.css',
-    'js/main.js', 'js/shared.js', 'js/admin.js', 'js/admin-screens.js', 'js/admin-governance.js',
+    'js/main.js', 'js/shared.js', 'js/admin.js', 'js/admin-screens.js', 'js/admin-governance.js','js/admin-branch-sync.js',
     'js/portals.js', 'js/portal-common.js', 'js/portal-public.js', 'js/portal-identity.js',
     'js/portal-private.js', 'js/offline.js', 'js/print.js',
     'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',

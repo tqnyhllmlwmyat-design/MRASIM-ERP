@@ -1,5 +1,6 @@
 import {esc, icon, link, rerender, notify, act, api, go, state, formDialog, updateData} from './shared.js';
 import {saveDraft,listDrafts,removeDraft,syncDrafts} from './offline.js';
+import {branchSyncPanel} from './admin-branch-sync.js';
 import {org,session,list,get,can,scoped,localDay,lastDays,addDays,rawTime,displayDate,queryRows,filterBar,txt,panel,directory,table,pageHead,action,printLink,textLink,money,ident,badge,label,count,details,missing,field,area,check,formGrid,transaction} from './admin-screens.js';
 
 const reports=[
@@ -119,7 +120,7 @@ function deploymentPanel(){
         +'<p>لا يتم تفعيل السحابة قبل التحقق من ترحيل البيانات والمزامنة.</p>');
 }
 function syncPage(route) {
-    return pageHead(localTitles[route.name],{actions:action('gov-sync','مزامنة الآن','','sync','erp-primary')})+panel('مسودات هذا الجهاز','<div data-governance-drafts aria-live="polite">جارٍ قراءة المسودات…</div>')+deploymentPanel();
+    return pageHead(localTitles[route.name],{actions:action('gov-sync','مزامنة الآن','','sync','erp-primary')})+panel('مسودات هذا الجهاز','<div data-governance-drafts aria-live="polite">جارٍ قراءة المسودات…</div>')+branchSyncPanel(state.data.branch_sync)+deploymentPanel();
 }
 const accountIds=()=>[session().user?.id,session().org?.id];
 async function hydrateDrafts(route) {
