@@ -66,7 +66,12 @@ $d=$argv[1];$conf=dirname($d).'/legacy.cnf';file_put_contents($conf,"[req]\\ndis
     subprocess.run([php,str(gen),str(legacy)],check=True)
     old={p.name:p.read_bytes() for p in legacy.iterdir()}
     run(legacy,'192.168.1.2');check(old=={p.name:p.read_bytes() for p in legacy.iterdir()},'legacy self-signed pair retained exactly')
+    insecure=temp/'insecure';insecure.mkdir()
+    r=subprocess.run([ps,'-NoProfile','-File',str(repo/'src/deployment/windows/Ensure-LocalCertificate.ps1'),'-Php',php,'-DataRoot',str(insecure),'-CertificateScript',str(cert_script)],capture_output=True,text=True)
+    check(r.returncode!=0 and not list(insecure.iterdir()),'fresh key generation refuses unprotected inherited DataRoot ACL')
     discovered=temp/'discovered';discovered.mkdir()
+    sid=subprocess.run([ps,'-NoProfile','-Command','[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'],capture_output=True,text=True,check=True).stdout.strip()
+    subprocess.run(['icacls',str(discovered),'/inheritance:r','/grant:r',f'*{sid}:(OI)(CI)F','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F'],check=True,capture_output=True,text=True)
     result=subprocess.run([ps,'-NoProfile','-File',str(repo/'src/deployment/windows/Ensure-LocalCertificate.ps1'),'-Php',php,'-DataRoot',str(discovered),'-CertificateScript',str(cert_script)],capture_output=True,text=True)
     if result.returncode: raise RuntimeError(result.stdout+' '+result.stderr)
     sans=dict(ssl._ssl._test_decode_cert(str(discovered/'server.crt')))['subjectAltName']
@@ -81,6 +86,9 @@ $d=$argv[1];$conf=dirname($d).'/legacy.cnf';file_put_contents($conf,"[req]\\ndis
     check(lan==expected_ips,'exact locally assigned usable private IPv4 set discovered by Windows helper')
     for host in lan: verify_hello(discovered,host)
     check(True,'fresh certificate helper produces trusted HTTPS on actual Windows runtime')
+    env=os.environ.copy();env['MRASIM_KEY_ACL_TEST']=str(discovered/'server.key')
+    key_rules=subprocess.run([ps,'-NoProfile','-Command',"(Get-Acl -LiteralPath $env:MRASIM_KEY_ACL_TEST).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]) | Where-Object AccessControlType -eq Allow | ForEach-Object {$_.IdentityReference.Value}"],env=env,capture_output=True,text=True,check=True).stdout.splitlines()
+    check(set(key_rules)<={sid,'S-1-5-18','S-1-5-32-544'} and sid in key_rules,'actual inherited leaf private key grants restricted to user/System/Administrators')
     mismatch=temp/'mismatch';mismatch.mkdir()
     for name in ('server.crt','server.key'): (mismatch/name).write_bytes(original[name])
     (mismatch/'server-ca.crt').write_bytes((discovered/'server-ca.crt').read_bytes())

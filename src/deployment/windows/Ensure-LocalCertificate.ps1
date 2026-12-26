@@ -14,6 +14,15 @@ foreach($name in @('server.crt','server.key','server-ca.crt','server-cert.pendin
 }
 $ips=@()
 if(!$existing){
+ # The managed installer restricts DataRoot before calling us. Do not
+ # generate any private key if this guarantee is absent or unexpectedly broad.
+ $acl=Get-Acl -LiteralPath $DataRoot
+ $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+ if(!$acl.AreAccessRulesProtected){throw 'Fresh TLS identity requires a protected DataRoot ACL'}
+ $allowed=@($sid,'S-1-5-18','S-1-5-32-544')
+ foreach($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+  if($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and $rule.IdentityReference.Value -notin $allowed){throw 'Unexpected DataRoot access grant'}
+ }
  # Only locally assigned, preferred, unicast RFC1918 IPv4 addresses.
  # The PHP issuer strictly re-checks the whitelist and canonical spelling.
  $ips=@(Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred -Type Unicast -ErrorAction Stop |
