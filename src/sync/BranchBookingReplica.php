@@ -116,6 +116,10 @@ final class BranchBookingReplica
                 throw new Fault(409,'Replica calendar overlap rejected.');
         }
     }
+    public function applyRow(array $batch,array $change):void{
+        if(!in_array($change,$batch['changes']??[],true))throw new Fault(403,'Replica change absent from verified batch.');
+        $part=$batch;$part['changes']=[$change];$this->apply($part);
+    }
     public function apply(array $batch):void{
         if(!$this->db->inManagedTransaction()||($batch['recipient']??null)!==$this->receiver||($batch['org']??null)!==$this->manifest->organization()||
             !$this->manifest->permits($batch['sender']??'', $batch['partition']??'', $batch['epoch']??0))

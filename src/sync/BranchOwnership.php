@@ -87,9 +87,22 @@ final class BranchOwnership
 
     public function partition(string $table,array $row):string{
         $owner=$this->owner($table,$row);
+        // CASH_CLOSE is a branch-local action only for its own unit and cash account.
+        // The other unit-targeted approval kinds remain centrally owned.
+        if($table==='approvals'&&($row['decision_kind']??null)==='CASH_CLOSE'&&$owner!=='CENTRAL'){
+            if(($row['target_unit_id']??null)!==($row['unit_id']??null))throw new InvalidArgumentException('Cash close target must match owning unit');
+            $summary=$row['request_summary']??null;
+            if(is_string($summary)){try{$summary=json_decode($summary,true,32,JSON_THROW_ON_ERROR);}catch(JsonException $e){throw new InvalidArgumentException('Malformed cash close summary',0,$e);}}
+            $account=is_array($summary)?($summary['account_id']??null):null;
+            if(!is_string($account)||!preg_match('/\A[a-f0-9]{32}\z/D',$account))throw new InvalidArgumentException('Cash close account missing');
+            $record=$this->row('financial_accounts',requireId($account));
+            if($this->owner('financial_accounts',$record)!==$owner||($record['account_kind']??null)!=='CASH'||($record['state']??null)==='ARCHIVED')
+                throw new InvalidArgumentException('Cash close account outside branch authority');
+        }
         foreach(self::COUPLED[$table]??[] as $field=>$reference){
             $id=$row[$field]??null;
             if($id===null)continue;
+            if($table==='approvals'&&($row['decision_kind']??null)==='CASH_CLOSE'&&$field==='target_unit_id'&&$owner!=='CENTRAL')continue;
             $p=$this->owner($reference,$this->row($reference,$id));
             if($p!==$owner)throw new InvalidArgumentException('Cross-partition reference rejected: '.$field);
         }
