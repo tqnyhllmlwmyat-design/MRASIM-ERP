@@ -84,9 +84,12 @@ final class BranchRuntimeSender
             !$this->fence->isBranchSender($this->identity->authority(),$this->identity->node(),$this->identity->partition(),$this->profile->epoch()))
             throw new InvalidArgumentException('Branch source runtime unavailable');
         $ca=$this->verifiedCa();
-        $transport=new BranchAttachmentHttps($this->profile->attachmentEndpoint(),$ca,$this->pin);
+        $transport=new BranchAttachmentHttps($this->profile->attachmentEndpoint(),$ca,$this->pin,fn()=>$this->fence->assertRequestWindow(31));
         $network=new BranchBatchNetwork($this->outbox,$this->profile->endpoint(),$this->profile->certificatePin(),$ca,$this->profile->peerKey(),
-            fn(string $wire)=>$this->attachments->deliverPending($this->spool,$this->outbox,$wire,$transport));
+            function(string $wire)use($transport):void{
+                $this->fence->assertLeaseCurrent();
+                $this->attachments->deliverPending($this->spool,$this->outbox,$wire,$transport);
+            },fn()=>$this->fence->assertRequestWindow(9));
         return $network->flush($limit);
     }
 }

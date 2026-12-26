@@ -11,9 +11,11 @@ require_once __DIR__.'/BranchBatchOutbox.php';
 final class BranchBatchNetwork
 {
     private readonly ?Closure $beforeDelivery;
+    private readonly ?Closure $beforeRequest;
     public function __construct(private readonly BranchBatchOutbox $outbox,private readonly string $url,
-        private readonly string $pin,private readonly ?string $caFile,private readonly string $recipientKey,?callable $beforeDelivery=null){
+        private readonly string $pin,private readonly ?string $caFile,private readonly string $recipientKey,?callable $beforeDelivery=null,?callable $beforeRequest=null){
         $this->beforeDelivery=$beforeDelivery===null?null:Closure::fromCallable($beforeDelivery);
+        $this->beforeRequest=$beforeRequest===null?null:Closure::fromCallable($beforeRequest);
         $p=parse_url($url);
         if(!$p||($p['scheme']??null)!=='https'||!is_string($p['host']??null)||$p['host']===''||
            isset($p['user'])||isset($p['pass'])||isset($p['fragment'])||isset($p['query'])||
@@ -32,6 +34,7 @@ final class BranchBatchNetwork
             'method'=>'POST','header'=>"Content-Type: application/json\r\nAccept: application/json\r\nConnection: close\r\n",
             'content'=>$wire,'timeout'=>8,'ignore_errors'=>true,'follow_location'=>0,'max_redirects'=>0,
         ]]);
+        if($this->beforeRequest!==null)($this->beforeRequest)();
         $f=@fopen($this->url,'rb',false,$ctx);
         if(!$f)throw new RuntimeException('Trusted branch peer unavailable');
         try{$meta=stream_get_meta_data($f);$body=stream_get_contents($f,32769);}finally{fclose($f);}

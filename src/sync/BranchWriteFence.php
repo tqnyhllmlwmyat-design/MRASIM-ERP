@@ -18,7 +18,8 @@ final class BranchWriteFence
         private readonly string $org,
         private readonly string $node,
         private readonly int $epoch,
-        int $persistedRevision
+        int $persistedRevision,
+        private readonly ?int $notAfter=null
     ){
         if(strlen($org)!==16||$ownership->organization()!==$org||$manifest->organization()!==hex($org))
             throw new Fault(403,'هوية المنشأة غير متطابقة.');
@@ -26,6 +27,9 @@ final class BranchWriteFence
         if($manifest->revision()!==$persistedRevision||$partition===null||!$manifest->permits($node,$partition,$epoch))
             throw new Fault(409,'مرجعية كتابة غير صالحة أو منتهية.');
         $this->partition=$partition;
+        if($notAfter!==null&&$partition===$manifest->organization())
+            throw new Fault(409,'An offline branch lease cannot authorize central authority.');
+        $this->assertLeaseCurrent();
     }
     /** Read-only proof that this fence was issued for the exact central authority. */
     public function isCentralReceiver(BranchAuthorityManifest $manifest,string $node):bool{
@@ -34,11 +38,26 @@ final class BranchWriteFence
     }
     /** Same signed authority, local non-central writer and exact epoch. */
     public function isBranchSender(BranchAuthorityManifest $manifest,string $node,string $partition,int $epoch):bool{
-        return hash_equals($this->manifest->wireSha256(),$manifest->wireSha256())&&$this->node===$node&&
+        return $this->leaseIsCurrent()&&hash_equals($this->manifest->wireSha256(),$manifest->wireSha256())&&$this->node===$node&&
             $this->partition===$partition&&$partition!==$manifest->organization()&&$this->epoch===$epoch&&
             $manifest->permits($node,$partition,$epoch);
     }
+    /** Wall-clock lease guard for local branch runtime only. Administrative
+     * rollback of system time or full-disk cloning is outside this boundary. */
+    public function leaseIsCurrent():bool{return $this->notAfter===null||time()<$this->notAfter;}
+    public function assertLeaseCurrent():void{
+        if(!$this->leaseIsCurrent())throw new Fault(409,'انتهت صلاحية التفويض المؤقت للفرع.');
+    }
+    /** Do not initiate a new outbound request near lease expiry. A request
+     * already in flight cannot be recalled; durable unacked queue stays intact. */
+    public function assertRequestWindow(int $timeoutSeconds):void{
+        if($timeoutSeconds<1||$timeoutSeconds>120)throw new InvalidArgumentException('Invalid bounded outbound request timeout.');
+        $this->assertLeaseCurrent();
+        if($this->notAfter!==null&&$this->notAfter-time()<=$timeoutSeconds)
+            throw new Fault(409,'Remaining branch lease too short for a new outbound request.');
+    }
     private function check(string $owner):void{
+        $this->assertLeaseCurrent();
         // Local session and audit rows stay node-local, never replicated.
         if($owner==='LOCAL')return;
         $partition=$owner==='CENTRAL'?hex($this->org):$owner;

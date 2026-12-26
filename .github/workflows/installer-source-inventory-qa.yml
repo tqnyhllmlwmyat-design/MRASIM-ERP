@@ -1,0 +1,29 @@
+name: MRASIM installer source inventory preflight (no packaging)
+on:
+  push:
+    branches: [feature/installer-source-inventory-qa, feature/independent-branch-sync]
+    paths: ['src/**','qa/test-installer-source-inventory.ps1','.github/workflows/installer-source-inventory-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stage-source-only:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile native runtime only from existing pinned desktop SDK
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $sdkZip=Join-Path $env:RUNNER_TEMP 'webview2-inventory-sdk.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $sdkZip 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg'
+          if($LASTEXITCODE -ne 0){throw 'WebView2 SDK download failed'}
+          $sdk=Join-Path $env:RUNNER_TEMP 'webview2-inventory-sdk'
+          Expand-Archive $sdkZip $sdk
+          $runtime=Join-Path $env:RUNNER_TEMP 'inventory-native-runtime'
+          & .\src\deployment\windows\Build-DesktopHost.ps1 -SdkDirectory $sdk -OutputDirectory (Join-Path $runtime 'desktop')
+          "MRASIM_NATIVE_RUNTIME=$runtime" >> $env:GITHUB_ENV
+      - name: Copy exact offline and online product inventory to new temporary stages only
+        shell: powershell
+        run: .\qa\test-installer-source-inventory.ps1 -NativeRuntimeDirectory $env:MRASIM_NATIVE_RUNTIME

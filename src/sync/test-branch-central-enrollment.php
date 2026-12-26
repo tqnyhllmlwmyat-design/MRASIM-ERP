@@ -4,6 +4,7 @@ require_once __DIR__.'/../app/Auth.php';
 require_once __DIR__.'/../app/BranchSeedExport.php';
 if(!is_file(__DIR__.'/BranchCentralEnrollment.php')||!method_exists(BranchSeedExport::class,'issueBranchBinding'))throw new RuntimeException('RED: central branch enrollment not implemented');
 require_once __DIR__.'/BranchCentralEnrollment.php';
+require_once __DIR__.'/BranchActivationGrant.php';
 function ok(bool $b,string $s):void{if(!$b)throw new RuntimeException($s);echo "PASS $s\n";}
 function deny(callable $f,string $s):void{try{$f();}catch(Fault|InvalidArgumentException|PDOException $e){echo "PASS $s\n";return;}throw new RuntimeException('Expected refusal '.$s);}
 function cfg(string $port,string $dir):array{return ['db_dsn'=>"mysql:host=127.0.0.1;port=$port;dbname=transport;charset=utf8mb4",'db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD'),'storage'=>$dir,'secret'=>bin2hex(random_bytes(32))];}

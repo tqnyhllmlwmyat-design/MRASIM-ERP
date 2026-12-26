@@ -11,7 +11,7 @@ final class BranchRuntimeBarrier
     {
         if(!$db->mysql)return false;
         return $db->one("SELECT id FROM audit_events WHERE
-            created_actor IN ('sync-center-fence:v1','system:fresh-seed','sync-local-credential:v1','sync-activation-grant:v1','sync-local-activation:v1','sync-local-activation-proof:v1')
+            created_actor IN ('sync-center-fence:v1','system:fresh-seed','sync-local-credential:v1','sync-activation-grant:v1','sync-local-activation:v1','sync-local-activation-proof:v1','sync-local-runtime-activation:v1')
             OR SUBSTR(result_code,1,19)='BRANCH_CENTER_FENCE'
             OR SUBSTR(result_code,1,26)='BRANCH_FRESH_SEED_IMPORTED'
             OR (SUBSTR(result_code,1,23)='BRANCH_LOCAL_CREDENTIAL'
@@ -19,6 +19,7 @@ final class BranchRuntimeBarrier
             OR SUBSTR(result_code,1,19)='BRANCH_GRANT_STAGED'
             OR SUBSTR(result_code,1,23)='BRANCH_LOCAL_ACTIVATION'
             OR SUBSTR(result_code,1,21)='BRANCH_LOCAL_ACCEPTED'
+            OR SUBSTR(result_code,1,27)='BRANCH_LOCAL_RUNTIME_ACTIVE'
             LIMIT 1")!==null;
     }
     public static function assertStandalone(Database $db):void

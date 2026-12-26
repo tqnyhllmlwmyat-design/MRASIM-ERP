@@ -70,7 +70,9 @@ final class BranchAttachmentDelivery
  * pin. No redirects, proxy, caller-provided routes or TLS bypass. */
 final class BranchAttachmentHttps
 {
-    public function __construct(private readonly string $base,private readonly string $ca,private readonly string $pin){
+    private readonly ?Closure $beforeRequest;
+    public function __construct(private readonly string $base,private readonly string $ca,private readonly string $pin,?callable $beforeRequest=null){
+        $this->beforeRequest=$beforeRequest===null?null:Closure::fromCallable($beforeRequest);
         $v=parse_url($base);
         if(!is_array($v)||($v['scheme']??null)!=='https'||!isset($v['host'],$v['path'])||isset($v['user'],$v['pass'])||
             array_intersect(['user','pass','query','fragment'],array_keys($v))||!preg_match('~\A/[A-Za-z0-9/_-]*[A-Za-z0-9_-]\z~D',$v['path'])||
@@ -80,6 +82,7 @@ final class BranchAttachmentHttps
     public function post(string $action,string $wire):string{
         if(!in_array($action,['begin','chunk','publish'],true)||strlen($wire)>BranchAttachmentWire::MAX_PACKET||!function_exists('curl_init'))
             throw new InvalidArgumentException('Invalid attachment HTTPS request');
+        if($this->beforeRequest!==null)($this->beforeRequest)();
         $h=curl_init($this->base.'/'.$action);if($h===false)throw new RuntimeException('Attachment HTTPS unavailable');
         $body='';
         try{

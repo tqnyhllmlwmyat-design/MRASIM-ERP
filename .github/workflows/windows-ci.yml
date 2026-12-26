@@ -195,12 +195,22 @@ jobs:
           Copy-Item $env:MRASIM_RUNTIME (Join-Path $project 'runtime') -Recurse
           & (Join-Path $project 'deployment\windows\Export-Android.ps1') -InstallRoot $project -Settings $settings -Destination (Join-Path (Resolve-Path reports).Path 'MRASIM-QA.apk')
           Get-FileHash reports\MRASIM-QA.apk -Algorithm SHA256 | ConvertTo-Json | Set-Content reports\apk-sha256.json
+      - name: Build WebView2 desktop host for online provisioning
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          $sdkZip=Join-Path $env:RUNNER_TEMP 'webview2-online-sdk.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $sdkZip 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg'
+          if($LASTEXITCODE -ne 0){throw 'WebView2 SDK download failed'}
+          $sdk=Join-Path $env:RUNNER_TEMP 'webview2-online-sdk'
+          Expand-Archive $sdkZip $sdk
+          & .\src\deployment\windows\Build-DesktopHost.ps1 -SdkDirectory $sdk -OutputDirectory (Join-Path $env:MRASIM_RUNTIME 'desktop')
       - name: Compile installer with direct vendor provisioning
         if: env.HAS_SOURCE == 'true'
         run: |
           $ErrorActionPreference='Stop'
           $iscc=Join-Path $([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
-          & .\src\deployment\windows\Build-OnlineInstaller.ps1 -Manifest (Resolve-Path reports\runtime-manifest.json).Path -InnoCompiler $iscc
+          & .\src\deployment\windows\Build-OnlineInstaller.ps1 -Manifest (Resolve-Path reports\runtime-manifest.json).Path -InnoCompiler $iscc -RuntimeDirectory $env:MRASIM_RUNTIME
           $exe='src\deployment\windows\output\MRASIM_Setup_Online_QA.exe'
           if(!(Test-Path $exe)){throw 'Installer missing'}
           Copy-Item $exe reports\MRASIM_Setup_Online_QA.exe
