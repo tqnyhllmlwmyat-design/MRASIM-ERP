@@ -1,0 +1,22 @@
+name: Read only targeted actual PC failure screenshot
+on:
+  push:
+    branches: [qa/read-only-build41-android-failure]
+    paths: ['qa/final-installed-standard/inspect_targeted_pc_failure.py','.github/workflows/read-only-targeted-pc-failure.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ara
+      - name: Read only exact masked failure PNG and safe visible UI headings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location --silent --show-error -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/tqnyhllmlwmyat-design/MRASIM-ERP/actions/artifacts/17894080247/zip" -o "$RUNNER_TEMP/targeted.zip"
+          python qa/final-installed-standard/inspect_targeted_pc_failure.py "$RUNNER_TEMP/targeted.zip"
