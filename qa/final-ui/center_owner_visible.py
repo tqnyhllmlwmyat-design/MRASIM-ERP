@@ -57,7 +57,7 @@ class Handoff:
         if self.root==evidence or self.root.is_relative_to(evidence) or evidence.is_relative_to(self.root):
             raise ValueError('Branch file exchange must be outside the review evidence root')
         if input_scope not in {FIXTURE_SCOPE,NATIVE_INPUT_SCOPE}:raise ValueError('Explicit input provenance required')
-        self.scope=input_scope;self.timeout=timeout_s;self.root.mkdir(parents=True,exist_ok=True)
+        self.scope=input_scope;self.timeout=timeout_s;self.cancelled=lambda:False;self.root.mkdir(parents=True,exist_ok=True)
     def path(self,name):
         if Path(name).name!=name or not re.fullmatch(r'[A-Za-z0-9_.-]+',name):raise ValueError('Invalid file handoff name')
         p=self.root/name
@@ -67,6 +67,7 @@ class Handoff:
         p=self.path(name);stop=time.monotonic()+self.timeout
         # Branch actor uses atomic rename only after transfer is complete.
         while time.monotonic()<stop:
+            if self.cancelled():raise TimeoutError('External signed fixture actor failed')
             if p.is_symlink() or (hasattr(p,'is_junction') and p.is_junction()):raise ValueError('Redirected handoff')
             if p.is_file():
                 if not 0<p.stat().st_size<=limit:raise ValueError('Unexpected handoff size')
@@ -90,11 +91,15 @@ class CenterOwner:
         if not allowed and url.hostname:
             try:allowed=any(ipaddress.ip_address(url.hostname) in ipaddress.ip_network(n) for n in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16'))
             except ValueError:allowed=False
-        if url.scheme!='https' or not allowed:
-            raise ValueError('Actual local HTTPS installed center required')
+        if not ((url.scheme=='https' and allowed) or (url.scheme=='http' and url.hostname=='127.0.0.1' and url.port==43789)):
+            raise ValueError('Actual installed local HTTPS or exact private loopback UI required')
         if not re.fullmatch(r'https://[^/?#@]+/branch-sync\.php',endpoint):raise ValueError('Exact supported central HTTPS endpoint required')
         self.base=page.url.split('#')[0];self.endpoint=endpoint;self.branches=[];self.regs=[];self.staff=[];self.initial=[];self.candidate=None;self.org=None;self.actions=[]
         # Only visual redaction. All inputs remain interactive, no hidden writes.
+        if self.x.scope==FIXTURE_SCOPE:
+            # QA overlay only: label the externally generated fixture inputs;
+            # no product state or business action is altered.
+            self.p.evaluate("()=>{let x=document.createElement('div');x.textContent='INSTALLED CENTER UI — EXTERNAL ENGINEERING FIXTURES, NOT NATIVE OR LAN PROOF';Object.assign(x.style,{position:'fixed',bottom:'0',left:'0',right:'0',background:'#1d2939',color:'white',padding:'4px',font:'bold 12px sans-serif',textAlign:'center',pointerEvents:'none',zIndex:'2147483647'});document.body.appendChild(x)}")
         self.p.add_style_tag(content=MASK+'{color:transparent!important;text-shadow:none!important;-webkit-text-security:disc!important}')
         self.p.add_init_script("document.addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent="+json.dumps(MASK+'{color:transparent!important;text-shadow:none!important;-webkit-text-security:disc!important}')+";document.head.appendChild(s);});")
     def note(self,method,control):self.actions.append({'method':method,'visible_control':control})
@@ -249,7 +254,8 @@ class CenterOwner:
             d=self.dialog('gov-branch-lease-renew');self.pick(d,'input[name=renewal_receipt]',str(self.x.wait(f'accept-{i}.mrasimaccept')));self.pick(d,'input[name=previous_lease_file]',str(self.x.wait(f'lease-{i}.mrasimlease')))
             d.locator('[data-renewal-preview]').get_by_text(reg['node'],exact=True).wait_for();assert d.locator('input[name=previous_lease_sha256]').input_value()==self.initial[i]['sha256']
             self.check(d,'confirm_renewal');r=self.response(d,'branch-lease-renew');d.locator('#renew-output-digest').wait_for();assert r['sequence']==2 and r['previous_lease_sha256']==self.initial[i]['sha256'] and not r['remote_activated'];self.download(d,'[data-renew-download]',f'renew-{i}.mrasimlease','.mrasimlease',r['sha256'])
-            self.x.write_public(f'renew-{i}.public.json',{'sha256':r['sha256'],'expires_at':r['expires_at'],'sequence':2});self.close(d)
+            self.x.write_public(f'renew-{i}.public.json',{'sha256':r['sha256'],'expires_at':r['expires_at'],'sequence':2});
+            if i==0:self.close(d)
         return 'Successor issuance only; no branch import, expiry, delivery or renewal acceptance claimed.'
     def run(self,record_case):
         """Recorder callback owns real continuous desktop timestamps/screens.
@@ -281,7 +287,7 @@ class CenterPartialRecorder:
         self.page.screenshot(path=str(p),mask=[self.page.locator(MASK)],mask_color='#334155')
         return {'path':'screenshots/'+name,'sha256':digest(p),'bytes':p.stat().st_size}
     def record(self,case,fn,scope,actions):
-        if case not in CENTER_CASES or scope!=self.scope or any(r['case_id']==case for r in self.records):raise ValueError('Unexpected center case')
+        if case not in CENTER_CASES+(PARTIAL_RENEWAL_LABEL,) or scope!=self.scope or any(r['case_id']==case for r in self.records):raise ValueError('Unexpected center case')
         self.page.wait_for_timeout(250)
         item={'case_id':case,'status':'FAIL','mutation_origin':'visible_ui','video_start_seconds':float(self.clock()),'before':self.screenshot(case,'before')}
         self.records.append(item)
@@ -304,3 +310,4 @@ class CenterPartialRecorder:
             'updated_utc':dt.datetime.now(dt.timezone.utc).isoformat()}
         p=self.root/'center-owner-partial.json';tmp=self.root/'center-owner-partial.json.tmp'
         tmp.write_text(json.dumps(value,ensure_ascii=False,indent=2),encoding='utf-8');tmp.replace(p)
+
