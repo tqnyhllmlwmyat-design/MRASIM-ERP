@@ -15,17 +15,33 @@ with sync_playwright() as pw:
  page.get_by_role('link',name='بوابة عملاء المنشأة').first.click()
  page.wait_for_url('**/#/home',timeout=12000)
  snap(page,'00-visible-public-entry')
+ page.get_by_role('link',name='دليل المنشأة',exact=True).first.click()
+ page.wait_for_url('**/#/catalog',timeout=12000)
  page.locator('[data-p-catalog]').wait_for(state='visible',timeout=20000)
- snap(page,'01-unified-home')
+ snap(page,'01-unified-catalog')
  check(page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'),'desktop no page-level overflow')
+ # Exact viewport geometry, not synthetic CSS hiding; all header controls remain on the screen.
+ mobile_ok=True
+ for width in (340,390,430,768,1024):
+  page.set_viewport_size({'width':width,'height':844})
+  page.wait_for_timeout(220)
+  expect(page.locator('[data-p-catalog]')).to_be_visible()
+  geometry=page.evaluate("""()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth,header:[...document.querySelectorAll('.p-header-inner .p-icon-btn,.p-header-inner .p-brand')].filter(e=>e.getBoundingClientRect().width>0).map(e=>({cls:e.className,left:Math.round(e.getBoundingClientRect().left),right:Math.round(e.getBoundingClientRect().right)})),over:[...document.querySelectorAll('body *')].map(e=>({e,r:e.getBoundingClientRect()})).filter(({r})=>r.width>0&&(r.right>innerWidth+1||r.left< -1)).slice(0,18).map(({e,r})=>({cls:String(e.className).slice(0,100),left:Math.round(r.left),right:Math.round(r.right),parent:e.parentElement?.className?.toString().slice(0,100)}))})""")
+  good=geometry['scroll']<=width+1 and all(h['left']>=-1 and h['right']<=width+1 for h in geometry['header'])
+  mobile_ok=mobile_ok and good
+  print(('PASS' if good else 'FAIL')+' CATALOG_GEOMETRY '+json.dumps(geometry,ensure_ascii=False),flush=True)
+  if width==390 or not good:snap(page,'01-catalog-width-'+str(width))
+ # Existing home retains its original preview layout and intentional ribbon/hero scrolling.
  page.set_viewport_size({'width':390,'height':844})
- expect(page.locator('[data-p-catalog]')).to_be_visible()
- snap(page,'01-mobile-unified-home')
- mobile_geometry=page.evaluate("""()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth,over:[...document.querySelectorAll('body *')].map(e=>({e,r:e.getBoundingClientRect()})).filter(({e,r})=>r.width>0&&(r.right>innerWidth+1||r.left< -1)).slice(0,60).map(({e,r})=>({tag:e.tagName,cls:String(e.className).slice(0,100),left:Math.round(r.left),right:Math.round(r.right),width:Math.round(r.width),parent:e.parentElement?.className?.toString().slice(0,100),overflow:getComputedStyle(e).overflowX}))})""")
- print('MOBILE_GEOMETRY '+json.dumps(mobile_geometry,ensure_ascii=False),flush=True)
- mobile_ok=mobile_geometry['scroll']<=mobile_geometry['width']+1
- if mobile_ok:print('PASS mobile no page-level overflow',flush=True)
- else:print('FAIL mobile page-level overflow; continuing independent functional proof',flush=True)
+ page.locator('.p-header-inner .p-brand').click()
+ page.wait_for_url('**/#/home',timeout=12000);page.wait_for_timeout(250)
+ snap(page,'01-existing-home-mobile')
+ home_width=page.evaluate('document.documentElement.scrollWidth')
+ mobile_ok=mobile_ok and home_width<=391
+ print(('PASS' if home_width<=391 else 'FAIL')+' HOME_GEOMETRY '+str(home_width),flush=True)
+ page.set_viewport_size({'width':1440,'height':1000})
+ page.get_by_role('link',name='دليل المنشأة',exact=True).first.click()
+ page.wait_for_url('**/#/catalog',timeout=12000)
  page.set_viewport_size({'width':1440,'height':1000})
  catalog=page.locator('[data-p-catalog]')
  expect(catalog.locator('[data-p-catalog-item]')).to_have_count(len(f['all']))

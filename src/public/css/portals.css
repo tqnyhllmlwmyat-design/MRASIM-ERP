@@ -519,3 +519,12 @@ a.p-row-main:hover strong { text-decoration:underline; text-underline-offset:3px
   .unified-catalog-controls .p-form-grid{grid-template-columns:minmax(0,1fr)}
   .unified-catalog-controls .p-form-actions>*{flex:1 1 130px}
 }
+
+/* Mobile public header: long real organization names must not push account controls off-screen. */
+@media(max-width:680px){
+  .p-portal-public .p-header-inner{grid-template-columns:auto minmax(0,1fr) auto}
+  .p-portal-public .p-header-inner>.p-brand{min-width:0;max-width:100%}
+  .p-portal-public .p-header-inner>.p-brand>span:last-child{min-width:0}
+  .p-portal-public .p-header-inner>.p-brand strong{white-space:normal;overflow-wrap:anywhere;font-size:clamp(.9rem,3.7vw,1.34rem)}
+  .p-portal-public .p-header-inner>.p-brand .p-brand-mark{flex:none}
+}

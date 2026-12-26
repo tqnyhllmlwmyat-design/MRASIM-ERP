@@ -78,7 +78,7 @@ export function publicFooter() {
 export function mobileNav(active) {
     const tabs = [['home','الرئيسية','home'],['halls','القاعات','building'],['search','بحث','search'],['favorites','المفضلة','heart'],['client-bookings','طلباتي','calendar']];
     return `<nav class="p-mobile-nav" aria-label="التنقل السفلي">${tabs.map(([key,label,glyph])=>key==='search'
-        ? `<button type="button" class="p-bottom-search" data-p-action="search" aria-label="البحث عن القاعات"><span>${icon(glyph,22)}</span><small>${label}</small></button>`
+        ? `<a class="p-bottom-search" href="${htmlLink('catalog')}" aria-label="البحث في القاعات والعروض والخدمات"><span>${icon(glyph,22)}</span><small>${label}</small></a>`
         : `<a href="${key==='client-bookings' ? attr(trackHref()) : htmlLink(key)}"${(key===active || (key==='halls' && active==='hall')) ? ' aria-current="page"' : ''}>${icon(glyph,20)}<small>${label}</small>${key==='favorites' ? inactiveFavoriteMark('p-bottom-count') : ''}</a>`).join('')}</nav>`;
 }
 
@@ -275,7 +275,10 @@ function catalog(query) {
     return `<div class="p-wrap p-page">${pageHead(`دليل ${orgName()}`,{back:'home'})}${catalogContent(query)}</div>`;
 }
 function home() {
-    return `${ribbon()}${watchHero()}<div class="p-wrap p-home-sections">${section(`فروع ${orgName()}`,branchGrid(pub('branches')),allLink('branches'),'p-home-branches')}${section(`دليل ${orgName()}: القاعات والعروض والخدمات`,catalogContent(),allLink('catalog'),'p-home-halls')}${section('من التخطيط إلى تأكيد الحجز',steps(),allLink('guide','دليل الحجز'),'p-home-guide')}</div>`;
+    const featured=hallItems().slice(0,6);
+    const packages=catalogItems().filter(item=>String(item.offering).toUpperCase()==='PACKAGE');
+    const offers=offerItems();
+    return `${ribbon()}${watchHero()}<div class="p-wrap p-home-sections">${section(`فروع ${orgName()}`,branchGrid(pub('branches').slice(0,3)),allLink('branches'),'p-home-branches')}${section(`قاعات ${orgName()}`,cardGrid(featured,item=>hallCard(item),'لم تُنشر قاعات بعد','p-card-deck'),allLink('halls'),'p-home-halls')}${packages.length ? section('باقات المناسبات',cardGrid(packages.slice(0,3),offeringCard,'لا توجد باقات','p-card-deck'),allLink('packages'),'p-home-packages') : ''}${offers.length ? section('العروض المتاحة',cardGrid(offers.slice(0,3),offeringCard,'لا توجد عروض','p-card-deck'),allLink('offers'),'p-home-offers') : ''}${section('من التخطيط إلى تأكيد الحجز',steps(),allLink('guide','دليل الحجز'),'p-home-guide')}</div>`;
 }
 function branches() {
     return `<div class="p-wrap p-page">${pageHead(`فروع ${orgName()}`,{back:'home'})}${branchGrid(pub('branches'))}</div>`;
