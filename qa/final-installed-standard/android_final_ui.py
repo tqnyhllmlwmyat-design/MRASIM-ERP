@@ -116,7 +116,7 @@ class Android:
     def __init__(self,sdk,temp,e):
         self.sdk=sdk;self.temp=temp;self.e=e;self.adb_path=sdk_tool(sdk,'adb.exe')
         self.emu=sdk/'emulator'/'emulator.exe';self.proc=None;self.log=None
-        self.frame_thread=None;self.stop_frames=threading.Event();self.ui_dumping=threading.Event();self.frames=[]
+        self.frame_thread=None;self.stop_frames=threading.Event();self.ui_dumping=threading.Event();self.frames=[];self.os_wait_count=0
     def adb(self,*args,timeout=35,ok=True,binary=False):return run([self.adb_path,'-s',SERIAL,*args],timeout=timeout,ok=ok,binary=binary)
     def start(self,host):
         require(self.emu.is_file(),'Official emulator missing')
@@ -135,7 +135,7 @@ class Android:
         require(r.returncode==0,'Disposable final AVD creation failed')
         run([self.adb_path,'start-server'])
         # Window intentionally visible to the standard host continuous desktop recorder.
-        flags=['-avd','mrasim_final_lan','-port','5554','-accel','on','-no-snapshot','-gpu','swiftshader_indirect','-noaudio','-no-boot-anim','-memory','2048','-cores','2','-no-metrics']
+        flags=['-avd','mrasim_final_lan','-port','5554','-accel','on','-no-snapshot','-gpu','swiftshader_indirect','-noaudio','-no-boot-anim','-memory','3072','-cores','3','-no-metrics']
         self.log=(self.temp/'emulator.log').open('wb')
         started=time.monotonic();self.proc=subprocess.Popen([str(self.emu),*flags],stdout=self.log,stderr=subprocess.STDOUT)
         self.e.phase('actual_visible_android_emulator_boot_started')
@@ -162,6 +162,8 @@ class Android:
             time.sleep(5)
         else:raise AssertionError('Real Android WiFi route to private Windows IP unavailable')
         self.e.check('actual_android_wifi_private_ipv4',{'endpoint':host,'route':route.strip()})
+        # Let Android System UI finish cold startup before any package action.
+        time.sleep(15)
         self.frame_thread=threading.Thread(target=self.capture_frames,daemon=True);self.frame_thread.start()
     def capture_frames(self):
         d=self.temp/'frames';d.mkdir()
@@ -302,7 +304,19 @@ class Android:
                     if not xml.lstrip().startswith('<?xml'):
                         time.sleep(1.5);continue
                     nodes=list(ET.fromstring(xml).iter('node'))
-                    if nodes:return nodes
+                    if nodes:
+                        labels=[self.desc(n) for n in nodes if self.visible(n)]
+                        if any(re.fullmatch(r"Process system isn['’]t responding",x,re.I) for x in labels):
+                            wait=[n for n in nodes if self.visible(n) and self.desc(n)=='Wait' and n.get('clickable')=='true']
+                            require(len(wait)==1 and self.os_wait_count<3,'Actual Android system remains unresponsive')
+                            self.os_wait_count+=1
+                            self.snap('android-system-anr-wait-'+str(self.os_wait_count))
+                            self.e.result.setdefault('system_ui_wait_events',[]).append({'utc':utc(),'reason':'Exact Android OS process system ANR; visible Wait only'})
+                            self.e.write()
+                            self.tap_node(wait[0]);time.sleep(8);continue
+                        # Do not suppress product-level application ANR dialogs.
+                        require(not any(re.search(r"isn['’]t responding$",x,re.I) for x in labels),'Actual Android application ANR observed')
+                        return nodes
                 except (RuntimeError,ET.ParseError):pass
                 time.sleep(1.5)
             raise RuntimeError('Fresh actual Android accessibility UI dump unavailable after ten bounded retries')

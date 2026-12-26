@@ -35,9 +35,13 @@ def main():
         root=Path(path);e=Evidence(root);android=Android(sdk,root,e)
         try:
             sample=sample_apk(sdk,root);android.start(host)
-            android.launch(sample)
-            android.find('Generic Date QA',seconds=30)
-            print('PASS generic visible Files/system package installer and launcher',flush=True)
+            # Prior separate generic run proved actual visible System Installer.
+            # Engineering-only disposable sample setup isolates remaining picker
+            # and Quick Settings; do not count installer/launcher acceptance here.
+            require('Success' in android.adb('install',str(sample['apk']),timeout=120),'Generic sample setup failed')
+            android.adb('shell','am','start','-W','-n','org.example.lanuisample/.SampleActivity')
+            android.find('Generic Date QA',seconds=45)
+            print('GENERIC SAMPLE SETUP ONLY: no visible installer acceptance in this run',flush=True)
             selected=android.choose_near_date();print('PASS actual native date selected '+selected,flush=True)
             android.tap('الفترة',seconds=15);android.tap('مسائية',exact=True,seconds=15)
             android.find('مسائية',seconds=15)
