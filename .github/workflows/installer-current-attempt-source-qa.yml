@@ -2,6 +2,7 @@ name: Installer current-attempt readiness source QA
 on:
   push:
     branches: [qa/installer-current-attempt-source, qa/installer-combined-source-correction]
+    paths: ['src/deployment/windows/**', 'src/public/js/windows-install.js', 'qa/test-installer-current-attempt.cs', 'qa/test-installer-error-state.py', 'qa/test-offline-module-free-hash.ps1']
 permissions:
   contents: read
 jobs:

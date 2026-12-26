@@ -2,6 +2,7 @@ name: Exact pinned runtime source-corrected preparation (engineering only)
 on:
   push:
     branches: [qa/installer-combined-source-correction]
+    paths: ['src/deployment/windows/Prepare-Offline.ps1', 'src/deployment/windows/Runtime-FileSha256.ps1', 'qa/test-corrected-preparation-pinned.ps1', 'qa/diagnose-build41-vc.ps1']
 permissions:
   contents: read
   actions: read

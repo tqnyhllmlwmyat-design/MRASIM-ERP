@@ -2,7 +2,7 @@
 name: MRASIM installer source inventory preflight (no packaging)
 on:
   push:
-    branches: [feature/installer-source-inventory-qa, feature/independent-branch-sync, qa/controlled-release-recovery-encoding-v4]
+    branches: [feature/installer-source-inventory-qa, feature/independent-branch-sync, qa/controlled-release-recovery-encoding-v4, qa/installer-combined-source-correction]
     paths:
       - 'src/**'
       - '!src/sync/test-*'

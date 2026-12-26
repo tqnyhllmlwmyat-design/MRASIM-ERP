@@ -2,6 +2,7 @@ name: Installer diagnostics isolation - actual source wizard regression (no pack
 on:
   push:
     branches: [qa/installer-combined-source-correction]
+    paths: ['src/deployment/windows/InstallerHost.cs', 'qa/test-installer-log-isolation.ps1', 'qa/final-ui/independent-setup-uia.ps1']
 permissions:
   contents: read
 jobs:

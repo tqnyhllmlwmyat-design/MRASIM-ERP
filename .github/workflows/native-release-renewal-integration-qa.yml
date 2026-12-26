@@ -2,7 +2,7 @@
 name: Actual native branch release to lease renewal QA
 on:
   push:
-    branches: [qa/native-release-renewal-integration, feature/independent-branch-sync]
+    branches: [qa/native-release-renewal-integration, feature/independent-branch-sync, qa/installer-combined-source-correction]
     paths: ['src/bin/windows-branch-renewal.php', 'src/deployment/windows/Branch-Renewal-Actions.ps1', 'src/deployment/windows/Renew-BranchLease.ps1', 'src/deployment/windows/Branch-Release.ps1', 'src/deployment/windows/Branch-Release-Guard.ps1', 'src/deployment/windows/Launch.ps1', 'src/deployment/windows/Management-Bridge.ps1', 'src/deployment/windows/DesktopHost.cs', 'src/deployment/windows/setup.iss', 'src/deployment/windows/setup-online.iss', 'src/deployment/windows/Installer-Source-Inventory.json', 'src/sync/BranchLocalRuntimeActivation.php', 'src/public/setup/control.html', 'src/public/js/desktop-control.js', 'qa/test-native-release-renewal-integration.ps1', 'qa/test-native-branch-renewal-source.ps1', 'qa/renewal-activation-signing-fixture.php', 'qa/native-renewal-signing-fixture.php', '.github/workflows/native-release-renewal-integration-qa.yml']
   workflow_dispatch:
 permissions:
