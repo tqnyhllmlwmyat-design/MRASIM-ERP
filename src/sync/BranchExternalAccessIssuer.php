@@ -11,6 +11,7 @@ final class BranchExternalAccessIssuer
 {
     public const RESULT='BRANCH_EXTERNAL_ACCESS_AUTHORIZED_V1';
     public const RECOVERED='BRANCH_EXTERNAL_ACCESS_RECOVERED_V1';
+    public const CONFIRMED='BRANCH_EXTERNAL_ACCESS_ACCEPTANCE_CONFIRMED_V1';
     public const RECOVERY_PURPOSE='MRASIM_BRANCH_EXTERNAL_RECOVERY_PROOF';
     private const RECOVERY_SECONDS=120;
     public const PURPOSE='MRASIM_BRANCH_EXTERNAL_ACCESS';
@@ -167,6 +168,50 @@ final class BranchExternalAccessIssuer
     private static function terminalDetails(array $p,string $proofWire,string $proofCipher,array $lost,int $at):array{
         return ['v'=>1,'org'=>$p['org'],'branch'=>$p['partition'],'node'=>$p['node'],'user'=>$p['user']]+
             self::recoveryFields($p,$proofWire,$proofCipher,$lost,'NO_LOCAL_ACCOUNT_REVOKED')+['reconciled_at'=>$at];
+    }
+
+    private static function confirmationKey(array $p):string{
+        // One-use node challenge, independent of the selected user/issue.
+        return hash('sha256',packJson(['MRASIM:branch-external-acceptance-confirmed:v1',$p['org'],$p['node'],$p['challenge']]),true);
+    }
+    private static function confirmationDetails(array $p,string $wire,string $cipher,int $at):array{
+        return ['v'=>1,'org'=>$p['org'],'branch'=>$p['partition'],'node'=>$p['node'],'user'=>$p['user'],
+            'state'=>'ALREADY_ACCEPTED','sequence'=>$p['accepted_sequence'],'accepted_sha256'=>$p['accepted_sha256'],
+            'prior_issue_sha256'=>$p['prior_issue_sha256'],'lease_sha256'=>$p['lease_sha256'],
+            'proof_sha256'=>hash('sha256',$wire),'challenge'=>$p['challenge'],'acceptance_proof_ciphertext'=>$cipher,'confirmed_at'=>$at];
+    }
+    /** Confirmations are not issuance records. Independently verify them only
+     * to prevent a later recovery from regressing durable accepted evidence. */
+    private static function confirmedFrontier(Database $db,string $org,string $branch,string $node,string $user,string $nodePublic,array $leases,array $effective):array{
+        $map=self::leaseMap($leases);
+        $rows=$db->all("SELECT * FROM audit_events WHERE (org_id=? AND unit_id=? AND entity_id=? AND result_code=?)
+            OR (org_id=? AND JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.node'))=? AND JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.user'))=?
+            AND JSON_EXTRACT(event_details,'$.acceptance_proof_ciphertext') IS NOT NULL) LIMIT ".(self::MAX_HISTORY+1),
+            [bytes(requireId($org)),bytes(requireId($branch)),bytes(requireId($user)),self::CONFIRMED,bytes(requireId($org)),$node,$user]);
+        if(count($rows)>self::MAX_HISTORY)self::fail('External acceptance confirmation history exhausted.');
+        $floor=0;$seen=[];
+        foreach($rows as $row){
+            $d=unpackJson($row['event_details']);$cipher=$d['acceptance_proof_ciphertext']??null;$wire=self::openCipher($db,$cipher);
+            $p=self::proof($wire,$nodePublic);self::leaseEvidence($p,$map);$n=$p['accepted_sequence'];$at=$d['confirmed_at']??null;
+            if($p['org']!==$org||$p['partition']!==$branch||$p['node']!==$node||$p['user']!==$user||$n<1||
+                $n>count($effective)||$p['accepted_sha256']!==$p['prior_issue_sha256']||
+                $effective[$n-1]['sha256']!==$p['accepted_sha256']||$effective[$n-1]['body']['sequence']!==$n||
+                $effective[$n-1]['body']['issued_at']>$p['issued_at']||
+                $map[$effective[$n-1]['body']['lease_sha256']]['rank']>$map[$p['lease_sha256']]['rank']||
+                isset($seen[$p['challenge']])||!is_int($at)||$at<$p['issued_at']||$at>=$p['expires_at'])
+                self::fail('External acceptance confirmation evidence refused.');
+            $seen[$p['challenge']]=true;$expected=self::confirmationDetails($p,$wire,$cipher,$at);
+            self::eventIntegrity($row,$expected,$org,$branch,$user,self::CONFIRMED,self::confirmationKey($p),$at,$p['expires_at']);
+            $floor=max($floor,$n);
+        }
+        return ['floor'=>$floor,'count'=>count($rows)];
+    }
+    private static function recoveryChallengeUsed(Database $db,array $p):bool{
+        return $db->one("SELECT id FROM audit_events WHERE dedupe_key=? OR (org_id=? AND
+            JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.node'))=? AND JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.challenge'))=?
+            AND (result_code IN (?,?) OR JSON_EXTRACT(event_details,'$.recovery_proof_ciphertext') IS NOT NULL
+                OR JSON_EXTRACT(event_details,'$.acceptance_proof_ciphertext') IS NOT NULL)) LIMIT 1",
+            [bytes(self::confirmationKey($p)),bytes(requireId($p['org'])),$p['node'],$p['challenge'],self::RECOVERED,self::CONFIRMED])!==null;
     }
     /** The exact local frontier and every lost authorization must be proven.
      * Existing old wires remain in immutable history, never overwritten.
@@ -437,8 +482,9 @@ final class BranchExternalAccessIssuer
                     }
                     // These are current owner action prerequisites, never
                     // proof that the independent branch accepted an invite.
-                    // Recovery still requires a fresh exact node proof, and
-                    // the full lost suffix must be unredeemable at that time.
+                    // A live exact node proof may confirm already accepted status
+                    // without authority; replacement additionally requires
+                    // policy validity and a wholly unredeemable lost suffix.
                     $liveNow=$live&&$l['expires_at']>time();
                     $row['issued'][]=['user'=>$u,'username'=>$b['username'],'audience'=>$b['audience'],'sha256'=>$last['sha256'],
                         'lease_sha256'=>$b['lease_sha256'],'sequence'=>$b['sequence'],'expires_at'=>$b['expires_at'],'redeem_by'=>$b['redeem_by'],
@@ -446,7 +492,7 @@ final class BranchExternalAccessIssuer
                         'can_renew'=>$liveNow&&$room&&!$terminal&&!$revoked&&$subject,
                         'can_revoke'=>$liveNow&&$room&&!$terminal&&!$revoked,
                         'can_reexport'=>$liveNow&&!$terminal&&$b['lease_sha256']===$m['lease_sha256']&&$b['redeem_by']>time()&&($revoked||($subject&&$cap>=$b['expires_at'])),
-                        'can_recover'=>$liveNow&&$room&&!$terminal&&($revoked||$subject)];
+                        'can_recover'=>$liveNow&&!$terminal];
                 }
                 // If the bounded issued-history listing is incomplete, don't
                 // present potentially already allocated users as new enrollments.
@@ -547,7 +593,33 @@ final class BranchExternalAccessIssuer
                 $p['issued_at']>$now||$p['expires_at']<=$now)self::fail('Current verified branch recovery lease/proof refused.');
             $history=self::history($db,$org,$branch,$node,$user,$id->rootPublic(),$profile->peerKey(),$chain);
             $last=$history?end($history):null;
-            if(!$last||($last['journal_count']??0)>=self::MAX_HISTORY)self::fail('External recovery history unavailable or exhausted.');
+            if(!$last||!empty($last['reconciled_empty']))self::fail('External recovery history unavailable or terminal.');
+            $confirmed=self::confirmedFrontier($db,$org,$branch,$node,$user,$profile->peerKey(),$chain,$history);
+            if($p['accepted_sequence']<$confirmed['floor']||self::recoveryChallengeUsed($db,$p))
+                self::fail('External recovery proof repeats a challenge or regresses confirmed acceptance.');
+            if($p['accepted_sequence']===count($history)){
+                // An already-accepted exact latest wire is a status receipt,
+                // not an issuance or replacement. Module/user/grant drift
+                // cannot erase evidence of an earlier completed acceptance.
+                $leaseMap=self::leaseMap($chain);
+                if($p['accepted_sequence']<1||$p['accepted_sha256']!==$last['sha256']||
+                    $p['prior_issue_sha256']!==$last['sha256']||$last['body']['sequence']!==$p['accepted_sequence']||
+                    $last['body']['issued_at']>$p['issued_at']||
+                    $leaseMap[$last['body']['lease_sha256']]['rank']>$leaseMap[$p['lease_sha256']]['rank']||
+                    $confirmed['count']>=self::MAX_HISTORY)self::fail('Exact latest accepted external authorization required.');
+                $at=time();if($at>=$p['expires_at'])self::fail('Acceptance proof expired before confirmation.');
+                $cipher=base64_encode(encryptLocal($db->config,$proofWire));
+                $details=self::confirmationDetails($p,$proofWire,$cipher,$at);
+                audit($db,'DOMAIN_ACTION',requireId($org),requireId($branch),$ctx->actor,$details,
+                    ['entity_id'=>requireId($user),'result_code'=>self::CONFIRMED,'dedupe_key'=>self::confirmationKey($p)]);
+                $checked=self::confirmedFrontier($db,$org,$branch,$node,$user,$profile->peerKey(),$chain,$history);
+                if($checked['floor']!==$p['accepted_sequence']||$checked['count']!==$confirmed['count']+1||time()>=$p['expires_at'])
+                    self::fail('External acceptance confirmation verification refused.');
+                return ['state'=>'ALREADY_ACCEPTED','org'=>$org,'branch'=>$branch,'node'=>$node,'user'=>$user,
+                    'sequence'=>$p['accepted_sequence'],'accepted_sha256'=>$p['accepted_sha256'],
+                    'prior_issue_sha256'=>$p['prior_issue_sha256'],'proof_sha256'=>hash('sha256',$proofWire)];
+            }
+            if(($last['journal_count']??0)>=self::MAX_HISTORY)self::fail('External recovery issuance history exhausted.');
             $plan=self::recoveryPlan($history,$p,self::leaseMap($chain));
             $proofCipher=base64_encode(encryptLocal($db->config,$proofWire));
             if($plan['terminal']){
