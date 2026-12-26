@@ -64,6 +64,17 @@ function Confirm-ReleaseProfile($verified,$existing){
  if(!$guard -or $guard.complete){throw 'Invalid pending release journal'}
  return $guard
 }
+function Confirm-ReleaseLan($verified){
+ if($verified.local_ip -cnotin @(Get-BranchReleaseAddresses)){throw 'Selected local LAN address changed'}
+ $listeners=@(Get-NetTCPConnection -LocalPort 43790 -State Listen -ErrorAction SilentlyContinue)
+ if(!$listeners.Count){throw 'HTTPS listener absent'}
+ foreach($listener in $listeners){
+  $process=Get-CimInstance Win32_Process -Filter "ProcessId=$($listener.OwningProcess)"
+  if(!$process.ExecutablePath -or [IO.Path]::GetFullPath($process.ExecutablePath) -ine [IO.Path]::GetFullPath("$root\runtime\caddy\caddy.exe")){throw 'Unexpected HTTPS listener ownership'}
+ }
+ $response=& "$root\runtime\php\php.exe" "$root\bin\branch-release-lan-check.php" 2>$null
+ if($LASTEXITCODE -ne 0 -or $response -cne 'BRANCH_RELEASE_LAN_VERIFIED'){throw 'Exact pinned LAN HTTPS session could not be verified'}
+}
 function Confirm-ReleaseWorker {
  . "$PSScriptRoot\Branch-Sync-Lifecycle.ps1"
  for($i=0;$i -lt 40;$i++){
@@ -126,6 +137,7 @@ function Invoke-BranchReleaseAction([string]$action,$request){
    Start-Sleep -Milliseconds 250
   }
   if(!$session.ok -or $session.data.org.id -cne $verified.org -or $session.data.user){throw 'Verified unauthenticated local session route not available'}
+  $script:releaseStep='lan-tls';Confirm-ReleaseLan $verified
   $script:releaseStep='worker';Confirm-ReleaseWorker
   $script:releaseStep='complete';Write-BranchReleaseExclusive "$data\storage\branch-release-complete.json" $guard.hash
   $finished=Get-BranchReleaseJournal $data

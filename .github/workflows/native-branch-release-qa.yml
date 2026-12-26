@@ -46,6 +46,7 @@ jobs:
           $source=(Resolve-Path 'src/bin/windows-local-activation.php').Path
           & php.exe -l $source
           if($LASTEXITCODE -ne 0){throw 'Activation PHP parse failed'}
+          foreach($helper in @('branch-release-start-check.php','branch-release-lan-check.php')){& php.exe -l ('src/bin/'+$helper);if($LASTEXITCODE -ne 0){throw 'Release PHP parse failed'}}
           $inputFile=Join-Path $env:RUNNER_TEMP 'activation-invalid-input.json'
           $errorFile=Join-Path $env:RUNNER_TEMP 'activation-invalid-error.txt'
           $outputFile=Join-Path $env:RUNNER_TEMP 'activation-invalid-output.txt'
