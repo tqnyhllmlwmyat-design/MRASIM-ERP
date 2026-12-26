@@ -162,11 +162,21 @@ ck(method_exists(BranchSeedExport::class,'reexportExternalAccess'),'explicit own
 $exportInput=['org'=>$o,'node'=>$bn,'user'=>hex($customer),'sha256'=>$enroll['sha256'],'confirm_reexport'=>true];
 $again=BranchSeedExport::reexportExternalAccess($cc,$exportInput,$csrf);
 ck($again===$enroll&&(int)$centerDb->one("SELECT COUNT(*) n FROM audit_events WHERE result_code='BRANCH_EXTERNAL_ACCESS_AUTHORIZED_V1'")['n']===1,'same-wire re-export has no new signature, sequence or journal');
+$issuedFor=function(string $uid)use($cc,$o,&$csrf):array{
+    $items=BranchSeedExport::externalAccessOptions($cc,$o,$csrf)['branches'][0]['issued'];
+    foreach($items as $item)if($item['user']===$uid)return $item;
+    throw new RuntimeException('Expected issued actor missing from owner projection.');
+};
+$capability=$issuedFor(hex($customer));
+ck(($capability['can_renew']??null)===true&&$capability['can_revoke']===true&&$capability['can_reexport']===true&&$capability['can_recover']===true&&$capability['lease_sha256']===$result['sha256'],'owner projection exact available capability flags');
+
 deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,array_replace($exportInput,['sha256'=>str_repeat('b',64)]),$csrf),'wrong re-export fingerprint refused');
 deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$exportInput,'invalid-csrf'),'re-export requires owner CSRF');
 deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,array_replace($exportInput,['confirm_reexport'=>false]),$csrf),'re-export requires explicit owner confirmation');
 $centerDb->tx($org,fn()=>$centerDb->update('org_units',$centerDb->get('org_units',$org),['booking_policy'=>['modules'=>['customers'=>false,'suppliers'=>true]]],'fixture'));
 deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$exportInput,$csrf),'disabled portal refuses bearer re-export');
+$capability=$issuedFor(hex($customer));
+ck($capability['can_renew']===false&&$capability['can_revoke']===true&&$capability['can_reexport']===false&&$capability['can_recover']===false,'disabled portal only permits owner revoke capability');
 $centerDb->tx($org,fn()=>$centerDb->update('org_units',$centerDb->get('org_units',$org),['booking_policy'=>['modules'=>['customers'=>true,'suppliers'=>true]]],'fixture'));
 authActivateSession($staffSession);deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$exportInput,$_SESSION['csrf']),'staff cannot re-export bearer invitation');
 authActivateSession($ownerSession);$csrf=$_SESSION['csrf'];
@@ -218,6 +228,8 @@ $sa=$invoke($si);$sb=unpackJson(base64_decode(unpackJson($sa['wire'])['body']));
 ck($sb['supplier']===hex($supplierId)&&$sb['role']===hex($supplierRole)&&$sb['grant']===hex($supplierGrant)&&$sb['permission']===hex($supplierPermission)&&$sb['role_code']==='LOCAL_SUPPLIER'&&$sb['seat_no']===null&&$sb['expires_at']<=time()+1800,'exact supplier, role, grant, portal permission and bounded grant expiry');
 $centerDb->tx($org,fn()=>$centerDb->update('role_permissions',$centerDb->get('role_permissions',$supplierPermission),['state'=>'REVOKED'],'fixture'));
 deny(fn()=>$invoke(array_replace($si,['action'=>'RENEW','previous_sha256'=>$sa['sha256']])),'revoked supplier portal permission cannot renew');
+$capability=$issuedFor(hex($supplierUser));
+ck($capability['can_renew']===false&&$capability['can_revoke']===true&&$capability['can_reexport']===false&&$capability['can_recover']===false,'supplier permission drift only permits revoke capability');
 $centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$supplierGrant),['state'=>'REVOKED'],'fixture'));
 $sr=$invoke(array_replace($si,['action'=>'REVOKE','previous_sha256'=>$sa['sha256']]));
 ck($sr['action']==='REVOKE','revocation remains possible after current role/grant revoked');
@@ -264,6 +276,9 @@ ck($recoveredRevokeBody['action']==='REVOKE'&&$recoveredRevokeBody['sequence']==
 $optRecovered=BranchSeedExport::externalAccessOptions($cc,$o,$csrf);
 $stateRecovered=array_column($optRecovered['branches'][0]['issued'],'state','user');
 ck(($stateRecovered[hex($terminalUser)]??null)==='REVOKE_RECONCILED_EMPTY'&&($stateRecovered[hex($revocationUser)]??null)==='REVOKE_ISSUED','safe owner projection distinguishes terminal reconciliation and issued revocation');
+$terminalCaps=$issuedFor(hex($terminalUser));$revokeCaps=$issuedFor(hex($revocationUser));
+ck(!$terminalCaps['can_renew']&&!$terminalCaps['can_revoke']&&!$terminalCaps['can_reexport']&&!$terminalCaps['can_recover'],'terminal external reconciliation has no available actions');
+ck(!$revokeCaps['can_renew']&&!$revokeCaps['can_revoke']&&$revokeCaps['can_reexport']&&$revokeCaps['can_recover'],'pending recovered revocation permits only exact re-export or proof preparation');
 $recoveryEvent=$centerDb->one("SELECT * FROM audit_events WHERE result_code='BRANCH_EXTERNAL_ACCESS_RECOVERED_V1' AND entity_id=? LIMIT 1",[bytes($otherCustomer)]);
 $recoveryPrivate=unpackJson($recoveryEvent['event_details']);
 ck(isset($recoveryPrivate['recovery_proof_ciphertext'],$recoveryPrivate['authorization_ciphertext'])&&!isset($recoveryPrivate['recovery_proof_wire'])&&!isset(safeRow('audit_events',$recoveryEvent)['event_details']['recovery_proof_ciphertext']),'recovery proof and replacement invitation encrypted and excluded from generic audit');
