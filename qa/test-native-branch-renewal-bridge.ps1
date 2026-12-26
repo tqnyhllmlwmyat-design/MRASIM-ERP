@@ -77,7 +77,17 @@ try{
  if($pin -isnot [string] -or !$pin){throw 'Fixture local TLS public pin unavailable'}
  # Synthetic release publication in this isolated QA only, AFTER actual guard
  # preflight and protected local cert; production native release is separate.
- WriteJson "$data\installation.json" @{orgId=('a'*32);branchId=('b'*32);independentBranch=$true;name='QA branch';logo='';endpoint='https://127.0.0.1:43790/';pin=$pin;nextVersion=1;requestedMode='LOCAL';activeMode='LOCAL'}
+ $ip=@(Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred -Type Unicast -ErrorAction Stop|Where-Object { !$_.SkipAsSource -and $_.IPAddress -match '^(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)' }|Select-Object -ExpandProperty IPAddress|Sort-Object -Unique)[0]
+ if(!$ip){throw 'No actual private LAN IPv4 available for isolated publication fixture'}
+ [IO.File]::WriteAllBytes("$data\logo.png",[Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jS7sAAAAASUVORK5CYII='))
+ $profile=[ordered]@{orgId=('a'*32);branchId=('b'*32);independentBranch=$true;name='QA branch';logo="$data\logo.png";endpoint="https://${ip}:43790/";pin=$pin;nextVersion=1;requestedMode='LOCAL';activeMode='LOCAL'}
+ $profileJson=$profile|ConvertTo-Json -Compress -Depth 8
+ [IO.File]::WriteAllText("$data\installation.json",$profileJson,[Text.UTF8Encoding]::new($false))
+ $prep=Get-Content "$data\storage\branch-activation-preparation.json" -Raw|ConvertFrom-Json
+ $journal=[ordered]@{v=1;org=$prep.org;branch=$prep.branch;node=$prep.node;seed_sha256=$prep.seed_sha256;topology_sha256=$prep.topology_sha256;lease_sha256=$prep.lease_sha256;app_key_sha256=$prep.app_key_sha256;local_ip=$ip;pin=$pin;logo_sha256=(Get-FileHash "$data\logo.png" -Algorithm SHA256).Hash.ToLowerInvariant();profile_sha256=(Get-FileHash "$data\installation.json" -Algorithm SHA256).Hash.ToLowerInvariant();profile_json=$profileJson}
+ [IO.File]::WriteAllText("$data\storage\branch-release.json",($journal|ConvertTo-Json -Compress -Depth 8),[Text.UTF8Encoding]::new($false))
+ $releaseDigest=(Get-FileHash "$data\storage\branch-release.json" -Algorithm SHA256).Hash.ToLowerInvariant()
+ [IO.File]::WriteAllText("$data\storage\branch-release-complete.json",$releaseDigest,[Text.UTF8Encoding]::new($false))
  Remove-Item -LiteralPath "$data\branch-seed.pending","$data\recovery.pending" -Force
  Check ((Test-Path "$data\installation.json") -and !(Test-Path "$data\branch-seed.pending") -and (PortsFree)) 'isolated synthetic publication matches released branch profile'
  $renewBridge="$src\deployment\windows\Branch-Renewal-Actions.ps1"
@@ -99,6 +109,18 @@ try{
  $status=CallRenew renewal-status
  if($status.exit -ne 0){Write-Host ("Native predecessor diagnostic phase="+$status.body.phase+" exit="+$status.exit)}
  Check ($status.exit -eq 0 -and $status.body.data.lease_sequence -eq 1 -and $status.body.data.current_predecessor_sha256 -eq $fActivation.leaseSha256 -and !$status.body.data.write_authority -and (PortsFree)) 'read-only native predecessor status; no service started'
+ # Synthetic publication faults are denied before any web or worker starts.
+ Remove-Item -LiteralPath "$data\storage\branch-release-complete.json" -Force
+ Check ((CallRenew renewal-status).exit -ne 0 -and (PortsFree)) 'incomplete native release journal rejected'
+ [IO.File]::WriteAllText("$data\storage\branch-release-complete.json",('0'*64),[Text.UTF8Encoding]::new($false))
+ Check ((CallRenew renewal-status).exit -ne 0 -and (PortsFree)) 'wrong release completion fingerprint rejected'
+ [IO.File]::WriteAllText("$data\storage\branch-release-complete.json",$releaseDigest,[Text.UTF8Encoding]::new($false))
+ $profile.name='Changed fixture'
+ [IO.File]::WriteAllText("$data\installation.json",($profile|ConvertTo-Json -Compress -Depth 8),[Text.UTF8Encoding]::new($false))
+ Check ((CallRenew renewal-status).exit -ne 0 -and (PortsFree)) 'changed released profile rejected'
+ $profile.name='QA branch';$profile.nextVersion=2
+ [IO.File]::WriteAllText("$data\installation.json",($profile|ConvertTo-Json -Compress -Depth 8),[Text.UTF8Encoding]::new($false))
+ Check ((CallRenew renewal-status).exit -eq 0 -and (PortsFree)) 'legitimate APK version increment does not invalidate release'
  $expire=[DateTimeOffset]::FromUnixTimeSeconds($active.expires_at)
  while([DateTimeOffset]::UtcNow -lt $expire.AddSeconds(1)){Start-Sleep -Milliseconds 400}
  $expired=CallRenew renewal-status

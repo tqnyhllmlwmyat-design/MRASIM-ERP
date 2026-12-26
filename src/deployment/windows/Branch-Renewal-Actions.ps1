@@ -25,7 +25,7 @@ function Confirm-RenewalStore {
  Assert-RenewPrivate "$data\storage" $true
  Assert-RenewPrivate "$data\mysql-data" $true
  $script:RenewalPhase='STORE_FILES_ACL'
- foreach($name in @('installation.json','database.dpapi','root.dpapi','mysql.ini','server.crt','server.key','storage\app.key','storage\branch-runtime.json','storage\branch-activation-preparation.json')){
+ foreach($name in @('installation.json','database.dpapi','root.dpapi','mysql.ini','server.crt','server-ca.crt','server.key','storage\app.key','storage\branch-runtime.json','storage\branch-activation-preparation.json','storage\branch-release.json','storage\branch-release-complete.json','logo.png')){
   Assert-RenewPrivate (Join-Path $data $name) $false
  }
  $script:RenewalPhase='STORE_MARKERS'

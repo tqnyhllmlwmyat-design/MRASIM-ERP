@@ -26,13 +26,33 @@ function renewCertWindow(BranchRuntimeIdentity $identity,int $expiry):void{
      $cert['validFrom_time_t']>$now||$cert['validTo_time_t']<=$now||$expiry>$cert['validTo_time_t'])renewReject();
  }
 }
-function renewPublished(string $root,string $storage,BranchRuntimeIdentity $id):array{
+function renewPublished(string $root,string $storage,BranchRuntimeIdentity $id,array $prep):array{
  foreach(['branch-seed.pending','recovery.pending','installation.json.pending','server-cert.pending','connected-workstation.json'] as $f)renewAbsent($root.'/'.$f);
  renewAbsent($storage.'/.migration-quarantine');
  // Worker stop marker is created by actual managed lifecycle and must remain
  // until the verified post-renewal restart, not removed by PHP.
  renewFile($root.'/.branch-sync-stop',128);
+ $raw=renewFile($storage.'/branch-release.json',65536);
+ $done=renewFile($storage.'/branch-release-complete.json',64);
+ if(!hash_equals(hash('sha256',$raw),renewDigest($done)))renewReject();
+ $release=renewJson($raw);
+ renewFields($release,['v','org','branch','node','seed_sha256','topology_sha256','lease_sha256','app_key_sha256','local_ip','pin','logo_sha256','profile_sha256','profile_json']);
+ if($release['v']!==1)renewReject();
+ foreach(['org','branch','node','seed_sha256','topology_sha256','lease_sha256','app_key_sha256'] as $key)
+  if($release[$key]!==$prep[$key])renewReject();
+ if(!is_string($release['profile_json'])||
+    !hash_equals(hash('sha256',$release['profile_json']),renewDigest($release['profile_sha256'])))renewReject();
+ $original=renewJson($release['profile_json']);
+ renewFields($original,['orgId','branchId','independentBranch','name','logo','endpoint','pin','nextVersion','requestedMode','activeMode']);
  $p=renewJson(renewFile($root.'/installation.json',32768));
+ renewFields($p,array_keys($original));
+ if($original['nextVersion']!==1||!is_int($p['nextVersion'])||$p['nextVersion']<1)renewReject();
+ // Android APK export can advance its build number, but no other released
+ // profile field can change here. Original publication bytes remain anchored.
+ foreach($original as $key=>$value)if($key!=='nextVersion'&&$p[$key]!==$value)renewReject();
+ if(!is_string($p['name'])||$p['name']===''||!is_string($p['logo'])||!($logo=realpath($p['logo']))||!($expectedLogo=realpath($root.'/logo.png'))||
+    strcasecmp($logo,$expectedLogo)!==0||is_link($p['logo'])||
+    !hash_equals(hash('sha256',renewFile($logo,10485760)),renewDigest($release['logo_sha256'])))renewReject();
  if(($p['independentBranch']??null)!==true||($p['orgId']??null)!==$id->organization()||($p['branchId']??null)!==$id->partition()||
     ($p['requestedMode']??null)!=='LOCAL'||($p['activeMode']??null)!=='LOCAL'||!is_string($p['endpoint']??null)||!is_string($p['pin']??null))
    renewReject();
@@ -40,7 +60,7 @@ function renewPublished(string $root,string $storage,BranchRuntimeIdentity $id):
  if(!is_array($u)||($u['scheme']??null)!=='https'||($u['port']??null)!==43790||($u['path']??'/')!=='/'||
     array_intersect(['user','pass','query','fragment'],array_keys($u))||
     !is_string($host)||filter_var($host,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4)===false||
-    ($host!=='127.0.0.1'&&!preg_match('/\A(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)/',$host)))
+    !preg_match('/\A(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)/',$host)||$release['local_ip']!==$host||$release['pin']!==$p['pin'])
    renewReject();
  $leaf=openssl_x509_read(renewFile($root.'/server.crt',1048576));
  if(!$leaf||!hash_equals(base64_encode(openssl_x509_fingerprint($leaf,'sha256',true)),$p['pin']))renewReject();
@@ -78,7 +98,7 @@ try{
     !hash_equals(hash('sha256',$identity->rootPublic()),$prep['root_key_sha256']))renewReject();
  $peer=$identity->peers()[$identity->node()]??null;
  if(!$peer||!hash_equals(hash('sha256',$peer['profile']->peerKey()),$prep['central_key_sha256']))renewReject();
- $phase='PUBLICATION';renewPublished($root,$storage,$identity);
+ $phase='PUBLICATION';renewPublished($root,$storage,$identity,$prep);
  $phase='PHYSICAL_DB';$db=new Database($config);$actual=$db->one('SELECT @@datadir AS root,@@server_uuid AS server_uuid,DATABASE() AS database_name');
  if(!$actual||!($dbRoot=realpath($actual['root']))||!($expectedRoot=realpath($root.'/mysql-data'))||
     strcasecmp($dbRoot,$expectedRoot)!==0||$actual['database_name']!=='mrasim')renewReject();
@@ -113,7 +133,7 @@ try{
   }
  }
  // Recheck ordinary publication still exact; nothing clears any marker.
- renewPublished($root,$storage,$identity);
+ renewPublished($root,$storage,$identity,$prep);
  echo packJson($result+['server_uuid'=>$actual['server_uuid'],'database_name'=>$actual['database_name'],'service_started'=>false]).PHP_EOL;
  $code=0;
 }catch(Throwable $e){fwrite(STDERR,"Native branch renewal or anchor verification rejected; phase=".$phase."; data preserved.".PHP_EOL);}
