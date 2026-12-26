@@ -62,7 +62,7 @@ class IndependentRecorderContract(unittest.TestCase):
         self.assertIn('wait_actual_app_foreground(r,foreground_maximize)',renewal)
         self.assertIn("record_staff_uia(r,password,'renewed',foreground_maximize)",renewal)
         staff=(ROOT/'qa/final-ui/independent-renewal-staff-uia.ps1').read_text(encoding='utf-8-sig')
-        for x in ('Focus-StaffControl','Is-FocusedStaffControl','HasKeyboardFocus','IsPassword','ReadValue','{HOME}','{DOWN}','{ENTER}','SelectionPattern','QA_BRANCH','visible_scope_options','Unexpected visible branch scope option list','AllowVisibleLogout','Logout-VisibleAuthorizedStaff','visible_logout_performed'):
+        for x in ('Focus-StaffControl','Is-FocusedStaffControl','HasKeyboardFocus','IsPassword','ReadValue','{HOME}','{DOWN}','{ENTER}','SelectionPattern','QA_BRANCH','visible_scope_options','Unexpected visible branch scope option list','AllowVisibleLogout','Logout-VisibleAuthorizedStaff','visible_logout_performed','Type-StaffValue','Staff-LoginControls'):
             self.assertIn(x,staff)
         self.assertNotIn('.SetValue(',staff)
         self.assertNotIn('Start-Process',staff)

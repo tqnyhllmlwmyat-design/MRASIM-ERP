@@ -51,15 +51,23 @@ function Shot($suffix){
  $screen=[Windows.Forms.SystemInformation]::VirtualScreen;$bmp=[Drawing.Bitmap]::new($screen.Width,$screen.Height);$g=[Drawing.Graphics]::FromImage($bmp)
  try{$g.CopyFromScreen($screen.Left,$screen.Top,0,0,$bmp.Size);$bmp.Save($EvidencePrefix+'-'+$suffix+'.png',[Drawing.Imaging.ImageFormat]::Png)}finally{$g.Dispose();$bmp.Dispose()}
 }
-function Paste($w,$e,[string]$value,[bool]$masked){
+function Type-StaffValue($w,$e,[string]$value,[bool]$masked){
  if($e.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit -or $e.Current.IsPassword -ne $masked){throw 'Actual visible input masking differs'}
+ # Synthetic fixture values contain no SendKeys metacharacters. Real typing
+ # avoids the intermittent clipboard race while the reopened WebView loads.
+ if((!$masked -and $value -cne 'localqa') -or ($masked -and $value -cnotmatch '\ASynthetic-[a-f0-9]{36}!\z')){throw 'Visible staff synthetic keyboard input rejected'}
  Focus-StaffControl $w $e
- [Windows.Forms.Clipboard]::SetText($value)
- try{
-  if(!(Is-FocusedStaffControl $w $e)){throw 'Actual visible staff input keyboard focus not verified'}
-  [Windows.Forms.SendKeys]::SendWait('^a');[Windows.Forms.SendKeys]::SendWait('^v');Start-Sleep -Milliseconds 250
-  if(!(Is-FocusedStaffControl $w $e)){throw 'Actual visible staff input keyboard focus not verified'}
- }finally{[Windows.Forms.Clipboard]::Clear()}
+ if(!(Is-FocusedStaffControl $w $e)){throw 'Actual visible staff input keyboard focus not verified'}
+ [Windows.Forms.SendKeys]::SendWait('^a');[Windows.Forms.SendKeys]::SendWait($value);Start-Sleep -Milliseconds 450
+ if(!(Is-FocusedStaffControl $w $e)){throw 'Actual visible staff input keyboard focus not verified'}
+}
+function Staff-LoginControls {
+ $q=Window;$all=Desc $q
+ $u=@($all|Where-Object {try{(Visible $_) -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and !$_.Current.IsPassword -and $_.Current.Name -match '^اسم المستخدم(\s*\*)?$'}catch{$false}})
+ $pw=@($all|Where-Object {try{(Visible $_) -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $_.Current.IsPassword -and $_.Current.Name -match '^كلمة المرور(\s*\*)?$'}catch{$false}})
+ $buttons=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'تسجيل الدخول' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button}catch{$false}})
+ if($u.Count -ne 1 -or $pw.Count -ne 1 -or $buttons.Count -ne 1){throw 'Visible installed staff form controls missing'}
+ return @{window=$q;user=$u[0];pass=$pw[0];login=$buttons[0]}
 }
 function ReadValue($e){
  $pattern=$null
@@ -101,14 +109,27 @@ while([DateTime]::UtcNow -lt $end){
  Start-Sleep -Milliseconds 300
 }
 if(!$w){throw 'Visible installed staff form controls missing'}
+# Wait for real provider/initial session repaint, then reacquire controls.
+Start-Sleep -Milliseconds 1200
+$controls=Staff-LoginControls
 Shot 'staff-login-before'
-Paste $w $user 'localqa' $false
-if((ReadValue $user) -cne 'localqa'){throw 'Visible username input differs'}
-try{Paste $w $pass $password $true}finally{$password=$null}
+$typed=$false
+for($attempt=0;$attempt -lt 2;$attempt++){
+ $controls=Staff-LoginControls
+ Type-StaffValue $controls.window $controls.user 'localqa' $false
+ $fresh=Staff-LoginControls
+ if((ReadValue $fresh.user) -ceq 'localqa'){$typed=$true;break}
+ Start-Sleep -Milliseconds 600
+}
+if(!$typed){throw 'Visible username input differs'}
+$controls=Staff-LoginControls
+try{Type-StaffValue $controls.window $controls.pass $password $true}finally{$password=$null}
 # Password control must still be masked; no plaintext input read.
-if(!$pass.Current.IsPassword){throw 'Staff password input no longer masked'}
+$fresh=Staff-LoginControls
+if(!$fresh.pass.Current.IsPassword){throw 'Staff password input no longer masked'}
+if((ReadValue $fresh.user) -cne 'localqa'){throw 'Visible username input differs'}
 Shot 'staff-login-masked'
-Click $w $login
+Click $fresh.window $fresh.login
 $end=[DateTime]::UtcNow.AddSeconds(90);$scope=$null
 while([DateTime]::UtcNow -lt $end){
  try{
