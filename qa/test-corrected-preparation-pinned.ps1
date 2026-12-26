@@ -6,12 +6,13 @@ $root=Join-Path $env:ProgramFiles 'MRASIM'
 $native=Join-Path $root 'deployment\windows'
 $runtime=Join-Path $root 'runtime'
 $src=(Resolve-Path "$PSScriptRoot\..\src\deployment\windows").Path
-foreach($file in @('Prepare-Offline.ps1','Runtime-FileSha256.ps1','Runtime-Authenticode.ps1')){
+foreach($file in @('Prepare-Offline.ps1','Runtime-FileSha256.ps1','Runtime-Authenticode.ps1','Runtime-NativePowerShell.ps1')){
  Copy-Item -LiteralPath (Join-Path $src $file) -Destination (Join-Path $native ('source-test-'+$file))
 }
 # Test-only separate installed source file; helper filename is exact product dependency.
 Copy-Item -LiteralPath (Join-Path $src 'Runtime-FileSha256.ps1') -Destination (Join-Path $native 'Runtime-FileSha256.ps1')
 Copy-Item -LiteralPath (Join-Path $src 'Runtime-Authenticode.ps1') -Destination (Join-Path $native 'Runtime-Authenticode.ps1')
+Copy-Item -LiteralPath (Join-Path $src 'Runtime-NativePowerShell.ps1') -Destination (Join-Path $native 'Runtime-NativePowerShell.ps1')
 $prepare=Join-Path $native 'source-test-Prepare-Offline.ps1'
 $attempt=[Guid]::NewGuid().ToString('N')
 $runner=Join-Path $env:RUNNER_TEMP 'mrasim-corrected-preparation-child.ps1'

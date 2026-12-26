@@ -2,7 +2,7 @@
 name: Local acceptance and binding public export wizard QA
 on:
   push:
-    branches: [feature/local-acceptance-wizard-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
+    branches: [feature/local-acceptance-wizard-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2, qa/native-powershell-module-boundary-v1]
     paths:
       - 'src/deployment/windows/Setup-Bridge.ps1'
       - 'src/deployment/windows/DesktopHost.cs'

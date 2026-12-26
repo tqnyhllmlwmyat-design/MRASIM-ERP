@@ -1,8 +1,8 @@
 name: Installer diagnostics isolation - actual source wizard regression (no package)
 on:
   push:
-    branches: [qa/installer-combined-source-correction, qa/installer-corrected-final-preflight-v2]
-    paths: ['src/deployment/windows/InstallerHost.cs', 'qa/test-installer-log-isolation.ps1', 'qa/final-ui/independent-setup-uia.ps1', '.github/workflows/installer-log-isolation-source.yml']
+    branches: [qa/installer-combined-source-correction, qa/installer-corrected-final-preflight-v2, qa/native-powershell-module-boundary-v1]
+    paths: ['src/deployment/windows/InstallerHost.cs', 'qa/test-installer-log-isolation.ps1', 'qa/final-ui/independent-setup-uia.ps1', '.github/workflows/installer-log-isolation-source.yml', '.github/workflows/installer-log-isolation-source.yml']
 permissions:
   contents: read
 jobs:

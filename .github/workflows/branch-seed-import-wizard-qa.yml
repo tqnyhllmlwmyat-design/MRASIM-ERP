@@ -2,7 +2,7 @@
 name: Branch seed import wizard QA
 on:
   push:
-    branches: [feature/branch-seed-import-wizard-qa, feature/independent-branch-sync, qa/installer-combined-source-correction, qa/installer-corrected-final-preflight-v2]
+    branches: [feature/branch-seed-import-wizard-qa, feature/independent-branch-sync, qa/installer-combined-source-correction, qa/installer-corrected-final-preflight-v2, qa/native-powershell-module-boundary-v1]
     paths: ['src/bin/windows-branch-seed.php', 'src/deployment/windows/Branch-Seed-Stage.ps1', 'src/deployment/windows/Setup-Bridge.ps1', 'src/deployment/windows/DesktopHost.cs', 'src/deployment/windows/Launch.ps1', 'src/deployment/windows/Server.ps1', 'src/deployment/windows/Complete-Setup.ps1', 'src/public/js/windows-first-run.js', 'src/sync/BranchFreshSeed.php', 'qa/test-branch-seed-bridge.ps1', 'qa/test-branch-seed-wizard.py', '.github/workflows/branch-seed-import-wizard-qa.yml']
   workflow_dispatch:
 permissions:
