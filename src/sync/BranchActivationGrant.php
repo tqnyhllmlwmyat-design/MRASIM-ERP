@@ -24,13 +24,14 @@ final class BranchActivationGrant
         private readonly string $rootKey,
         private readonly string $node,
         private readonly string $nodeKey,
-        private readonly string $centralKey
+        private readonly string $centralKey,
+        private readonly ?string $expectedSeedSha256=null
     ){
         $this->rawOrg=requireId(self::id($org));self::id($node);
         if(strlen($centralKey)!==SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES||
            hash_equals($centralKey,$rootKey)||hash_equals($centralKey,$nodeKey))
             throw new InvalidArgumentException('Independent pinned central public key required');
-        $this->localState=new BranchAuthorityState($db,$org,$rootKey,$node,$nodeKey);
+        $this->localState=new BranchAuthorityState($db,$org,$rootKey,$node,$nodeKey,$expectedSeedSha256);
     }
     private static function id(mixed $s):string{
         if(!is_string($s)||preg_match('/\A[a-f0-9]{32}\z/D',$s)!==1)
@@ -76,7 +77,7 @@ final class BranchActivationGrant
         if(!is_array($a))return false;
         ksort($a,SORT_STRING);ksort($expected,SORT_STRING);return $a===$expected;
     }
-    private function verify(string $manifestWire,string $centralBindingWire,string $fenceWire,string $grantWire,string $seed,?array $s):array{
+    private function verify(string $manifestWire,string $centralBindingWire,string $fenceWire,string $grantWire,string $seed,?array $s,?int $acceptedAt=null):array{
         self::digest($seed);
         if($s===null||$s['state']!=='STAGED'||$s['write_authority']!==false||$s['replication_enabled']!==false||
            $s['node']!==$this->node||$s['partition']===$this->org||$s['manifest_sha256']!==self::sha($manifestWire))
@@ -109,7 +110,7 @@ final class BranchActivationGrant
         $g=$this->signed($grantWire,false);
         self::fields($g,['v','purpose','org','revision','node','partition','epoch','server_uuid','database_name','staged_summary_sha256',
                          'seed_sha256','center_fence_sha256','expires_at','grant_id','state','write_authority','replication_enabled']);
-        $grantId=self::id($g['grant_id']);$now=time();$stagedHash=self::sha(packJson($s));
+        $grantId=self::id($g['grant_id']);$now=$acceptedAt??time();$stagedHash=self::sha(packJson($s));
         if($g['v']!==1||$g['purpose']!=='MRASIM_BRANCH_ACTIVATION_GRANT'||$g['org']!==$this->org||
            $g['revision']!==$s['revision']||$g['node']!==$s['node']||$g['partition']!==$s['partition']||$g['epoch']!==$s['epoch']||
            $g['server_uuid']!==$s['server_uuid']||$g['database_name']!==$s['database_name']||
@@ -128,7 +129,7 @@ final class BranchActivationGrant
     private function key():string{
         return hash('sha256',packJson(['MRASIM:branch-activation-grant:v1',$this->org]),true);
     }
-    private function stored(string $seed,?array $s):?array{
+    private function stored(string $seed,?array $s,?int $acceptedAt=null):?array{
         $rows=$this->db->all("SELECT org_id,unit_id,entity_id,event_kind,created_actor,result_code,reason_code,dedupe_key,event_details FROM audit_events
             WHERE org_id=? AND (created_actor=? OR result_code LIKE 'BRANCH_GRANT_%') LIMIT 2",[bytes($this->rawOrg),self::ACTOR]);
         if(count($rows)===0)return null;
@@ -138,7 +139,7 @@ final class BranchActivationGrant
             self::fields($d,['summary','manifest_wire','center_binding_wire','fence_wire','grant_wire']);
             foreach(['manifest_wire','center_binding_wire','fence_wire','grant_wire'] as $field)
                 if(!is_string($d[$field]))throw new InvalidArgumentException('Stored activation grant evidence missing');
-            $verified=$this->verify($d['manifest_wire'],$d['center_binding_wire'],$d['fence_wire'],$d['grant_wire'],$seed,$s);
+            $verified=$this->verify($d['manifest_wire'],$d['center_binding_wire'],$d['fence_wire'],$d['grant_wire'],$seed,$s,$acceptedAt);
             if(!$this->compareFlat($d['summary'],$verified)||$r['org_id']!==$this->rawOrg||
                $r['unit_id']!==requireId($verified['partition'])||$r['entity_id']!==requireId($verified['node'])||
                $r['event_kind']!=='MIGRATION_EVENT'||$r['created_actor']!==self::ACTOR||$r['result_code']!==self::RESULT||
@@ -146,6 +147,26 @@ final class BranchActivationGrant
                 throw new InvalidArgumentException('Stored activation grant journal mismatch');
             $d['summary']=$verified;return $d;
         }catch(InvalidArgumentException $e){throw new Fault(409,'Stored activation grant is invalid, obsolete, expired or mismatched.');}
+    }
+
+    /** Historical receipt path; never accepts an external time or expiry override. */
+    public function acceptedReceiptEvidence(string $expectedSeedSha256):?array{
+        if($this->expectedSeedSha256===null||!hash_equals($this->expectedSeedSha256,$expectedSeedSha256))
+            throw new InvalidArgumentException('Historical receipt requires imported seed pin.');
+        require_once __DIR__.'/BranchLocalActivationProof.php';
+        return $this->db->tx($this->rawOrg,function()use($expectedSeedSha256){
+            $receipt=BranchLocalActivationProof::verifiedReceipt($this->db,$this->org,$this->rootKey,$this->node,$this->nodeKey,$this->centralKey,$expectedSeedSha256);
+            if($receipt===null)return null;
+            $s=$this->localState->current();
+            $old=$this->stored($expectedSeedSha256,$s,$receipt['accepted_at']);
+            $g=$old['summary']??null;
+            if($g===null||$receipt['grant_sha256']!==$g['grant_sha256']||$receipt['grant_id']!==$g['grant_id']||
+               $receipt['grant_expires_at']!==$g['expires_at']||$receipt['center_fence_sha256']!==$g['center_fence_sha256']||
+               $receipt['staged_summary_sha256']!==$g['staged_summary_sha256']||$receipt['revision']!==$g['revision']||
+               $receipt['epoch']!==$g['epoch']||$receipt['partition']!==$g['partition'])
+                throw new Fault(409,'Durable local receipt is not bound to the exact signed grant.');
+            return ['receipt'=>$receipt,'grant'=>$g];
+        });
     }
 
     public function current(string $expectedSeedSha256):?array{
