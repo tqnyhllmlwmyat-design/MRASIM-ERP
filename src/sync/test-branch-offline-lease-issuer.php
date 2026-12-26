@@ -144,6 +144,18 @@ if($renewalMode){
    audit($centerDb,'DOMAIN_ACTION',$org,$branch,$centerCtx->actor,['v'=>1,'sequence'=>5],['result_code'=>'BRANCH_OFFLINE_LEASE_RENEWED_V1','entity_id'=>requireId($bn),'dedupe_key'=>random_bytes(32)]);
    BranchOfflineLeaseIssuer::verifiedLeaseChain($centerDb,$o,$br,$bn,$rootPub);
  }),'malformed/gapped successor marker rejected and rolled back');
+ deny(fn()=>$centerDb->tx($org,function()use($centerDb,$latest,$o,$br,$bn,$rootPub){
+   $centerDb->pdo->prepare("UPDATE audit_events SET result_code='ALTERED_LEASE_MARKER' WHERE id=UNHEX(?)")->execute([hex($latest['id'])]);
+   BranchOfflineLeaseIssuer::verifiedLeaseChain($centerDb,$o,$br,$bn,$rootPub);
+ }),'changed latest result-code cannot silently hide successor marker');
+ deny(fn()=>$centerDb->tx($org,function()use($centerDb,$latest,$o,$br,$bn,$rootPub){
+   $centerDb->pdo->prepare("UPDATE audit_events SET reason_code='unexpected' WHERE id=UNHEX(?)")->execute([hex($latest['id'])]);
+   BranchOfflineLeaseIssuer::verifiedLeaseChain($centerDb,$o,$br,$bn,$rootPub);
+ }),'unexpected marker reason-code rejected');
+ deny(fn()=>$centerDb->tx($org,function()use($centerDb,$o,$br,$bn,$rootPub){
+   $centerDb->pdo->prepare("DELETE FROM audit_events WHERE result_code='BRANCH_OFFLINE_LEASE_ISSUED_V1' AND entity_id=UNHEX(?)")->execute([$bn]);
+   BranchOfflineLeaseIssuer::verifiedLeaseChain($centerDb,$o,$br,$bn,$rootPub);
+ }),'orphan successors without initial marker refused');
  ck(count(BranchOfflineLeaseIssuer::verifiedLeaseChain($centerDb,$o,$br,$bn,$rootPub))===3,'valid chain preserved after rejected malformed marker');
  echo "CENTRAL LEASE SUCCESSOR CHAIN CONTRACT PASSED\n";
 }

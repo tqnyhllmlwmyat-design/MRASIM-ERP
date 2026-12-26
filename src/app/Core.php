@@ -162,9 +162,9 @@ function safeRow(string $table, array $row): array
         }
         $row['event_details']=$visible;
     }
-    if ($table === 'audit_events' && ($row['result_code'] ?? '') === 'BRANCH_OFFLINE_LEASE_ISSUED_V1') {
+    if ($table === 'audit_events' && in_array(($row['result_code'] ?? ''),['BRANCH_OFFLINE_LEASE_ISSUED_V1','BRANCH_OFFLINE_LEASE_RENEWED_V1'],true)) {
         // The root-signed lease is server-only receiver evidence.
-        $details=$row['event_details']??[];$visible=['state'=>'LEASE_ISSUED'];
+        $details=$row['event_details']??[];$visible=['state'=>($row['result_code']==='BRANCH_OFFLINE_LEASE_RENEWED_V1'?'LEASE_RENEWED':'LEASE_ISSUED')];
         if(is_string($details['lease_sha256']??null)&&preg_match('/\A[a-f0-9]{64}\z/D',$details['lease_sha256']))$visible['lease_sha256']=$details['lease_sha256'];
         if(is_int($details['expires_at']??null)&&$details['expires_at']>0)$visible['expires_at']=$details['expires_at'];
         $row['event_details']=$visible;
