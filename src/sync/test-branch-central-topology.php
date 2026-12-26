@@ -5,12 +5,16 @@ require_once __DIR__.'/../app/BranchSeedExport.php';
 if(!is_file(__DIR__.'/BranchCentralTopology.php')||!method_exists(BranchSeedExport::class,'prepareCentralTopology'))throw new RuntimeException('RED: central topology candidate service not implemented');
 require_once __DIR__.'/BranchCentralTopology.php';
 require_once __DIR__.'/BranchCentralFence.php';
+require_once __DIR__.'/BranchIntentSchema.php';
 function ok(bool $v,string $name):void{if(!$v)throw new RuntimeException($name);$GLOBALS['passed'][]=$name;}
 function reject(callable $f,string $name):void{try{$f();}catch(Fault|InvalidArgumentException|PDOException $e){$GLOBALS['passed'][]=$name;return;}throw new RuntimeException('Expected rejection: '.$name);}
 function configFor(string $port,array $extra):array{return ['db_dsn'=>"mysql:host=127.0.0.1;port=$port;dbname=transport;charset=utf8mb4",'db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD'),'secret'=>bin2hex(random_bytes(32))]+$extra;}
 $dir=getenv('QA_TOPOLOGY_DIR');$config=configFor((string)getenv('SYNC_QA_PORT_A'),['storage'=>$dir.'/storage']);
 $other=configFor((string)getenv('SYNC_QA_PORT_B'),['storage'=>$dir.'/storage']);
 $db=new Database($config);$otherDb=new Database($other);$db->install();$otherDb->install();
+$schema=getenv('QA_TOPOLOGY_SCHEMA')?:'LEGACY';if(!in_array($schema,['LEGACY','CURRENT'],true))throw new RuntimeException('Exact test schema mode required.');
+if($schema==='CURRENT')BranchIntentSchema::ensure($db);
+ok(BranchIntentSchema::status($db)===$schema,'exact fixture schema '.$schema);
 ok($db->one('SELECT @@server_uuid AS u')['u']!==$otherDb->one('SELECT @@server_uuid AS u')['u'],'independent physical MySQL identity');
 startAppSession($config);
 $org=newId();$branch=newId();$second=newId();$owner=newId();$staff=newId();$ownerRole=newId();$staffRole=newId();
@@ -60,8 +64,33 @@ $business=newId();
 $db->execute("INSERT INTO catalog_items (id,org_id,unit_id,item_kind,item_code,name,state,created_actor,updated_actor) VALUES (?,?,?,?,?,?,?,?,?)",[bytes($business),bytes($org),bytes($branch),'HALL','NONFRESH','Existing business','ACTIVE','fixture','fixture']);
 reject(fn()=>BranchSeedExport::prepareCentralTopology($config,$input,$ownerCsrf),'nonfresh source refuses topology candidate');
 $db->execute('DELETE FROM catalog_items WHERE id=?',[bytes($business)]); // disposable test fixture only
+if($schema==='CURRENT'){
+ $db->pdo->exec('CREATE TABLE qa_unknown_topology(id INT PRIMARY KEY) ENGINE=InnoDB');
+ reject(fn()=>BranchSeedExport::prepareCentralTopology($config,$input,$ownerCsrf),'unknown physical table refused before topology');
+ $db->pdo->exec('DROP TABLE qa_unknown_topology'); // disposable fixture only
+ $db->pdo->exec('DROP TABLE mrasim_booking_peer_heartbeat_v1');
+ ok(BranchIntentSchema::status($db)==='PARTIAL','known interrupted technical schema identified');
+ reject(fn()=>BranchSeedExport::prepareCentralTopology($config,$input,$ownerCsrf),'partial technical schema refused before topology');
+ BranchIntentSchema::ensure($db);
+ $db->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 MODIFY wire MEDIUMTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL');
+ reject(fn()=>BranchSeedExport::prepareCentralTopology($config,$input,$ownerCsrf),'same-type malformed technical schema refused before topology');
+ $db->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 MODIFY wire MEDIUMTEXT CHARACTER SET ascii COLLATE ascii_bin NOT NULL');
+ $q=hex(newId());$scope=str_repeat('a',64);$o=hex($org);$u=hex($branch);$n=$n1['node'];
+ $fixtures=[
+  'mrasim_booking_intents_v1'=>["INSERT INTO mrasim_booking_intents_v1(org_id,intent_id,unit_id,node_id,scope_sha256,wire_sha256,wire,mode,mode_version,state,issued_at,submit_expires_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",[$o,$q,$u,$n,$scope,$scope,'fixture','PENDING_REQUEST',1,'PENDING',1,2,1]],
+  'mrasim_booking_intent_receipts_v1'=>["INSERT INTO mrasim_booking_intent_receipts_v1(org_id,intent_id,unit_id,scope_sha256,receipt_sha256,wire,state,issued_at,local_flag) VALUES(?,?,?,?,?,?,?,?,?)",[$o,$q,$u,$scope,$scope,'fixture','REJECTED',1,0]],
+  'mrasim_booking_peer_heartbeat_v1'=>["INSERT INTO mrasim_booking_peer_heartbeat_v1(org_id,unit_id,node_id,scope_sha256,request_sha256,pull_wire,reply_wire,issued_at,seen_at) VALUES(?,?,?,?,?,?,?,?,?)",[$o,$u,$n,$scope,$scope,'fixture','fixture',1,1]],
+ ];
+ foreach($fixtures as $table=>[$sql,$params]){
+  $db->pdo->prepare($sql)->execute($params);$count=(int)$db->one("SELECT COUNT(*) n FROM `$table`")['n'];
+  reject(fn()=>BranchSeedExport::prepareCentralTopology($config,$input,$ownerCsrf),'nonempty '.$table.' refused before topology');
+  ok($count===1&&(int)$db->one("SELECT COUNT(*) n FROM `$table`")['n']===1,'nonempty '.$table.' preserved');
+  $db->pdo->exec("DELETE FROM `$table`"); // disposable fixture only
+ }
+ ok(!file_exists($dir.'/storage/central-topology.pending.json')&&!BranchRuntimeIdentity::exists($config),'invalid technical schemas/history never published candidate');
+}
 $r=BranchSeedExport::prepareCentralTopology($config,$input,$ownerCsrf);
-ok($r['state']==='PREPARED_NOT_ACTIVATED'&&$r['write_authority']===false&&$r['replication_enabled']===false,'candidate does not grant authority');
+ok($r['state']==='PREPARED_NOT_ACTIVATED'&&$r['write_authority']===false&&$r['replication_enabled']===false,'candidate on exact '.$schema.' schema does not grant authority');
 ok(!BranchRuntimeIdentity::exists($config)&&!BranchCentralFence::markerPresent($db)&&!BranchRuntimeBarrier::durableMarker($db),'no final runtime, fence or activation marker');
 migrationAssertActive($db);ok(true,'legacy owner preparation remains available');
 $root=base64_decode($r['root_public_key']);$m=BranchAuthorityManifest::verify($r['manifest_wire'],$root,hex($org));
@@ -79,6 +108,13 @@ ok($again===$r,'same candidate replay stable without key rotation');
 $extra=registerNode($db,$ctx,hex($org),hex($branch));
 reject(fn()=>BranchCentralTopology::loadForActivation($db,hex($org),$root),'ambiguous duplicate registered node prevents candidate use');
 $db->execute("DELETE FROM audit_events WHERE result_code='BRANCH_NODE_STAGED' AND entity_id=?",[bytes(hex2bin($extra['node']))]); // disposable test fixture only
+if($schema==='CURRENT'){
+ $p=$fixtures['mrasim_booking_peer_heartbeat_v1'];$db->pdo->prepare($p[0])->execute($p[1]);
+ $candidateBytes=file_get_contents($dir.'/storage/central-topology.pending.json');
+ reject(fn()=>BranchCentralTopology::loadForActivation($db,hex($org),$root),'preactivation recheck rejects newly nonempty technical journal');
+ ok(file_get_contents($dir.'/storage/central-topology.pending.json')===$candidateBytes&&(int)$db->one('SELECT COUNT(*) n FROM mrasim_booking_peer_heartbeat_v1')['n']===1,'pinned candidate and new journal preserved');
+ $db->pdo->exec('DELETE FROM mrasim_booking_peer_heartbeat_v1'); // disposable fixture only
+}
 $pending=BranchCentralTopology::loadForActivation($db,hex($org),$root);
 $id=BranchRuntimeIdentity::validate($pending['runtime']);
 ok($pending['candidate_sha256']===$r['candidate_sha256'],'private loader returns exact pinned candidate digest');
