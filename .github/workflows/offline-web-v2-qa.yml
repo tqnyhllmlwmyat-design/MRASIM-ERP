@@ -1,7 +1,7 @@
 name: MRASIM Offline Web V2 QA
 on:
   push:
-    branches: [development/offline-web-v2, development/unified-installer, fix/windows-installer-webview-cs1985, fix/windows-installer-ux-progress, fix/installer-admin-acceptance, feature/per-venue-android, fix/per-venue-android-atomic-identity, fix/ui-only-acceptance-b36]
+    branches: [development/offline-web-v2, development/unified-installer, fix/windows-installer-webview-cs1985, fix/windows-installer-ux-progress, fix/installer-admin-acceptance, feature/per-venue-android, fix/per-venue-android-atomic-identity, fix/ui-only-acceptance-b36, release/mrasim-independent-final]
     # Adding recording-only files must not start a build or QA rerun.
     paths-ignore:
       - '.github/workflows/record-existing-windows-installer.yml'
@@ -12,6 +12,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: mrasim-offline-web-v2-${{ github.ref }}
   cancel-in-progress: ${{ github.ref == 'refs/heads/development/unified-installer' || github.ref == 'refs/heads/fix/windows-installer-ux-progress' || github.ref == 'refs/heads/fix/installer-admin-acceptance' }}
@@ -24,6 +25,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify single controlled release fast-forward and immutable source pin
+        if: github.ref == 'refs/heads/release/mrasim-independent-final'
+        env:
+          MRASIM_RELEASE_ACTIONS_TOKEN: ${{ github.token }}
+        run: python qa/final-ui/release_build_guard.py
       - run: python -m pip install playwright
       - run: python -m playwright install --with-deps chromium
       - run: python qa/test-windows-setup-ui.py
@@ -243,6 +249,13 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           & .\src\deployment\windows\Inventory-Offline.ps1 -Runtime $env:MRASIM_RUNTIME -ReportDirectory (Join-Path (Resolve-Path reports).Path 'offline-review')
+      - name: Recheck controlled release pin before entering installer construction
+        if: github.ref == 'refs/heads/release/mrasim-independent-final'
+        env:
+          MRASIM_RELEASE_ACTIONS_TOKEN: ${{ github.token }}
+        run: |
+          python qa/final-ui/release_build_guard.py
+          if($LASTEXITCODE -ne 0){throw 'Final release build authorization failed'}
       - name: Build and test Windows offline package
         if: env.HAS_SOURCE == 'true'
         run: |
@@ -255,7 +268,7 @@ jobs:
           & .\src\deployment\windows\Build-Installer.ps1 -RuntimeDirectory $env:MRASIM_RUNTIME -InnoCompiler $iscc
           $exe=(Resolve-Path 'src\deployment\windows\output\MRASIM_Setup_Offline_QA.exe').Path
           $r=Join-Path (Resolve-Path reports).Path 'offline-review'
-          @{bytes=(Get-Item $exe).Length;sha256=(Get-FileHash $exe -Algorithm SHA256).Hash;version='2.5';commit=$env:GITHUB_SHA;runId=$env:GITHUB_RUN_ID;ref=$env:GITHUB_REF;distributionApproved=$false;published=$false}|ConvertTo-Json|Set-Content (Join-Path $r 'offline-installer-build.json')
+          @{bytes=(Get-Item $exe).Length;sha256=(Get-FileHash $exe -Algorithm SHA256).Hash;version='2.5';commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}');runId=$env:GITHUB_RUN_ID;runAttempt=$env:GITHUB_RUN_ATTEMPT;ref=$env:GITHUB_REF;distributionApproved=$false;published=$false}|ConvertTo-Json|Set-Content (Join-Path $r 'offline-installer-build.json')
           & .\src\deployment\windows\Test-Offline.ps1 -Installer $exe -ReportDirectory $r
           if(!((Get-Content -Raw (Join-Path $r 'offline-network-test.json') | ConvertFrom-Json).testPassed)){throw 'Offline acceptance failed'}
           & .\qa\native-installer.ps1 -Runtime $env:MRASIM_RUNTIME -ReportDirectory $r
@@ -434,11 +447,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
   delivery-verification:
-    if: always() && needs.windows.result == 'success' && ((github.ref == 'refs/heads/feature/per-venue-android' && needs.android-identity-runtime.result == 'success') || needs.record-updated-installer.result == 'success')
+    if: always() && needs.windows.result == 'success' && (github.ref == 'refs/heads/release/mrasim-independent-final' || (github.ref == 'refs/heads/feature/per-venue-android' && needs.android-identity-runtime.result == 'success') || needs.record-updated-installer.result == 'success')
     needs: [windows, record-updated-installer, android-identity-runtime]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: mrasim-offline-web-v2-private-qa
@@ -448,12 +464,25 @@ jobs:
           PACKAGE_ID: ${{ needs.windows.outputs.artifact-id }}
           PACKAGE_SHA256: ${{ needs.windows.outputs.artifact-digest }}
           PACKAGE_URL: ${{ needs.windows.outputs.artifact-url }}
+          PACKAGE_API_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
-          import hashlib,json,os,pathlib
+          import hashlib,json,os,pathlib,re,subprocess,urllib.request
           root=pathlib.Path('verified-candidate/offline-review')
           build=json.loads((root/'offline-installer-build.json').read_text(encoding='utf-8-sig'))
           assert build['commit']==os.environ['GITHUB_SHA'] and str(build['runId'])==os.environ['GITHUB_RUN_ID']
+          assert build['ref']==os.environ['GITHUB_REF'] and str(build['runAttempt'])==os.environ['GITHUB_RUN_ATTEMPT']
+          assert not build['published'] and not build['distributionApproved']
+          if os.environ['GITHUB_REF']=='refs/heads/release/mrasim-independent-final':
+              assert os.environ['GITHUB_RUN_ATTEMPT']=='1' and os.environ['GITHUB_EVENT_NAME']=='push'
+          assert build['tree']==subprocess.check_output(['git','rev-parse','HEAD^{tree}'],text=True).strip()
+          assert os.environ['PACKAGE_ID'].isdigit() and re.fullmatch(r'[a-f0-9]{64}',os.environ['PACKAGE_SHA256'])
+          metadata_url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/artifacts/'+os.environ['PACKAGE_ID']
+          request=urllib.request.Request(metadata_url,headers={'Authorization':'Bearer '+os.environ['PACKAGE_API_TOKEN'],'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'MRASIM-Build-Receipt'})
+          with urllib.request.urlopen(request,timeout=20) as response: meta=json.load(response)
+          assert str(meta['id'])==os.environ['PACKAGE_ID'] and meta['name']=='mrasim-offline-web-v2-private-qa'
+          assert meta['digest']=='sha256:'+os.environ['PACKAGE_SHA256'] and meta['expired'] is False and meta['size_in_bytes']>0
+          assert str(meta['workflow_run']['id'])==os.environ['GITHUB_RUN_ID'] and meta['workflow_run']['head_sha']==os.environ['GITHUB_SHA']
           exe=root/'MRASIM_Setup_Offline_QA.exe'
           assert exe.stat().st_size==build['bytes']
           with exe.open('rb') as f: digest=hashlib.file_digest(f,'sha256').hexdigest()
@@ -464,10 +493,10 @@ jobs:
           operations=json.loads((root/'admin-operations/functional-audit.json').read_text(encoding='utf-8'))
           assert operations['acceptancePassed'] and not operations.get('fixtureBypassUi')
           output=pathlib.Path('delivery');output.mkdir()
-          summary={'commit':os.environ['GITHUB_SHA'],'runId':os.environ['GITHUB_RUN_ID'],
+          summary={'commit':os.environ['GITHUB_SHA'],'tree':build['tree'],'ref':build['ref'],'runId':os.environ['GITHUB_RUN_ID'],'runAttempt':build['runAttempt'],
             'installer':{'name':exe.name,'bytes':exe.stat().st_size,'sha256':digest},
-            'package':{'artifactId':os.environ['PACKAGE_ID'],'sha256':os.environ['PACKAGE_SHA256'],'url':os.environ['PACKAGE_URL']},
-            'uiOperationsPassed':True,'physicalDeviceAcceptance':'user responsibility','syntheticTestDataPackaged':False}
+            'package':{'artifactId':os.environ['PACKAGE_ID'],'name':meta['name'],'bytes':meta['size_in_bytes'],'sha256':os.environ['PACKAGE_SHA256'],'url':os.environ['PACKAGE_URL']},
+            'engineeringInstalledUiOperationsPassed':True,'finalRecordedUIAcceptance':'NOT_PERFORMED_BY_THIS_BUILD','physicalDeviceAcceptance':'NOT_VERIFIED','syntheticTestDataPackaged':False}
           (output/'MRASIM_Verified_Delivery.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
           with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
             f.write('## MRASIM verified candidate\n'+json.dumps(summary,indent=2)+'\n')
