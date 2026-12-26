@@ -79,6 +79,8 @@ final class BranchActivationGrant
     }
     private function verify(string $manifestWire,string $centralBindingWire,string $fenceWire,string $grantWire,string $seed,?array $s,?int $acceptedAt=null):array{
         self::digest($seed);
+        if($this->expectedSeedSha256!==null&&!hash_equals($this->expectedSeedSha256,$seed))
+            throw new InvalidArgumentException('Grant seed digest differs from verified imported seed.');
         if($s===null||$s['state']!=='STAGED'||$s['write_authority']!==false||$s['replication_enabled']!==false||
            $s['node']!==$this->node||$s['partition']===$this->org||$s['manifest_sha256']!==self::sha($manifestWire))
             throw new InvalidArgumentException('Exact current local BRANCH STAGED manifest required');

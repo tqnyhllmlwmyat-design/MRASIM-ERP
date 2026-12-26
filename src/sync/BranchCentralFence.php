@@ -158,6 +158,13 @@ final class BranchCentralFence
            !is_string($row['dedupe_key'])||!hash_equals(hash('sha256','MRASIM:branch-node:v1:'.$this->org.':'.$node,true),$row['dedupe_key'])||
            !is_string($actor)||preg_match('/\Auser:([a-f0-9]{32})\z/D',$actor,$match)!==1)
             throw new InvalidArgumentException('Unverified branch registration metadata');
+        $this->ownerActor($actor);
+        $this->eventDigest($row,['org'=>$this->org,'branch'=>$branch,'node'=>$node,'public_key'=>base64_encode($key),
+                          'state'=>'STAGED','write_authority'=>false,'replication_enabled'=>false]);
+    }
+    private function ownerActor(mixed $actor):void{
+        if(!is_string($actor)||preg_match('/\Auser:([a-f0-9]{32})\z/D',$actor,$match)!==1)
+            throw new InvalidArgumentException('Untrusted center maintenance actor.');
         // The earlier registration endpoint verifies the key possession and
         // owner permission at staging. Require the recorded owner still be
         // an active root wildcard grant; never treat registration as authority.
@@ -172,19 +179,56 @@ final class BranchCentralFence
             throw new InvalidArgumentException('Registered node lacks a verifiable root owner');
     }
 
+    private function eventDigest(array $row,array $details):void{
+        $d=['id'=>$row['id'],'org_id'=>$row['org_id'],'unit_id'=>$row['unit_id'],'event_kind'=>$row['event_kind'],
+            'event_details'=>$details,'trace_id'=>$row['trace_id'],'occurred_at'=>$row['occurred_at'],
+            'result_code'=>$row['result_code'],'entity_id'=>$row['entity_id']];
+        if($row['dedupe_key']!==null)$d['dedupe_key']=$row['dedupe_key'];
+        foreach($d as $k=>$v)if(is_string($v)&&binaryField($k))$d[$k]=bin2hex($v);
+        ksort($d);
+        if(!is_string($row['event_digest'])||!hash_equals($row['event_digest'],hash('sha256',packJson([$row['created_actor'],$d]),true)))
+            throw new InvalidArgumentException('Center maintenance audit event integrity mismatch.');
+    }
+    private function seedPin(array $row):void{
+        $d=unpackJson($row['event_details']);
+        $expected=['org'=>$this->org,'root_public_key'=>base64_encode($this->rootKey),'root_key_sha256'=>hash('sha256',$this->rootKey)];
+        if(!self::sameFlat($d,$expected)||$row['event_kind']!=='DOMAIN_ACTION'||$row['unit_id']!==$this->rawOrg||
+           $row['entity_id']!==$this->rawOrg||!is_string($row['dedupe_key'])||
+           !hash_equals(hash('sha256','MRASIM:seed-root-signer:v1:'.$this->org,true),$row['dedupe_key']))
+            throw new InvalidArgumentException('Root seed signer fingerprint pin mismatch.');
+        $this->ownerActor($row['created_actor']);$this->eventDigest($row,$expected);
+    }
+    private function seedExport(array $row,BranchAuthorityManifest $m):void{
+        $d=unpackJson($row['event_details']);
+        self::fields($d,['purpose','branch','recipient_node','sha256','root_key_sha256','expires_at','write_authority','replication_enabled']);
+        $branch=self::id($d['branch']);$node=self::id($d['recipient_node']);
+        if($d['purpose']!=='MRASIM_BRANCH_FRESH_SEED'||$branch===$this->org||$m->writer($branch)!==$node||
+           !is_string($d['sha256'])||preg_match('/\A[a-f0-9]{64}\z/D',$d['sha256'])!==1||
+           $d['root_key_sha256']!==hash('sha256',$this->rootKey)||!is_int($d['expires_at'])||$d['expires_at']<1||
+           $d['write_authority']!==false||$d['replication_enabled']!==false||$row['event_kind']!=='EXPORT'||
+           $row['unit_id']!==requireId($branch)||$row['entity_id']!==requireId($node)||$row['dedupe_key']!==null)
+            throw new InvalidArgumentException('Fresh seed export fingerprint mismatch.');
+        $this->ownerActor($row['created_actor']);
+        $this->eventDigest($row,['purpose'=>$d['purpose'],'branch'=>$branch,'recipient_node'=>$node,'sha256'=>$d['sha256'],
+            'root_key_sha256'=>$d['root_key_sha256'],'expires_at'=>$d['expires_at'],'write_authority'=>false,'replication_enabled'=>false]);
+    }
     private function runtimeHistory(BranchAuthorityManifest $m,bool $allowMarker):void{
         // Explicit non-authorizing known events only; no generic migration,
         // retirement, activation, handover or replication evidence accepted.
-        $rows=$this->db->all("SELECT org_id,unit_id,entity_id,created_actor,result_code,dedupe_key,event_details FROM audit_events
-                              WHERE event_kind='MIGRATION_EVENT' ORDER BY id LIMIT 4097");
+        $rows=$this->db->all("SELECT id,org_id,unit_id,entity_id,event_kind,created_actor,result_code,dedupe_key,event_details,trace_id,occurred_at,event_digest FROM audit_events
+                              WHERE event_kind='MIGRATION_EVENT' OR result_code IN ('BRANCH_SEED_SIGNER_PINNED','BRANCH_FRESH_SEED_EXPORTED') ORDER BY id LIMIT 4097");
         if(count($rows)>4096)throw new Fault(409,'Runtime history verification bound exceeded.');
+        $pin=0;$exports=0;
         foreach($rows as $row){
             if($row['org_id']!==$this->rawOrg)throw new Fault(409,'Foreign migration history in center store.');
-            if($row['result_code']==='BRANCH_AUTHORITY_STAGED_V1'&&$row['created_actor']==='sync-authority-state:v1')continue;
-            if($row['result_code']==='BRANCH_NODE_STAGED'){$this->registration($row,$m);continue;}
-            if($allowMarker&&$row['result_code']===self::RESULT&&$row['created_actor']===self::ACTOR)continue;
+            if($row['result_code']==='BRANCH_AUTHORITY_STAGED_V1'&&$row['created_actor']==='sync-authority-state:v1'&&$row['event_kind']==='MIGRATION_EVENT')continue;
+            if($row['result_code']==='BRANCH_NODE_STAGED'&&$row['event_kind']==='MIGRATION_EVENT'){$this->registration($row,$m);continue;}
+            if($row['result_code']==='BRANCH_SEED_SIGNER_PINNED'){$this->seedPin($row);$pin++;continue;}
+            if($row['result_code']==='BRANCH_FRESH_SEED_EXPORTED'){$this->seedExport($row,$m);$exports++;continue;}
+            if($allowMarker&&$row['result_code']===self::RESULT&&$row['created_actor']===self::ACTOR&&$row['event_kind']==='MIGRATION_EVENT')continue;
             throw new Fault(409,'Unknown or conflicting prior runtime history.');
         }
+        if($pin>1||($exports>0&&$pin!==1))throw new Fault(409,'Seed export signer pin history inconsistent.');
     }
     private function fresh(BranchAuthorityManifest $m):void{
         // Initial marker only; never reject valid central business rows on
