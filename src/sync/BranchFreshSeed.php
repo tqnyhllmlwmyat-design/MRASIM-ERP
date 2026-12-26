@@ -151,7 +151,31 @@ final class BranchFreshSeed
         if(count($usedUsers)!==count($maps['users'])||count($usedRoles)!==count($maps['roles']))self::fail('Unscoped seed role or user.');
         foreach($maps['role_permissions'] as $r)if(!isset($usedRoles[$r['role_id']]))self::fail('Unscoped seed permission.');
     }
-    public static function export(Database $db,string $org,string $branch,string $recipientNode,string $recipientPublic,string $rootSecret,int $expiresAt):string{
+    /** Public-safe commitments bind central staff selections to the exact sealed seed. */
+    public static function credentialGrantBinding(array $r):string{
+        foreach(['id','user_id','role_id','unit_id'] as $k)self::id($r[$k]??null);
+        self::datetime($r['valid_from']??null);self::datetime($r['valid_to']??null,true);
+        $seat=$r['seat_no']??null;if($seat!==null)self::small($seat);
+        return hash('sha256',packJson(['MRASIM:branch-seed-grant-binding:v1',$r['id'],$r['user_id'],$r['role_id'],$r['unit_id'],$r['valid_from'],$r['valid_to']??null,$seat]));
+    }
+    public static function credentialRoleBinding(string $role,array $rows):string{
+        self::id($role);$pairs=[];
+        foreach($rows as $r){
+            $p=$r['permission_code']??null;$state=$r['state']??null;
+            if(!in_array($p,MRASIM_PERMISSIONS,true)||!in_array($state,['ENABLED','REVOKED'],true)||isset($pairs[$p]))self::fail('Invalid role permission commitment.');
+            $pairs[$p]=[$p,$state];
+        }
+        ksort($pairs,SORT_STRING);
+        return hash('sha256',packJson(['MRASIM:branch-seed-role-permissions:v1',$role,array_values($pairs)]));
+    }
+    private static function credentialSelection(array $rows):array{
+        $grants=[];$roles=[];
+        foreach($rows['role_grants'] as $r)$grants[]=self::credentialGrantBinding($r);
+        foreach($rows['roles'] as $r)$roles[]=self::credentialRoleBinding($r['id'],array_values(array_filter($rows['role_permissions'],fn($p)=>$p['role_id']===$r['id'])));
+        sort($grants,SORT_STRING);sort($roles,SORT_STRING);
+        return ['grant_bindings'=>$grants,'role_bindings'=>$roles];
+    }
+    public static function export(Database $db,string $org,string $branch,string $recipientNode,string $recipientPublic,string $rootSecret,int $expiresAt,?array &$credentialSelection=null):string{
         $ctx=self::context($org,$branch,$recipientNode);$issued=time();
         if($expiresAt<=$issued||$expiresAt>$issued+self::TTL||strlen($recipientPublic)!==SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES||strlen($rootSecret)!==SODIUM_CRYPTO_SIGN_SECRETKEYBYTES)self::fail('Invalid seed keys or expiry.');
         self::schema($db);
@@ -191,6 +215,7 @@ final class BranchFreshSeed
             $signed=packJson(['meta'=>$meta,'cipher_sha256'=>hash('sha256',$cipher),'cipher'=>base64_encode($cipher)]);
             $wire=packJson(['body'=>base64_encode($signed),'sig'=>base64_encode(sodium_crypto_sign_detached($signed,$rootSecret))]);
             if(strlen($wire)>self::MAX_WIRE)self::fail('Seed too large.');
+            $credentialSelection=self::credentialSelection($rows);
             return $wire;
         }finally{if(is_string($plain))sodium_memzero($plain);}
     }
