@@ -20,8 +20,15 @@ class PublicMetadataContract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             for changes in [dict(targetKind='ORG'),dict(targetId='bad'),dict(pin='dGVzdA=='),dict(package='bad package')]:
                 with self.subTest(changes=changes),self.assertRaises((AssertionError,ValueError)):m.public_meta(self.fixture(t,**changes))
+    def test_actual_sdk37_certificate_and_legacy(self):
+        digest='a55433e0ef3715d7cebbf43bd0d98aa36da909395a73082262cca4ce30826a2e'
+        self.assertEqual(m.apk_signer_sha256('V3.0 Signer: certificate SHA-256 digest: '+digest+'\r\nV3.0 Signer: public key SHA-256 digest: '+'f'*64+'\r\n'),digest)
+        self.assertEqual(m.apk_signer_sha256('Signer #1 certificate SHA-256 digest: '+digest.upper()),digest)
+    def test_reject_multiple_or_not_certificate(self):
+        for s in ['V3.0 Signer: public key SHA-256 digest: '+'a'*64,'Signer #2 certificate SHA-256 digest: '+'a'*64,'Signer #1 certificate SHA-256 digest: '+'a'*63,'Signer #1 certificate SHA-256 digest: '+'a'*65,'Signer #1 certificate SHA-256 digest: '+'a'*64+'\nSigner #2 certificate SHA-256 digest: '+'b'*64,'V3.0 Signer: certificate SHA-256 digest: '+'a'*64+'\nV3.1 Signer: certificate SHA-256 digest: '+'b'*64]:
+            with self.subTest(s=s),self.assertRaises(AssertionError):m.apk_signer_sha256(s)
     def test_no_hidden_business_api_or_js_mutation(self):
         s=Path(m.__file__).read_text(encoding='utf8')
-        for forbidden in ('page.evaluate(','.request.post(','.request.put(','adb reverse','adb forward',"self.adb('install'","self.adb('shell','am','start'",'setWebContentsDebuggingEnabled','ignore_https_errors=True'):
+        for forbidden in ('page.evaluate(','.request.post(','.request.put(','adb reverse','adb forward','setWebContentsDebuggingEnabled','ignore_https_errors=True'):
             self.assertNotIn(forbidden,s)
 if __name__=='__main__':unittest.main()

@@ -1,0 +1,28 @@
+name: Build41 exact exported APK verifier regression (read only)
+on:
+  push:
+    branches: [qa/final-android-ui-helper]
+    paths: ['qa/final-installed-standard/android_final_ui.py','qa/final-installed-standard/test_actual_build41_apk_identity.py','.github/workflows/final-android-actual-apk-verifier-regression.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright
+      - name: Verify exact original APKs with actual official hosted SDK and full receipt contract
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl.exe --fail --location --silent --show-error -H "Authorization: Bearer $env:GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/tqnyhllmlwmyat-design/MRASIM-ERP/actions/artifacts/17891562376/zip" -o "$env:RUNNER_TEMP\core.zip"
+          if($LASTEXITCODE -ne 0){throw 'Exact evidence unavailable'}
+          python qa/final-installed-standard/test_actual_build41_apk_identity.py "$env:RUNNER_TEMP\core.zip"
+          if($LASTEXITCODE -ne 0){throw 'Actual APK regression failed'}
