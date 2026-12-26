@@ -1,6 +1,9 @@
-param([ValidateSet('Original','Corrected','Preloaded')][string]$Mode,[string]$Helper,[string]$Fixture)
+param([ValidateSet('Original','Corrected','Preloaded')][string]$Mode,[string]$Helper,[string]$Fixture,[string]$ObservedModulePath)
 $ErrorActionPreference='Stop'
 $nativeModules=[IO.Path]::Combine([Environment]::SystemDirectory,'WindowsPowerShell','v1.0','Modules')
+# If this runner's PowerShell startup sanitizes its inherited path, recreate the
+# exact observed post-start contamination from Build42's native child.
+if($env:PSModulePath -cne $ObservedModulePath){Write-Host 'Native startup adjusted inherited module list; reproducing observed Build42 child state before first cmdlet';$env:PSModulePath=$ObservedModulePath}
 if($Mode -eq 'Original'){
  try{
   # Exact failing Server.ps1 operation; disposable synthetic value only.

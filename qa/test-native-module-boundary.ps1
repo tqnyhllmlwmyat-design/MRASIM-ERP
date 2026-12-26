@@ -15,14 +15,27 @@ try{
  $fake=Join-Path $fixture 'Microsoft.PowerShell.Security';New-Item -ItemType Directory -Path $fake|Out-Null
  # Synthetic poison module must never load from search path; preload test explicitly imports it.
  [IO.File]::WriteAllText((Join-Path $fake 'Microsoft.PowerShell.Security.psm1'),"function ConvertTo-SecureString { throw 'Untrusted test module' }; Export-ModuleMember -Function ConvertTo-SecureString")
+ function Invoke-NativeChild([string]$Mode,[string]$ModulePath){
+  # Direct .NET ProcessStartInfo is how the real native hosts launch children;
+  # do not let the PS7 native invocation operator sanitize the environment.
+  $start=[Diagnostics.ProcessStartInfo]::new($native)
+  $start.UseShellExecute=$false;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true;$start.CreateNoWindow=$true
+  $start.EnvironmentVariables['PSModulePath']=$ModulePath
+  foreach($arg in @('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',$child,'-Mode',$Mode,'-Helper',$helper,'-Fixture',$fixture,'-ObservedModulePath',$ModulePath)){[void]$start.ArgumentList.Add($arg)}
+  $proc=[Diagnostics.Process]::Start($start)
+  try{
+   $o=$proc.StandardOutput.ReadToEndAsync();$e=$proc.StandardError.ReadToEndAsync()
+   if(!$proc.WaitForExit(60000)){$proc.Kill();throw 'Native module diagnostic timed out'}
+   Write-Host ($o.GetAwaiter().GetResult());Write-Host ($e.GetAwaiter().GetResult())
+   return $proc.ExitCode
+  }finally{$proc.Dispose()}
+ }
  $env:PSModulePath=$ps7+';'+$nativeModules
- & $native -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $child -Mode Original -Helper $helper -Fixture $fixture
- if($LASTEXITCODE -ne 71){throw "Original observed PS7 shadow failure not reproduced: $LASTEXITCODE"}
+ $oldCode=Invoke-NativeChild 'Original' $env:PSModulePath
+ if($oldCode -ne 71){throw "Original observed PS7 shadow failure not reproduced: $oldCode"}
  $env:PSModulePath=$ps7+';'+$fixture+';'+$nativeModules
- & $native -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $child -Mode Corrected -Helper $helper -Fixture $fixture
- if($LASTEXITCODE -ne 0){throw 'Native source corrected module test failed'}
- & $native -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $child -Mode Preloaded -Helper $helper -Fixture $fixture
- if($LASTEXITCODE -ne 0){throw 'Native source preloaded module test failed'}
+ if((Invoke-NativeChild 'Corrected' $env:PSModulePath) -ne 0){throw 'Native source corrected module test failed'}
+ if((Invoke-NativeChild 'Preloaded' $env:PSModulePath) -ne 0){throw 'Native source preloaded module test failed'}
  if($env:PSModulePath -cne ($ps7+';'+$fixture+';'+$nativeModules)){throw 'Child mutated parent module path'}
  Write-Host 'PASS native child normalization did not mutate parent environment'
 }finally{$env:PSModulePath=$old;[IO.Directory]::Delete($fixture,$true)}
