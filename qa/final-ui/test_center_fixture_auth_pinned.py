@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory(prefix='mrasim-auth-repro-',dir=os.environ['RUN
         assert wrong.returncode!=0 and codes(wrong)==['1045']
         result['wrong_password_denied']=True
         invalid_ca=d/'invalid-ca.pem';invalid_ca.write_text('invalid certificate',encoding='ascii')
-        badca=run([z if not z.startswith('--ssl-ca=') else '--ssl-ca='+str(invalid_ca) for z in secure],input='SELECT @@server_uuid;\n',env=local)
+        badca=run([z if not str(z).startswith('--ssl-ca=') else '--ssl-ca='+str(invalid_ca) for z in secure],input='SELECT @@server_uuid;\n',env=local)
         assert badca.returncode!=0
         result['invalid_ca_denied']=True
         # Exact installed PHP Database class, same fixture read only and warmed auth cache.
