@@ -263,4 +263,25 @@ ck($reopen->get('role_grants',requireId($supGrant))['state']==='REVOKED','exact 
 foreach($reopen->all("SELECT * FROM audit_events WHERE result_code='BRANCH_EXTERNAL_ACCESS_ACCEPTED_V1'") as $event){
     ck(!str_contains($event['event_details'],'Supplier-local-password!')&&!str_contains(packJson(safeRow('audit_events',$event)),'wire'),'audit has no password or public wire');
 }
+$now=time();$short=['v'=>1,'purpose'=>'MRASIM_BRANCH_EXTERNAL_ACCESS','action'=>'ENROLL','org'=>$o,'partition'=>$br,'node'=>$bn,'revision'=>$lease['revision'],'epoch'=>$lease['epoch'],
+'lease_sha256'=>hash('sha256',$leaseWire),'lease_expires_at'=>$lease['expires_at'],'user'=>hex(newId()),'username'=>'qa-expiring-customer','audience'=>'CUSTOMER',
+'supplier'=>null,'role'=>null,'grant'=>null,'permission'=>null,'role_code'=>null,'seat_no'=>null,'sequence'=>1,'previous_sha256'=>null,'issued_at'=>$now,'redeem_by'=>$now+3,'expires_at'=>$now+5,'invitation'=>hex(newId())];
+$bad=$short;$bad['redeem_by']=$now-1;deny(fn()=>BranchExternalAccess::redeem(new Context($reopen),['wire'=>sig($bad,$root),'password'=>'Short-lease-password!']),'invalid expired redemption rejected');
+$shortWire=sig($short,$root);
+ck(BranchExternalAccess::redeem(new Context($reopen),['wire'=>$shortWire,'password'=>'Short-lease-password!'])['state']==='ENROLLED','short access lease accepted under longer node lease');
+authLogin(new Context($reopen),['email'=>'qa-expiring-customer','password'=>'Short-lease-password!']);
+ck((new Context($reopen))->user!==null,'short live external account signed in');
+sleep(max(1,$short['expires_at']-time()+1));
+ck((new Context($reopen))->user===null,'external-specific expiry ends session without center connection');
+deny(fn()=>authLogin(new Context($reopen),['email'=>'qa-expiring-customer','password'=>'Short-lease-password!']),'expired external account cannot login under still-live branch lease');
+$reopen=db((string)getenv('SYNC_QA_PORT_B'));ck(BranchRuntimeBootstrap::open($reopen)?->mode()==='BRANCH_ACTIVE','expired external history does not disable valid branch staff runtime');
+$ev=$reopen->one("SELECT * FROM audit_events WHERE result_code='BRANCH_EXTERNAL_ACCESS_ACCEPTED_V1' AND entity_id=?",[bytes(requireId($short['user']))]);
+$details=unpackJson($ev['event_details']);ck(isset($details['ciphertext'],$details['sha256'])&&!str_contains($ev['event_details'],$shortWire),'accepted root bearer and local receipt encrypted at rest');
+$old=$ev['event_details'];$details['ciphertext'][25]=$details['ciphertext'][25]==='A'?'B':'A';
+$reopen->pdo->prepare("UPDATE audit_events SET event_details=? WHERE id=?")->execute([packJson($details),$ev['id']]);
+deny(fn()=>BranchRuntimeBootstrap::open(db((string)getenv('SYNC_QA_PORT_B'))),'tampered encrypted extra identity history fails runtime bootstrap');
+$reopen->pdo->prepare("UPDATE audit_events SET event_details=? WHERE id=?")->execute([$old,$ev['id']]);
+$reopen=db((string)getenv('SYNC_QA_PORT_B'));ck(BranchRuntimeBootstrap::open($reopen)?->mode()==='BRANCH_ACTIVE','exact preserved marker and same key reopens existing store');
+authLogin(new Context($reopen),['email'=>'qa-local-staff','password'=>'Local-only-QA-password-2026!']);
+ck((new Context($reopen))->can('bookings',$branch),'original staff identity unaffected after expiry/revoke/tamper repair fixture');
 echo "Branch external local access engineering passed.\n";

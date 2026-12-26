@@ -59,18 +59,22 @@ final class BranchExternalAccess
         if(count($rows)>self::LIMIT)self::fail();$chains=[];
         foreach($rows as $r){
             $d=unpackJson($r['event_details']);
-            if(count($d)!==2||!is_string($d['wire']??null)||!is_string($d['receipt']??null))self::fail();
-            $cap=self::signed($d['wire'],$id);$b=$cap->body;
-            $p=self::frame($d['receipt'],$id->nodePublic());
+            if(count($d)!==2||!is_string($d['ciphertext']??null)||!self::hex($d['sha256']??null,64)||strlen($d['ciphertext'])>48000)self::fail();
+            $cipher=base64_decode($d['ciphertext'],true);
+            if(!is_string($cipher)||base64_encode($cipher)!==$d['ciphertext'])self::fail();
+            try{$raw=decryptLocal($db->config,$cipher);$secret=json_decode($raw,true,16,JSON_THROW_ON_ERROR);}catch(Throwable $e){self::fail();}
+            if(!is_array($secret)||array_keys($secret)!==['wire','receipt']||!is_string($secret['wire'])||!is_string($secret['receipt'])||packJson($secret)!==$raw||!hash_equals($d['sha256'],hash('sha256',$secret['wire'])))self::fail();
+            $cap=self::signed($secret['wire'],$id);$b=$cap->body;
+            $p=self::frame($secret['receipt'],$id->nodePublic());
             if(array_keys($p)!==['wire_sha256','credential','credential_sha256','accepted_at']||
-               $p['wire_sha256']!==hash('sha256',$d['wire'])||!self::hex($p['credential'])||!self::hex($p['credential_sha256'],64)||
+               $p['wire_sha256']!==$d['sha256']||!self::hex($p['credential'])||!self::hex($p['credential_sha256'],64)||
                !is_int($p['accepted_at'])||$p['accepted_at']<$b['issued_at']||$p['accepted_at']>$b['redeem_by']||
                $p['accepted_at']>=$b['expires_at']||$p['accepted_at']>time()||
                $r['created_actor']!==self::ACTOR||$r['result_code']!==self::CODE||$r['event_kind']!=='DOMAIN_ACTION'||
                $r['org_id']!==requireId($b['org'])||$r['unit_id']!==requireId($b['partition'])||$r['entity_id']!==requireId($b['user'])||
                !hash_equals($r['dedupe_key']??'',$cap->key()))self::fail();
             $event=['id'=>$r['id'],'org_id'=>$r['org_id'],'unit_id'=>$r['unit_id'],'event_kind'=>'DOMAIN_ACTION',
-                'event_details'=>['wire'=>$d['wire'],'receipt'=>$d['receipt']],'trace_id'=>$r['trace_id'],'occurred_at'=>$r['occurred_at'],
+                'event_details'=>['ciphertext'=>$d['ciphertext'],'sha256'=>$d['sha256']],'trace_id'=>$r['trace_id'],'occurred_at'=>$r['occurred_at'],
                 'dedupe_key'=>$cap->key(),'result_code'=>self::CODE,'entity_id'=>$r['entity_id']];
             foreach($event as $k=>$v)if(is_string($v)&&binaryField($k))$event[$k]=hex($v);
             ksort($event);if(!hash_equals($r['event_digest'],hash('sha256',packJson([self::ACTOR,$event]),true)))self::fail();
@@ -95,7 +99,7 @@ final class BranchExternalAccess
                $credential['created_actor']!==self::ACTOR||$credential['user_id']!==$row['id']||$credential['issuer_key']!=='LOCAL'||
                $credential['credential_kind']!=='PASSWORD'||$credential['state']!=='ACTIVE'||
                !is_string($credential['secret_digest'])||!hash_equals($p['credential_sha256'],hash('sha256',$credential['secret_digest']))||
-               count($db->all("SELECT id FROM auth_records WHERE user_id=? AND credential_kind NOT IN ('SESSION','DEVICE') LIMIT 2",[bytes($row['id'])]))!==1)self::fail();
+               count($db->all("SELECT id FROM auth_records WHERE user_id=? AND credential_kind<>'SESSION' LIMIT 2",[bytes($row['id'])]))!==1)self::fail();
             $users[$u]=$prior;
             if($b['audience']==='SUPPLIER'){
                 $role=$db->get('roles',requireId($b['role']));$grant=$db->get('role_grants',requireId($b['grant']));$perm=$db->get('role_permissions',requireId($b['permission']));
@@ -179,8 +183,9 @@ final class BranchExternalAccess
         $now=time();if($now>$b['redeem_by']||$now>=$b['expires_at'])self::fail();
         $p=['wire_sha256'=>hash('sha256',$this->wire),'credential'=>$plan['credential'],'credential_sha256'=>hash('sha256',$plan['digest']),'accepted_at'=>$now];
         $raw=packJson($p);$receipt=packJson(['body'=>base64_encode($raw),'sig'=>base64_encode(sodium_crypto_sign_detached($raw,$id->nodeSecret()))]);
+        $cipher=base64_encode(encryptLocal($db->config,packJson(['wire'=>$this->wire,'receipt'=>$receipt])));
         audit($db,'DOMAIN_ACTION',requireId($b['org']),requireId($b['partition']),self::ACTOR,
-            ['wire'=>$this->wire,'receipt'=>$receipt],['dedupe_key'=>$this->key(),'result_code'=>self::CODE,'entity_id'=>requireId($b['user'])]);
+            ['ciphertext'=>$cipher,'sha256'=>$p['wire_sha256']],['dedupe_key'=>$this->key(),'result_code'=>self::CODE,'entity_id'=>requireId($b['user'])]);
         self::stored($db,$id); // exact signed shape readback before atomic commit
         return ['state'=>match($b['action']){'ENROLL'=>'ENROLLED','RENEW'=>'RENEWED','REVOKE'=>'REVOKED'},'audience'=>$b['audience'],'alias'=>$b['username'],'expires_at'=>$b['expires_at']];
     }

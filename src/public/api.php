@@ -36,7 +36,7 @@ try {
     }
     // Owner-only exact branch external access authorization; no local password
     // accepted by this central endpoint. Separate exclusive verified signer.
-    if (in_array($route,['branch-external-authorize','branch-external-options'],true)) {
+    if (in_array($route,['branch-external-authorize','branch-external-options','branch-external-reexport'],true)) {
         ensureMethod('POST');
         if(!str_starts_with((string)($_SERVER['CONTENT_TYPE']??''),'application/json'))throw new Fault(415,'نوع المحتوى غير مدعوم.');
         $max=4096;$raw=file_get_contents('php://input',false,null,0,$max+1);
@@ -48,7 +48,8 @@ try {
         if($route==='branch-external-options'){
             if(array_keys($data)!==['org']||!is_string($data['org']))throw new Fault(422,'حدد المنشأة.');
             $result=BranchSeedExport::externalAccessOptions($config,$data['org'],$csrf);
-        }else $result=BranchSeedExport::authorizeExternalAccess($config,$data,$csrf);
+        }elseif($route==='branch-external-reexport')$result=BranchSeedExport::reexportExternalAccess($config,$data,$csrf);
+        else $result=BranchSeedExport::authorizeExternalAccess($config,$data,$csrf);
         outJson(['ok'=>true,'data'=>$result]);
     }
     if ($route==='branch-topology-prepare') {
