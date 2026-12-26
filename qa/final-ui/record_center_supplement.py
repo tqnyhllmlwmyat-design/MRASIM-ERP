@@ -1,6 +1,6 @@
 """Actual pinned Windows installed center UI supplement. External fixture inputs
 are explicitly engineering-only; never a final branch-activation or LAN gate."""
-import base64,datetime as dt,hashlib,http.client,ipaddress,json,os,pathlib,secrets,shutil,socket,ssl,subprocess,sys,tempfile,threading,time
+import base64,datetime as dt,hashlib,http.client,ipaddress,json,os,pathlib,re,secrets,shutil,socket,ssl,subprocess,sys,tempfile,threading,time
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 from center_owner_visible import CenterOwner,CenterPartialRecorder,Handoff,FIXTURE_SCOPE,PARTIAL_RENEWAL_LABEL,verified_identity,digest
@@ -133,8 +133,16 @@ class ExternalActors:
         digests=[]
         for i in range(2):
             local=dict(self.env,MYSQL_PWD=self.password)
-            r=self.prepare_check(i,'uuid-probe',[self.mysql,'--no-defaults','--protocol=TCP','--host=127.0.0.1','--port='+str(44306+i),'--user=fixture_qa','--ssl-mode=DISABLED','--batch','--skip-column-names','transport'],cwd=self.mysqlroot,env=local,input='SELECT @@server_uuid;\n',timeout=15)
-            digests.append(hashlib.sha256(r.stdout.strip().encode()).hexdigest())
+            # A fresh caching_sha2_password user requires secure full auth.
+            # Use only this isolated MySQL server's generated trust anchor;
+            # verify the real session cipher before accepting its UUID.
+            ca=self.path/f'mysql-{i}'/'ca.pem'
+            assert ca.is_file() and not ca.is_symlink() and ca.stat().st_size>0
+            r=self.prepare_check(i,'uuid-probe',[self.mysql,'--no-defaults','--protocol=TCP','--host=127.0.0.1','--port='+str(44306+i),'--user=fixture_qa','--ssl-mode=VERIFY_CA','--ssl-ca='+str(ca),'--batch','--skip-column-names','transport'],cwd=self.mysqlroot,env=local,input="SELECT @@server_uuid;\nSHOW SESSION STATUS LIKE 'Ssl_cipher';\n",timeout=15)
+            rows=r.stdout.strip().splitlines()
+            if len(rows)!=2 or not re.fullmatch(r'[a-f0-9-]{36}',rows[0]) or not rows[1].startswith('Ssl_cipher\t') or not rows[1].split('\t',1)[1]:
+                self.preparation(i,'uuid-probe','BLOCKED');raise RuntimeError('Verified TLS fixture UUID unreadable')
+            digests.append(hashlib.sha256(rows[0].encode()).hexdigest())
         assert len(set(digests))==2
         report['external_fixture_database_uuid_sha256']=digests;save()
         for i in range(2):
@@ -169,9 +177,11 @@ class ExternalActors:
         for t in self.threads:t.join(timeout=5)
         for proc,log,port,i in self.processes:
             if proc.poll() is None:
-                r=quiet([self.mysqladmin,'--no-defaults','--protocol=TCP','--host=127.0.0.1','--port='+str(port),'--user=root','shutdown'],cwd=self.mysqlroot,env=dict(self.env,MYSQL_PWD=self.root_passwords[i]),timeout=20)
-                if r.returncode!=0:proc.terminate()
-                try:proc.wait(timeout=20)
+                ca=self.path/f'mysql-{i}'/'ca.pem'
+                try:r=quiet([self.mysqladmin,'--no-defaults','--protocol=TCP','--host=127.0.0.1','--port='+str(port),'--user=root','--ssl-mode=VERIFY_CA','--ssl-ca='+str(ca),'shutdown'],cwd=self.mysqlroot,env=dict(self.env,MYSQL_PWD=self.root_passwords[i]),timeout=20)
+                except (OSError,subprocess.TimeoutExpired):r=None
+                if r is None or r.returncode!=0:proc.terminate()
+                try:proc.wait(timeout=30)
                 except subprocess.TimeoutExpired:proc.kill();proc.wait()
             log.close()
 

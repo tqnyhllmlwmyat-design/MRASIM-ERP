@@ -8,7 +8,7 @@ HERE=Path(__file__).resolve().parent
 class SupplementStructure(unittest.TestCase):
     def test_pin_only_trigger_and_exact_reuse(self):
         workflow=(HERE.parent.parent/'.github/workflows/final-installed-center-supplement.yml').read_text()
-        self.assertIn('branches: [qa/final-installed-native-runtime-center-recovery]',workflow)
+        self.assertIn('branches: [qa/final-installed-native-runtime-center-auth-recovery]',workflow)
         self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",workflow)
         self.assertNotIn('workflow_dispatch:',workflow)
         self.assertIn('qa/final-installed-standard/pin_fetch.py verified-center-candidate',workflow)
@@ -39,5 +39,8 @@ class SupplementStructure(unittest.TestCase):
         self.assertNotIn('root.dpapi',r)
         self.assertNotIn('MRASIM_SOURCE_ROOT',r)
         self.assertIn("root/'runtime'/'mysql'",r)
+        self.assertIn("'--ssl-mode=VERIFY_CA','--ssl-ca='+str(ca)",r)
+        self.assertIn("SHOW SESSION STATUS LIKE 'Ssl_cipher'",r)
+        self.assertNotIn('--get-server-public-key',r)
         self.assertIn("root/'runtime'/'php'/'php.exe'",r)
 if __name__=='__main__':unittest.main()

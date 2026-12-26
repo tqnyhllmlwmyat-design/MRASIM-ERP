@@ -2,6 +2,7 @@
 import re
 STAGES=frozenset(('initialize','launch','ready-probe','schema-user','uuid-probe'))
 CATEGORIES=(
+    ('auth_requires_secure',r'authentication requires secure connection|public key retrieval|error 2061'),
     ('datadir_not_empty',r'data directory has files in it|data directory.*not empty'),
     ('access_denied',r'access denied|error 1045'),
     ('permission_denied',r'permission denied|access is denied|os error 5\b'),

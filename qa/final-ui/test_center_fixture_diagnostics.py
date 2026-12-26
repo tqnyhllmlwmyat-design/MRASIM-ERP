@@ -13,6 +13,10 @@ class FixtureDiagnostics(unittest.TestCase):
         a=safe_mysql_diagnostic('ready-probe',1,'unknown secret data user key')
         self.assertEqual(a['category'],'unclassified')
         self.assertNotIn('secret',json.dumps(a))
+    def test_caching_sha2_full_auth_requires_secure_connection(self):
+        a=safe_mysql_diagnostic('uuid-probe',1,"ERROR 2061 (HY000): Authentication plugin 'caching_sha2_password' reported error: Authentication requires secure connection. private user secret")
+        self.assertEqual(a['category'],'auth_requires_secure')
+        self.assertNotIn('secret',json.dumps(a))
     def test_no_output_and_safe_stage(self):
         self.assertEqual(safe_mysql_diagnostic('ready-probe',None,'')['category'],'no_output')
         with self.assertRaises(ValueError):safe_mysql_diagnostic('password secret',1,'')
