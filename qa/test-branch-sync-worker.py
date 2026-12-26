@@ -13,7 +13,7 @@ def wait_for(test,timeout=30):
 def run(cmd,**kw): return subprocess.run(cmd,capture_output=True,text=True,**kw)
 with tempfile.TemporaryDirectory(prefix='MRASIM worker QA ') as tmp:
     root=pathlib.Path(tmp).resolve(); install=root/'install';data=root/'data';store=data/'storage'
-    for d in [install/'bin',install/'app',install/'sync',install/'deployment/windows',store]: d.mkdir(parents=True)
+    for d in [install/'bin',install/'app',install/'sync',install/'deployment/windows',data]: d.mkdir(parents=True)
     cli=install/'bin/branch-sync-worker.php'
     shutil.copy2(repo/'src/bin/branch-sync-worker.php',cli)
     shutil.copy2(repo/'src/sync/BranchSyncRunLock.php',install/'sync')
@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory(prefix='MRASIM worker QA ') as tmp:
     acl_env=os.environ.copy();acl_env['MRASIM_FIXTURE_DATA']=str(data)
     setup_acl="$p=$env:MRASIM_FIXTURE_DATA;$a=Get-Acl -LiteralPath $p;$a.SetAccessRuleProtection($true,$false);foreach($r in $a.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){$a.RemoveAccessRuleSpecific($r)};$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;foreach($v in @($sid,'S-1-5-18','S-1-5-32-544')){$s=[Security.Principal.SecurityIdentifier]::new($v);$r=[Security.AccessControl.FileSystemAccessRule]::new($s,'FullControl','ContainerInherit,ObjectInherit','None','Allow');$a.AddAccessRule($r)};Set-Acl -LiteralPath $p -AclObject $a"
     run([ps,'-NoProfile','-Command',setup_acl],env=acl_env,check=True)
+    store.mkdir()
     (data/'installation.json').write_text('{}')
     (store/'app.key').write_text('f'*64)
     state=data/'test-mode';state.write_text('BRANCH_ACTIVE')
@@ -91,7 +92,19 @@ class BranchRuntimeBootstrap {
     try:
         check(wait_for(lambda: (r:=run([ps,'-NoProfile','-Command',"(Get-NetTCPConnection -LocalPort 43306 -State Listen -ErrorAction SilentlyContinue | Measure-Object).Count"])).stdout.strip()=='1',20),'isolated fixture listener ready')
         state.write_text('STANDALONE');before=ticks();control('Start');time.sleep(2);check(worker_count()==0 and ticks()==before,'standalone server does not start a worker process')
-        state.write_text('BRANCH_ACTIVE');control('Start');check(wait_for(lambda:ticks()>before,20),'background verified worker uses DPAPI and runs automatic pass')
+        state.write_text('BRANCH_ACTIVE');control('Start')
+        started=wait_for(lambda:ticks()>before,20)
+        if not started:
+            old=ctrl.read_text()
+            diagnostic=old.replace("if((Test-BranchSyncBlocked ($Tick -eq 'once')) -or !(Test-BranchSyncDatabaseOwner)){return 10}","Write-Host ('fixture blocked='+(Test-BranchSyncBlocked ($Tick -eq 'once'))+' owner='+(Test-BranchSyncDatabaseOwner));if((Test-BranchSyncBlocked ($Tick -eq 'once')) -or !(Test-BranchSyncDatabaseOwner)){return 10}")
+            diagnostic=diagnostic.replace("if(!(Test-BranchSyncPrivateAcl $root $true) -or !(Test-BranchSyncPrivateAcl $storage $false) -or !(Test-BranchSyncPrivateAcl $secret.FullName $false)){return 10}","Write-Host ('fixture rootACL='+(Test-BranchSyncPrivateAcl $root $true)+' storageACL='+(Test-BranchSyncPrivateAcl $storage $false)+' secretACL='+(Test-BranchSyncPrivateAcl $secret.FullName $false));if(!(Test-BranchSyncPrivateAcl $root $true) -or !(Test-BranchSyncPrivateAcl $storage $false) -or !(Test-BranchSyncPrivateAcl $secret.FullName $false)){return 10}")
+            diagnostic=diagnostic.replace("return [int]$LASTEXITCODE","Write-Host ('fixture php exit='+$LASTEXITCODE);return [int]$LASTEXITCODE").replace("if($code -ne 0){return}","Write-Host ('fixture probe exit='+$code);return").replace("$lease=Open-BranchSyncFileLock $root '.branch-sync-worker.lock'\n if(!$lease){return}","$lease=Open-BranchSyncFileLock $root '.branch-sync-worker.lock'\n Write-Host ('fixture lifetime available='+[bool]$lease);if(!$lease){return}")
+            try:
+                ctrl.write_text(diagnostic)
+                q=run([ps,'-NoProfile','-File',str(ctrl),'-InstallRoot',str(install),'-DataRoot',str(data),'-Mode','Start'],timeout=25)
+                print('fixture-only controller diagnostic',q.returncode,q.stdout,q.stderr,flush=True)
+            finally: ctrl.write_text(old)
+        check(started,'background verified worker uses DPAPI and runs automatic pass')
         control('Start');check(wait_for(lambda:worker_count()==1,8),'repeat startup does not spawn overlapping worker')
         # No duplicate worker can flush even when launched directly; strict
         # lifetime FileShare.None lock acquired inside Run.
