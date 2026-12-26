@@ -39,6 +39,9 @@ $f=['v'=>1,'purpose'=>'MRASIM_CENTER_FENCE_DECLARATION','org'=>$o,'revision'=>1,
 $fw=wire($f,$root,$center);
 $guard=new BranchCentralFence($a,$o,$rootPub,$cn,$centerPub,$center);
 ck(!BranchCentralFence::markerPresent($a),'no center marker at staging');
+$a->pdo->exec('CREATE TABLE qa_unexpected (id INT PRIMARY KEY) ENGINE=InnoDB');
+deny(fn()=>$guard->stageAndBind($m,$cb,$fw),'unexpected schema rejected before persistence');
+$a->pdo->exec('DROP TABLE qa_unexpected');
 deny(fn()=>$guard->loadAndBind(),'missing marker denies load');
 deny(fn()=>new BranchCentralFence($a,$o,$rootPub,$cn,$centerPub,''),'missing local private config rejected');
 deny(fn()=>new BranchCentralFence($a,$o,$rootPub,$cn,$centerPub,$wrong),'wrong private node key rejected');

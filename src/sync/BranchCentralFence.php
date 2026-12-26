@@ -76,6 +76,15 @@ final class BranchCentralFence
     private function independentConnection():void{
         if($this->db->inManagedTransaction()||$this->db->pdo->inTransaction())
             throw new Fault(409,'Center fence requires independent maintenance connection; cannot return uncommitted proof.');
+        $version=$this->db->one('SELECT VERSION() AS version')['version']??'';
+        if(!$this->db->mysql||!is_string($version)||preg_match('/\A8\.4\./',$version)!==1)
+            throw new Fault(409,'Center fence requires MySQL 8.4.');
+        $tables=$this->db->all('SELECT TABLE_NAME AS name,ENGINE AS engine FROM information_schema.tables WHERE table_schema=DATABASE()');
+        $names=array_column($tables,'name');$expected=array_keys(MRASIM_ENTITIES);
+        sort($names,SORT_STRING);sort($expected,SORT_STRING);
+        if($names!==$expected)throw new Fault(409,'Center fence requires the exact installed schema.');
+        foreach($tables as $table)if($table['engine']!=='InnoDB')
+            throw new Fault(409,'Center fence requires transactional InnoDB tables.');
     }
     private function topology(BranchAuthorityManifest $m,string $wire):void{
         $raw=self::decode(self::b64(self::decode($wire)['body']));
@@ -83,7 +92,9 @@ final class BranchCentralFence
         foreach($raw['branches'] as $entry)$expected[$entry['branch']]=$entry['node'];
         if(count($expected)===0)throw new InvalidArgumentException('At least one independent branch required');
         $actual=[];
-        foreach($this->db->all('SELECT id,org_id,parent_id,unit_kind,state FROM org_units') as $u){
+        $units=$this->db->all('SELECT id,org_id,parent_id,unit_kind,state FROM org_units LIMIT 1025');
+        if(count($units)>1024)throw new InvalidArgumentException('Topology verification bound exceeded');
+        foreach($units as $u){
             if($u['org_id']!==$this->rawOrg)throw new InvalidArgumentException('Center requires a dedicated organization store');
             if($u['id']===$this->rawOrg){
                 if($u['unit_kind']!=='ORG'||$u['state']!=='ACTIVE'||$u['parent_id']!==null)
