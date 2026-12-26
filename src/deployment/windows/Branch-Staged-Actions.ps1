@@ -1,4 +1,5 @@
 ﻿# Staged branch only; never starts web services, even after signed evidence is stored.
+. "$PSScriptRoot\Runtime-FileSha256.ps1"
 function Confirm-StagedStore([switch]$AllowActivationPreparation,[switch]$AllowReleaseProfile) {
  if($data -ine $defaultData){throw 'Fixed local profile required'}
  $public=Get-PublicIdentity
@@ -38,7 +39,7 @@ function Confirm-StagedPackage([string]$kind,$request){
  if($file.PSIsContainer -or $file.Length -le 0 -or $file.Length -gt $max -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid staged package file'}
  $ancestor=$file.Directory
  while($ancestor){if($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Reparse package path rejected'};$ancestor=$ancestor.Parent}
- if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $request.packageSha256){throw 'Package digest mismatch'}
+ if((Get-MrasimRuntimeFileSha256 -LiteralPath $path).ToLowerInvariant() -cne $request.packageSha256){throw 'Package digest mismatch'}
  return $path
 }
 function Invoke-StagedPhp([string]$action,[hashtable]$payload){

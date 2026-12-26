@@ -1,4 +1,5 @@
 ﻿# Private first-run bridge helpers. Caller holds the common first-run mutex.
+. "$PSScriptRoot\Runtime-FileSha256.ps1"
 function SeedDigest($value){return ($value -is [string] -and $value -cmatch '\A[a-f0-9]{64}\z')}
 function Assert-SeedDirectory([string]$path){
  $item=Get-Item -LiteralPath $path -Force
@@ -71,7 +72,7 @@ function Confirm-SeedRequest($request,[switch]$Import){
  if($file.PSIsContainer -or $file.Length -gt 524288 -or $file.Length -le 0 -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Seed file invalid'}
  $ancestor=$file.Directory
  while($ancestor){if($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Reparse seed path rejected'};$ancestor=$ancestor.Parent}
- if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $request.seedSha256){throw 'Seed digest mismatch'}
+ if((Get-MrasimRuntimeFileSha256 -LiteralPath $path).ToLowerInvariant() -cne $request.seedSha256){throw 'Seed digest mismatch'}
  $public=Get-PublicIdentity
  return @{seedPath=$path;rootPublicKey=$request.rootPublicKey;rootFingerprint=$request.rootFingerprint;seedSha256=$request.seedSha256;org=$public.org;branch=$public.branch;node=$public.node;publicKey=$public.public_key}
 }

@@ -2,7 +2,7 @@
 name: MRASIM Branch Runtime Sender (no packaging)
 on:
   push:
-    branches: [feature/branch-runtime-sender-qa, feature/independent-branch-sync]
+    branches: [feature/branch-runtime-sender-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths:
       - 'src/app/Core.php'
       - 'src/app/Auth.php'

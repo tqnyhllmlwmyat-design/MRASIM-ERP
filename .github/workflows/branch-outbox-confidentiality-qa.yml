@@ -2,7 +2,7 @@
 name: MRASIM Outbox Confidentiality QA (no packaging)
 on:
   push:
-    branches: [feature/branch-outbox-confidentiality-qa, feature/independent-branch-sync]
+    branches: [feature/branch-outbox-confidentiality-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths:
       - 'src/app/Core.php'
       - 'src/app/Auth.php'

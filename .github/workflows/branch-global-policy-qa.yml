@@ -2,7 +2,7 @@
 name: MRASIM Branch Global Policy Dual MySQL QA (no packaging)
 on:
   push:
-    branches: [feature/branch-global-policy-qa, feature/independent-branch-sync]
+    branches: [feature/branch-global-policy-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths: ['src/sync/BranchGlobalPolicy.php', 'src/sync/BranchCenterLeaseGate.php', 'src/app/Core.php', 'src/app/Auth.php', 'src/sync/test-branch-global-policy.php', '.github/workflows/branch-global-policy-qa.yml']
   workflow_dispatch:
 permissions:

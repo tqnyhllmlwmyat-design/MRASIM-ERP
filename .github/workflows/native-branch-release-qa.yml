@@ -2,7 +2,7 @@
 name: Native independent branch release QA
 on:
   push:
-    branches: [feature/native-branch-release-qa, feature/independent-branch-sync]
+    branches: [feature/native-branch-release-qa, feature/independent-branch-sync, qa/installer-combined-source-correction, qa/installer-corrected-final-preflight-v2]
     paths:
       - '.github/workflows/native-branch-release-qa.yml'
       - 'qa/*native-branch-release*'

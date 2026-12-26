@@ -1,0 +1,54 @@
+name: Installer current-attempt readiness source QA
+on:
+  push:
+    branches: [qa/installer-current-attempt-source, qa/installer-combined-source-correction, qa/installer-corrected-final-preflight-v2]
+    paths: ['src/deployment/windows/**', 'src/public/js/windows-install.js', 'qa/test-installer-current-attempt.cs', 'qa/test-installer-error-state.py', 'qa/test-offline-module-free-hash.ps1', 'qa/test-native-authenticode-module.ps1', '.github/workflows/installer-current-attempt-source-qa.yml']
+permissions:
+  contents: read
+jobs:
+  source-readiness:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile actual native source and run marker gate regression (no packaging)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $sdkZip=Join-Path $env:RUNNER_TEMP 'webview2-sdk.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $sdkZip 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg'
+          if($LASTEXITCODE -ne 0){throw 'WebView2 SDK download failed'}
+          $sdk=Join-Path $env:RUNNER_TEMP 'webview2-sdk'
+          Expand-Archive $sdkZip $sdk -Force
+          $core=Join-Path $sdk 'lib\net462\Microsoft.Web.WebView2.Core.dll'
+          $forms=Join-Path $sdk 'lib\net462\Microsoft.Web.WebView2.WinForms.dll'
+          $out=Join-Path $env:RUNNER_TEMP 'native-current-attempt-tests'
+          New-Item -ItemType Directory -Path $out|Out-Null
+          Copy-Item $core,$forms $out
+          $exe=Join-Path $out 'InstallerCurrentAttemptTests.exe'
+          $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /codepage:65001 /target:exe /platform:x64 /main:InstallerCurrentAttemptTest "/out:$exe" /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/reference:$core" "/reference:$forms" (Resolve-Path src/deployment/windows/InstallerHost.cs).Path (Resolve-Path qa/test-installer-current-attempt.cs).Path
+          if($LASTEXITCODE -ne 0){throw 'Actual native source test compilation failed'}
+          & $exe
+          if($LASTEXITCODE -ne 0){throw 'Actual native readiness test failed'}
+      - name: Actual bundled hash check works with Get-FileHash unavailable
+        shell: powershell
+        run: |
+          & .\qa\test-offline-module-free-hash.ps1
+          & .\qa\test-android-identity-write.ps1
+      - name: Trusted native Authenticode module under contaminated module path
+        shell: powershell
+        run: .\qa\test-native-authenticode-module.ps1
+  public-installer-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.51.0 && python -m playwright install chromium --with-deps
+      - name: Real public installer UI error/retry state
+        run: |
+          python -m http.server 43919 --bind 127.0.0.1 --directory src/public >/tmp/installer-dom.log 2>&1 &
+          python qa/test-installer-error-state.py

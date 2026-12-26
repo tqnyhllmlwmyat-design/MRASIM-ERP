@@ -2,7 +2,7 @@
 name: MRASIM Fresh LAN Certificate Windows QA (no packaging)
 on:
   push:
-    branches: [feature/fresh-lan-certificate-qa, feature/independent-branch-sync]
+    branches: [feature/fresh-lan-certificate-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths:
       - 'src/bin/local-certificate.php'
       - 'src/deployment/windows/Ensure-LocalCertificate.ps1'

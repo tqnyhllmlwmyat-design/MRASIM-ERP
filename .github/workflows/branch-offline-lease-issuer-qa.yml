@@ -2,7 +2,7 @@
 name: MRASIM central offline lease issuance QA (no installer)
 on:
   push:
-    branches: [feature/branch-offline-lease-issuer-qa, feature/independent-branch-sync]
+    branches: [feature/branch-offline-lease-issuer-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
   workflow_dispatch:
 permissions:
   contents: read

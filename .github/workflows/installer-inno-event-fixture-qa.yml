@@ -1,0 +1,16 @@
+name: Exact Inno event code tiny synthetic regression (no MRASIM package)
+on:
+  push:
+    branches: [qa/installer-combined-source-correction, qa/installer-corrected-final-preflight-v2]
+    paths: ['src/deployment/windows/setup.iss', 'qa/test-inno-current-attempt-fixture.ps1', '.github/workflows/installer-inno-event-fixture-qa.yml']
+permissions:
+  contents: read
+jobs:
+  inno-event-fixture:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and execute tiny engineering fixture using exact production Pascal code
+        shell: powershell
+        run: .\qa\test-inno-current-attempt-fixture.ps1

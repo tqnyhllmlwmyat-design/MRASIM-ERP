@@ -2,7 +2,7 @@
 name: MRASIM Branch Authority Development (no packaging)
 on:
   push:
-    branches: [feature/independent-branch-sync]
+    branches: [feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths:
       - 'src/sync/**'
       - 'src/app/Core.php'

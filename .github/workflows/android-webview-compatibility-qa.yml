@@ -2,7 +2,7 @@
 name: MRASIM Native WebView Compatibility (test only)
 on:
   push:
-    branches: [feature/android-webview-compatibility, feature/independent-branch-sync]
+    branches: [feature/android-webview-compatibility, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths:
       - src/deployment/android/**
       - src/deployment/windows/Export-Android.ps1
