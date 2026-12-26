@@ -4,6 +4,7 @@ if(PHP_SAPI!=='cli')exit(1);
 require_once __DIR__.'/../app/Seed.php';
 require_once __DIR__.'/../app/MobileConnectionProfile.php';
 require_once __DIR__.'/../app/MigrationControl.php';
+require_once __DIR__.'/../sync/BranchIntentSchema.php';
 try{
  $encoded=getenv('MRASIM_PROVISION_B64');
  if($encoded!==false){putenv('MRASIM_PROVISION_B64'); unset($_ENV['MRASIM_PROVISION_B64'],$_SERVER['MRASIM_PROVISION_B64']); $input=base64_decode($encoded,true); unset($encoded);}
@@ -31,6 +32,7 @@ try{
  $lock=fopen($dir.'/install.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('lock');
  if($c['secret']===''){$c['secret']=bin2hex(random_bytes(32));if(file_put_contents($dir.'/app.key',$c['secret'],LOCK_EX)===false)throw new RuntimeException('key');}
  $db=new Database($c);$db->install();migrationAssertActive($db);
+ BranchIntentSchema::ensure($db); // existing setup-only schema privilege, before local owner commit and revoke
  $existing=$db->one("SELECT id, display_name FROM org_units WHERE unit_kind='ORG' LIMIT 1");
  if($existing){
   if(!$resume)throw new RuntimeException('Database already initialized; use recovery rather than overwrite.');

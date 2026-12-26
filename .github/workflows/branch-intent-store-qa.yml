@@ -1,0 +1,61 @@
+name: Branch booking intent technical journal QA (no package)
+on:
+  push:
+    branches: [feature/branch-booking-intents-qa]
+    paths: ['qa/test-branch-intent-store.php','src/sync/BranchIntentStore.php','.github/workflows/branch-intent-store-qa.yml']
+permissions:
+  contents: read
+jobs:
+  two-independent-mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      branch:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=24
+      center:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, sodium
+      - name: Actual two MySQL technical intent journal regression
+        env:
+          SYNC_QA_PASSWORD: qa-transport-only
+          SYNC_QA_PORT_A: ${{ job.services.branch.ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services.center.ports[3306] }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin ce4f8bda4f89194c6bc09a29a1af34e6c16daef5
+          git cat-file -e 'ce4f8bda4f89194c6bc09a29a1af34e6c16daef5^{commit}'
+          for changed in $(git diff --name-only ce4f8bda4f89194c6bc09a29a1af34e6c16daef5 HEAD -- src/); do case "$changed" in src/app/Booking.php|src/app/Core.php|src/sync/BranchWriteFence.php|src/sync/BranchIntentCodec.php|src/sync/BranchIntentStore.php|src/sync/BranchIntentExchange.php|src/sync/BranchRuntimeSender.php|src/sync/BranchRuntimeReceiver.php|src/sync/BranchCentralFence.php|src/sync/BranchLocalActivationProof.php|src/app/BranchIntentApplication.php|src/app/bootstrap.php|src/app/Read.php|src/public/api.php|src/deployment/windows/Installer-Source-Inventory.json) ;; *) echo "Unexpected product path: $changed"; exit 1;; esac; done
+          php -l qa/test-branch-intent-store.php
+          php qa/test-branch-intent-store.php | tee intent-store-engineering.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: branch-intent-store-engineering
+          path: intent-store-engineering.txt
+          if-no-files-found: warn
+          retention-days: 7

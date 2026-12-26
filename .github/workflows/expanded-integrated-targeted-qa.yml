@@ -1,0 +1,79 @@
+name: MRASIM expanded combined source regressions (no installer)
+on:
+  push:
+    branches: [feature/expanded-final-integration-qa]
+    paths: ['src/**','qa/**','.github/workflows/expanded-integrated-targeted-qa.yml']
+permissions:
+  contents: read
+jobs:
+  integrated-engineering:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [external-combined, intent-network, remote-availability, legacy-runtime, legacy-renewal]
+    services:
+      branch-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+      branch-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, pdo_sqlite, sodium, openssl, mbstring
+          coverage: none
+      - name: Exact source cross-lane regression
+        env:
+          SYNC_QA_PORT_A: ${{ job.services['branch-a'].ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
+          SYNC_QA_PASSWORD: qa-transport-only
+        run: |
+          set -euo pipefail
+          case "${{ matrix.test }}" in
+            external-combined) test=src/sync/test-branch-external-access-combined.php ;;
+            intent-network) test=qa/test-branch-intent-network.php ;;
+            remote-availability) test=qa/test-remote-availability-authority.php ;;
+            legacy-runtime) test=src/sync/test-branch-local-runtime-activation.php ;;
+            legacy-renewal) test=src/sync/test-branch-local-lease-renewal.php ;;
+            *) exit 1 ;;
+          esac
+          php -l "$test"
+          php -d display_errors=1 -d log_errors=0 "$test"
+  inventory-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'PY'
+          import json,pathlib
+          source=pathlib.Path("src")
+          inv=json.loads((source/"deployment/windows/Installer-Source-Inventory.json").read_text())
+          common=inv["common"]
+          assert len(common)==len(set(common)), "duplicate common entry"
+          for p in common+inv["offline_docs"]: assert (source/p).is_file(),p
+          for p in ["sync/BranchExternalAccess.php","sync/BranchExternalAccessIssuer.php","sync/BranchIntentSchema.php","app/BranchIntentApplication.php","sync/BranchIntentCodec.php","sync/BranchIntentStore.php","sync/BranchIntentExchange.php","public/js/remote-booking-ui.js","public/js/branch-external-ui.js","bin/windows-intent-schema.php","deployment/windows/Invoke-IntentSchemaMaintenance.ps1"]: assert p in common,p
+          sw=(source/"public/sw.js").read_text()
+          assert "cachePrefix}16" in sw and "'js/remote-booking-ui.js'" in sw and "'js/branch-external-ui.js'" in sw
+          print("PASS exact merged production inventory and updated shell cache")
+          PY
