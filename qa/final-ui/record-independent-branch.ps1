@@ -20,7 +20,7 @@ public static class FinalBranchRecordingWindow {
 $verified=(Resolve-Path $VerifiedDirectory).Path;$pinValue=Get-Content -LiteralPath $Pin -Raw -Encoding UTF8|ConvertFrom-Json
 $source=Join-Path $verified 'source-identity.json';$id=Get-Content -LiteralPath $source -Raw -Encoding UTF8|ConvertFrom-Json
 $exe=Get-Item -LiteralPath (Join-Path $verified 'MRASIM_Setup_Offline_QA.exe')
-if(!$id.verified -or $id.scope -cne 'FINAL_INSTALLER_UI' -or $id.candidate.exe_sha256 -cne $pinValue.candidate.exe_sha256 -or (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $id.candidate.exe_sha256 -or $exe.Length -ne $id.candidate.exe_bytes -or $id.recorder_commit -cne $env:GITHUB_SHA){throw 'Exact final installer source identity missing or altered'}
+if(!$id.verified -or $id.scope -cne 'FINAL_INSTALLER_UI' -or $id.candidate.exe_sha256 -cne $pinValue.candidate.exe_sha256 -or (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $id.candidate.exe_sha256 -or $exe.Length -ne $id.candidate.exe_bytes -or $id.recorder_commit -cne ((& git rev-parse HEAD).Trim())){throw 'Exact final installer source identity missing or altered'}
 $install=Join-Path $env:ProgramFiles 'MRASIM';$data=Join-Path $env:LOCALAPPDATA 'MRASIM'
 if((Test-Path $install) -or (Test-Path $data) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'MRASIM-BranchIdentity')) -or (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)){throw 'Actual fresh isolated runner required'}
 if((Test-Path $Evidence) -or (Test-Path $Work)){throw 'Fresh evidence and synthetic external owner work directories required'}

@@ -1,7 +1,7 @@
 ﻿# Actual visible WinForms CommonDialog input, never a native bridge command.
 param([Parameter(Mandatory=$true)][ValidateSet('SeedOpen','StageOpen','Save')][string]$Kind,
  [Parameter(Mandatory=$true)][string]$Path,[Parameter(Mandatory=$true)][string]$InstalledHost,
- [Parameter(Mandatory=$true)][string]$EvidencePrefix)
+ [Parameter(Mandatory=$true)][string]$EvidencePrefix,[switch]$DiagnosticFixture)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -44,12 +44,23 @@ while([DateTime]::UtcNow -lt $until){
 }
 if(!$window){throw 'Expected native Open/Save dialog was never foreground'}
 Shot 'dialog-before'
-$all=@($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
-# Modern CommonDialog exposes FileNameControlHost Pane even when its Edit
-# child lacks ValuePattern. Prefer the visible Edit if explicitly identified.
-$edit=@($all|Where-Object {try{$v=$_.Current;!$v.IsOffscreen -and $v.IsEnabled -and $v.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and ($v.AutomationId -in @('1148','FileNameControlHost','FileName') -or $v.Name -match '^(File name:?|اسم الملف)')}catch{$false}}|Select-Object -First 1)
-if(!$edit.Count){$edit=@($all|Where-Object {try{$_.Current.AutomationId -eq 'FileNameControlHost' -and !$_.Current.IsOffscreen -and $_.Current.IsEnabled}catch{$false}}|Select-Object -First 1)}
-if($edit.Count -ne 1){throw 'Native filename control not uniquely visible'}
+# Some CommonDialogs populate their accessibility descendants asynchronously.
+# The exact foreground and owner are rechecked during this bounded wait.
+$edit=@();$all=@();$until=[DateTime]::UtcNow.AddSeconds(10)
+while([DateTime]::UtcNow -lt $until){
+ $window=Confirm-Foreground $handle
+ $all=@(foreach($element in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)){$element})
+ $edit=@($all|Where-Object {try{$v=$_.Current;!$v.IsOffscreen -and $v.IsEnabled -and $v.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and ($v.AutomationId -in @('1148','FileNameControlHost','FileName') -or $v.Name -match '^(File name:?|اسم الملف)')}catch{$false}}|Select-Object -First 1)
+ if(!$edit.Count){$edit=@($all|Where-Object {try{$_.Current.AutomationId -eq 'FileNameControlHost' -and !$_.Current.IsOffscreen -and $_.Current.IsEnabled}catch{$false}}|Select-Object -First 1)}
+ if($edit.Count -eq 1){break}
+ Start-Sleep -Milliseconds 250
+}
+if($edit.Count -ne 1){
+ $diag=@(foreach($el in $all){try{$v=$el.Current;$r=$v.BoundingRectangle;@{id=$v.AutomationId;type=$v.ControlType.ProgrammaticName;class=$v.ClassName;offscreen=$v.IsOffscreen;enabled=$v.IsEnabled;bounds=@($r.X,$r.Y,$r.Width,$r.Height);name=if($DiagnosticFixture){$v.Name}else{''}}}catch{}})
+ $diag|ConvertTo-Json -Compress -Depth 5|Set-Content -LiteralPath ($EvidencePrefix+'-controls.json') -Encoding UTF8
+ if($DiagnosticFixture){Write-Host ('Synthetic actual dialog control inventory: '+($diag|ConvertTo-Json -Compress -Depth 5))}
+ throw 'Native filename control not uniquely visible'
+}
 Click-Control $handle $edit[0]
 $null=Confirm-Foreground $handle
 [Windows.Forms.Clipboard]::SetText($full)

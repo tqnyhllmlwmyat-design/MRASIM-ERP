@@ -3,12 +3,6 @@ on:
   push:
     branches: [qa/final-independent-branch-ui]
     paths: ['qa/final-ui/**','.github/workflows/final-independent-branch-ui.yml']
-  workflow_dispatch:
-    inputs:
-      pin_json:
-        description: Exact final verified artifact and recorder pin JSON (required; no old defaults)
-        required: true
-        type: string
 permissions:
   actions: read
   contents: read
@@ -47,7 +41,7 @@ jobs:
         shell: powershell
         run: .\qa\final-ui\test-independent-native-picker.ps1
   record-local-supplement:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/final-independent-branch-ui' && github.run_attempt == 1 && !github.event.created && !github.event.forced && contains(github.event.head_commit.added, 'qa/final-ui/independent-local-candidate-pin.json')
     needs: qa-preflight
     runs-on: windows-2025
     timeout-minutes: 50
@@ -55,30 +49,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify exact final pin and download official raw artifact ZIP and metadata only
-        shell: python
+      - name: Verify first exact pin push, official verified-delivery receipt, raw artifact and pre-pin recorder checkout
+        shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
-          FINAL_PIN_JSON: ${{ inputs.pin_json }}
         run: |
-          import json, os, pathlib, subprocess, sys
-          sys.path.insert(0,'qa/final-ui')
-          from final_ui_contract import validate_pin
-          pin=json.loads(os.environ['FINAL_PIN_JSON'])
-          plan=pathlib.Path('qa/final-ui/acceptance-plan.json')
-          c=validate_pin(pin,plan)
-          assert pin['recorder_commit']==os.environ['GITHUB_SHA']
-          dest=pathlib.Path(os.environ['RUNNER_TEMP'])/'final-branch-pin'
-          dest.mkdir(exist_ok=False)
-          (dest/'pin.json').write_text(json.dumps(pin,ensure_ascii=False),encoding='utf-8')
-          repo=pin['repository']
-          for leaf,api in [('run.json',f'repos/{repo}/actions/runs/{c["build_run_id"]}'),('artifact.json',f'repos/{repo}/actions/artifacts/{c["artifact_id"]}'),('commit.json',f'repos/{repo}/git/commits/{c["build_commit"]}'),('artifact.zip',f'repos/{repo}/actions/artifacts/{c["artifact_id"]}/zip')]:
-              with (dest/leaf).open('xb') as f:
-                  subprocess.run(['gh','api',api],stdout=f,check=True,timeout=1200)
-          subprocess.run([sys.executable,'qa/final-ui/final_ui_contract.py','verify','--pin',str(dest/'pin.json'),'--plan',str(plan),'--archive',str(dest/'artifact.zip'),'--run-metadata',str(dest/'run.json'),'--artifact-metadata',str(dest/'artifact.json'),'--commit-metadata',str(dest/'commit.json'),'--recorder-commit',os.environ['GITHUB_SHA'],'--out',str(dest/'verified')],check=True)
+          $ErrorActionPreference='Stop'
+          python qa/final-ui/independent_pin_push_guard.py
+          if($LASTEXITCODE -ne 0){throw 'Exact pin, receipt or artifact provenance rejected'}
       - name: Install video/visible UI test recorder tools, not product build tools
         shell: powershell
         run: python -m pip install --disable-pip-version-check playwright Pillow imageio-ffmpeg==0.6.0

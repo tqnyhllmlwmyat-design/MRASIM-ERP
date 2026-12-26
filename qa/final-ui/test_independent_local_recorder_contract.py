@@ -26,10 +26,10 @@ class IndependentRecorderContract(unittest.TestCase):
         recorder=(ROOT/'qa/final-ui/record-independent-branch.ps1').read_text(encoding='utf-8-sig')
         self.assertIn('capture-ready.json',recorder);self.assertIn('Get-FileHash $exe.FullName',recorder)
         self.assertIn('runner temp',recorder);self.assertIn('Synthetic external owner files must stay outside evidence',recorder)
-    def test_recording_is_dispatch_only_and_exact_pin_verified_first(self):
+    def test_recording_is_first_exact_pin_push_only(self):
         wf=(ROOT/'.github/workflows/final-independent-branch-ui.yml').read_text(encoding='utf-8')
-        for x in ("if: github.event_name == 'workflow_dispatch'",'validate_pin(pin,plan)','final_ui_contract.py','--recorder-commit','artifact.zip','persist-credentials: false'):
+        for x in ("github.event_name == 'push'",'independent-local-candidate-pin.json','independent_pin_push_guard.py','persist-credentials: false'):
             self.assertIn(x,wf)
-        for x in ('Build-Installer.ps1','Inno Setup','workflow_run:'):
+        for x in ('Build-Installer.ps1','Inno Setup','workflow_run:','workflow_dispatch:'):
             self.assertNotIn(x,wf)
 if __name__=='__main__':unittest.main()

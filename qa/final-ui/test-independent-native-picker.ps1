@@ -25,7 +25,7 @@ try{
   if($kind -ne 'Save'){[IO.File]::WriteAllText($path,'SYNTHETIC_INPUT_ONLY',[Text.UTF8Encoding]::new($false))}
   $dummy=Start-Process -FilePath $ps -ArgumentList @('-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',('"'+$fixture+'"'),'-Title',('"'+$title+'"'),'-Kind',$kind,'-Result',('"'+$result+'"')) -WindowStyle Normal -PassThru
   try{
-   & $ps -NoProfile -STA -ExecutionPolicy Bypass -File "$PSScriptRoot\independent-native-picker.ps1" -Kind $kind -Path $path -InstalledHost $ps -EvidencePrefix (Join-Path $root $kind)
+   & $ps -NoProfile -STA -ExecutionPolicy Bypass -File "$PSScriptRoot\independent-native-picker.ps1" -Kind $kind -Path $path -InstalledHost $ps -EvidencePrefix (Join-Path $root $kind) -DiagnosticFixture
    if($LASTEXITCODE -ne 0 -or !$dummy.WaitForExit(15000) -or $dummy.ExitCode -ne 0 -or !(Test-Path $result) -or (Get-Content -LiteralPath $result -Raw -Encoding UTF8) -ine $path){throw "Actual synthetic CommonDialog $kind rejected"}
    if(!(Test-Path (Join-Path $root ($kind+'-dialog-before.png'))) -or !(Test-Path (Join-Path $root ($kind+'-dialog-typed.png')))){throw 'Real engineering picker screenshots absent'}
    if($kind -eq 'Save' -and (Get-Content -LiteralPath $path -Raw) -cne 'SYNTHETIC_PUBLIC_ONLY'){throw 'Actual synthetic native Save path mismatch'}
