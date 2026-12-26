@@ -1,0 +1,24 @@
+name: Final preconstruction recovery guard (no packaging)
+on:
+  push:
+    branches: [qa/official-build44-final-recovery-preflight]
+    paths: ['qa/final-ui/**','.github/workflows/offline-web-v2-qa.yml','.github/workflows/official-recovery-release-guard-qa.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  guard-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
+      - name: Verify immutable failed Build44 diagnostic and exact source-only recovery
+        env:
+          MRASIM_RELEASE_ACTIONS_TOKEN: ${{ github.token }}
+        run: python qa/final-ui/expanded_final_recovery_guard.py --source-only
