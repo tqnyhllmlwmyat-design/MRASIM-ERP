@@ -4,8 +4,8 @@ require_once __DIR__.'/../app/Auth.php';
 require_once __DIR__.'/../app/BranchNodeRegistration.php';
 if(!is_file(__DIR__.'/../app/BranchSeedExport.php'))throw new RuntimeException('RED: central owner seed export service not implemented');
 require_once __DIR__.'/../app/BranchSeedExport.php';
-function ok(bool $v,string $name):void{if(!$v)throw new RuntimeException($name);}
-function reject(callable $f,string $name):void{try{$f();}catch(Fault|InvalidArgumentException|PDOException $e){return;}throw new RuntimeException('Expected rejection: '.$name);}
+function ok(bool $v,string $name):void{if(!$v)throw new RuntimeException($name);$GLOBALS['passed'][]=$name;}
+function reject(callable $f,string $name):void{try{$f();}catch(Fault|InvalidArgumentException|PDOException $e){$GLOBALS['passed'][]=$name;return;}throw new RuntimeException('Expected rejection: '.$name);}
 function cfg(string $port,string $storage):array{
  if(!ctype_digit($port))throw new RuntimeException('MySQL port missing');
  return ['db_dsn'=>"mysql:host=127.0.0.1;port=$port;dbname=transport;charset=utf8mb4",'db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD'),'secret'=>bin2hex(random_bytes(32)),'storage'=>$storage];
@@ -78,5 +78,17 @@ $original=file_get_contents($keyPath);file_put_contents($keyPath,'invalid');
 reject(fn()=>BranchSeedExport::identity($sourceConfig,hex($org),$ownerCsrf),'corrupt private signer cannot silently rotate');
 ok(file_get_contents($keyPath)==='invalid','corrupt signer preserved, not overwritten');
 file_put_contents($keyPath,$original);
-sodium_memzero($key);
+$pin=$a->one("SELECT event_details FROM audit_events WHERE org_id=? AND result_code='BRANCH_SEED_SIGNER_PINNED'",[bytes($org)]);
+ok($pin!==null&&unpackJson($pin['event_details'])==$identity,'public root fingerprint independently pinned in organization audit');
+rename($keyPath,$keyPath.'.saved');
+reject(fn()=>BranchSeedExport::identity($sourceConfig,hex($org),$ownerCsrf),'previously pinned but missing signer file cannot rotate');
+ok(!file_exists($keyPath),'lost pinned signer was not recreated');
+rename($keyPath.'.saved',$keyPath);
+$replacement=sodium_crypto_sign_secretkey(sodium_crypto_sign_keypair());$replacementPublic=sodium_crypto_sign_publickey_from_secretkey($replacement);
+file_put_contents($keyPath,packJson(['org'=>hex($org),'root_public_key'=>base64_encode($replacementPublic),'root_key_sha256'=>hash('sha256',$replacementPublic),'encrypted_secret'=>base64_encode(encryptLocal($sourceConfig,$org.$replacement))]));
+reject(fn()=>BranchSeedExport::identity($sourceConfig,hex($org),$ownerCsrf),'valid encrypted replacement signer cannot override prior database pin');
+file_put_contents($keyPath,$original);sodium_memzero($replacement);
+ok(BranchSeedExport::identity($sourceConfig,hex($org),$ownerCsrf)===$identity,'original signer recovery preserves stable identity');
+sodium_memzero($key);sodium_memzero($plain);
+foreach($GLOBALS['passed'] as $name)echo "PASS $name\n";
 echo "PASS owner session, CSRF, scope, staged node, maintenance lock, stable encrypted signer, public identity, sealed export, import and nonfresh refusal\n";
