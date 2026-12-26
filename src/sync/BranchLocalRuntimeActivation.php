@@ -302,7 +302,7 @@ final class BranchLocalRuntimeActivation
                 $initial=$this->anchorBytes($file);
                 if(!str_starts_with($wire,$initial))throw new Fault(409,'Changed renewal anchor cannot be overwritten.');
                 $h=@fopen($file,'r+b');
-            }else $h=@fopen($file,'xb');
+            }else $h=@fopen($file,'x+b');
             if(!is_resource($h))throw new Fault(409,'Cannot publish private renewal anchor.');
             if(PHP_OS_FAMILY!=='Windows'&&!chmod($file,0600))throw new Fault(409,'Cannot secure renewal anchor.');
             if(!flock($h,LOCK_EX))throw new Fault(409,'Renewal anchor lock unavailable.');
