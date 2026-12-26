@@ -73,6 +73,9 @@ final class BranchIntentStore
           ) ENGINE=InnoDB"
         ];
     }
+    public static function tableNames():array{return array_keys(self::S);}
+    /** Read-only exact known technical schema assertion; no DDL. */
+    public static function installed(Database $db):bool{return $db->mysql&&self::schemaValid($db);}
     private static function schemaValid(Database $db):bool{
         foreach(self::S as $table=>$columns){
             $engine=$db->one('SELECT ENGINE e FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?',[$table]);
@@ -214,6 +217,11 @@ final class BranchIntentStore
     }
     public function receiptAcked(array $s,string $id):bool{
         $s=BranchIntentCodec::scope($s);return $this->db->one("SELECT receipt_sha256 FROM mrasim_booking_intent_receipts_v1 WHERE org_id=? AND intent_id=? AND unit_id=? AND scope_sha256=? AND state='RECEIVED_UNCONFIRMED' AND local_flag=1 AND ack_at IS NOT NULL",[$s['org'],self::id($id),$s['partition'],self::scopeHash($s)])!==null;
+    }
+    public function countRows(array $s,?string $owner):int{
+        $s=BranchIntentCodec::scope($s);$params=[$s['org'],$s['partition'],self::scopeHash($s)];
+        $sql='SELECT COUNT(*) n FROM mrasim_booking_intents_v1 WHERE org_id=? AND unit_id=? AND scope_sha256=? AND owner_id '.($owner===null?'IS NULL':'=?');
+        if($owner!==null)$params[]=self::id($owner);return (int)$this->db->one($sql,$params)['n'];
     }
     public function rows(array $s,?string $owner):array{
         $s=BranchIntentCodec::scope($s);

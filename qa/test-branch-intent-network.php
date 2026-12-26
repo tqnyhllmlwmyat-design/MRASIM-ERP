@@ -136,6 +136,7 @@ $hallId=$hall['id'];
 $req=$request();$snapshot=$respond($req);$body=unpackJson(base64_decode(unpackJson($snapshot)['body']));
 ck(!str_contains(packJson($body),'CENTRAL-CONTACT')&&!str_contains(packJson($body),'CENTRAL-UNKNOWN')&&!str_contains(packJson($body),'CENTRAL-CHANNEL')&&!str_contains(packJson($body),'central-private')&&!str_contains(packJson($body),hex($staff))&&!str_contains(packJson($body),hex($sibling)),'response excludes unapproved fields, sibling and auth identities');
 $firstSync=$sender->synchronize(1);$first=$firstSync['policy'];
+echo 'Synthetic first sync safe summary '.packJson($firstSync)."\n";
 ck($firstSync['delivered']===1&&$firstSync['retry']===0&&$firstSync['pending']===0&&$centerDb->get('catalog_items',$hallId)!==null,'actual HTTPS policy-first synchronization then signed business receipt');
 $localDb=new Database($lc);$localRuntime=BranchRuntimeBootstrap::open($localDb);$localSender=$localRuntime->sender();
 $centerRuntime=BranchRuntimeBootstrap::verifiedFor($centerDb);

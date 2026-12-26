@@ -36,8 +36,13 @@ final class BranchIntentApplication
     }
     public static function projection(Context $ctx,string $unit):?array{
         $rt=class_exists('BranchRuntimeBootstrap',false)?BranchRuntimeBootstrap::verifiedFor($ctx->db):null;if(!$rt||$rt->mode()!=='CENTRAL_FENCED')return null;
+        // A verified remote partition must never become a local-looking row
+        // merely because a later policy/journal read failed.
+        $partition=refId($unit);if($partition===null)return null;
+        $writer=$rt->identity()->authority()->writer($unit);
+        if($writer===null||$writer===$rt->identity()->node())return null;
         try{$scope=self::centerScope($rt,$unit);$mode=BranchIntentExchange::modeInfo($ctx->db,$scope);}
-        catch(Throwable){return null;}
+        catch(Throwable){return ['mode'=>BranchIntentCodec::MODE_STOP,'freshness'=>'UNVERIFIED','last_sync_at'=>null,'can_submit_intent'=>false,'can_manage_mode'=>false];}
         $hb=BranchIntentExchange::heartbeat($ctx->db,$rt->identity(),$scope);
         try{new BranchIntentStore($ctx->db);$ready=true;}catch(Throwable){$ready=false;}
         $current=$hb['freshness']==='CURRENT'&&$hb['mode']===$mode['mode']&&$hb['version']===$mode['version'];
@@ -179,19 +184,21 @@ final class BranchIntentApplication
     public static function list(Context $ctx):array{
         $ctx->signedIn();$rt=BranchRuntimeBootstrap::verifiedFor($ctx->db);
         if(!$rt)return ['scope'=>'NONE','items'=>[]];
-        $store=new BranchIntentStore($ctx->db);$items=[];
+        $store=new BranchIntentStore($ctx->db);$items=[];$total=0;
         if($rt->mode()==='CENTRAL_FENCED'){
             if(!self::customer($ctx))return ['scope'=>'NONE','items'=>[]];
             foreach($rt->identity()->peers() as $node=>$p){
                 $scope=BranchIntentCodec::runtimeScope($rt->identity(),$node);
+                $total+=$store->countRows($scope,hex($ctx->user['id']));
                 foreach($store->rows($scope,hex($ctx->user['id'])) as $row)$items[]=self::item($ctx,$rt,$scope,$row,$store,false);
             }
             usort($items,fn($a,$b)=>strcmp($b['updated_at'],$a['updated_at']));
-            return ['scope'=>'CENTER_CUSTOMER','items'=>array_slice($items,0,100)];
+            return ['scope'=>'CENTER_CUSTOMER','items'=>array_slice($items,0,100),'total'=>$total,'truncated'=>$total>100];
         }
         $scope=BranchIntentCodec::runtimeScope($rt->identity(),$rt->identity()->node());
         if(!$ctx->can('bookings',requireId($scope['partition'])))return ['scope'=>'NONE','items'=>[]];
+        $total=$store->countRows($scope,null);
         foreach($store->rows($scope,null) as $r)$items[]=self::item($ctx,$rt,$scope,$r,$store,true);
-        return ['scope'=>'BRANCH_STAFF','items'=>$items];
+        return ['scope'=>'BRANCH_STAFF','items'=>$items,'total'=>$total,'truncated'=>$total>100];
     }
 }
