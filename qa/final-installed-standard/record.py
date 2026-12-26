@@ -43,8 +43,22 @@ def ports(want):
         time.sleep(1)
     raise RuntimeError('Managed listeners did not reach required state')
 def no_worker():
-    value=subprocess.check_output(['powershell.exe','-NoProfile','-NonInteractive','-File',str(HERE/'worker-count.ps1')],text=True,timeout=20)
-    count=int(value.strip().splitlines()[-1]);assert count==0,'Standalone worker unexpectedly active';return {'worker_process_count':count}
+    # A finite Start/probe is not a running synchronization supervisor.
+    # Observe real classified process roles without exposing command lines.
+    deadline=time.monotonic()+25;stable=0;samples=[]
+    while time.monotonic()<deadline:
+        value=subprocess.check_output(['powershell.exe','-NoProfile','-NonInteractive','-File',str(HERE/'worker-count.ps1')],text=True,timeout=20)
+        counts=json.loads(value.strip().splitlines()[-1])
+        assert set(counts)=={'probe','once','run','start','stop','unknown'} and all(type(x) is int and x>=0 for x in counts.values()),'Invalid read-only worker role counts'
+        samples.append(counts)
+        if counts['run'] or counts['once'] or counts['unknown']:
+            path=out/'worker-role-failure.json';path.write_text(json.dumps(samples,indent=2),encoding='utf-8')
+            raise AssertionError('Actual persistent or unclassified worker unexpectedly active')
+        stable=stable+1 if not any(counts.values()) else 0
+        if stable>=3:return {'persistent_worker_count':0,'stable_zero_samples':stable,'samples':samples,'finite_probe_observation':any(x['probe'] or x['start'] or x['stop'] for x in samples)}
+        time.sleep(1)
+    (out/'worker-role-failure.json').write_text(json.dumps(samples,indent=2),encoding='utf-8')
+    raise AssertionError('Standalone readiness probes did not drain in bounded time')
 def certificate():
     settings=json.loads((data/'installation.json').read_text(encoding='utf-8-sig'))
     leaf=data/'server.crt';ca=data/'server-ca.crt'

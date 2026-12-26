@@ -11,6 +11,7 @@ import os,json,tempfile,subprocess,socket,hashlib
 import re
 import time
 from urllib.parse import urlsplit
+from evidence import visible_start,visible_end
 
 REMAINING = set("""approval-decide beneficiary-change booking-answer booking-time event-end
 expense-new finance-advance finance-cancel finance-credit finance-execute finance-match
@@ -224,7 +225,10 @@ def run_remaining(h):
         def match():
             route('reconciliation');action_id('finance-match',oid);f=form()
             choose(f,'decision','verify');fill(f,'amount',op['source_amount']);fill(f,'reference',op['external_reference'])
+            ev=visible_start(p(),h['out'],'مطابقة قبض بواسطة مراجع مستقل','functional')
             submit(f)
+            # Capture actual reviewer dialog submitted and resulting reconciliation screen.
+            visible_end(p(),h['out'],ev,True,['finance-match'],{'finance-match':'Actual independent reviewer submitted visible receipt verification'})
         as_user('reviewer',match)
         assert row('operations','id',oid)['state']=='POSTED'
         assert any(l.get('operation_id')==oid for l in rs('ledger'))

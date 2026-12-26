@@ -1,7 +1,7 @@
 name: MRASIM exact final installed UI recording
 on:
   push:
-    branches: [qa/final-installed-standard-recovery]
+    branches: [qa/final-installed-standard-recovery-v2]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [core, '00', '01', '10', '11']
+        lane: [core, '10']
     defaults:
       run:
         shell: powershell

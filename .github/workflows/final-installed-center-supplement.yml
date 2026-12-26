@@ -1,7 +1,7 @@
 name: MRASIM Final Installed Center Owner Supplement (partial only, no packaging)
 on:
   push:
-    branches: [qa/final-installed-standard-recovery]
+    branches: [qa/final-installed-standard-recovery-v2]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
@@ -49,6 +49,8 @@ jobs:
             center-review/center-supplement-status.json
             center-review/center-owner-partial.json
             center-review/native-events.jsonl
+            center-review/native-install-destination.json
+            center-review/native-install-readiness.json
             center-review/native-wizard.json
             center-review/native-*.png
             center-review/screenshots/*.png

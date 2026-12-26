@@ -192,6 +192,8 @@ function SelectTarget([string]$name) {
 function ExportVisible([string]$name,[string]$label) {
  $apkDest=Join-Path $env:RUNNER_TEMP ('mrasim-final-apk-'+$label+'-'+[guid]::NewGuid().ToString('N'))
  Entry 'مجلد حفظ الملفات' $apkDest;SelectTarget $name
+ # Distinct actual pre-submit evidence: selected destination/target, not prior success status.
+ if($label -eq 'venue-a-update'){CaptureScreen 'management-native_apk_export_update-before.png'}
  Button 'إنشاء تطبيق Android';Status '^اكتملت العملية بنجاح\.?$' 300
  $files=@(Get-ChildItem -LiteralPath $apkDest -Filter '*.apk' -File)
  if($files.Count -ne 1 -or $files[0].Length -le 1024){throw 'Visible operation did not produce exactly one actual APK'}

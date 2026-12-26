@@ -41,6 +41,14 @@ def public_meta(p):
     require(re.fullmatch(r'[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+',v['package']),'Invalid package identity')
     pin=base64.b64decode(v['pin'],validate=True);require(len(pin)==32,'Pin must be SHA-256 leaf digest')
     return v,pin,ip
+def apk_signer_sha256(output):
+    # Android build-tools 35 older text: Signer #1 certificate ...
+    # Actual hosted build-tools 37 text: V3.0 Signer: certificate ...
+    # Keep exact single-signing-certificate rule and never match the public
+    # key digest, SHA-1/MD5, partial hex, or conflicting/multiple signers.
+    matches=re.findall(r'(?m)^(Signer #\d+|V[1-4](?:\.\d+)? Signer:)[ \t]+certificate SHA-256 digest:[ \t]*([a-fA-F0-9]{64})[ \t\r]*$',output)
+    require(len(matches)==1 and (not matches[0][0].startswith('Signer #') or matches[0][0]=='Signer #1'),'Cannot independently verify actual signed APK')
+    return matches[0][1].lower()
 def public_identity(evidence,sdk):
     entries=json.loads((evidence/'apk-public-identity.json').read_text(encoding='utf-8-sig'))
     if isinstance(entries,dict):entries=entries.get('exports',entries.get('apks'))
@@ -66,12 +74,12 @@ def public_identity(evidence,sdk):
         badging=run([aapt,'dump','badging',apk])
         m=re.search(r"package: name='([^']+)' versionCode='(\d+)'",badging)
         signing=run([signer,'verify','--verbose','--print-certs',apk])
-        signers=re.findall(r'Signer #\d+ certificate SHA-256 digest:\s*([a-fA-F0-9]{64})',signing)
-        require(m and len(signers)==1,'Cannot independently verify actual signed APK')
+        actual_signer=apk_signer_sha256(signing)
+        require(m,'Cannot independently verify actual APK badging')
         require(sha(apk)==str(e['sha256']).lower() and apk.stat().st_size==int(e['bytes']) and m.group(1)==v['package']==e['package_id']
-                and int(m.group(2))==int(e['version_code']) and signers[0].lower()==str(e['signer_sha256']).lower()
+                and int(m.group(2))==int(e['version_code']) and actual_signer==str(e['signer_sha256']).lower()
                 and pin.hex()==str(e['endpoint_leaf_sha256']).lower() and v['endpoint']==e['endpoint'],'Actual APK differs from visible export public evidence')
-        result.append({'apk':apk,'metadata':v,'pin':pin,'ip':str(ip),'sha256':sha(apk),'signer':signers[0].lower(),'version':int(m.group(2))})
+        result.append({'apk':apk,'metadata':v,'pin':pin,'ip':str(ip),'sha256':sha(apk),'signer':actual_signer,'version':int(m.group(2))})
     a,update,b=result
     require(a['metadata']['orgId']==update['metadata']['orgId']==b['metadata']['orgId'] and
             a['metadata']['targetId']==update['metadata']['targetId']!=b['metadata']['targetId'] and
