@@ -1,4 +1,4 @@
-name: Build46 exact portal01 successful replay evidence inspection (read-only)
+name: Build46 native local renewed login evidence inspection (read-only)
 on:
   push:
     branches: [qa/build46-standard-evidence-inspection]
@@ -11,18 +11,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Verify exact actual portal01 archive, all case screenshot hashes and original video
+      - name: OCR tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ara ffmpeg
+      - name: Verify exact archive and diagnose visible renewed login state
         env:
           QA_ARTIFACT_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
-          import requests,hashlib,zipfile,json,tempfile,os,pathlib
-          from collections import Counter
-          repo='tqnyhllmlwmyat-design/MRASIM-ERP';artifact=17927470334
+          import requests,hashlib,zipfile,json,tempfile,os,pathlib,re,subprocess
+          repo='tqnyhllmlwmyat-design/MRASIM-ERP';artifact=17927124068
           endpoint=f'https://api.github.com/repos/{repo}/actions/artifacts/{artifact}'
           headers={'Authorization':'Bearer '+os.environ['QA_ARTIFACT_TOKEN'],'Accept':'application/vnd.github+json'}
           m=requests.get(endpoint,headers=headers,timeout=30);m.raise_for_status();m=m.json()
-          assert m['workflow_run']['id']==51985573795 and m['workflow_run']['head_sha']=='4ead5420b200adb376b46fb9894e2a65ddf74b9f' and m['id']==artifact and m['name']=='MRASIM-Final-Installed-01'
+          assert m['id']==artifact and m['size_in_bytes']==50106304 and m['digest']=='sha256:5209677a53d54fe852aecb5954a0fd22fd8160d75243dfc5116c733bf24df562'
+          print('EXACT ARTIFACT',m['workflow_run']['id'],m['workflow_run']['head_sha'],m['name'])
           r=requests.get(endpoint+'/zip',headers=headers,allow_redirects=False,timeout=30)
           assert r.status_code in (301,302,303,307,308) and r.headers['Location'].startswith('https://')
           with tempfile.TemporaryDirectory() as d:
@@ -32,28 +34,42 @@ jobs:
               with p.open('xb') as dest:
                 for block in source.iter_content(4*1024*1024):
                   if block:h.update(block);dest.write(block)
-            assert p.stat().st_size==24235015 and h.hexdigest()=='238d754d24d81f02222e017be4184d6e56cf887135b829d697a599c60d109baa'
+            assert p.stat().st_size==50106304 and h.hexdigest()=='5209677a53d54fe852aecb5954a0fd22fd8160d75243dfc5116c733bf24df562'
+            print('EXACT ARCHIVE',p.stat().st_size,h.hexdigest())
             with zipfile.ZipFile(p) as z:
-              read=lambda name:json.loads(z.read(name).decode('utf-8-sig'))
-              s=read('final-session.json');v=read('video-summary.json');st=read('standard-run.json')
-              assert st['standard_segment_passed'] is True
-              checked=set()
-              def exact(ref):
-                name=ref['path'];assert not name.startswith('/') and '..' not in pathlib.PurePosixPath(name).parts
-                data=z.read(name);assert len(data)==ref['bytes'] and hashlib.sha256(data).hexdigest()==ref['sha256']
-                checked.add(name);return {k:ref[k] for k in ('path','bytes','sha256')}
-              video=exact(s['video']);assert video['sha256']==v['sha256']=='93a3b859c6ab4130065092d4eedde79f509517b37f1f4a55bd4625723afb71a5' and v['continuous'] and v['joined']
-              exact(s['source_identity']);cases=s['cases'];counts=Counter(x['status'] for x in cases);assert len(cases)==len({x['case_id'] for x in cases})
-              for case in cases:
-                if case['status']!='PASS':continue
-                if case['case_id']=='installer-download-verified':exact(case['official_receipt']);continue
-                before=exact(case['before']);after=exact(case['after']);assert before['sha256']!=after['sha256']
-                assert 0<=case['video_start_seconds']<case['video_end_seconds']<=v['decodedSeconds']
-              print('EXACT ARCHIVE',p.stat().st_size,h.hexdigest())
-              print('VIDEO',json.dumps({**video,'duration_seconds':v['decodedSeconds'],'continuous':True}))
-              print('SEALED',json.dumps({'counts':counts,'unique_evidence_files_hashed':len(checked),'nonpass':[{'id':x['case_id'],'status':x['status']} for x in cases if x['status']!='PASS'],'session_cases':[{'id':x['case_id'],'status':x['status']} for x in cases if x['case_id'].startswith('session:')],'catalog_cases':[{'id':x['case_id'],'status':x['status']} for x in cases if x['case_id'].startswith('catalog:')]},ensure_ascii=False))
-              # print('FUNCTIONAL',json.dumps({'passed':sum(x=='PASS' for x in b['finalCases'].values()),'total':len(b['finalCases']),'legacy':len(b['standardLegacyCoverage']['verifiedStandard']),'roles':sum(x is True for x in b['roleJourneys'].values()),'portal':b['portalSessionLifecycle'].get('accepted'),'mixed':b['portalSessionLifecycle'].get('mixedRoleUI',{}).get('accepted'),'catalog':b['expandedCatalog'],'pdf':b['pdfExportStatus'],'endurance':b['transportEndurance']},ensure_ascii=False))
-              print('RUNTIME',json.dumps({k:x.get('status') for k,x in st['checks'].items()}))
-              # print('MANAGEMENT',json.dumps({k:x.get('status') for k,x in m.items() if isinstance(x,dict) and 'status' in x}))
-              assert counts=={'PASS':7};print('PORTAL01 EXACT CASE IDS', [x['case_id'] for x in cases])
+              assert z.testzip() is None
+              print('CRC PASS')
+              names=z.namelist()
+              report=next(x for x in names if pathlib.PurePosixPath(x).name=='local-branch-supplement.json')
+              j=json.loads(z.read(report).decode('utf-8-sig'))
+              print('REPORT KEYS',list(j))
+              def safe_case(v):
+                if isinstance(v,dict):
+                  if any(k=='local:renewal-staff-login' for k in v): 
+                    t=v['local:renewal-staff-login']; print('CASE',json.dumps({k:t.get(k) for k in ('status','reason','error','failure_reason','case_id') if k in t} if isinstance(t,dict) else t,ensure_ascii=False))
+                  if any(v.get(k)=='local:renewal-staff-login' for k in ('id','case_id','name')):print('CASE',json.dumps({k:v.get(k) for k in ('id','case_id','status','reason','error','failure_reason','video_start_seconds','video_end_seconds') if k in v},ensure_ascii=False))
+                  for t in v.values():safe_case(t)
+                elif isinstance(v,list):
+                  for t in v:safe_case(t)
+              safe_case(j)
+              matches=[x for x in names if x.lower().endswith('.png') and ('renewed-staff-login' in x.lower() or 'renewal-staff-login' in x.lower())]
+              print('MATCHING PNG',matches)
+              print('LAST PNG', [x for x in names if x.lower().endswith('.png')][-15:])
+              dest=pathlib.Path('renewed-login-debug');dest.mkdir(exist_ok=True)
+              # Export only exact masked synthetic login screenshots; no proof files, plaintext or credentials.
+              patterns=['Please fill out this field','تسجيل الدخول','كلمة المرور','اسم المستخدم','غير صحيحة','غير صحيح','رفض','مرفوض','انتهت','غير مسموح','خطأ','تعذر','مراسيم','لوحة','لم يتم','حساب','كلمة السر','المحاولة','غير متاح','invalid','incorrect','denied','error','required','expired','login','sign in','password','username','request','network','server']
+              for i,n in enumerate(matches[:10]):
+                data=z.read(n);f=pathlib.Path(d)/f'{i}.png';f.write_bytes(data)
+                result=subprocess.run(['tesseract',str(f),'stdout','-l','ara+eng','--psm','11'],capture_output=True,text=True,timeout=30,check=True).stdout
+                recognized=[s for s in patterns if s.casefold() in result.casefold()]
+                print('SCREEN',json.dumps({'name':n,'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest(),'visible_status_terms':recognized},ensure_ascii=False))
+                # Retain exact screenshot only when clearly login UI; OCR never prints free-form account/secret data.
+                if any(s in recognized for s in ['تسجيل الدخول','كلمة المرور','login','sign in','password']):
+                  (dest/pathlib.PurePosixPath(n).name).write_bytes(data)
+              print('SAFE_SCREEN_COUNT',len(list(dest.glob('*.png'))))
           PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Build46-local-renewal-safe-visible-screens
+          path: renewed-login-debug/*.png
+          if-no-files-found: warn
