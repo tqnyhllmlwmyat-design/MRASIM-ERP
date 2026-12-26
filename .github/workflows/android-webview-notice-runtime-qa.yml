@@ -1,0 +1,58 @@
+name: MRASIM Native WebView Notice Runtime (test APK)
+on:
+  push:
+    branches: [qa/android-webview-notice-runtime]
+    paths:
+      - qa/android-compatibility/**
+      - .github/workflows/android-webview-notice-runtime-qa.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  old-webview-visible-notice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Record QA scope
+        run: mkdir -p reports/lan-mobile && echo 'Synthetic compatibility test-only APK; no Windows installer rebuild.' > reports/lan-mobile/setup.txt
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 emulator'
+          log-accepted-android-sdk-licenses: false
+      - name: Prepare fixture and build actual test APK
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y php-cli php-sqlite3 php-mbstring
+          python -m pip install cryptography
+          python -m py_compile qa/android-compatibility/runtime-notice.py
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          bash qa/android-compatibility/runtime-prepare.sh
+      - name: Actual old Android WebView visible notice and retry
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python qa/android-compatibility/runtime-notice.py "$RUNNER_TEMP/mrasim-lan/package"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MRASIM-WebView-Compatibility-Actual-Notice
+          path: reports/lan-mobile/
+          if-no-files-found: error
+          retention-days: 14
