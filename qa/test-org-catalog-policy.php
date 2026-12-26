@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__.'/../src/app/bootstrap.php';
 require_once __DIR__.'/../src/app/Booking.php';
+require_once __DIR__.'/../src/app/Finance.php';
 require_once __DIR__.'/../src/app/Read.php';
 $config=require __DIR__.'/../src/app/config.php';$db=new Database($config);
 $f=json_decode(file_get_contents(getenv('QA_CATALOG_FIXTURE')),true,512,JSON_THROW_ON_ERROR);
