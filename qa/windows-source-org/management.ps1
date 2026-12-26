@@ -170,11 +170,11 @@ function ReadVisibleTarget($e) {
  return @($values | Select-Object -Unique)
 }
 function UploadVisibleLogo([string]$path) {
- $input=Later 'Button' '(?i)(Choose File|Choose a file|Browse|اختيار ملف|استعراض|شعار التطبيق)' 40 -AllowOffscreen
- Reveal $input
+ $logoControl=Later 'Button' '(?i)(Choose File|Choose a file|Browse|اختيار ملف|استعراض|شعار التطبيق)' 40 -AllowOffscreen
+ Reveal $logoControl
  $invoke=$null
- if($input.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)){$invoke.Invoke()}
- else{if(!$input.Current.HasKeyboardFocus){throw 'Logo control lacks visible focus'};[Windows.Forms.SendKeys]::SendWait(' ')}
+ if($logoControl.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)){$invoke.Invoke()}
+ else{if(!$logoControl.Current.HasKeyboardFocus){throw 'Logo control lacks visible focus'};[Windows.Forms.SendKeys]::SendWait(' ')}
  $deadline=(Get-Date).AddSeconds(30);$dialog=$null
  do{
   Start-Sleep -Milliseconds 300
@@ -196,37 +196,7 @@ function UploadVisibleLogo([string]$path) {
  $edit.SetFocus();$edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($path)
  $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
  Start-Sleep -Seconds 2;FocusCenter
- $preview=Later 'Image' '^معاينة الشعار
- CaptureScreen ('logo-preview-'+$Label+'.png')
-}
-Check 'organization_default_visible' {
- $e=Later 'ComboBox' '^هوية التطبيق' 30 -AllowOffscreen;Reveal $e
- $expected=$env:MRASIM_QA_ORG_NAME+' — المؤسسة — جميع الفروع (موصى به)'
- $visible=@(ReadVisibleTarget $e)
- if($visible -notcontains $expected){throw ('Unexpected default organization selection: '+($visible -join ' | '))}
-}
-if($checks.organization_default_visible.status -ne 'PASS'){exit 2}
-if($Logo){
- Check 'upload_distinct_org_logo_via_visible_file_chooser' {UploadVisibleLogo $Logo}
- if($checks.upload_distinct_org_logo_via_visible_file_chooser.status -ne 'PASS'){exit 2}
-}
-Check 'native_organization_apk_export' {
- $apkDest=Join-Path $env:RUNNER_TEMP ('mrasim-org-apk-'+$Label+'-'+[guid]::NewGuid().ToString('N'))
- Entry 'مجلد حفظ الملفات' $apkDest
- Button 'إنشاء تطبيق Android';Status '^اكتملت العملية بنجاح\.?$' 300
- $files=@(Get-ChildItem -LiteralPath $apkDest -Filter '*.apk' -File)
- if($files.Count -ne 1 -or $files[0].Length -le 1024){throw 'Visible operation did not produce exactly one actual APK'}
- $public=Join-Path $Evidence 'apk-exports';New-Item -ItemType Directory -Force $public|Out-Null
- Copy-Item -LiteralPath $files[0].FullName -Destination (Join-Path $public ($Label+'.apk'))
- $metadata=$files[0].FullName+'.json'
- if(!(Test-Path $metadata -PathType Leaf)){throw 'Public export receipt missing'}
- Copy-Item -LiteralPath $metadata -Destination (Join-Path $public ($Label+'.apk.json'))
-}
-# Close this visible maintenance window to discard its file input. A2
-# opens a newly rendered management surface with no logo supplied.
-if($script:managementPid){$window=Get-Process -Id $script:managementPid -ErrorAction SilentlyContinue;if($window){[void]$window.CloseMainWindow();$window.WaitForExit(10000)|Out-Null}}
-Save;if(@($checks.Values|Where-Object {$_.status -ne 'PASS'}).Count -gt 0){exit 2}
- 30 -AllowOffscreen
+ $preview=Later 'Image' '^معاينة الشعار$' 30 -AllowOffscreen
  $scroll=$null;if($preview.Current.IsOffscreen -and $preview.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView()}
  if($preview.Current.IsOffscreen){throw 'Visible uploaded logo preview remains offscreen'}
  CaptureScreen ('logo-preview-'+$Label+'.png')
