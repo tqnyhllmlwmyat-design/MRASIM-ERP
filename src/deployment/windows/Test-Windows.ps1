@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory=$true)][string]$Installer,[string]$Runtime,[Parameter(Mandatory=$true)][string]$Report,[switch]$BundledRuntime,[string]$TestSuffix='')
+﻿param([Parameter(Mandatory=$true)][string]$Installer,[string]$Runtime,[Parameter(Mandatory=$true)][string]$Report,[switch]$BundledRuntime,[string]$TestSuffix='',[switch]$OnlineRuntime)
 $ErrorActionPreference='Stop'
 $install=Join-Path $env:RUNNER_TEMP ('mrasim-clean-install'+$TestSuffix)
 $data=Join-Path $env:RUNNER_TEMP ('mrasim-clean-data'+$TestSuffix)
@@ -77,12 +77,18 @@ try {
 }
 try {
  $setupLog=Join-Path (Split-Path $Report) ('installer'+$TestSuffix+'.log')
- $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$install`"","/LOG=`"$setupLog`"") -PassThru -Wait
+ $onlineArgs=@();if($OnlineRuntime){$onlineArgs+='/ACCEPTANDROIDSDKLICENSES=YES'}
+ $p=Start-Process $Installer -ArgumentList (@('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$install`"","/LOG=`"$setupLog`"")+$onlineArgs) -PassThru -Wait
  if($p.ExitCode -ne 0 -or !(Test-Path "$install\deployment\windows\Launch.ps1")){throw "Installer failed: $($p.ExitCode)"}
  $checks.installer=$true
  & "$install\deployment\windows\First-Run.ps1" -SelfTest
  $checks.firstRunValidation=$true
- if($BundledRuntime){
+ if($BundledRuntime -or $OnlineRuntime){
+  if($OnlineRuntime){
+   $ready=Get-Content -Raw "$install\runtime\ready.json"|ConvertFrom-Json
+   if($ready.source -ne 'official direct downloads' -or $ready.networkDownload -ne $true -or $ready.androidPlatform -ne 35 -or $ready.androidBuildTools -ne '35.0.0'){throw 'Online-provisioned readiness evidence missing'}
+   $checks.onlineRuntimeVerified=$true
+  }
   if(!(Test-Path "$install\runtime\ready.json") -or !(Test-Path "$install\runtime\php\php.exe")){throw 'Offline installer did not provision bundled runtime'}
   $brandingScript = Join-Path $install 'deployment\windows\Startup-Splash.ps1'
   & (Join-Path $PSHOME 'powershell.exe') -NoProfile -STA -ExecutionPolicy RemoteSigned -File $brandingScript -SelfTest
@@ -115,7 +121,7 @@ try {
  }
  $pass='QA-'+[guid]::NewGuid().ToString('N')+'!'
  $preparedSetup=$null
- if($BundledRuntime){
+ if($BundledRuntime -or $OnlineRuntime){
   $input=@{kind='INSTITUTION';mode='LOCAL';remote=$false;cloudNew=$false;ip='127.0.0.1';endpoint='';name=([string][char]0x0645+[char]0x0631+[char]0x0627+[char]0x0633+[char]0x064A+[char]0x0645+' QA');branch='QA Branch';owner='QA Owner';username='qaowner';password=$pass;confirm=$pass;logo='';modules=@{customers=$false;suppliers=$false}}
   if(Test-Path "$install\deployment\windows\Setup-Bridge.ps1"){
    $bridgeInput=$input.Clone();$bridgeInput.customers=$false;$bridgeInput.suppliers=$false;$bridgeInput.city='تعز'
@@ -428,11 +434,11 @@ try {
  & "$install\deployment\windows\Stop-ManagedServer.ps1" -InstallRoot $install -DataRoot $data
  $checks.gracefulMaintenanceStop=$true
  # In-place reinstall with the exact same bundle; live data is outside Program Files.
- if($BundledRuntime){
+ if($BundledRuntime -or $OnlineRuntime){
   $before=@{}
   foreach($name in @('installation.json','storage\app.key','database.dpapi','root.dpapi','signing\release.p12','server.crt')){$before[$name]=(Get-FileHash (Join-Path $data $name)).Hash}
   $upgradeLog=Join-Path (Split-Path $Report) ('reinstall'+$TestSuffix+'.log')
-  $p=Start-Process $Installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="'+$install+'"'),('/LOG="'+$upgradeLog+'"')) -PassThru -Wait
+  $p=Start-Process $Installer -ArgumentList (@('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="'+$install+'"'),('/LOG="'+$upgradeLog+'"'))+$onlineArgs) -PassThru -Wait
   if($p.ExitCode -ne 0){
    if(Test-Path $upgradeLog){Get-Content $upgradeLog -Tail 70|Write-Host}
    throw "In-place reinstall failed (exit $($p.ExitCode))"
@@ -479,7 +485,7 @@ try {
  }
  Write-Host 'Windows install, local MySQL/API and replacement recovery checks passed'
 }finally{
- foreach($name in @('offline-setup.log','offline-setup-error.txt','vc-redist-install.log')){if(Test-Path "$install\$name"){Copy-Item "$install\$name" (Join-Path (Split-Path $Report) $name);Get-Content "$install\$name"|Write-Host}}
+ foreach($name in @('offline-setup.log','offline-setup-error.txt','vc-redist-install.log','online-setup.log','online-setup-error.txt')){if(Test-Path "$install\$name"){Copy-Item "$install\$name" (Join-Path (Split-Path $Report) $name);Get-Content "$install\$name"|Write-Host}}
  $checks|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 $Report
  Get-CimInstance Win32_Process|Where-Object {($_.ExecutablePath -and $_.ExecutablePath.StartsWith($install+'\',[StringComparison]::OrdinalIgnoreCase)) -or ($_.Name -eq 'powershell.exe' -and $_.CommandLine -and $_.CommandLine.Contains($install+'\deployment\windows\Discovery.ps1') -and $_.CommandLine.Contains('-Listen'))}|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue}
  if(Test-Path "$install\unins000.exe"){Start-Process "$install\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait}

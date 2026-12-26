@@ -1,0 +1,139 @@
+name: MRASIM Online Installer V2.5 QA
+on:
+  push:
+    branches: [qa/mrasim-online-b46]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mrasim-online-qa
+  cancel-in-progress: false
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Source boundary tests and native PowerShell syntax
+        run: |
+          $ErrorActionPreference='Stop'
+          python qa/test_online_contract.py src/deployment/windows
+          if($LASTEXITCODE -ne 0){throw 'Online source contracts failed'}
+          foreach($file in @('src/deployment/windows/Provision-Runtime.ps1','src/deployment/windows/Build-OnlineInstaller.ps1','src/deployment/windows/Test-Windows.ps1','qa/test-online-ui.ps1')){
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file),[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw ($errors.Message -join '; ')}
+          }
+          python -m pip install playwright
+          if($LASTEXITCODE -ne 0){throw 'Playwright install failed'}
+          New-Item -ItemType Directory -Force reports\online | Out-Null
+      - name: Resolve and pin official dependencies, compile native desktop
+        env:
+          MRASIM_BUILD_API_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+          $runtime=Join-Path $env:RUNNER_TEMP 'online-native'
+          New-Item -ItemType Directory -Force $runtime|Out-Null
+          # Resolve the exact vendor archive verified by the Build46 workflow;
+          # runtime downloads independently recheck this stronger SHA-256.
+          $mysqlUrl='https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip'
+          $mysql=Join-Path $env:RUNNER_TEMP 'online-manifest-mysql.zip'
+          curl.exe -fsSL --retry 3 --proto '=https' --proto-redir '=https' -o $mysql $mysqlUrl
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $mysql -Algorithm MD5).Hash -ne '7b94489d5524dea9b27097068bea25a8'){throw 'MySQL vendor checksum failed'}
+          $mysqlSha=(Get-FileHash $mysql -Algorithm SHA256).Hash.ToLowerInvariant()
+          Remove-Item -LiteralPath $mysql -Force
+          $rel=Invoke-RestMethod 'https://api.github.com/repos/caddyserver/caddy/releases/tags/v2.11.9' -Headers @{Authorization=('Bearer '+$env:MRASIM_BUILD_API_TOKEN)}
+          $asset=$rel.assets | Where-Object name -eq 'caddy_2.11.9_windows_amd64.zip'|Select-Object -First 1
+          if(!$asset -or $asset.digest -notmatch '^sha256:[a-f0-9]{64}$'){throw 'Caddy asset digest missing'}
+          $java=@(Invoke-RestMethod 'https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse')[0].binary.package
+          if(!$java -or $java.checksum -notmatch '^[a-fA-F0-9]{64}$' -or $java.link -notmatch '^https://github.com/adoptium/temurin17-binaries/releases/download/'){throw 'JDK pin missing'}
+          $manifest=@{
+            version=1
+            php=@{url='https://downloads.php.net/~windows/releases/archives/php-8.4.28-nts-Win32-vs17-x64.zip';sha256='c1f9280588b7b6ad7b518969022f0b0175f106fab9d0639ad0e4ce7cd47ac1ed'}
+            mysql=@{url=$mysqlUrl;sha256=$mysqlSha}
+            caddy=@{url=$asset.browser_download_url;sha256=$asset.digest.Substring(7)}
+            jdk=@{url=$java.link;sha256=$java.checksum}
+            androidCommandLine=@{url='https://dl.google.com/android/repository/commandlinetools-win-15859902_latest.zip';sha256='90ae805d20434428bffcb699c290860f19bb5f66a67e6b330067e3de801fb04a'}
+          }
+          $manifest|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 reports\online\runtime-manifest.json
+          $sdkZip=Join-Path $env:RUNNER_TEMP 'online-webview2-sdk.zip'
+          curl.exe -fsSL --retry 3 --proto '=https' --proto-redir '=https' -o $sdkZip 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg'
+          if($LASTEXITCODE -ne 0){throw 'WebView2 SDK download failed'}
+          $sdk=Join-Path $env:RUNNER_TEMP 'online-webview2-sdk'
+          Expand-Archive -LiteralPath $sdkZip -DestinationPath $sdk
+          & .\src\deployment\windows\Build-DesktopHost.ps1 -SdkDirectory $sdk -OutputDirectory (Join-Path $runtime 'desktop')
+          "MRASIM_NATIVE_QA_SDK=$sdk" >> $env:GITHUB_ENV
+          "MRASIM_ONLINE_NATIVE=$runtime" >> $env:GITHUB_ENV
+      - name: Verify exact online and offline staging boundary
+        run: |
+          & .\qa\test-installer-source-inventory.ps1 -NativeRuntimeDirectory $env:MRASIM_ONLINE_NATIVE
+      - name: Compile the small online installer once
+        run: |
+          $ErrorActionPreference='Stop'
+          $iscc=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
+          & .\src\deployment\windows\Build-OnlineInstaller.ps1 -Manifest (Resolve-Path reports\online\runtime-manifest.json).Path -InnoCompiler $iscc -RuntimeDirectory $env:MRASIM_ONLINE_NATIVE
+          $exe=(Resolve-Path 'src/deployment/windows/output/MRASIM_Setup_Online_QA.exe').Path
+          if((Get-Item $exe).Length -gt 50MB){throw 'Online installer unexpectedly contains bundled runtime'}
+          if(Test-Path 'src/deployment/windows/stage-online/runtime'){throw 'Online stage unexpectedly contains runtime'}
+          @{bytes=(Get-Item $exe).Length;sha256=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant();commit=$env:GITHUB_SHA;version='2.5';baseBuild=46;runId=$env:GITHUB_RUN_ID;distributionApproved=$false;published=$false}|ConvertTo-Json|Set-Content reports\online\online-installer-build.json
+          Copy-Item $exe reports\online\MRASIM_Setup_Online_QA.exe
+          "MRASIM_ONLINE_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Refuse silent install without explicit Android SDK license opt-in
+        run: |
+          $ErrorActionPreference='Stop'
+          $negative=Join-Path $env:RUNNER_TEMP 'mrasim-online-refused'
+          $p=Start-Process $env:MRASIM_ONLINE_EXE -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="'+$negative+'"')) -PassThru
+          if(!$p.WaitForExit(120000)){$p.Kill();throw 'Unattended license refusal timed out'}
+          if($p.ExitCode -eq 0 -or (Test-Path "$negative\runtime\ready.json")){throw 'Silent installer falsely succeeded'}
+          @{refused=$true;exitCode=$p.ExitCode;readyMarker=$false}|ConvertTo-Json|Set-Content reports\online\silent-refusal.json
+      - name: Actual visible online installation and owner first-run journey
+        run: |
+          & .\qa\test-online-ui.ps1 -Installer $env:MRASIM_ONLINE_EXE -ReportDirectory (Resolve-Path reports\online).Path
+      - name: Supplement with full installed Windows engineering checks
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:MRASIM_RUN_ADMIN_UI='1'
+          & .\src\deployment\windows\Test-Windows.ps1 -Installer $env:MRASIM_ONLINE_EXE -OnlineRuntime -TestSuffix '-online' -Report (Join-Path (Resolve-Path reports\online).Path 'windows-online-smoke.json')
+          $r=Get-Content -Raw reports\online\windows-online-smoke.json|ConvertFrom-Json
+          if(!$r.onlineRuntimeVerified -or !$r.ownerLogin -or !$r.installedApkExport -or !$r.reinstallPreservedData -or !$r.replacementServerRecovery -or !$r.nativeWebViewRendered){throw 'Incomplete online acceptance'}
+      - name: Upload diagnostic evidence (not a delivery)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrasim-online-qa-evidence
+          path: |
+            reports/online/*.json
+            reports/online/*.log
+            reports/online/*.txt
+            reports/online/*.png
+            reports/online/admin-screenshots/*.png
+            reports/online/guest-screenshots/*.png
+            reports/online/admin-operations/**
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload verified online installer
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrasim-online-v2-build46-private-qa
+          path: |
+            reports/online/MRASIM_Setup_Online_QA.exe
+            reports/online/online-installer-build.json
+            reports/online/runtime-manifest.json
+            reports/online/online-ready.json
+            reports/online/silent-refusal.json
+            reports/online/windows-online-smoke.json
+            reports/online/online-visible-installer.json
+            reports/online/online-visible-wizard.json
+          if-no-files-found: error
+          retention-days: 7
