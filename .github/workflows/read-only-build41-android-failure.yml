@@ -1,0 +1,21 @@
+name: Read-only Build41 Android recovery evidence reason
+on:
+  push:
+    branches: [qa/read-only-build41-android-failure]
+    paths: ['qa/final-installed-standard/inspect_android_recovery_evidence.py','.github/workflows/read-only-build41-android-failure.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect only public synthetic Android failure and APK receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/tqnyhllmlwmyat-design/MRASIM-ERP/actions/artifacts/17891562376/zip" -o "$RUNNER_TEMP/core.zip"
+          python qa/final-installed-standard/inspect_android_recovery_evidence.py "$RUNNER_TEMP/core.zip"
