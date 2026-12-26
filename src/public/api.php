@@ -43,7 +43,7 @@ try {
         catch (InvalidArgumentException $e) {throw new Fault(409,$e->getMessage());}
         outJson(['ok'=>true,'data'=>$result]);
     }
-    if (in_array($route,['branch-binding-issue','branch-center-activate','branch-grant-issue','branch-lease-issue'],true)) {
+    if (in_array($route,['branch-binding-issue','branch-center-activate','branch-grant-issue','branch-lease-issue','branch-lease-renew'],true)) {
         ensureMethod('POST');
         $max=$route==='branch-center-activate'?12000000:49152;
         if (!str_starts_with((string)($_SERVER['CONTENT_TYPE']??''),'application/json')) throw new Fault(415,'نوع المحتوى غير مدعوم.');
@@ -59,7 +59,15 @@ try {
             'branch-center-activate'=>BranchSeedExport::activateCentralTopology($config,$data,$csrf),
             'branch-grant-issue'=>BranchSeedExport::issueBranchGrant($config,$data,$csrf),
             'branch-lease-issue'=>BranchSeedExport::issueBranchLease($config,$data,$csrf),
+            'branch-lease-renew'=>BranchSeedExport::renewBranchLease($config,$data,$csrf),
         };
+        outJson(['ok'=>true,'data'=>$result]);
+    }
+    if($route==='branch-sync-now'){
+        ensureMethod('POST');
+        if((int)($_SERVER['CONTENT_LENGTH']??0)>4096)throw new Fault(413,'حجم الطلب يتجاوز الحد المسموح.');
+        $ctx=bootContext();require_once __DIR__.'/../app/BranchSyncManual.php';
+        $result=branchSyncManual($ctx,inputJSON(),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??''));
         outJson(['ok'=>true,'data'=>$result]);
     }
     ensureMethod($route==='action'?'POST':'GET');

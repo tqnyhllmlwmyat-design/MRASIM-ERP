@@ -4,6 +4,8 @@ import {branchSyncPanel} from './admin-branch-sync.js';
 import {branchSeedAvailable,openBranchSeedDialog} from './admin-branch-seed.js';
 import {branchCredentialAvailable,openBranchCredentialDialog} from './admin-branch-credential.js';
 import {centralTopologyAvailable,openCentralTopologyDialog} from './admin-central-topology.js';
+import {centralFenceControlsAvailable,openBranchBindingDialog,openCenterFenceDialog,openBranchGrantDialog} from './admin-central-fence.js';
+import {branchLeaseAvailable,openBranchLeaseDialog} from './admin-branch-offline-lease.js';
 import {org,session,list,get,can,scoped,localDay,lastDays,addDays,rawTime,displayDate,queryRows,filterBar,txt,panel,directory,table,pageHead,action,printLink,textLink,money,ident,badge,label,count,details,missing,field,area,check,formGrid,transaction} from './admin-screens.js';
 
 const reports=[
@@ -123,6 +125,8 @@ function deploymentPanel(){
         +(branchSeedAvailable()?action('gov-branch-seed','تصدير حزمة تهيئة فرع جديد','','download'):'')
         +(branchCredentialAvailable()?action('gov-branch-credential','اعتماد طلب بيانات دخول فرع','','lock'):'')
         +(centralTopologyAvailable()?action('gov-central-topology','تجهيز مرجعية خوادم الفروع','','server'):'')
+        +(centralFenceControlsAvailable()?action('gov-branch-binding','إصدار الربط الفعلي للفرع','','file-check')+action('gov-center-fence','تثبيت مرجعية المؤسسة','','shield')+action('gov-branch-grant','إصدار منحة فرع بعد التثبيت','','key'):'')
+        +(branchLeaseAvailable()?action('gov-branch-lease','إصدار تفويض تشغيل فرع دون اتصال','','clock'):'')
         +'<p>لا يتم تفعيل السحابة قبل التحقق من ترحيل البيانات والمزامنة.</p>');
 }
 function syncPage(route) {
@@ -161,6 +165,10 @@ export const governanceActions={
     'gov-branch-seed':openBranchSeedDialog,
     'gov-branch-credential':openBranchCredentialDialog,
     'gov-central-topology':openCentralTopologyDialog,
+    'gov-branch-binding':openBranchBindingDialog,
+    'gov-center-fence':openCenterFenceDialog,
+    'gov-branch-grant':openBranchGrantDialog,
+    'gov-branch-lease':openBranchLeaseDialog,
     'gov-branch-node':async()=>{
         if(!can('*'))throw new Error('إعداد الخوادم متاح لمالك المنشأة فقط.');
         const orgId=session().org?.id;
@@ -205,6 +213,12 @@ export const governanceActions={
     },
     'gov-notice':async b=>{await act('notification.read',{},b.dataset.id?{id:b.dataset.id}:null);},
     'gov-channels':()=>{const p=org().approval_policy?.notification_preferences||{};transaction('settings.channels',null,'حفظ إعدادات الإشعارات',check('email','إرسال البريد عند تهيئة البريد',p.email)+field('email_sender','عنوان المرسل',p.email_sender||'','email'));},
+    'gov-branch-sync':async()=>{
+        const result=await api('branch-sync-now',{body:{org:session().org?.id}});
+        const text='تم تأكيد '+count(result.delivered)+' دفعة؛ '+count(result.pending)+' بانتظار الإقرار'+(result.retry?'، تعذر الاتصال وأُبقيت البيانات':'');
+        notify(text,result.retry||result.pending?'info':'success');
+        try{await updateData();}catch(error){console.info('Unable to refresh branch synchronization status',error.message);}
+    },
     'gov-sync':async()=>{
         const result=await syncDrafts(...accountIds(),cmd=>api('action',{body:cmd}));
         if (result.synced) {

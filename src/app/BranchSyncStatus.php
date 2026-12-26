@@ -5,10 +5,15 @@ declare(strict_types=1);
 function branchSyncStatus(Context $ctx):?array
 {
     $org=$ctx->org['id'];
-    // Organization-wide projection must not be visible to a branch-scoped grant.
-    if(!$ctx->can('settings',$org))return null;
-    $ctx->signedIn();
     $db=$ctx->db;
+    $runtime=class_exists('BranchRuntimeBootstrap')?BranchRuntimeBootstrap::verifiedFor($db):null;
+    $localBranch=$runtime?->mode()==='BRANCH_ACTIVE'?requireId($runtime->identity()->partition()):null;
+    // Only a verified, dedicated branch runtime may expose its own queue to
+    // a branch-scoped user. Other stores retain organization-level privacy.
+    if($localBranch!==null){
+        if(!$ctx->can('settings',$localBranch)&&!$ctx->can('bookings',$localBranch))return null;
+    }elseif(!$ctx->can('settings',$org))return null;
+    $ctx->signedIn();
     $nodes=[];$authority=[];
     $validId=static fn($v):bool=>is_string($v)&&preg_match('/\A[a-f0-9]{32}\z/D',$v)===1;
     $staged=static fn($d):bool=>is_array($d)&&($d['state']??null)==='STAGED'&&($d['write_authority']??null)===false&&($d['replication_enabled']??null)===false;
@@ -56,8 +61,12 @@ function branchSyncStatus(Context $ctx):?array
     $in=$db->one("SELECT COUNT(*) AS applied,MAX(occurred_at) AS last_applied_at FROM audit_events
         WHERE org_id=? AND event_kind='MIGRATION_EVENT' AND result_code='BRANCH_BATCH_APPLIED_V1' AND created_actor LIKE 'sync-inbox:%'",[bytes($org)]);
     $queued=(int)($q['queued']??0);$acked=(int)($q['acknowledged']??0);
-    $runtime=class_exists('BranchRuntimeBootstrap')?BranchRuntimeBootstrap::verifiedFor($db):null;
-    return ['runtime_active'=>$runtime!==null,'manual_sync_allowed'=>false,'mode'=>$runtime?->mode()??'STAGING_ONLY',
+    $stop=$db->config['storage']??null;
+    $stopping=is_string($stop)&&(file_exists(dirname($stop).'/.branch-sync-stop')||is_link(dirname($stop).'/.branch-sync-stop'));
+    $manual=$localBranch!==null&&!$stopping&&$runtime->leaseExpiry()>time();
+    return ['runtime_active'=>$runtime!==null,'manual_sync_allowed'=>$manual,'mode'=>$runtime?->mode()??'STAGING_ONLY',
+        'local_partition'=>$localBranch===null?null:hex($localBranch),'local_node'=>$runtime?->identity()->node(),
+        'lease_expires_at'=>$runtime?->leaseExpiry()===null?null:utc($runtime->leaseExpiry()),
         'nodes'=>array_values($nodes),'authority'=>array_values($authority),
         'outbox'=>['queued'=>$queued,'pending'=>$queued-$acked,'acknowledged'=>$acked,'last_receipt_at'=>$receipt['last_receipt_at']??null],
         'inbox'=>['applied'=>(int)($in['applied']??0),'last_applied_at'=>$in['last_applied_at']??null],

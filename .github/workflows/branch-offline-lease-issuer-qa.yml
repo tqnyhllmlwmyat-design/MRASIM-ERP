@@ -2,12 +2,15 @@ name: MRASIM central offline lease issuance QA (no installer)
 on:
   push:
     branches: [feature/branch-offline-lease-issuer-qa, feature/independent-branch-sync]
-    paths: ['src/sync/BranchOfflineLeaseIssuer.php','src/sync/BranchRuntimeBootstrap.php','src/app/BranchSeedExport.php','src/sync/test-branch-offline-lease-issuer.php','.github/workflows/branch-offline-lease-issuer-qa.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   lease:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [initial, renewal]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -37,6 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify root-signed lease and isolated local activation verifier
         env:
+          QA_LEASE_MODE: ${{ matrix.mode }}
           SYNC_QA_PASSWORD: qa-test-only
           SYNC_QA_PORT_A: ${{ job.services['branch-a'].ports[3306] }}
           SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}

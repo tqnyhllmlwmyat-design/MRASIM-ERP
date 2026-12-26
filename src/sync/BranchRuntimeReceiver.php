@@ -5,6 +5,7 @@ require_once __DIR__.'/BranchPeerProfile.php';
 require_once __DIR__.'/BranchBatchInbox.php';
 require_once __DIR__.'/BranchReplicaDispatcher.php';
 require_once __DIR__.'/BranchAttachmentDelivery.php';
+require_once __DIR__.'/BranchCenterLeaseGate.php';
 
 /** Private runtime HTTP adapter. Only the trusted local bootstrap can inject
  * the already-bound central fence and root-verified local receiver profiles.
@@ -16,8 +17,8 @@ final class BranchRuntimeReceiver
     private array $peers=[];
     private array $routes=[];
     public function __construct(private readonly Database $db,private readonly BranchAuthorityManifest $authority,
-        private readonly string $center,private readonly string $secret,private readonly BranchWriteFence $boundFence,array $verifiedProfiles){
-        if(!$this->active()||strlen($secret)!==SODIUM_CRYPTO_SIGN_SECRETKEYBYTES||
+        private readonly string $center,private readonly string $secret,private readonly BranchWriteFence $boundFence,array $verifiedProfiles,private readonly BranchCenterLeaseGate $leaseGate){
+        if(!$this->active()||!$leaseGate->matches($db,$authority,$center)||strlen($secret)!==SODIUM_CRYPTO_SIGN_SECRETKEYBYTES||
             count($verifiedProfiles)<1||count($verifiedProfiles)>128)
             throw new InvalidArgumentException('Central receiver runtime not bound');
         $pub=sodium_crypto_sign_publickey_from_secretkey($secret);
@@ -103,15 +104,23 @@ final class BranchRuntimeReceiver
                 ($scope['partition']??null)!==$p->partition()||($scope['epoch']??null)!==$p->epoch()))
                 return self::fail(403);
         }catch(Throwable $e){return self::fail(403);}
+        try{$this->leaseGate->assertPeer($p);}catch(Throwable $e){return self::fail(403);}
         try{
             $files=new BranchAttachmentReceiver($this->db->config['storage'],$this->authority,$this->center,$this->secret,$sender,$p->peerKey());
             if($action==='batch'){
                 $dispatcher=new BranchReplicaDispatcher($this->db,$this->authority,$this->center,$this->secret,$this->db->config,$files);
-                $receipt=$this->inbox->accept($wire,$p->peerKey(),$sender,$dispatcher->apply(...));
+                $receipt=$this->inbox->acceptAuthorized($wire,$p->peerKey(),$sender,$dispatcher->apply(...),$this->leaseGate,$p);
                 return self::reply(200,$receipt);
             }
             $delivery=new BranchAttachmentDeliveryReceiver($files,$this->authority,$this->center,$this->secret,$sender,$p->peerKey());
-            return self::reply(200,$delivery->handle($action,$wire),$action==='publish'?'application/json':'text/plain');
-        }catch(Throwable $e){return self::fail(409);}
+            $receipt=$this->db->tx(requireId($this->authority->organization()),function()use($p,$delivery,$action,$wire){
+                $this->leaseGate->assertPeer($p,true);
+                $result=$delivery->handle($action,$wire);
+                // Files are private until a later accepted DB row. If expiry
+                // occurs in flight, retain private retry stage but no receipt.
+                $this->leaseGate->assertPeer($p,true);return $result;
+            });
+            return self::reply(200,$receipt,$action==='publish'?'application/json':'text/plain');
+        }catch(Throwable $e){return self::fail($e instanceof Fault&&$e->status===403?403:409);}
     }
 }

@@ -92,7 +92,8 @@ $centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_gr
 deny(fn()=>$issue($receiptWire),'current central revoked grant refused');
 $centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$staffGrant),['state'=>'ACTIVE'],'fixture'));
 ck(!$centerDb->one("SELECT id FROM audit_events WHERE result_code='BRANCH_OFFLINE_LEASE_ISSUED_V1'"),'all refusals leave lease journal untouched');
-$result=$issue($receiptWire);
+$renewalMode=getenv('QA_LEASE_MODE')==='renewal';
+$result=$issue($receiptWire,$renewalMode?12:86400);
 ck($result['state']==='LEASE_ISSUED'&&$result['sha256']===hash('sha256',$result['wire']),'root offline lease issued');
 $frame=unpackJson($result['wire']);$raw=base64_decode($frame['body']);$lease=unpackJson($raw);
 ck(sodium_crypto_sign_verify_detached(base64_decode($frame['sig']),$raw,$rootPub)&&$lease['receipt_sha256']===hash('sha256',$receiptWire)&&$lease['profile_sha256']===hash('sha256',$profile),'exact root signature, receipt and profile digest');
@@ -111,3 +112,50 @@ $activation=new BranchLocalRuntimeActivation($b,$localId,$seed);$activated=$acti
 ck($activated['state']==='LOCAL_ACTIVE'&&$b->get('users',$staff)['state']==='ACTIVE','actual isolated local runtime verifier accepts exact root-issued lease');
 ck($centerDb->get('org_units',$branch)['state']==='ACTIVE'&&$centerDb->get('users',$staff)['state']==='ACTIVE','central existing authority/state unchanged');
 echo "OFFLINE LEASE ISSUANCE AND LOCAL VERIFIER CONTRACT PASSED\n";
+if($renewalMode){
+ sleep(max(0,$lease['expires_at']-time()+1));
+ deny(fn()=>$issue($receiptWire),'expired initial lease is not renewed by initial issue');
+ $renew=fn(string $prev,int $ttl=3600,?string $wire=null)=>BranchOfflineLeaseIssuer::renew($centerCtx,$root,$runtime,$wire??$receiptWire,$prev,$ttl);
+ deny(fn()=>$renew(str_repeat('a',64)),'unknown predecessor renewal refused');
+ deny(fn()=>$renew($result['sha256'],86401),'overlong renewal refused');
+ deny(fn()=>$renew($result['sha256'],3600,sig(array_replace($r,['alias_sha256'=>str_repeat('d',64)]),$node)),'different node receipt cannot renew');
+ $centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$staffGrant),['state'=>'REVOKED'],'fixture'));
+ deny(fn()=>$renew($result['sha256']),'revoked current grant cannot renew expired lease');
+ $centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$staffGrant),['state'=>'ACTIVE'],'fixture'));
+ $successor=$renew($result['sha256']);$sFrame=unpackJson($successor['wire']);$sRaw=base64_decode($sFrame['body']);$sLease=unpackJson($sRaw);
+ ck($successor['state']==='LEASE_RENEWED'&&$sLease['purpose']==='MRASIM_BRANCH_OFFLINE_LEASE_RENEWAL'&&$sLease['sequence']===2&&$sLease['previous_lease_sha256']===$result['sha256']&&sodium_crypto_sign_verify_detached(base64_decode($sFrame['sig']),$sRaw,$rootPub),'root signs exact sequence-two successor after initial expiry');
+ ck($sLease['issued_at']>$lease['issued_at']&&$sLease['expires_at']>$lease['expires_at']&&$sLease['expires_at']-$sLease['issued_at']<=86400,'successor time is monotonic and bounded');
+ foreach(['org','partition','node','revision','epoch','manifest_sha256','receipt_sha256','seed_sha256','grant_sha256','center_fence_sha256','profile_sha256','server_uuid','database_name','user','role_ids','grant_ids'] as $field)
+  ck($sLease[$field]===$lease[$field],'successor immutable '.$field);
+ $chain=BranchOfflineLeaseIssuer::verifiedLeaseChain($centerDb,$o,$br,$bn,$rootPub);
+ ck(count($chain)===2&&$chain[1]['marker']['lease_sha256']===$successor['sha256']&&$chain[1]['lease']===$sLease,'receiver verified latest exact lease chain');
+ ck($renew($result['sha256'],120)===$successor&&(int)$centerDb->one("SELECT COUNT(*) n FROM audit_events WHERE result_code='BRANCH_OFFLINE_LEASE_RENEWED_V1'")['n']===1,'same predecessor retry idempotent, no replacement');
+ ck(BranchOfflineLeaseIssuer::assertCurrentPolicy($centerDb,$sLease,$rootPub,$r['credential_authorization_sha256'],$r['permission_snapshot_sha256'])>time(),'shared policy gate accepts current successor');
+ sleep(1);
+ $third=$renew($successor['sha256'],86400);$chain=BranchOfflineLeaseIssuer::verifiedLeaseChain($centerDb,$o,$br,$bn,$rootPub);
+ ck(count($chain)===3&&$chain[2]['lease']['sequence']===3&&$chain[2]['marker']['lease_sha256']===$third['sha256']&&$chain[2]['lease']['previous_lease_sha256']===$successor['sha256'],'next exact successor extends bounded chain');
+ deny(fn()=>$renew($result['sha256']),'stale predecessor cannot replace later lease');
+ ck($renew($successor['sha256'])===$third,'latest predecessor retry returns exact current successor');
+ sleep(1);
+ deny(fn()=>$renew($third['sha256'],86400),'current staff grant cap prevents extension beyond its validity');
+ $latest=$centerDb->one("SELECT * FROM audit_events WHERE result_code='BRANCH_OFFLINE_LEASE_RENEWED_V1' AND JSON_EXTRACT(event_details,'$.sequence')=3");
+ ck(!isset(safeRow('audit_events',$latest)['event_details']['lease_wire']),'successor wire hidden from generic audit serialization');
+ deny(fn()=>$centerDb->tx($org,function()use($centerDb,$org,$branch,$centerCtx,$bn,$o,$br,$rootPub){
+   audit($centerDb,'DOMAIN_ACTION',$org,$branch,$centerCtx->actor,['v'=>1,'sequence'=>5],['result_code'=>'BRANCH_OFFLINE_LEASE_RENEWED_V1','entity_id'=>requireId($bn),'dedupe_key'=>random_bytes(32)]);
+   BranchOfflineLeaseIssuer::verifiedLeaseChain($centerDb,$o,$br,$bn,$rootPub);
+ }),'malformed/gapped successor marker rejected and rolled back');
+ deny(fn()=>$centerDb->tx($org,function()use($centerDb,$latest,$o,$br,$bn,$rootPub){
+   $centerDb->pdo->prepare("UPDATE audit_events SET result_code='ALTERED_LEASE_MARKER' WHERE id=UNHEX(?)")->execute([hex($latest['id'])]);
+   BranchOfflineLeaseIssuer::verifiedLeaseChain($centerDb,$o,$br,$bn,$rootPub);
+ }),'changed latest result-code cannot silently hide successor marker');
+ deny(fn()=>$centerDb->tx($org,function()use($centerDb,$latest,$o,$br,$bn,$rootPub){
+   $centerDb->pdo->prepare("UPDATE audit_events SET reason_code='unexpected' WHERE id=UNHEX(?)")->execute([hex($latest['id'])]);
+   BranchOfflineLeaseIssuer::verifiedLeaseChain($centerDb,$o,$br,$bn,$rootPub);
+ }),'unexpected marker reason-code rejected');
+ deny(fn()=>$centerDb->tx($org,function()use($centerDb,$o,$br,$bn,$rootPub){
+   $centerDb->pdo->prepare("DELETE FROM audit_events WHERE result_code='BRANCH_OFFLINE_LEASE_ISSUED_V1' AND entity_id=UNHEX(?)")->execute([$bn]);
+   BranchOfflineLeaseIssuer::verifiedLeaseChain($centerDb,$o,$br,$bn,$rootPub);
+ }),'orphan successors without initial marker refused');
+ ck(count(BranchOfflineLeaseIssuer::verifiedLeaseChain($centerDb,$o,$br,$bn,$rootPub))===3,'valid chain preserved after rejected malformed marker');
+ echo "CENTRAL LEASE SUCCESSOR CHAIN CONTRACT PASSED\n";
+}

@@ -409,4 +409,18 @@ final class BranchSeedExport
             try{return BranchOfflineLeaseIssuer::issue($ctx,$secret,$runtime,$input['receipt_wire']);}finally{sodium_memzero($secret);}
         },true);
     }
+
+    public static function renewBranchLease(array $config,array $input,string $csrf):array{
+        self::fields($input,['org','receipt_wire','previous_lease_sha256','confirm_renewal']);$org=self::id($input['org']);
+        if($input['confirm_renewal']!==true||!is_string($input['receipt_wire'])||strlen($input['receipt_wire'])>32768||
+            !is_string($input['previous_lease_sha256'])||!preg_match('/\A[a-f0-9]{64}\z/D',$input['previous_lease_sha256']))
+            throw new Fault(422,'Explicit exact predecessor renewal confirmation required.');
+        require_once __DIR__.'/../sync/BranchOfflineLeaseIssuer.php';
+        return self::maintenance($config,$org,$csrf,function(Context $ctx,string $dir)use($input){
+            $runtime=BranchRuntimeBootstrap::verifiedFor($ctx->db);
+            if(!$runtime)throw new Fault(409,'Verified center runtime required.');
+            $secret=self::secret($ctx,$dir);
+            try{return BranchOfflineLeaseIssuer::renew($ctx,$secret,$runtime,$input['receipt_wire'],$input['previous_lease_sha256']);}finally{sodium_memzero($secret);}
+        },true);
+    }
 }
