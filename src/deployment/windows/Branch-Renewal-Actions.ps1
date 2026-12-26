@@ -178,7 +178,10 @@ function Invoke-BranchRenewalAction([string]$action,$request){
 if(!$Library){
  [Console]::InputEncoding=[Text.UTF8Encoding]::new($false);[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
  try{
-  $raw=[Console]::In.ReadToEnd();if([Text.Encoding]::UTF8.GetByteCount($raw) -gt 65536 -or $raw.TrimStart() -notmatch '^\{'){throw 'Invalid request object'}
+  $script:RenewalPhase='JSON_INPUT'
+  $reader=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.UTF8Encoding]::new($false),$true)
+  try{$raw=$reader.ReadToEnd().Trim([char]0xFEFF)}finally{$reader.Dispose()}
+  if([Text.Encoding]::UTF8.GetByteCount($raw) -gt 65536 -or $raw.TrimStart() -notmatch '^\{'){throw 'Invalid request object'}
   $request=$raw|ConvertFrom-Json
   $result=Invoke-BranchRenewalAction $Action $request
   [Console]::WriteLine((@{ok=$true;data=$result}|ConvertTo-Json -Depth 10 -Compress));exit 0
