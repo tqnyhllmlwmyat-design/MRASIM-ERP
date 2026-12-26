@@ -89,7 +89,22 @@ $accept=new BranchLocalActivationProof($b,$o,$rootPub,$bn,pub($node),$node,pub($
 $r=$accept->accept($auth['wire']);$receiptWire=$accept->receiptWire();
 ck($r['state']==='ACTIVATION_RECORDED'&&$r['login_enabled']===false,'actual durable node-signed receipt before activation');
 
+// Adversarial fixture only: a node with its own signing key can manufacture
+// packets even before activation. Locally mark synthetic unit active solely
+// so actual attachment codec can make valid signed bytes; center must refuse.
+$b->tx($org,fn()=>$b->update('org_units',$b->get('org_units',$branch),['state'=>'ACTIVE'],'fixture:adversarial'));
 $call=fn($method,$type,$path,$wire,$tlsFlag=true)=>$runtime->receiver()->handle($method,$type,$path,$wire,$tlsFlag);
+$boundManifest=$guard->boundManifest();$boundFence=$guard->boundFence();
+$gateOriginal=new BranchCenterLeaseGate($a,$runtime->identity(),$boundManifest,$actualFence);
+$profiles=array_column($runtime->identity()->peers(),'profile');
+$equivalent=new BranchWriteFence($boundManifest,new BranchOwnership($org,fn($t,$id)=>$a->get($t,$id)),$org,$cn,1,1);
+deny(fn()=>new BranchRuntimeReceiver($a,$boundManifest,$cn,$center,$equivalent,$profiles,$gateOriginal),'equivalent but unbound central fence refused');
+deny(fn()=>new BranchRuntimeReceiver($a,$boundManifest,$cn,$wrong,$boundFence,$profiles,$gateOriginal),'wrong center signing key refused');
+deny(fn()=>new BranchRuntimeReceiver($a,$boundManifest,$cn,$center,$boundFence,[$localId->peers()[$bn]['profile']],$gateOriginal),'source-local profile refused');
+$otherManifest=sig(['v'=>1,'purpose'=>'MRASIM_BRANCH_AUTHORITY','org'=>$o,'revision'=>1,'central_node'=>$cn,'branches'=>[['branch'=>$br,'node'=>$bn,'epoch'=>1],['branch'=>hex(newId()),'node'=>hex(newId()),'epoch'=>1]]],$root);
+$otherBody=unpackJson(base64_decode(unpackJson($profile)['body']));$otherBody['manifest_sha256']=hash('sha256',$otherManifest);
+$otherProfile=BranchPeerProfile::verify(sig($otherBody,$root),$otherManifest,$rootPub,$o,$cn,pub($center));
+deny(fn()=>new BranchRuntimeReceiver($a,$boundManifest,$cn,$center,$boundFence,[$otherProfile],$gateOriginal),'same revision different signed profile manifest refused');
 $outbox=new BranchBatchOutbox($b,$localId->authority(),$bn,$cn,$node,1);
 $hall=$b->tx($org,fn()=>$b->insert('catalog_items',['org_id'=>$org,'unit_id'=>$branch,'item_kind'=>'HALL','item_code'=>'LEASE-HALL','name'=>'Lease gate hall','state'=>'ACTIVE'],'fixture'));
 $hallId=$hall['id'];$wire=$outbox->enqueue(hex(newId()),[BranchCatalogReplica::change(null,$hall)]);
@@ -98,6 +113,9 @@ $key=bin2hex(random_bytes(24));mkdir($lc['storage'].'/files',0700);file_put_cont
 $att=$b->tx($org,fn()=>$b->insert('attachments',['org_id'=>$org,'unit_id'=>$branch,'target_item_id'=>$hallId,'storage_key'=>$key,'file_purpose'=>'HALL_MEDIA','access_class'=>'PUBLIC_ASSET','original_name'=>'qa.png','verified_mime'=>'image/png','size_bytes'=>strlen($png),'sha256_digest'=>hash('sha256',$png,true),'state'=>'CLEAN','scan_at'=>utc(),'state_reason'=>'TYPE_AND_SIZE_VALIDATED'],'fixture'));
 $spool=new BranchAttachmentSpool($b,$localId->authority(),$bn,$cn,1,$node,pub($center));
 $tid=$b->tx($org,fn()=>$spool->prepare($att));
+$body=unpackJson(base64_decode(unpackJson($wire)['body']));$forged=$body;$forged['sender']=hex(newId());
+ck($call('POST','application/json','/branch-sync.php',BranchChangeBatch::sign($forged,$wrong))['status']===403,'unenrolled signed sender refused');
+ck($call('POST','application/json','/branch-sync.php',BranchChangeBatch::sign($body,$wrong))['status']===403,'known sender wrong signature refused');
 $awire=$outbox->enqueue(hex(newId()),[BranchAttachmentReplica::change(null,$att,$tid,['org'=>$o,'sender'=>$bn,'recipient'=>$cn,'partition'=>$br,'epoch'=>1])]);
 $p=$spool->forPendingBatch($outbox,$awire)[0];$delivery=new BranchAttachmentDelivery($localId->authority(),$bn,$cn,$node,pub($center));
 $publish=$delivery->publicationRequest($p);
