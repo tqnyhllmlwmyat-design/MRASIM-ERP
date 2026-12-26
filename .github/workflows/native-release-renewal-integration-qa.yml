@@ -1,0 +1,54 @@
+name: Actual native branch release to lease renewal QA
+on:
+  push:
+    branches: [qa/native-release-renewal-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-renewal:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse native maintenance before runtime setup
+        shell: powershell
+        run: .\qa\test-native-branch-renewal-source.ps1
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sodium, pdo_mysql, openssl
+          coverage: none
+      - name: Stage isolated PHP and pinned MySQL 8.4 runtime (no installer)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Resolve-Path '.\src').Path
+          New-Item -ItemType Directory -Force "$root\runtime\php"|Out-Null
+          Copy-Item ((Split-Path (Get-Command php.exe).Source)+'\*') "$root\runtime\php" -Recurse -Force
+          '{}'|Set-Content "$root\runtime\ready.json"
+          $zip=Join-Path $env:RUNNER_TEMP 'mysql-renewal.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $zip 'https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip'
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $zip -Algorithm MD5).Hash.ToLowerInvariant() -ne '7b94489d5524dea9b27097068bea25a8'){throw 'Pinned MySQL runtime download failed'}
+          $expanded=Join-Path $env:RUNNER_TEMP 'mysql-renewal'
+          Expand-Archive $zip $expanded
+          Move-Item (Join-Path $expanded 'mysql-8.4.13-winx64') "$root\runtime\mysql"
+      - name: Stage official pinned Caddy runtime for real HTTP and HTTPS
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Resolve-Path '.\src').Path
+          $rel=Invoke-RestMethod 'https://api.github.com/repos/caddyserver/caddy/releases/tags/v2.11.9'
+          $asset=$rel.assets|Where-Object name -eq 'caddy_2.11.9_windows_amd64.zip'|Select-Object -First 1
+          if(!$asset -or $asset.digest -notmatch '^sha256:([0-9a-f]{64})
+        shell: powershell
+        run: .\qa\test-native-release-renewal-integration.ps1
+){throw 'Pinned Caddy metadata missing'}
+          $expected=$Matches[1];$zip=Join-Path $env:RUNNER_TEMP 'native-release-caddy.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $zip $asset.browser_download_url
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected){throw 'Caddy runtime digest mismatch'}
+          Expand-Archive $zip "$root\runtime\caddy"
+          & "$root\runtime\caddy\caddy.exe" version
+      - name: Actual native branch release, lease expiry, renewal and anchor repair
+        shell: powershell
+        run: .\qa\test-native-branch-renewal-bridge.ps1
