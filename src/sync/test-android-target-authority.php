@@ -13,6 +13,7 @@ $runTarget=function(array $cfg,string $id,bool $expected=true):array{
     if($code!==0||$err!=='')throw new RuntimeException('Unexpected CLI export refusal');
     return json_decode($out,true,512,JSON_THROW_ON_ERROR);
 };
+if(!isset($hallId))return;
 $rootHall=$freshCenter->tx($org,fn()=>$freshCenter->insert('catalog_items',['org_id'=>$org,'unit_id'=>$org,'item_kind'=>'HALL','item_code'=>'ANDROID-ROOT','name'=>'Root export hall','state'=>'ACTIVE'],'fixture'));
 $centerTargets=$runTarget($cc,$o);$ids=array_column($centerTargets,'id');
 ck(in_array($o,$ids,true)&&in_array(hex($rootHall['id']),$ids,true)&&!in_array($br,$ids,true)&&!in_array(hex($sibling),$ids,true)&&!in_array(hex($hallId),$ids,true),'central target list excludes independent branch units and mirrored halls');
@@ -38,4 +39,9 @@ foreach([$lc,$cc] as $cfg){
     $path=$cfg['storage'].'/.maintenance.lock';$lock=fopen($path,'c+b');flock($lock,LOCK_EX);
     try{$runTarget($cfg,$o,false);}finally{flock($lock,LOCK_UN);fclose($lock);}
 }
+$expiry=$manualRuntime->leaseExpiry();
+if(!is_int($expiry)||$expiry<=time()||$expiry-time()>60)throw new RuntimeException('Expected short actual fixture lease');
+sleep($expiry-time()+1);
+$runTarget($lc,$o,false);
+ck($runTarget($cc,$o)!==[],'center remains available after actual branch lease expiry');
 echo "Android export authority CLI contract passed.\n";

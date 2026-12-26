@@ -46,6 +46,7 @@ jobs:
           coverage: none
       - name: Verify real pinned HTTPS global policy and actual guarded MySQL stores
         env:
+          ANDROID_TARGET_AUTHORITY_QA: '1'
           SYNC_QA_PASSWORD: fixture-dual-QA
           SYNC_QA_PORT_A: ${{ job.services.mysql-a.ports[3306] }}
           SYNC_QA_PORT_B: ${{ job.services.mysql-b.ports[3306] }}
