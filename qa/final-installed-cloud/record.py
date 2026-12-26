@@ -1,5 +1,5 @@
-"""Installed Build46, CLOUD and sequential linked client, one disposable runner.
-Private MySQL + Caddy/PHP setup only; cloud creation and enrollment through visible UI.
+"""Installed Build46, fresh linked client against a prepared synthetic cloud, one disposable runner.
+Private MySQL/Caddy/PHP and initial test org are engineering fixtures. Actual owner key issue and linked setup/login via UI only.
 """
 import datetime as dt,hashlib,json,os,pathlib,re,secrets,shutil,socket,subprocess,sys,tempfile,time
 HERE=pathlib.Path(__file__).resolve().parent
@@ -11,7 +11,7 @@ from center_fixture_diagnostics import safe_mysql_diagnostic
 from playwright.sync_api import sync_playwright,expect
 from trust_fixture import FixtureTrust
 candidate=pathlib.Path(sys.argv[1]).resolve();out=pathlib.Path(sys.argv[2]).resolve()
-assert os.name=='nt' and os.environ.get('GITHUB_REF')=='refs/heads/qa/final-installed-cloud-visible-b46-v2'
+assert os.name=='nt' and os.environ.get('GITHUB_REF')=='refs/heads/qa/final-installed-linked-visible-b46'
 exe=candidate/'MRASIM_Setup_Offline_QA.exe'
 pin=read_json(HERE.parent/'final-ui'/'candidate-pin.json');c=validate_pin(pin,HERE.parent/'final-ui'/'acceptance-plan.json')
 identity={'v':1,'pin_id':pin_id(pin),'candidate':c,'recorder_commit':pin['recorder_commit'],'verified':True,'scope':SCOPE}
@@ -23,7 +23,7 @@ out.mkdir(parents=True)
 for name in ('source-identity.json','official-delivery-receipt.json'):shutil.copyfile(candidate/name,out/name)
 env=dict(os.environ,PYTHONUTF8='1',PYTHONIOENCODING='utf-8',QA_TEMP_PASSWORD='QaT!'+secrets.token_hex(18),QA_OWNER_PASSWORD='QaN!'+secrets.token_hex(18),QA_CLOUD_URL='https://localhost/',WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--force-renderer-accessibility')
 for key in ('GITHUB_TOKEN','GH_TOKEN','MRASIM_ARTIFACT_TOKEN'):env.pop(key,None)
-report={'scope':'INSTALLED_PRODUCT_CLOUD_PRIVATE_SAME_HOST_SEQUENTIAL_CLIENTS','source_overlay':False,'actual_external_hosting':False,'physical_multiple_clients':False,'checks':{},'fixture_preparation':{},'visible_pass_labels':[],'verified_installer_identity':identity}
+report={'scope':'INSTALLED_PRODUCT_LINKED_PRIVATE_SAME_HOST_PREPARED_CLOUD','source_overlay':False,'actual_external_hosting':False,'physical_multiple_clients':False,'cloud_new_ui_credit':False,'checks':{},'fixture_preparation':{},'visible_pass_labels':[],'verified_installer_identity':identity}
 def save():
  p=out/'cloud-status.json';t=p.with_suffix('.tmp');t.write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding='utf-8');t.replace(p)
 def passed(label):
@@ -209,28 +209,26 @@ try:
  native=quiet(['powershell.exe','-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;if((Invoke-WebRequest -UseBasicParsing 'https://localhost/').StatusCode -ne 200){throw 'Native HTTPS failed'}"],env=env);assert native.returncode==0
  report['fixture_preparation']['cloud-https-server']={'status':'PASS'};save()
  report['checks']['private_cloud_prepared']={'status':'PASS','fixture_only':True,'tls_verification':'system trust, no bypass','local_mysql_started':False};save()
- ps(HERE/'wizard.ps1','-Report',out/'cloud-wizard.json',env0=env)
- first=assert_client_profile('ORG');passed('PASS visible CLOUD-new, remote organization created and owner login/password update')
- env.pop('QA_CLOUD_KEY',None)
- env['QA_CLOUD_KEY']=link_key();passed('PASS owner visibly issued branch-scoped one-use enrollment key')
- # Preserve first synthetic client profile outside evidence, no business data mutation.
- result=quiet(['powershell.exe','-NoProfile','-Command',"Get-Process -Name 'MRASIM.Desktop' -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow(); if(!$_.WaitForExit(12000)){throw 'Synthetic app failed to close'} }"],env=env)
+ # Prepare an already-existing synthetic cloud institution as engineering precondition only.
+ setup={'key':env['QA_CLOUD_KEY'],'request_id':secrets.token_hex(16),'endpoint':'https://localhost/','name':'MRASIM Cloud QA','branch':'Cloud Branch QA','owner':'Cloud Owner QA','username':'qaowner','password':env['QA_OWNER_PASSWORD'],'modules':{'customers':False,'suppliers':False},'force_password':False}
+ result=quiet([pair.php,'-c',pair.ini,HERE/'prepare_existing.php',root],cwd=root,env=cloud,input=json.dumps(setup))
  assert result.returncode==0
- for p in (data,setup_cache):
-  if p.exists():
-   dst=private/('first-client-'+p.name)
-   for attempt in range(20):
-    try:p.rename(dst);break
-    except OSError:time.sleep(1)
-   assert dst.exists() and not p.exists()
- assert not data.exists() and not setup_cache.exists()
- report['checks']['fresh_logical_client_isolation']={'status':'PASS','first_profile_preserved':True,'cloud_store_unchanged':True};save()
- desktop=root/'deployment'/'windows'/'MRASIM.Desktop.exe'
- assert desktop.is_file()
- subprocess.Popen([str(desktop)],env=env)
+ org=json.loads(result.stdout);assert org['mode']=='CLOUD' and org['unit_kind']=='ORG' and org['scope']=='CONNECTED_WORKSTATION'
+ assert all(re.fullmatch('[a-f0-9]{32}',org[k]) for k in ('org_id','first_branch_id'))
+ del setup
+ report['fixture_preparation']['existing_cloud_org']={'status':'PASS','scope':'synthetic engineering precondition; no cloud-new UI credit'};save()
+ env.pop('QA_CLOUD_KEY',None)
+ # The actual native wizard remains fresh from actual installer. No profile rename/reset.
+ assert not (data/'connected-workstation.json').exists() and not (data/'installation.json').exists() and not listen(43306)
+ env['QA_CLOUD_KEY']=link_key();passed('PASS existing cloud owner visibly issued branch-scoped one-use enrollment key')
+ # Exact fresh native setup is still open; no hidden enrollment or session creation.
  ps(HERE/'wizard.ps1','-Report',out/'linked-wizard.json','-Linked',env0=env)
  second=assert_client_profile('BRANCH')
- assert second['orgId']==first['orgId'] and second['unitId']!=first['unitId']
+ assert second['orgId']==org['org_id'] and second['unitId']==org['first_branch_id']
+ # Read-only corroboration: one issue and exactly one matching redemption of that one-use key.
+ result=quiet([pair.php,'-c',pair.ini,HERE/'verify_link.php',root],cwd=root,env=cloud,input=json.dumps({'org':org['org_id'],'branch':org['first_branch_id'],'key':env['QA_CLOUD_KEY']}))
+ assert result.returncode==0 and json.loads(result.stdout)=={'issued':1,'redeemed':1,'same_branch':True}
+ report['checks']['one_use_branch_enrollment_read_only']={'status':'PASS','issued':1,'redeemed':1,'scope':'exact visible issued and redeemed key, no extra hidden redemption'};save()
  passed('PASS fresh linked branch workstation imports exact organization/branch and authenticates through actual UI without local writer')
  env.pop('QA_CLOUD_KEY',None)
  report['completion']='PASS';code=0

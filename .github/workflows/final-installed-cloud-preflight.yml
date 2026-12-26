@@ -1,7 +1,7 @@
 name: Build46 cloud visible recorder static (no packaging)
 on:
   push:
-    branches: [qa/final-installed-cloud-visible-b46-v2]
+    branches: [qa/final-installed-linked-visible-b46]
     paths: ['qa/final-installed-cloud/**','qa/final-installed-standard/pin_fetch.py','.github/workflows/final-installed-cloud-*.yml']
 permissions:
   contents: read
@@ -26,6 +26,15 @@ jobs:
           python -m py_compile qa/final-installed-cloud/*.py qa/final-installed-standard/pin_fetch.py
           python qa/final-ui/test_final_ui_contract.py
           python qa/final-installed-cloud/test_static.py
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: openssl, sodium
+          coverage: none
+      - name: Parse synthetic fixture PHP sources
+        run: |
+          php -l qa/final-installed-cloud/prepare_existing.php
+          php -l qa/final-installed-cloud/verify_link.php
       - name: Parse PowerShell recorder files (no actual installer)
         shell: pwsh
         run: |

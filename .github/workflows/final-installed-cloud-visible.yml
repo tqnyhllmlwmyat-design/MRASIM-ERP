@@ -1,7 +1,7 @@
-name: Build46 installed cloud and linked visible private fixture
+name: Build46 installed linked-only visible private fixture
 on:
   push:
-    branches: [qa/final-installed-cloud-visible-b46-v2]
+    branches: [qa/final-installed-linked-visible-b46]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
@@ -13,7 +13,7 @@ jobs:
     env:
       PYTHONUTF8: '1'
       PYTHONIOENCODING: utf-8
-      MRASIM_VIDEO_NAME: MRASIM_Build46_Cloud_Linked_PrivateFixture.mp4
+      MRASIM_VIDEO_NAME: MRASIM_Build46_Linked_PrivateFixture.mp4
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,7 +29,7 @@ jobs:
         env:
           MRASIM_ARTIFACT_TOKEN: ${{ github.token }}
         run: python qa/final-installed-standard/pin_fetch.py verified-cloud-candidate
-      - name: Installed native visible CLOUD-new and linked client (private synthetic test host)
+      - name: Installed fresh native linked client (prepared synthetic cloud test host)
         run: python qa/final-installed-cloud/record.py verified-cloud-candidate cloud-review
       - name: Finalize actual continuous desktop capture
         if: always()
@@ -42,7 +42,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MRASIM-Build46-Cloud-Linked-PrivateFixture
+          name: MRASIM-Build46-Linked-PrivateFixture
           path: |
             cloud-review/source-identity.json
             cloud-review/official-delivery-receipt.json
