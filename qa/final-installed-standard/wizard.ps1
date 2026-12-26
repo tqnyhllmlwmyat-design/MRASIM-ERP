@@ -77,21 +77,39 @@ function ActivateVisibleLink([string]$pattern,[int]$seconds=15){
  }
  Start-Sleep -Milliseconds 700
 }
+function SendLiteralKeys([string]$value){
+ # Actual visible keyboard typing only; never read/log a masked value.
+ foreach($char in $value.ToCharArray()){
+  $key=[string]$char
+  if('^+%~()[]{}'.Contains($key)){$key='{'+$key+'}'}
+  [Windows.Forms.SendKeys]::SendWait($key)
+ }
+}
 function TextEntry([string]$name,[string]$value){
  for($attempt=1;$attempt -le 3;$attempt++){
   $el=Later 'Edit' ('^'+[regex]::Escape($name)) 30
   try{
    $el.SetFocus()
    Start-Sleep -Milliseconds 250
+   if($el.Current.IsPassword){
+    # WebView masked controls cannot expose their value. Confirm actual focus and
+    # type directly, not through a clipboard whose paste may race focus changes.
+    if(!$el.Current.HasKeyboardFocus){Start-Sleep -Milliseconds 350;continue}
+    [Windows.Forms.SendKeys]::SendWait('^a')
+    if(!$el.Current.HasKeyboardFocus){Start-Sleep -Milliseconds 350;continue}
+    SendLiteralKeys $value
+    Start-Sleep -Milliseconds 400
+    if($el.Current.HasKeyboardFocus){return}
+    Start-Sleep -Milliseconds 350;continue
+   }
    $pattern=$null
-   if(!$el.Current.IsPassword -and $el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern) -and $null -ne $pattern){
+   if($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern) -and $null -ne $pattern){
     $pattern.SetValue($value);Start-Sleep -Milliseconds 350
     if($pattern.Current.Value -ceq $value){return}
    }
    [Windows.Forms.Clipboard]::SetText($value)
    try{[Windows.Forms.SendKeys]::SendWait('^a');[Windows.Forms.SendKeys]::SendWait('^v');Start-Sleep -Milliseconds 500}
    finally{[Windows.Forms.Clipboard]::Clear()}
-   if($el.Current.IsPassword){return} # login/provision outcome is the verification for a masked field
    $pattern=$null
    if($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern) -and $null -ne $pattern -and $pattern.Current.Value -ceq $value){return}
   }catch [System.Windows.Automation.ElementNotAvailableException]{}
@@ -193,13 +211,15 @@ TextEntry 'كلمة المرور الحالية' $temporary
 TextEntry 'كلمة المرور الجديدة' $new
 TextEntry 'تأكيد كلمة المرور الجديدة' $new
 Button 'تحديث كلمة المرور'
-$limit=(Get-Date).AddSeconds(45)
+$limit=(Get-Date).AddSeconds(55)
+$passwordUpdateConfirmed=$false
 while((Get-Date) -lt $limit){
- if(Find-Control 'Text' '^حُفظت كلمة المرور الجديدة\.?$'){Stage 'password-update-confirmed-by-visible-message';break}
- if(Find-Control 'Button' '^تسجيل الدخول$'){break}
- if(Find-Control 'Text' '^نظرة عامة$'){break}
+ if(Find-Control 'Text' '^حُفظت كلمة المرور الجديدة\.?$'){Stage 'password-update-confirmed-by-visible-message';$passwordUpdateConfirmed=$true;break}
+ if(Find-Control 'Button' '^تسجيل الدخول$'){$passwordUpdateConfirmed=$true;break}
+ if(Find-Control 'Text' '^نظرة عامة$'){$passwordUpdateConfirmed=$true;break}
  Start-Sleep -Milliseconds 300
 }
+if(!$passwordUpdateConfirmed){throw 'Visible password update not confirmed; no second mutation or workspace navigation'}
 if(Find-Control 'Button' '^تسجيل الدخول$'){Login $new}
 # The actual product remains on account security after the password action.
 # A real user chooses the visible workspace link, and then the admin card if needed.

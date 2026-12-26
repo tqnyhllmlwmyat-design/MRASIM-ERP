@@ -1,7 +1,7 @@
 name: MRASIM attachment final installed standard UI recording
 on:
   push:
-    branches: [qa/final-installed-attachment-standard]
+    branches: [qa/final-installed-attachment-standard-portal01-recovery]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [core, '00', '01', '10', '11']
+        lane: ['01']
     defaults:
       run:
         shell: powershell
