@@ -17,7 +17,10 @@ def login(page,username):
 def sync_page(page):
     page.evaluate("location.hash='/sync'")
     page.locator('[data-governance-drafts]').wait_for(state='visible')
-def csrf(page):return page.request.get(base+'/api.php?r=session').json()['data']['csrf']
+def csrf(page):
+    response=page.request.get(base+'/api.php?r=session')
+    assert response.status==200, f"Session endpoint failed: {response.status} {response.json().get('error','')}"
+    return response.json()['data']['csrf']
 def post(page,payload,token):return page.request.post(base+'/api.php?r=branch-credential-authorize',data=payload,headers={'X-CSRF-Token':token})
 with sync_playwright() as p:
     browser=p.chromium.launch()
@@ -87,11 +90,16 @@ with sync_playwright() as p:
     dialog.locator('.cancel-dialog').click()
     checked(page.locator('[data-branch-sync-status]').get_by_text('المزامنة المستقلة بين الخوادم غير مفعّلة',exact=True).is_visible(),'server remains inactive')
     checked(not errors,'no unhandled Chromium script errors')
+    # Central ordinary routes must remain available after this non-activating action.
+    owner_csrf=csrf(page)
+    checked(page.request.get(base+'/api.php?r=state').status==200,'central ordinary session and state remain available after signing')
+    replay=post(page,payload,owner_csrf)
+    checked(replay.status==200 and replay.json()['data']==ans_data,'same owner UI request retry identical after signing')
     # HTTP negative checks only, not substitutes for the visible owner workflow.
     checked(page.request.get(base+'/api.php?r=branch-credential-authorize').status==405,'GET rejected')
     checked(post(page,payload,'wrong').status==419,'CSRF refused')
-    checked(post(page,{**payload,'password':'central-password-must-not-exist'},csrf(page)).status==422,'central password fields refused')
-    checked(post(page,{**payload,'confirm_local_credential':False},csrf(page)).status==422,'missing owner confirmation refused')
+    checked(post(page,{**payload,'password':'central-password-must-not-exist'},owner_csrf).status==422,'central password fields refused')
+    checked(post(page,{**payload,'confirm_local_credential':False},owner_csrf).status==422,'missing owner confirmation refused')
     guest=browser.new_context();g=guest.new_page()
     checked(post(g,payload,csrf(g)).status==401,'guest unauthorized')
     staff=browser.new_context();s=staff.new_page();login(s,'seedstaff');sync_page(s)

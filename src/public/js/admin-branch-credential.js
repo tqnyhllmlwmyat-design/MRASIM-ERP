@@ -52,14 +52,14 @@ async function readChallenge(file,org,selected){
     return {wire,frame,body,sha256:await sha(bytes)};
 }
 function labelValue(title,value,dir='ltr'){
-    return '<dt>'+esc(title)+'</dt><dd dir="'+dir+'"><code>'+esc(value)+'</code></dd>';
+    return '<div><dt>'+esc(title)+'</dt><dd dir="'+dir+'"><code style="white-space:normal;overflow-wrap:anywhere">'+esc(value)+'</code></dd></div>';
 }
 function previewHTML(parsed,selected){
     const v=parsed.body;
     const user=(state.data.users||[]).find(u=>u.id===v.user);
     const roles=Array.isArray(state.data.roles)?state.data.roles:[];
     return '<p><strong>معاينة محتوى الملف قبل التوقيع.</strong> يتحقق الخادم من توقيع الجهاز المسجل والتهيئة السابقة والأدوار الحالية قبل إصدار التفويض.</p>'
-        +'<dl class="erp-detail-list">'+labelValue('الفرع',selected.branch_name||selected.branch,'rtl')+labelValue('معرّف خادم الفرع',v.node)
+        +'<dl class="erp-facts">'+labelValue('الفرع',selected.branch_name||selected.branch,'rtl')+labelValue('معرّف خادم الفرع',v.node)
         +(user?labelValue('الموظف المسجل',user.display_name,'rtl'):'')+labelValue('معرّف الموظف',v.user)+labelValue('اسم الدخول المحلي',v.username)
         +v.role_ids.map(id=>labelValue('الدور '+(roles.find(r=>r.id===id)?.label||''),id)).join('')
         +v.grant_ids.map(id=>labelValue('معرّف التفويض الوظيفي',id)).join('')
