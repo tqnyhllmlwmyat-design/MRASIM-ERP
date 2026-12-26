@@ -25,6 +25,20 @@ function Confirm-Foreground($handle){
  if(!$proc.ExecutablePath -or [IO.Path]::GetFullPath($proc.ExecutablePath) -ine $expected){throw 'Actual picker not owned by installed DesktopHost'}
  return $element
 }
+# Dialog accessibility descendants can refresh between foreground verification
+# and FindAll. Retry only the observed stale-element provider exception, while
+# re-verifying the same exact foreground dialog/owner before every query.
+function DialogControls($handle){
+ $until=[DateTime]::UtcNow.AddSeconds(8)
+ while([DateTime]::UtcNow -lt $until){
+  try{$current=Confirm-Foreground $handle;return @(foreach($item in $current.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)){$item})}
+  catch{
+   if($_.FullyQualifiedErrorId -notmatch 'ElementNotAvailableException' -and $_.Exception.InnerException -isnot [System.Windows.Automation.ElementNotAvailableException] -and $_.Exception -isnot [System.Windows.Automation.ElementNotAvailableException]){throw}
+   Start-Sleep -Milliseconds 200
+  }
+ }
+ throw 'Actual foreground dialog accessibility remained stale'
+}
 function Shot([string]$suffix){
  $screen=[Windows.Forms.SystemInformation]::VirtualScreen
  $bmp=[Drawing.Bitmap]::new($screen.Width,$screen.Height)
@@ -49,7 +63,7 @@ Shot 'dialog-before'
 $edit=@();$all=@();$until=[DateTime]::UtcNow.AddSeconds(10)
 while([DateTime]::UtcNow -lt $until){
  $window=Confirm-Foreground $handle
- $all=@(foreach($element in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)){$element})
+ $all=@(DialogControls $handle)
  # Actual Windows CommonDialog may expose the Win32 Edit as Pane.
  # Select the exact proven Edit class and AutomationId, not its surrounding
  # ComboBoxEx/ComboBox panes with the same ID.
@@ -70,7 +84,7 @@ $null=Confirm-Foreground $handle
 [Windows.Forms.Clipboard]::SetText($full)
 try{[Windows.Forms.SendKeys]::SendWait('^a');[Windows.Forms.SendKeys]::SendWait('^v');Start-Sleep -Milliseconds 400;Shot 'dialog-typed'}finally{[Windows.Forms.Clipboard]::Clear()}
 $window=Confirm-Foreground $handle
-$all=@($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
+$all=@(DialogControls $handle)
 $expectedButton=if($Kind -eq 'Save'){'^&?(Save|حفظ)$'}else{'^&?(Open|فتح)$'}
 $buttons=@($all|Where-Object {try{$v=$_.Current;$v.AutomationId -eq '1' -and $v.Name.Trim() -match $expectedButton -and !$v.IsOffscreen -and $v.IsEnabled}catch{$false}})
 if($buttons.Count -ne 1){throw 'Native Open/Save confirmation button not uniquely visible'}

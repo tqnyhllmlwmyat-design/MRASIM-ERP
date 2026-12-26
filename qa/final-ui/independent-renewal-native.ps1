@@ -12,6 +12,13 @@ public static class RenewalRecorderInput {
  [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint data,UIntPtr info);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr SendMessageTimeout(IntPtr h,uint msg,IntPtr w,System.Text.StringBuilder text,uint flags,uint timeout,out IntPtr result);
+ public static string VisibleEditText(IntPtr h) {
+  if(h==IntPtr.Zero||!IsWindowVisible(h))return null;
+  var text=new System.Text.StringBuilder(16384);IntPtr result;
+  if(SendMessageTimeout(h,0x000D,(IntPtr)text.Capacity,text,2,1000,out result)==IntPtr.Zero)return null;
+  return text.ToString();
+ }
  [DllImport("shell32.dll",SetLastError=true)] static extern IntPtr CommandLineToArgvW([MarshalAs(UnmanagedType.LPWStr)] string command,out int count);
  [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
  public static bool ExactFileArgument(string command,string expected) {
@@ -135,10 +142,18 @@ function Click($w,$e,[bool]$double=$false){
  if($double){Start-Sleep -Milliseconds 100;[RenewalRecorderInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero);[RenewalRecorderInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)}
  Start-Sleep -Milliseconds 250
 }
+function IsButton($e){try{$v=$e.Current;return ($v.ControlType -eq [System.Windows.Automation.ControlType]::Button -or $v.ClassName -match '^(?:WindowsForms[0-9]+\.BUTTON(?:\.|$)|Button$)')}catch{return $false}}
 function MainButton([string]$name){
- $w=CurrentWindow $mainTitle
- $items=@((Descendants $w)|Where-Object {try{$_.Current.Name -ceq $name -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and (Visible $_)}catch{$false}})
- if($items.Count -ne 1){throw 'Expected exact enabled native renewal button not uniquely visible'}
+ $until=[DateTime]::UtcNow.AddSeconds(12);$items=@();$all=@();$w=$null
+ while([DateTime]::UtcNow -lt $until){
+  $w=CurrentWindow $mainTitle;$all=Descendants $w
+  $items=@($all|Where-Object {try{$_.Current.Name -ceq $name -and (IsButton $_) -and (Visible $_)}catch{$false}})
+  if($items.Count -eq 1){break};Start-Sleep -Milliseconds 250
+ }
+ if($items.Count -ne 1){
+  if($DiagnosticFixture){$diag=@($all|ForEach-Object {try{$v=$_.Current;@{name=$v.Name;class=$v.ClassName;type=$v.ControlType.ProgrammaticName;enabled=$v.IsEnabled;offscreen=$v.IsOffscreen;visible=(Visible $_)}}catch{}});[Console]::Error.WriteLine('Synthetic native control inventory '+($diag|ConvertTo-Json -Compress -Depth 4))}
+  throw 'Expected exact enabled native renewal button not uniquely visible'
+ }
  Click $w $items[0]
 }
 function ModalChoice([string]$title,[string]$expected,[bool]$yes,[string]$suffix){
@@ -147,7 +162,7 @@ function ModalChoice([string]$title,[string]$expected,[bool]$yes,[string]$suffix
  if(!(@($all|Where-Object {try{(Visible $_) -and $_.Current.Name.Contains($expected)}catch{$false}}).Count)){throw 'Expected explicit native confirmation text absent'}
  Shot $suffix
  $label=if($yes){'^&?(Yes|نعم)$'}else{'^&?(No|لا)$'}
- $b=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name.Trim() -match $label -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button}catch{$false}})
+ $b=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name.Trim() -match $label -and (IsButton $_)}catch{$false}})
  if($b.Count -ne 1){throw 'Expected actual Yes/No confirmation control not unique'}
  Click $w $b[0];$null=WaitWindow $mainTitle
 }
@@ -157,10 +172,12 @@ function MainText([string]$state,[string]$sha,[string]$sequence,[string]$extra='
   try{
    $w=CurrentWindow $mainTitle
    foreach($e in (Descendants $w)){
-    if(!(Visible $e) -or $e.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit){continue}
+    $v=$e.Current
+    if(!(Visible $e) -or $v.IsPassword -or ($v.ControlType -ne [System.Windows.Automation.ControlType]::Edit -and $v.ClassName -notmatch '^WindowsForms[0-9]+\.EDIT(?:\.|$)')){continue}
     $pattern=$null;$value=$null
     if($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)){$value=$pattern.Current.Value}
     elseif($e.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern,[ref]$pattern)){$value=$pattern.DocumentRange.GetText(-1)}
+    if(!$value -and $v.ClassName -match '^WindowsForms[0-9]+\.EDIT(?:\.|$)'){$value=[RenewalRecorderInput]::VisibleEditText([IntPtr]$v.NativeWindowHandle)}
     if($value -isnot [string]){continue}
     if($value.Contains("الحالة: $state") -and $value.Contains("بصمة التفويض: $sha") -and $value.Contains("التسلسل: $sequence") -and (!$extra -or $value.Contains($extra))){
      return $value

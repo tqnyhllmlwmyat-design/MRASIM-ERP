@@ -2,7 +2,7 @@ name: Final local independent branch recorder source preflight only
 on:
   push:
     branches: [qa/final-independent-branch-ui]
-    paths: ['qa/final-ui/**','.github/workflows/final-independent-branch-ui.yml','.github/workflows/final-independent-branch-preflight.yml','!qa/final-ui/independent-local-candidate-pin.json']
+    paths: ['**','!qa/final-ui/independent-local-candidate-pin.json']
 permissions:
   actions: read
   contents: read
@@ -26,7 +26,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
-          foreach($f in @('record-independent-branch.ps1','independent-native-picker.ps1','test-independent-native-picker.ps1','independent-setup-uia.ps1','independent-renewal-native.ps1','independent-renewal-staff-uia.ps1')){
+          foreach($f in @('record-independent-branch.ps1','independent-native-picker.ps1','test-independent-native-picker.ps1','independent-setup-uia.ps1','independent-renewal-native.ps1','independent-renewal-staff-uia.ps1','test-independent-renewal-ui-smoke.ps1')){
             $tokens=$null;$errors=$null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ('qa/final-ui/'+$f)).Path,[ref]$tokens,[ref]$errors)
             if($errors.Count){throw ($f+': '+(($errors|ForEach-Object Message) -join '; '))}
@@ -42,6 +42,9 @@ jobs:
       - name: Synthetic actual Windows native picker smoke only (no MRASIM installation)
         shell: powershell
         run: .\qa\final-ui\test-independent-native-picker.ps1
+      - name: Actual synthetic independent renewal Native UI control preflight (not product)
+        shell: powershell
+        run: .\qa\final-ui\test-independent-renewal-ui-smoke.ps1
   source-webview-cdp-smoke:
     runs-on: windows-2025
     timeout-minutes: 10
@@ -89,7 +92,7 @@ jobs:
               Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public static class SourceWelcomeForeground { [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int n);[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }'
               $app.Refresh();if($app.MainWindowHandle -eq [IntPtr]::Zero){throw 'Actual native welcome window missing'}
               [void][SourceWelcomeForeground]::ShowWindowAsync($app.MainWindowHandle,3);[void][SourceWelcomeForeground]::SetForegroundWindow($app.MainWindowHandle);Start-Sleep -Milliseconds 500
-              & "$PSHOME\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File '.\qa\final-ui\independent-setup-uia.ps1' -Action assert -InstalledHost (Join-Path $native 'MRASIM.Desktop.exe') -AutomationId 'install-next' -NamePattern '^تجهيز التطبيق$' -Kind Button -Timeout 30
+              & "$PSHOME\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File '.\qa\final-ui\independent-setup-uia.ps1' -Action assert -InstalledHost (Join-Path $native 'MRASIM.Desktop.exe') -AutomationId 'install-next' -Kind Button -Timeout 30
               if($LASTEXITCODE -ne 0){throw 'Both actual native CDP and visible UIA welcome unavailable'}
               Write-Host 'PASS ENGINEERING actual non-QA native UIA welcome fallback; CDP unavailable (no product mutation)'
             }

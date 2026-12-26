@@ -50,7 +50,10 @@ function Wheel($root,[int]$delta){
 function VisibleTarget {
  $end=[DateTime]::UtcNow.AddSeconds($Timeout);$cycles=0
  while([DateTime]::UtcNow -lt $end){
-  $el=Locate
+  try{$el=Locate}catch{
+   if($_.FullyQualifiedErrorId -notmatch 'ElementNotAvailableException' -and $_.Exception.InnerException -isnot [System.Windows.Automation.ElementNotAvailableException] -and $_.Exception -isnot [System.Windows.Automation.ElementNotAvailableException]){throw}
+   Start-Sleep -Milliseconds 200;continue
+  }
   if($el){
    try{
     if(!$el.Current.IsOffscreen -and $el.Current.BoundingRectangle.Width -gt 2 -and $el.Current.BoundingRectangle.Height -gt 2){return $el}
