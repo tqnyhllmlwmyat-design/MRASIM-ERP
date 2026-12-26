@@ -49,6 +49,7 @@ try{
 }catch(Throwable $e){
     // Never remove a pre-existing file; clean only files created by this invocation.
     foreach(array_reverse($created) as $file)if(is_file($file)&&!is_link($file))@unlink($file);
+    if($e->getMessage()===InitialMigration::TECHNICAL_STATE_BLOCKED)fwrite(STDERR,InitialMigration::TECHNICAL_STATE_BLOCKED.PHP_EOL);
     fwrite(STDERR,'Migration staging failed. Target remains quarantined if marker was created. No activation performed.'.PHP_EOL);
     error_log(get_class($e).': '.$e->getMessage());
     exit(1);
