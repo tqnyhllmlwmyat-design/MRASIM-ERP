@@ -2,47 +2,13 @@ name: Final exact installer local independent branch UI supplement (no packaging
 on:
   push:
     branches: [qa/final-independent-branch-ui]
-    paths: ['qa/final-ui/**','.github/workflows/final-independent-branch-ui.yml']
+    paths: ['qa/final-ui/independent-local-candidate-pin.json']
 permissions:
   actions: read
   contents: read
 jobs:
-  qa-preflight:
-    runs-on: windows-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.4'
-          extensions: sodium
-          coverage: none
-      - name: Recorder source and contract checks only (no installer download or execution)
-        shell: powershell
-        run: |
-          $ErrorActionPreference='Stop'
-          foreach($f in @('record-independent-branch.ps1','independent-native-picker.ps1','test-independent-native-picker.ps1')){
-            $tokens=$null;$errors=$null
-            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ('qa/final-ui/'+$f)).Path,[ref]$tokens,[ref]$errors)
-            if($errors.Count){throw ($f+': '+(($errors|ForEach-Object Message) -join '; '))}
-          }
-          php -l qa/final-ui/independent-owner-fixture.php
-          if($LASTEXITCODE -ne 0){throw 'Synthetic public fixture syntax failed'}
-          python -m py_compile qa/final-ui/record-independent-branch.py
-          if($LASTEXITCODE -ne 0){throw 'Recorder Python syntax failed'}
-          python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
-          if($LASTEXITCODE -ne 0){throw 'Final evidence contract failed'}
-      - name: Synthetic actual Windows native picker smoke only (no MRASIM installation)
-        shell: powershell
-        run: .\qa\final-ui\test-independent-native-picker.ps1
   record-local-supplement:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/final-independent-branch-ui' && github.run_attempt == 1 && !github.event.created && !github.event.forced && contains(github.event.head_commit.added, 'qa/final-ui/independent-local-candidate-pin.json')
-    needs: qa-preflight
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/final-independent-branch-ui' && github.run_attempt == 1 && !github.event.created && !github.event.forced
     runs-on: windows-2025
     timeout-minutes: 50
     steps:

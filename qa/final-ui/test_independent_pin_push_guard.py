@@ -8,6 +8,9 @@ class PinPushGuardTest(unittest.TestCase):
         self.pin={"recorder_commit":self.parent}
     def verify(self):return verify_push(self.event,self.env,[self.child,self.parent],["A\t"+PIN_PATH],[self.child],self.pin)
     def test_exact_pin_push(self):self.assertEqual(self.verify(),self.parent)
+    def test_optional_webhook_file_arrays_absent(self):
+        self.event["head_commit"]={"id":self.child}
+        self.assertEqual(self.verify(),self.parent)
     def test_forced_or_created(self):
         self.event["forced"]=True
         with self.assertRaises(ValueError):self.verify()

@@ -14,7 +14,12 @@ def verify_push(event,env,parents,diff,history,pin):
     current=env.get("GITHUB_SHA");before=event.get("before")
     require(isinstance(current,str) and SHA.fullmatch(current) and isinstance(before,str) and SHA.fullmatch(before) and event.get("after")==current and event.get("ref")==REF and event.get("created") is False and event.get("forced") is False,"Invalid immutable recorder pin push")
     commits=event.get("commits");head=event.get("head_commit")
-    require(isinstance(commits,list) and len(commits)==1 and commits[0].get("id")==current and isinstance(head,dict) and head.get("id")==current and head.get("added")==[PIN_PATH] and head.get("modified")==[] and head.get("removed")==[],"Recorder pin push must introduce only the exact pin file")
+    require(isinstance(commits,list) and len(commits)==1 and commits[0].get("id")==current and isinstance(head,dict) and head.get("id")==current,"Recorder pin push must be one exact commit")
+    # Actions may omit commit file arrays in the push payload. The actual
+    # checked-out Git diff below is always authoritative; if arrays are
+    # present, reject contradiction as well.
+    for key,expected in (("added",[PIN_PATH]),("modified",[]),("removed",[])):
+        require(key not in head or head[key]==expected,"Push event contradicts exact single-file diff")
     require(parents==[current,before] and diff==["A\t"+PIN_PATH] and history==[current],"Pin file has prior history or checkout/diff differs")
     require(pin.get("recorder_commit")==before,"Pin must reference the sole pre-pin recorder parent, not the pin commit")
     return before
@@ -42,8 +47,9 @@ def run():
     listing=json.loads((dest/"artifacts.json").read_text());items=listing.get("artifacts",[])
     require(listing.get("total_count")==len(items),"Official artifact list incomplete")
     receipts=[a for a in items if a.get("name")=="MRASIM-Verified-Delivery" and a.get("expired") is False]
-    require(len(receipts)==1,"Official verified-delivery receipt absent/ambiguous");a=receipts[0]
-    require(a.get("workflow_run",{}).get("id")==c["build_run_id"] and a.get("workflow_run",{}).get("head_sha")==c["build_commit"] and isinstance(a.get("size_in_bytes"),int) and 0<a["size_in_bytes"]<=1048576 and isinstance(a.get("digest"),str) and re.fullmatch(r"sha256:[a-f0-9]{64}",a["digest"]),"Official verified-delivery artifact provenance invalid")
+    require(len(receipts)==1,"Official verified-delivery receipt absent/ambiguous");receipt_id=receipts[0]["id"]
+    download_gh(f"{base}/actions/artifacts/{receipt_id}",dest/"receipt-meta.json");a=json.loads((dest/"receipt-meta.json").read_text())
+    require(a.get("id")==receipt_id and a.get("name")=="MRASIM-Verified-Delivery" and a.get("expired") is False and a.get("workflow_run",{}).get("id")==c["build_run_id"] and a.get("workflow_run",{}).get("head_sha")==c["build_commit"] and isinstance(a.get("size_in_bytes"),int) and 0<a["size_in_bytes"]<=1048576 and isinstance(a.get("digest"),str) and re.fullmatch(r"sha256:[a-f0-9]{64}",a["digest"]),"Official verified-delivery artifact provenance invalid")
     download_gh(f"{base}/actions/artifacts/{a['id']}/zip",dest/"receipt.zip")
     blob=(dest/"receipt.zip").read_bytes();require(len(blob)==a["size_in_bytes"] and "sha256:"+hashlib.sha256(blob).hexdigest()==a["digest"],"Official verified-delivery archive mismatch")
     with zipfile.ZipFile(dest/"receipt.zip") as z:

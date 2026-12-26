@@ -50,8 +50,12 @@ $edit=@();$all=@();$until=[DateTime]::UtcNow.AddSeconds(10)
 while([DateTime]::UtcNow -lt $until){
  $window=Confirm-Foreground $handle
  $all=@(foreach($element in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)){$element})
- $edit=@($all|Where-Object {try{$v=$_.Current;!$v.IsOffscreen -and $v.IsEnabled -and $v.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and ($v.AutomationId -in @('1148','FileNameControlHost','FileName') -or $v.Name -match '^(File name:?|اسم الملف)')}catch{$false}}|Select-Object -First 1)
- if(!$edit.Count){$edit=@($all|Where-Object {try{$_.Current.AutomationId -eq 'FileNameControlHost' -and !$_.Current.IsOffscreen -and $_.Current.IsEnabled}catch{$false}}|Select-Object -First 1)}
+ # Actual Windows CommonDialog may expose the Win32 Edit as Pane.
+ # Select the exact proven Edit class and AutomationId, not its surrounding
+ # ComboBoxEx/ComboBox panes with the same ID.
+ $edit=@($all|Where-Object {try{$v=$_.Current;!$v.IsOffscreen -and $v.IsEnabled -and $v.AutomationId -eq '1148' -and $v.ClassName -eq 'Edit' -and $v.ControlType -in @([System.Windows.Automation.ControlType]::Pane,[System.Windows.Automation.ControlType]::Edit)}catch{$false}})
+ if(!$edit.Count){$edit=@($all|Where-Object {try{$v=$_.Current;!$v.IsOffscreen -and $v.IsEnabled -and $v.AutomationId -eq 'FileNameControlHost' -and $v.ControlType -in @([System.Windows.Automation.ControlType]::Pane,[System.Windows.Automation.ControlType]::Edit)}catch{$false}})}
+
  if($edit.Count -eq 1){break}
  Start-Sleep -Milliseconds 250
 }

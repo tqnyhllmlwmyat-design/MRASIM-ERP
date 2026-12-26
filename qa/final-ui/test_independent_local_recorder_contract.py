@@ -30,6 +30,10 @@ class IndependentRecorderContract(unittest.TestCase):
         wf=(ROOT/'.github/workflows/final-independent-branch-ui.yml').read_text(encoding='utf-8')
         for x in ("github.event_name == 'push'",'independent-local-candidate-pin.json','independent_pin_push_guard.py','persist-credentials: false'):
             self.assertIn(x,wf)
+        self.assertIn("paths: ['qa/final-ui/independent-local-candidate-pin.json']",wf)
+        pre=(ROOT/'.github/workflows/final-independent-branch-preflight.yml').read_text(encoding='utf-8')
+        self.assertIn('!qa/final-ui/independent-local-candidate-pin.json',pre)
+        self.assertNotIn('record-independent-branch.ps1 -VerifiedDirectory',pre)
         for x in ('Build-Installer.ps1','Inno Setup','workflow_run:','workflow_dispatch:'):
             self.assertNotIn(x,wf)
 if __name__=='__main__':unittest.main()
