@@ -22,3 +22,5 @@ jobs:
           php src/sync/test-branch-authority-manifest.php
           php -l src/sync/test-branch-ownership.php
           php src/sync/test-branch-ownership.php
+          php -l src/sync/test-branch-write-fence.php
+          php src/sync/test-branch-write-fence.php
