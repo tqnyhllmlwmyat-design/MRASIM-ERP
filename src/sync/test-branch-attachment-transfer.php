@@ -60,6 +60,20 @@ check($r->begin($p['manifest'])===$mid,'duplicate manifest idempotent');
 check($r->begin($prepare()['manifest'])===$mid,'regenerated signed manifest with same protected context idempotent');
 denied(fn()=>$r->publish($mid),'incomplete transfer cannot publish');
 check(!file_exists($dst.'/files/'.$key),'no partial file exposed');
+if($from->mysql){
+    if(!is_file(__DIR__.'/BranchAttachmentReplica.php'))throw new RuntimeException('RED: strict attachment replica not implemented');
+    require_once __DIR__.'/BranchAttachmentReplica.php';
+    $scope=['org'=>hex($org),'sender'=>$node,'recipient'=>$central,'partition'=>hex($a),'epoch'=>1];
+    $changeRow=BranchAttachmentReplica::change(null,$old,$mid,$scope);
+    check(!isset($changeRow['row']['storage_key'],$changeRow['row']['encryption_key_ref']),'business row does not transmit private storage key or encryption ref');
+    $outbox=new BranchBatchOutbox($from,$m,$node,$central,$source,1);
+    $inbox=new BranchBatchInbox($to,$m,$central,$receiver);
+    $app=new BranchAttachmentReplica($to,$m,$central,$r);
+    $wire=$outbox->enqueue(hex(newId()),[$changeRow]);
+    denied(fn()=>$inbox->accept($wire,$sourcePk,$node,$app->apply(...)),'signed attachment row is refused before exact blob publication');
+    check($to->get('attachments',$id)===null&&$outbox->pending()===[$wire],'incomplete blob leaves no committed attachment row or receipt');
+}
+
 $r->receiveChunk($mid,$p['chunks'][0]);$r->receiveChunk($mid,$p['chunks'][0]);
 $r=$receiverFactory($dst);
 denied(fn()=>$r->publish($mid),'incomplete transfer persists across reopen');
@@ -77,6 +91,27 @@ unlink($dst.'/files/'.$key);
 $done=$r->publish($mid);check(!isset($done['storage_key'])&&$done['sha256']===bin2hex($hash),'publication result exposes only digest metadata');
 check(file_get_contents($dst.'/files/'.$key)===$png,'exact bytes atomically materialized');
 check($r->publish($mid)===$done,'duplicate publication idempotent');
+if($from->mysql){
+    $app=new BranchAttachmentReplica($to,$m,$central,$r);
+    $badBatch=BranchChangeBatch::verify($wire,$sourcePk,$m,$central,$node);
+    $badChange=$changeRow;$badChange['op']='UPDATE';$badChange['before_version']=1;$badChange['after_version']=2;$badChange['row']['row_version']=2;
+    $badBatch['changes'][]=$badChange;
+    $badWire=BranchChangeBatch::sign($badBatch,$source);
+    denied(fn()=>$inbox->accept($badWire,$sourcePk,$node,$app->apply(...)),'materialized blob cannot be reused for mismatched row version within a batch');
+    check($to->get('attachments',$id)===null&&file_get_contents($dst.'/files/'.$key)===$png&&$outbox->pending()===[$wire],
+        'failed multi-change batch rolls back row, retains exact private blob for safe retry');
+    $foreignRow=$changeRow;$foreignRow['row']['target_item_id']=hex($otherHall);
+    $foreignBatch=BranchChangeBatch::verify($wire,$sourcePk,$m,$central,$node);$foreignBatch['changes']=[$foreignRow];
+    denied(fn()=>$inbox->accept(BranchChangeBatch::sign($foreignBatch,$source),$sourcePk,$node,$app->apply(...)),'signed attachment with foreign target refused');
+    $receipt=$inbox->accept($wire,$sourcePk,$node,$app->apply(...));$outbox->acknowledge($receipt,$receiverPk);
+    $stored=$to->get('attachments',$id);
+    check($stored!==null&&BranchAttachmentReplica::publicRow($stored)===BranchAttachmentReplica::publicRow($old)&&$stored['storage_key']===$key,
+        'verified attachment row and exact local blob committed before receipt');
+    check($outbox->pending()===[]&&$inbox->accept($wire,$sourcePk,$node,$app->apply(...))===$receipt,'verified row receipt and replay idempotent');
+    $audit=$to->one("SELECT after_state FROM audit_events WHERE org_id=? AND entity_id=? AND event_kind='INSERT'",[bytes($org),bytes($id)]);
+    check($audit&&!str_contains($audit['after_state'],$key)&&!array_key_exists('storage_key',unpackJson($audit['after_state'])),'replica audit never serializes raw storage key');
+}
+
 $expected=['org'=>hex($org),'sender'=>$node,'recipient'=>$central,'partition'=>hex($a),'epoch'=>1,'attachment_id'=>hex($id),'version'=>1,'size'=>strlen($png),'sha256'=>bin2hex($hash),'mime'=>'image/png'];
 check($r->verifiedKey($mid,$expected)===$key,'materialization key returned only for exact authorized attachment context');
 $wrong=$expected;$wrong['version']=2;denied(fn()=>$r->verifiedKey($mid,$wrong),'materialized file cannot be bound to different row version');
