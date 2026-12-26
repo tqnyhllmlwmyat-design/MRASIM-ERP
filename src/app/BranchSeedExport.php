@@ -59,11 +59,45 @@ final class BranchSeedExport
             umask($old);
         }
     }
+    private static function pinKey(string $org):string{return hash('sha256','MRASIM:seed-root-signer:v1:'.$org,true);}
+    private static function pinnedIdentity(Context $ctx):?array{
+        $org=hex($ctx->org['id']);$rawOrg=$ctx->org['id'];$dedupe=self::pinKey($org);$db=$ctx->db;
+        $rows=$db->all("SELECT id,org_id,unit_id,event_kind,event_details,trace_id,occurred_at,dedupe_key,result_code,entity_id,event_digest,created_actor FROM audit_events WHERE org_id=? AND (result_code='BRANCH_SEED_SIGNER_PINNED' OR dedupe_key=?) LIMIT 2",[bytes($rawOrg),bytes($dedupe)]);
+        if(!$rows)return null;
+        if(count($rows)!==1)throw new Fault(409,'Root signer pin history inconsistent.');
+        $r=$rows[0];$v=unpackJson($r['event_details']);self::fields($v,['org','root_public_key','root_key_sha256']);
+        $public=self::publicKey($v['root_public_key']);
+        $expected=['org'=>$org,'root_public_key'=>base64_encode($public),'root_key_sha256'=>hash('sha256',$public)];
+        $actual=$v;ksort($actual);$sorted=$expected;ksort($sorted);
+        if($actual!==$sorted||$r['org_id']!==$rawOrg||$r['unit_id']!==$rawOrg||$r['entity_id']!==$rawOrg||$r['dedupe_key']!==$dedupe||
+            $r['event_kind']!=='DOMAIN_ACTION'||$r['result_code']!=='BRANCH_SEED_SIGNER_PINNED'||!preg_match('/\Auser:[a-f0-9]{32}\z/D',$r['created_actor']))
+            throw new Fault(409,'Root signer pin history rejected.');
+        $digestInput=['id'=>$r['id'],'org_id'=>$rawOrg,'unit_id'=>$rawOrg,'event_kind'=>'DOMAIN_ACTION','event_details'=>$expected,
+            'trace_id'=>$r['trace_id'],'occurred_at'=>$r['occurred_at'],'dedupe_key'=>$dedupe,'result_code'=>'BRANCH_SEED_SIGNER_PINNED','entity_id'=>$rawOrg];
+        foreach($digestInput as $f=>$val)if(is_string($val)&&binaryField($f))$digestInput[$f]=bin2hex($val);
+        ksort($digestInput);
+        if(!hash_equals($r['event_digest'],hash('sha256',packJson([$r['created_actor'],$digestInput]),true)))throw new Fault(409,'Root signer pin event integrity rejected.');
+        return $expected;
+    }
+    private static function ensurePin(Context $ctx,array $identity):void{
+        $org=$ctx->org['id'];$ctx->db->tx($org,function()use($ctx,$identity,$org){
+            $existing=self::pinnedIdentity($ctx);
+            if($existing!==null){
+                if($existing!==$identity)throw new Fault(409,'Root signer differs from existing organization pin.');
+                return;
+            }
+            audit($ctx->db,'DOMAIN_ACTION',$org,$org,$ctx->actor,$identity,[
+                'dedupe_key'=>self::pinKey(hex($org)),'result_code'=>'BRANCH_SEED_SIGNER_PINNED','entity_id'=>$org
+            ]);
+        });
+    }
     /** Root secret exists only in this internal call and encrypted local file. */
     private static function secret(Context $ctx,string $dir):string{
         $path=$dir.'/'.self::KEY_FILE;$org=hex($ctx->org['id']);$config=$ctx->db->config;$secret=null;$pair=null;$plain=null;
         try{
+            $pinned=self::pinnedIdentity($ctx);
             if(is_link($path))throw new Fault(409,'Signer identity is invalid.');
+            if($pinned!==null&&!file_exists($path))throw new Fault(409,'Pinned signer file is missing; restore original key.');
             if(!file_exists($path)){
                 $pair=sodium_crypto_sign_keypair();$secret=sodium_crypto_sign_secretkey($pair);
                 $pub=sodium_crypto_sign_publickey($pair);
@@ -96,6 +130,9 @@ final class BranchSeedExport
             if(strlen($plain)!==16+SODIUM_CRYPTO_SIGN_SECRETKEYBYTES||!hash_equals(hex2bin($org),substr($plain,0,16)))throw new Fault(409,'Root signer organization mismatch.');
             $secret=substr($plain,16);
             if(!hash_equals($pub,sodium_crypto_sign_publickey_from_secretkey($secret)))throw new Fault(409,'Root secret does not match pinned signer.');
+            $identity=self::publicIdentity($org,$secret);
+            if($pinned!==null&&$pinned!==$identity)throw new Fault(409,'Root secret differs from organization pin.');
+            self::ensurePin($ctx,$identity);
             return $secret;
         }catch(Throwable $e){
             if(is_string($secret))sodium_memzero($secret);
