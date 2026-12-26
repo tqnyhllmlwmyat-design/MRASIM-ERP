@@ -38,6 +38,8 @@ jobs:
           php src/sync/test-branch-batch-inbox.php
           php -l src/sync/test-branch-batch-outbox.php
           php src/sync/test-branch-batch-outbox.php
+          php -l src/sync/test-branch-contact-seal.php
+          php src/sync/test-branch-contact-seal.php
 
   independent-mysql-fence:
     runs-on: ubuntu-latest
