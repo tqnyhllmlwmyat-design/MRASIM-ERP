@@ -33,8 +33,8 @@
   const state = {step:1,orgId:'',branchId:'',kind:'INSTITUTION',mode:'LOCAL',customers:false,suppliers:false,ip:'127.0.0.1',endpoint:'',key:'',name:'',branch:'',city:'',owner:'',username:'owner',password:'',confirm:'',logo:'',logoName:'',busy:false,done:false,progress:[]};
   const seed={status:'UNAVAILABLE',selection:null,key:'',fingerprint:'',sha:'',verified:null,confirmed:false,result:null};
   const stageFile=()=>({token:'',name:'',sha:'',confirmed:false});
-  const staged={rootKey:'',status:null,staff:'',grantIds:new Set(),username:'',request:null,preview:null,credential:null,binding:null,grant:null,
-    files:{credential:stageFile(),binding:stageFile(),grant:stageFile()},centralKey:'',centralFingerprint:''};
+  const staged={rootKey:'',status:null,staff:'',grantIds:new Set(),username:'',request:null,preview:null,credential:null,binding:null,grant:null,physicalRequest:null,acceptance:null,exportStatus:'',
+    files:{credential:stageFile(),binding:stageFile(),grant:stageFile(),acceptance:stageFile()},centralKey:'',centralFingerprint:''};
   let run = null;
   let environment = null;
   let resuming = false;
@@ -113,7 +113,11 @@
     const x=staged.status;
     const staff=x.staff.find(v=>v.id===staged.staff);
     body+=`<div id="staged-actions"><div id="staged-store">${pairs([['المؤسسة',x.org],['الفرع',x.branch],['الخادم',x.node],['MySQL UUID',x.physical.server_uuid],['اسم القاعدة',x.physical.database_name],['بصمة الحزمة',x.seed_sha256],['بصمة مفتاح المؤسسة',x.root_key_sha256]])}</div>`+
-      jsonArea('staged-public-store','الهوية الفيزيائية العامة لإرسالها للمالك',JSON.stringify({org:x.org,branch:x.branch,node:x.node,seed_sha256:x.seed_sha256,server_uuid:x.physical.server_uuid,database_name:x.physical.database_name,node_public_key:x.node_public_key,root_key_sha256:x.root_key_sha256}));
+      jsonArea('staged-public-store','الهوية العامة للعرض فقط، استخدم الطلب الموقع للاعتماد',JSON.stringify({org:x.org,branch:x.branch,node:x.node,seed_sha256:x.seed_sha256,server_uuid:x.physical.server_uuid,database_name:x.physical.database_name,node_public_key:x.node_public_key,root_key_sha256:x.root_key_sha256}))+
+      group('الطلب الموقع لهوية الخادم الفيزيائية',note('يوقّع الجهاز معرّف قاعدة البيانات الفعلية بمفتاحه المحلي. أرسل الملف وبصمته للمالك لإصدار ربط المرجعية، وليس معرّفًا مكتوبًا يدويًا.')+
+        stagedButton('physical-binding-request','إنشاء طلب الربط الفيزيائي الموقع')+
+        (staged.physicalRequest?`<div id="physical-request-result">${pairs([['MySQL UUID',staged.physicalRequest.summary.server_uuid],['قاعدة البيانات',staged.physicalRequest.summary.database_name],['بصمة الطلب',staged.physicalRequest.sha256],['اسم الملف',staged.physicalRequest.filename],['انتهاء الطلب',new Date(staged.physicalRequest.summary.expires_at*1000).toLocaleString('ar-YE')]])}</div>`+stagedButton('save-binding-request','حفظ ملف طلب الربط الموقع'):''));
+
     const options=x.staff.map(v=>`<option value="${escape(v.id)}" ${v.id===staged.staff?'selected':''}>${escape(v.display_name)} · ${escape(v.id)}</option>`).join('');
     const grants=staff?.grants.map(g=>`<label class="field"><span><input type="checkbox" data-staged-grant value="${escape(g.grant_id)}" ${staged.grantIds.has(g.grant_id)?'checked':''} ${state.busy?'disabled':''}> ${escape(g.role_label)} · ${escape(g.grant_id)}</span></label>`).join('')||'';
     body+=group('إعداد بيانات اعتماد موظف الفرع',note('اختر موظفًا مستوردًا مع تفويضاته وحدد اسم دخول محلي. أرسل الطلب العام الموقع إلى مالك المؤسسة، ثم استورد موافقته. لا تُرسل كلمة المرور.')+
@@ -123,18 +127,26 @@
       stagePicker('credential','اختيار موافقة إعداد اعتماد الموظف')+stagedButton('credential-inspect','معاينة التفويض الموقّع')+
       (staged.preview?`<div id="credential-preview">${pairs([['الموظف',staged.preview.user],['الاسم المحلي',staged.preview.username],['الأدوار',staged.preview.role_ids.join(', ')],['التفويضات',staged.preview.grant_ids.join(', ')],['بصمة الموافقة',staged.preview.authorization_sha256]])}</div>`+
         stageField('credential-password','كلمة مرور محلية جديدة','','password')+stageField('credential-confirm-password','تأكيد كلمة المرور','','password')+stagedButton('credential-stage','حفظ الاعتماد دون تفعيل الدخول'):'')+
-      (staged.credential?`<div id="credential-result">${pairs([['الحالة','اعتماد محفوظ دون تفعيل الدخول'],['معرف الموظف',staged.credential.user],['معرف الاعتماد',staged.credential.credential_id]])}</div>`:''));
+      (staged.credential?`<div id="credential-result">${pairs([['الحالة','اعتماد محفوظ دون تفعيل الدخول'],['معرف الموظف',staged.credential.user],['معرف الاعتماد',staged.credential.credential_id]])}</div>`+note('احتفظ بملف موافقة إعداد الاعتماد الأصلي؛ ستحتاجه عند تسجيل قبول المنحة المحلية.'):''));
     body+=group('اعتماد ربط المرجعية الموقّعة',note('استلم حزمة المرجعية الموقعة من المالك. يثبت هذا الجهاز هويته على البيانات العامة المعتمدة دون تشغيلها.')+
       stagePicker('binding','اختيار حزمة ربط المرجعية')+
       `<label class="field"><span><input type="checkbox" id="binding-confirm" ${staged.files.binding.confirmed?'checked':''} ${state.busy?'disabled':''}> أؤكد تخزين الربط الموقّع كمرجعية معلقة فقط.</span></label>`+
       stagedButton('binding-stage','تسجيل الربط الموقّع دون تفعيل',!staged.files.binding.confirmed)+
-      (staged.binding?jsonArea('binding-result','إيصال المرجعية العامة الموقع للمالك',staged.binding):x.binding?jsonArea('binding-result','المرجعية المحلية المعلقة',x.binding):''));
+      (staged.binding?jsonArea('binding-result','إيصال المرجعية العامة الموقع للمالك',staged.binding)+(digestValid(staged.binding.proofSha256)?pairs([['بصمة ملف الإثبات',staged.binding.proofSha256],['اسم الملف',staged.binding.proofFilename]])+stagedButton('save-binding-proof','حفظ ملف إثبات المرجعية الموقع'):''):x.binding?jsonArea('binding-result','المرجعية المحلية المعلقة',x.binding):''));
     body+=group('استيراد منحة المرجعية المعلقة',note('تتحقق المنحة من الربط المحلي وإقرار المركز الموقع. لا يثبت ذلك وحده عزل المركز فعليًا، ولا يمنح صلاحية الكتابة أو المزامنة.')+
       stagePicker('grant','اختيار حزمة المنحة الموقعة')+stageField('grant-central-key','مفتاح المركز العام من قناة مستقلة',staged.centralKey)+
       stageField('grant-central-fingerprint','بصمة مفتاح المركز SHA-256',staged.centralFingerprint)+
       `<label class="field"><span><input type="checkbox" id="grant-confirm" ${staged.files.grant.confirmed?'checked':''} ${state.busy?'disabled':''}> أؤكد تخزين المنحة دون أي تفعيل.</span></label>`+
       stagedButton('grant-stage','تسجيل المنحة الموقعة فقط',!staged.files.grant.confirmed||!x.binding)+
-      (staged.grant?jsonArea('grant-result','نتيجة المنحة المعلقة',staged.grant):''))+'</div>';
+      (staged.grant?jsonArea('grant-result','نتيجة المنحة المعلقة',staged.grant):''))+
+      group('تسجيل قبول المنحة محليًا',note('أعد اختيار ملف موافقة اعتماد الموظف الأصلي الموقع من المالك، باستخدام نفس بصمته. يسجل القبول المحلي إيصالًا عامًا موقعًا فقط، دون تسجيل الدخول أو تفعيل الكتابة أو المزامنة. استخدم مفتاح المركز وبصمته الموثوقين أعلاه.')+
+        stagePicker('acceptance','اختيار موافقة اعتماد الموظف الأصلية')+
+        `<label class="field"><span><input type="checkbox" id="acceptance-confirm" ${staged.files.acceptance.confirmed?'checked':''} ${state.busy?'disabled':''}> أؤكد تسجيل قبول المنحة المعلقة للموظف المحدد دون تفعيل التشغيل.</span></label>`+
+        stagedButton('acceptance-stage','تسجيل القبول المحلي دون تفعيل',!staged.files.acceptance.confirmed||!x.binding)+
+        stagedButton('acceptance-current','التحقق وإعادة حفظ إيصال قبول سابق',!x.binding)+
+        (staged.acceptance?.summary?`<div id="acceptance-result">${pairs([['الحالة','قبول مسجل، التشغيل غير مفعّل'],['الموظف',staged.acceptance.summary.user],['معرف المنحة',staged.acceptance.summary.grant_id],['بصمة إيصال القبول',staged.acceptance.receiptSha256],['اسم الملف',staged.acceptance.receiptFilename],['الدخول والكتابة والمزامنة','غير مفعّلة']])}</div>`+stagedButton('save-acceptance','حفظ إيصال القبول الموقع للمالك'):staged.acceptance?.state==='NO_ACCEPTANCE'?note('لا يوجد قبول محلي مسجل بعد.'):'')+
+        note('حفظ الإيصال لا يمنح ترخيص تشغيل. يلزم استكمال اعتماد التشغيل المنفصل لاحقًا.'))+
+      `<div id="staged-export-status" role="status" aria-live="polite">${escape(staged.exportStatus)}</div></div>`;
     return group('تهيئة الفرع المحجوز',body);
   }
   function stagedPackage(kind){
@@ -243,10 +255,10 @@
   function error(message){$('error').hidden=false;$('error').textContent=message;}
   form.addEventListener('input',event=>{
     const control=event.target;
-    if(control.id==='staged-root-key'){staged.rootKey=control.value;staged.status=null;staged.request=staged.preview=staged.credential=staged.binding=staged.grant=null;$('staged-actions')?.remove();return;}
+    if(control.id==='staged-root-key'){staged.rootKey=control.value;staged.status=null;staged.request=staged.preview=staged.credential=staged.binding=staged.grant=staged.physicalRequest=staged.acceptance=null;staged.exportStatus='';$('staged-actions')?.remove();return;}
     if(control.id==='staged-username'){staged.username=control.value;return;}
-    if(control.id==='grant-central-key'||control.id==='grant-central-fingerprint'){staged[control.id==='grant-central-key'?'centralKey':'centralFingerprint']=control.value;stagedInvalidate('grant');return;}
-    const fileKind={'credential-sha':'credential','binding-sha':'binding','grant-sha':'grant'}[control.id];if(fileKind){staged.files[fileKind].sha=control.value;stagedInvalidate(fileKind);return;}
+    if(control.id==='grant-central-key'||control.id==='grant-central-fingerprint'){staged[control.id==='grant-central-key'?'centralKey':'centralFingerprint']=control.value;stagedInvalidate('grant');stagedInvalidate('acceptance');return;}
+    const fileKind={'credential-sha':'credential','binding-sha':'binding','grant-sha':'grant','acceptance-sha':'acceptance'}[control.id];if(fileKind){staged.files[fileKind].sha=control.value;stagedInvalidate(fileKind);return;}
     const key={'seed-root-key':'key','seed-root-fingerprint':'fingerprint','seed-sha256':'sha'}[control.id];
     if(key){seed[key]=control.value;seedInvalidate();return;}
     if(Object.hasOwn(state,control.name)&&control.type!=='file'){
@@ -259,8 +271,8 @@
     const control=event.target;
     if(control.id==='staged-staff'){staged.staff=control.value;staged.grantIds.clear();staged.username='';staged.request=null;render();return;}
     if(control.hasAttribute('data-staged-grant')){if(control.checked)staged.grantIds.add(control.value);else staged.grantIds.delete(control.value);staged.request=null;return;}
-    if(control.id==='binding-confirm'||control.id==='grant-confirm'){const kind=control.id.split('-')[0];staged.files[kind].confirmed=control.checked;$(kind+'-stage').disabled=!control.checked||(kind==='grant'&&!staged.status?.binding);return;}
-    if(control.id?.startsWith('credential-')||control.id?.startsWith('binding-')||control.id?.startsWith('grant-')||control.id?.startsWith('staged-'))return;
+    if(control.id==='binding-confirm'||control.id==='grant-confirm'||control.id==='acceptance-confirm'){const kind=control.id.split('-')[0];staged.files[kind].confirmed=control.checked;$(kind+'-stage').disabled=!control.checked||(['grant','acceptance'].includes(kind)&&!staged.status?.binding);return;}
+    if(control.id?.startsWith('credential-')||control.id?.startsWith('binding-')||control.id?.startsWith('grant-')||control.id?.startsWith('staged-')||control.id?.startsWith('acceptance-'))return;
     if(control.id==='seed-confirm'){seed.confirmed=control.checked;if($('seed-import'))$('seed-import').disabled=!seed.confirmed||!seed.verified;return;}
     if(control.id?.startsWith('seed-'))return;
     if(control.type==='radio'||control.type==='checkbox'){state[control.name]=control.type==='checkbox'?control.checked:control.value;render();}
@@ -312,13 +324,18 @@
   });
   document.addEventListener('click',async event=>{
     const copier=event.target.closest('[data-copy-area]');if(copier){const c=$(copier.dataset.copyArea);if(c){c.focus();c.select();}return;}
-    const stagedBtn=event.target.closest('#staged-refresh,#credential-prepare,#credential-choose,#credential-inspect,#credential-stage,#binding-choose,#binding-stage,#grant-choose,#grant-stage');
+    const stagedBtn=event.target.closest('#staged-refresh,#credential-prepare,#credential-choose,#credential-inspect,#credential-stage,#binding-choose,#binding-stage,#grant-choose,#grant-stage,#physical-binding-request,#save-binding-request,#save-binding-proof,#acceptance-choose,#acceptance-stage,#acceptance-current,#save-acceptance');
     if(stagedBtn&&!state.busy&&seed.status==='IMPORTED'){
       const action=stagedBtn.id;let payload=null;
       try{
         if(!keyValid(staged.rootKey))throw Error('أدخل مفتاح المؤسسة العام الموثوق المستخدم لاستيراد الحزمة.');
         if(action!=='staged-refresh'&&!staged.status)throw Error('اقرأ هوية القاعدة أولاً.');
-        if(action==='staged-refresh')payload={rootPublicKey:staged.rootKey};
+        if(action==='staged-refresh'||action==='physical-binding-request')payload={rootPublicKey:staged.rootKey};
+        else if(action.startsWith('save-'))payload={kind:action.slice(5)};
+        else if(action==='acceptance-current'){
+          if(!staged.status.binding||!keyValid(staged.centralKey)||!digestValid(staged.centralFingerprint))throw Error('أدخل مفتاح المركز العام وبصمته الموثوقين.');
+          payload={rootPublicKey:staged.rootKey,centralPublicKey:staged.centralKey,centralFingerprint:staged.centralFingerprint};
+        }
         else if(action==='credential-prepare'){
           const staff=staged.status.staff.find(x=>x.id===staged.staff);const grants=staff?.grants.filter(g=>staged.grantIds.has(g.grant_id))||[];
           if(!staff||!grants.length||!/^[a-z0-9][a-z0-9_.-]{2,63}$/.test(staged.username))throw Error('اختر الموظف والتفويضات وأدخل اسم الدخول المحلي.');
@@ -334,12 +351,19 @@
         }else{
           const kind=action.split('-')[0];if(!staged.files[kind].confirmed)throw Error('أكد التسجيل المعلق أولاً.');
           payload={...stagedPackage(kind),confirmed:true};
-          if(kind==='grant'){if(!staged.status.binding||!keyValid(staged.centralKey)||!digestValid(staged.centralFingerprint))throw Error('يلزم ربط محلي معلق ومفتاح مركز موثوق وبصمته.');payload.centralPublicKey=staged.centralKey;payload.centralFingerprint=staged.centralFingerprint;}
+          if(kind==='grant'||kind==='acceptance'){if(!staged.status.binding||!keyValid(staged.centralKey)||!digestValid(staged.centralFingerprint))throw Error('يلزم ربط محلي معلق ومفتاح مركز موثوق وبصمته.');payload.centralPublicKey=staged.centralKey;payload.centralFingerprint=staged.centralFingerprint;}
         }
         state.busy=true;render();
-        const command=action==='staged-refresh'?'staged-branch-status':action.endsWith('-choose')?'choose-stage-package':action;
+        const command=action==='staged-refresh'?'staged-branch-status':action.startsWith('save-')?'save-stage-public':action.endsWith('-choose')?'choose-stage-package':action;
         const result=await request(command,payload);
         if(action==='staged-refresh')stagedStatus(result);
+        else if(action==='physical-binding-request'){
+          if(!stageScope(result?.summary)||result.summary.purpose!=='MRASIM_BRANCH_PHYSICAL_BINDING_REQUEST'||result.summary.server_uuid!==staged.status.physical.server_uuid||
+             result.summary.database_name!==staged.status.physical.database_name||result.summary.seed_sha256!==seed.result.sha256||!digestValid(result.sha256))throw Error('طلب الربط لا يطابق الهوية الفعلية.');
+          staged.physicalRequest=result;
+        }else if(action.startsWith('save-')){
+          if(result?.fileName&&digestValid(result.sha256))staged.exportStatus='تم حفظ '+result.fileName+' · SHA-256: '+result.sha256;
+        }
         else if(action.endsWith('-choose')){
           const f=staged.files[payload.kind];if(result?.selectionToken&&typeof result.fileName==='string'){f.token=result.selectionToken;f.name=result.fileName;f.sha='';f.confirmed=false;if(payload.kind==='credential')staged.preview=null;}
         }else if(action==='credential-prepare'){
@@ -350,10 +374,19 @@
           staged.preview=result;
         }else if(action==='credential-stage'){
           if(!stageScope(result)||result.state!=='CREDENTIAL_STAGED'||result.login_enabled!==false||result.user!==staged.preview.user||result.authorization_sha256!==payload.packageSha256)throw Error('لم يتم إثبات الاعتماد المعلق.');
-          staged.credential=result;staged.preview=null;staged.request=null;
+          staged.credential=result;staged.preview=null;staged.request=null;staged.status.staff=staged.status.staff.filter(x=>x.id!==result.user);staged.staff='';staged.grantIds.clear();staged.username='';
         }else if(action==='binding-stage'){
           const summary=stageInactive(result?.summary,'STAGED',true);if(typeof result.bindingWire!=='string')throw Error('إيصال الربط غير صالح.');
           staged.binding=result;staged.status.binding=summary;staged.files.binding.confirmed=false;
+        }else if(action==='acceptance-stage'||action==='acceptance-current'){
+          if(result?.state==='NO_ACCEPTANCE'&&action==='acceptance-current')staged.acceptance=result;
+          else{
+            const summary=stageInactive(result?.summary,'ACTIVATION_RECORDED',true);
+            if(summary.login_enabled!==false||summary.seed_sha256!==seed.result.sha256||!digestValid(result.receiptSha256)||
+               (action==='acceptance-stage'&&summary.credential_authorization_sha256!==payload.packageSha256))throw Error('إيصال القبول لا يطابق الفرع والتفويض.');
+            staged.acceptance=result;
+          }
+          staged.files.acceptance.confirmed=false;
         }else{
           staged.grant=stageInactive(result,'GRANT_STAGED',true);
           if(staged.grant.seed_sha256!==seed.result.sha256)throw Error('المنحة لا تطابق الحزمة المستوردة.');
