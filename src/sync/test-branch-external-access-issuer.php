@@ -270,6 +270,18 @@ $earlyAt=$rv['issued_at']-1;$earlyExpiry=min($earlyAt+120,$lease['expires_at']);
 ck($earlyAt>=$lease['issued_at']&&$earlyExpiry>time(),'chronology fixture earlier proof is otherwise currently live');
 $earlyProof=array_replace($revokedProof,['issued_at'=>$earlyAt,'expires_at'=>$earlyExpiry,'challenge'=>hex(newId())]);
 deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,array_replace($revokedInput,['proof_wire'=>sig($earlyProof,$node)]),$csrf),'node confirmation proof predating root-issued authorization refused');
+// Synthetic historical corruption: even authentic node signature and exact
+// owner-audit digest cannot make a pre-issuance proof chronologically valid.
+$historicalEarly=array_replace($earlyProof,['challenge'=>hex(newId())]);$historicalWire=sig($historicalEarly,$node);$historicalAt=time();
+$historicalDetails=['v'=>1,'org'=>$o,'branch'=>$br,'node'=>$bn,'user'=>hex($customer),'state'=>'ALREADY_ACCEPTED',
+ 'sequence'=>3,'accepted_sha256'=>$revoke['sha256'],'prior_issue_sha256'=>$revoke['sha256'],'lease_sha256'=>$result['sha256'],
+ 'proof_sha256'=>hash('sha256',$historicalWire),'challenge'=>$historicalEarly['challenge'],
+ 'acceptance_proof_ciphertext'=>base64_encode(encryptLocal($cc,$historicalWire)),'confirmed_at'=>$historicalAt];
+$historicalKey=hash('sha256',packJson(['MRASIM:branch-external-acceptance-confirmed:v1',$o,$bn,$historicalEarly['challenge']]),true);
+$historicalMarker=$centerDb->tx($org,fn()=>audit($centerDb,'DOMAIN_ACTION',$org,$branch,$centerCtx->actor,$historicalDetails,
+ ['entity_id'=>$customer,'result_code'=>'BRANCH_EXTERNAL_ACCESS_ACCEPTANCE_CONFIRMED_V1','dedupe_key'=>$historicalKey]));
+try{deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,$revokedInput,$csrf),'stored correctly signed and audited earlier proof cannot establish acceptance floor');}
+finally{$centerDb->pdo->prepare("DELETE FROM audit_events WHERE id=UNHEX(?)")->execute([hex($historicalMarker['id'])]);}
 $revokedConfirmed=BranchSeedExport::recoverExternalAccess($cc,$revokedInput,$csrf);
 ck($revokedConfirmed['state']==='ALREADY_ACCEPTED'&&$revokedConfirmed['sequence']===3&&!isset($revokedConfirmed['wire']),'already accepted revoked frontier confirms without reauthorizing');
 $staleProof=array_replace($acceptedProof,['issued_at'=>time(),'expires_at'=>min(time()+120,$lease['expires_at']),'challenge'=>hex(newId())]);

@@ -196,6 +196,8 @@ final class BranchExternalAccessIssuer
             if($p['org']!==$org||$p['partition']!==$branch||$p['node']!==$node||$p['user']!==$user||$n<1||
                 $n>count($effective)||$p['accepted_sha256']!==$p['prior_issue_sha256']||
                 $effective[$n-1]['sha256']!==$p['accepted_sha256']||$effective[$n-1]['body']['sequence']!==$n||
+                $effective[$n-1]['body']['issued_at']>$p['issued_at']||
+                $map[$effective[$n-1]['body']['lease_sha256']]['rank']>$map[$p['lease_sha256']]['rank']||
                 isset($seen[$p['challenge']])||!is_int($at)||$at<$p['issued_at']||$at>=$p['expires_at'])
                 self::fail('External acceptance confirmation evidence refused.');
             $seen[$p['challenge']]=true;$expected=self::confirmationDetails($p,$wire,$cipher,$at);
@@ -599,8 +601,11 @@ final class BranchExternalAccessIssuer
                 // An already-accepted exact latest wire is a status receipt,
                 // not an issuance or replacement. Module/user/grant drift
                 // cannot erase evidence of an earlier completed acceptance.
+                $leaseMap=self::leaseMap($chain);
                 if($p['accepted_sequence']<1||$p['accepted_sha256']!==$last['sha256']||
                     $p['prior_issue_sha256']!==$last['sha256']||$last['body']['sequence']!==$p['accepted_sequence']||
+                    $last['body']['issued_at']>$p['issued_at']||
+                    $leaseMap[$last['body']['lease_sha256']]['rank']>$leaseMap[$p['lease_sha256']]['rank']||
                     $confirmed['count']>=self::MAX_HISTORY)self::fail('Exact latest accepted external authorization required.');
                 $at=time();if($at>=$p['expires_at'])self::fail('Acceptance proof expired before confirmation.');
                 $cipher=base64_encode(encryptLocal($db->config,$proofWire));
