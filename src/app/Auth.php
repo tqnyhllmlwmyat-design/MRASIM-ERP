@@ -45,15 +45,24 @@ final class Context
     {
         $_SESSION ??= [];
         $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
-        $slug ??= $db->config['public_slug'] ?? null;
+        // A freshly imported independent branch has no public listing slug.
+        // Only the already verified bound runtime may supply its signed org ID;
+        // an explicitly requested slug must still match the persisted value.
+        $runtime = $slug === null && class_exists('BranchRuntimeBootstrap', false)
+            ? BranchRuntimeBootstrap::verifiedFor($db) : null;
+        $branchOrg = $runtime?->mode() === 'BRANCH_ACTIVE'
+            ? requireId($runtime->identity()->organization()) : null;
+        if ($branchOrg === null) $slug ??= $db->config['public_slug'] ?? null;
         if ($slug !== null && preg_match('/\A[a-z0-9][a-z0-9-]{0,79}\z/', $slug) !== 1) {
             throw new Fault(404, 'لم يُعثر على صفحة المنشأة.');
         }
         $count=$db->one("SELECT COUNT(*) AS n FROM org_units WHERE unit_kind='ORG' AND state<>'ARCHIVED'");
         if ((int)($count['n']??0)>1) throw new Fault(409,'تتطلب هذه النسخة مؤسسة واحدة فقط لكل تثبيت؛ افصل بيانات المنشآت أولًا.');
-        $org = $slug === null
+        $org = $branchOrg !== null
+            ? $db->one("SELECT * FROM org_units WHERE id=? AND org_id=id AND unit_kind='ORG' AND state='ACTIVE'",[bytes($branchOrg)])
+            : ($slug === null
             ? $db->one("SELECT * FROM org_units WHERE unit_kind = 'ORG' AND state <> 'ARCHIVED' ORDER BY created_at LIMIT 1")
-            : $db->one("SELECT * FROM org_units WHERE unit_kind = 'ORG' AND state <> 'ARCHIVED' AND public_slug = ?", [$slug]);
+            : $db->one("SELECT * FROM org_units WHERE unit_kind = 'ORG' AND state <> 'ARCHIVED' AND public_slug = ?", [$slug]));
         if ($org === null) {
             $count = $db->one("SELECT id FROM org_units WHERE unit_kind = 'ORG' LIMIT 1");
             throw $count === null

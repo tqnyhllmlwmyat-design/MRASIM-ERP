@@ -1,5 +1,5 @@
 # Staged branch only; never starts web services, even after signed evidence is stored.
-function Confirm-StagedStore {
+function Confirm-StagedStore([switch]$AllowActivationPreparation) {
  if($data -ine $defaultData){throw 'Fixed local profile required'}
  $public=Get-PublicIdentity
  $status=Get-SeedStatus $public
@@ -11,7 +11,7 @@ function Confirm-StagedStore {
   if($item.PSIsContainer -ne ($name -ceq 'mysql-data')){throw 'Staged path invalid'}
  }
  if((Get-Content -LiteralPath "$data\branch-seed.pending" -Raw) -cne 'STAGED' -or (Get-Content -LiteralPath "$data\recovery.pending" -Raw) -cne 'BRANCH_SEED_STAGED'){throw 'Exact quarantine markers required'}
- if((ExistingPath "$data\installation.json") -or (ExistingPath "$data\connected-workstation.json") -or (ExistingPath "$data\storage\app.key")){throw 'Activated profile not eligible'}
+ if((ExistingPath "$data\installation.json") -or (ExistingPath "$data\connected-workstation.json") -or (!$AllowActivationPreparation -and (ExistingPath "$data\storage\app.key"))){throw 'Activated profile not eligible'}
  # Do not bootstrap a mysqld from a loose/untrusted configuration file.
  $base=("$root\runtime\mysql").Replace('\','/');$db=("$data\mysql-data").Replace('\','/')
  $expected="[mysqld]`nbasedir=$base`ndatadir=$db`nbind-address=127.0.0.1`nport=43306`nmysqlx=0`ncharacter-set-server=utf8mb4`ncollation-server=utf8mb4_0900_ai_ci`nlocal-infile=0`n"
@@ -28,9 +28,11 @@ function Confirm-StagedPackage([string]$kind,$request){
   'acceptance'{'(?i)(\.credential\.json|\.mrasimcred|\.mrasim-credential)$'}
   'binding'{'(?i)(\.binding\.json|\.mrasimbinding|\.mrasim-binding)$'}
   'grant'{'(?i)(\.grant\.json|\.mrasimgrant|\.mrasim-grant)$'}
+  'topology'{'(?i)\.mrasimtopology$'}
+  'lease'{'(?i)\.mrasimlease$'}
   default{throw 'Invalid package kind'}
  }
- $max=if($kind -in @('credential','acceptance')){32768}else{131072}
+ $max=if($kind -in @('credential','acceptance','lease')){32768}elseif($kind -eq 'topology'){4194304}else{131072}
  if($path -notmatch '^[a-zA-Z]:\\' -or $path.Substring(2).Contains(':') -or $path -notmatch $pattern){throw 'Only matching local package file accepted'}
  $file=Get-Item -LiteralPath $path -Force
  if($file.PSIsContainer -or $file.Length -le 0 -or $file.Length -gt $max -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid staged package file'}

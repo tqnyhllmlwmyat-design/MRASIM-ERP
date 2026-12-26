@@ -137,7 +137,7 @@ internal sealed class DesktopHost : Form {
                 string kind = request != null && request.Count==1 && request.ContainsKey("kind") ? request["kind"] as string : null;
                 string[] extensions = (kind=="credential"||kind=="acceptance") ? new[]{".credential.json",".mrasimcred",".mrasim-credential"} :
                     kind=="binding" ? new[]{".binding.json",".mrasimbinding",".mrasim-binding"} :
-                    kind=="grant" ? new[]{".grant.json",".mrasimgrant",".mrasim-grant"} : null;
+                    kind=="grant" ? new[]{".grant.json",".mrasimgrant",".mrasim-grant"} : kind=="topology" ? new[]{".mrasimtopology"} : kind=="lease" ? new[]{".mrasimlease"} : null;
                 if(extensions==null) throw new InvalidOperationException();
                 using(var picker = new OpenFileDialog()) {
                     picker.Title = "اختيار حزمة إعداد الفرع الموقعة";
@@ -151,6 +151,25 @@ internal sealed class DesktopHost : Form {
                     stagedSelections[kind]=Tuple.Create(path,token);
                     Send(new {id=id,ok=true,data=new {selectionToken=token,fileName=name}});
                 }
+                return;
+            }
+            if(command=="activation-preflight"||command=="activation-commit"||command=="activation-status") {
+                if(provisioning){Send(new {id=id,ok=false,error="توجد عملية إعداد قيد التنفيذ."});return;}
+                var payload=message.ContainsKey("payload") ? message["payload"] as Dictionary<string,object> : null;
+                string[] fields=command=="activation-status"?new[]{"rootPublicKey","centralPublicKey","centralFingerprint"}:
+                    command=="activation-commit"?new[]{"rootPublicKey","centralPublicKey","centralFingerprint","topologyToken","topologySha256","leaseToken","leaseSha256","confirmed"}:
+                    new[]{"rootPublicKey","centralPublicKey","centralFingerprint","topologyToken","topologySha256","leaseToken","leaseSha256"};
+                if(payload==null||payload.Count!=fields.Length)throw new InvalidOperationException();
+                foreach(string field in fields)if(!payload.ContainsKey(field))throw new InvalidOperationException();
+                if(command=="activation-commit"&&(!(payload["confirmed"] is bool)||!(bool)payload["confirmed"]))throw new InvalidOperationException();
+                if(command!="activation-status")foreach(string kind in new[]{"topology","lease"}){
+                    Tuple<string,string> selected;
+                    if(!stagedSelections.TryGetValue(kind,out selected)||!String.Equals(payload[kind+"Token"] as string,selected.Item2,StringComparison.Ordinal))throw new InvalidOperationException();
+                    // Both paths originate solely in the native user's own file selections.
+                    payload.Remove(kind+"Token");payload[kind+"Path"]=selected.Item1;
+                }
+                provisioning=true;
+                try{await RunBridge(id,command,json.Serialize(payload));}finally{provisioning=false;}
                 return;
             }
             if(command=="staged-branch-status"||command=="credential-prepare"||command=="credential-inspect"||command=="credential-stage"||command=="binding-stage"||command=="grant-stage"||command=="physical-binding-request"||command=="acceptance-stage"||command=="acceptance-current") {

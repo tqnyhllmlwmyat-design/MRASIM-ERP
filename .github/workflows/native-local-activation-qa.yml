@@ -1,0 +1,86 @@
+name: Native local activation lease wizard QA
+on:
+  push:
+    branches: [feature/native-local-activation-qa, feature/independent-branch-sync]
+    paths: ['src/deployment/windows/Branch-*.ps1','src/deployment/windows/Setup-Bridge.ps1','src/deployment/windows/DesktopHost.cs','src/deployment/windows/Server.ps1','src/deployment/windows/Stop-ManagedServer.ps1','src/bin/windows-*.php','src/public/js/windows-first-run.js','src/sync/BranchLocalRuntimeActivation.php','src/sync/BranchRuntimeBootstrap.php','src/sync/BranchRuntimeSender.php','src/app/Auth.php','qa/test-native-local-activation-bridge.ps1','qa/local-activation-*.php','.github/workflows/native-local-activation-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python qa/test-native-local-activation-ui.py
+      - run: python qa/test-local-acceptance-wizard-ui.py
+      - run: python qa/test-staged-branch-credential-grant-ui.py
+      - run: python qa/test-branch-seed-wizard.py
+      - run: python qa/test-branch-identity-wizard.py
+      - run: python qa/test-windows-setup-ui.py
+  windows-contract:
+    runs-on: windows-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sodium, pdo_mysql
+          coverage: none
+      - name: Parse changed PowerShell source before runtime setup
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($f in @('Setup-Bridge.ps1','Branch-Seed-Stage.ps1','Branch-Staged-Actions.ps1','Branch-Local-Activation.ps1','Server.ps1','Launch.ps1','Complete-Setup.ps1')){
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ('src/deployment/windows/'+$f)).Path,[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw ($f+': '+(($errors|ForEach-Object Message) -join '; '))}
+          }
+      - name: Actual PHP activation load and fail-closed request smoke before expensive database fixture
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $source=(Resolve-Path 'src/bin/windows-local-activation.php').Path
+          & php.exe -l $source
+          if($LASTEXITCODE -ne 0){throw 'Activation PHP parse failed'}
+          $inputFile=Join-Path $env:RUNNER_TEMP 'activation-invalid-input.json'
+          $errorFile=Join-Path $env:RUNNER_TEMP 'activation-invalid-error.txt'
+          $outputFile=Join-Path $env:RUNNER_TEMP 'activation-invalid-output.txt'
+          [IO.File]::WriteAllText($inputFile,'{}',[Text.UTF8Encoding]::new($false))
+          $p=Start-Process (Get-Command php.exe).Source -ArgumentList @(('"'+$source+'"'),'activation-preflight') -RedirectStandardInput $inputFile -RedirectStandardError $errorFile -RedirectStandardOutput $outputFile -NoNewWindow -PassThru -Wait
+          if($p.ExitCode -ne 1 -or [IO.File]::ReadAllText($errorFile) -notmatch 'ACTIVATION_REJECTED request windows-local-activation.php:[0-9]+ InvalidArgumentException' -or [IO.File]::ReadAllText($outputFile)){throw 'Activation helper did not load and reject invalid request safely'}
+      - name: Stage isolated PHP and pinned MySQL 8.4 runtime (no installer)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Resolve-Path '.\src').Path
+          New-Item -ItemType Directory -Force "$root\runtime\php"|Out-Null
+          Copy-Item ((Split-Path (Get-Command php.exe).Source)+'\*') "$root\runtime\php" -Recurse -Force
+          '{}'|Set-Content "$root\runtime\ready.json"
+          $zip=Join-Path $env:RUNNER_TEMP 'mysql-fresh-seed.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $zip 'https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip'
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $zip -Algorithm MD5).Hash.ToLowerInvariant() -ne '7b94489d5524dea9b27097068bea25a8'){throw 'Pinned MySQL runtime download failed'}
+          $expanded=Join-Path $env:RUNNER_TEMP 'mysql-fresh-seed'
+          Expand-Archive $zip $expanded
+          Move-Item (Join-Path $expanded 'mysql-8.4.13-winx64') "$root\runtime\mysql"
+      - name: Actual native local lease activation and guarded sender preflight Windows MySQL
+        shell: powershell
+        run: .\qa\test-native-local-activation-bridge.ps1
+      - name: Compile changed native desktop host only (no packaging)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $sdkZip=Join-Path $env:RUNNER_TEMP 'webview2-sdk.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $sdkZip 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg'
+          if($LASTEXITCODE -ne 0){throw 'WebView2 SDK download failed'}
+          $sdk=Join-Path $env:RUNNER_TEMP 'webview2-sdk'
+          Expand-Archive $sdkZip $sdk
+          & .\src\deployment\windows\Build-DesktopHost.ps1 -SdkDirectory $sdk -OutputDirectory (Join-Path $env:RUNNER_TEMP 'desktop')
+      - name: Verify actual native public export file writer (no overwrite)
+        shell: powershell
+        run: .\qa\test-staged-public-save.ps1 -DesktopExe (Join-Path $env:RUNNER_TEMP 'desktop\MRASIM.Desktop.exe')
