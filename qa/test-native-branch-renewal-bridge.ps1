@@ -15,11 +15,16 @@ function CallBridge([string]$action,$payload=@{}) {
  $p=[Diagnostics.Process]::Start($psi)
  try{
   $p.StandardInput.WriteLine(($payload|ConvertTo-Json -Compress -Depth 12));$p.StandardInput.Close()
-  $out=$p.StandardOutput.ReadToEndAsync();$err=$p.StandardError.ReadToEndAsync()
-  if(!$p.WaitForExit(180000)){throw 'Staged bridge timed out; quarantine preserved'}
-  $lines=@($out.Result -split '\r?\n'|Where-Object {$_ -ne ''})
-  if(!$lines.Count){throw ('No response from '+$action+', exit '+$p.ExitCode)}
-  return @{exit=$p.ExitCode;raw=$out.Result;error=$err.Result;body=($lines[-1]|ConvertFrom-Json)}
+  $err=$p.StandardError.ReadToEndAsync();$lines=@();$body=$null;$deadline=[DateTime]::UtcNow.AddSeconds(180)
+  while(!$body){
+   $task=$p.StandardOutput.ReadLineAsync();$remaining=[Math]::Max(1,[int]($deadline-[DateTime]::UtcNow).TotalMilliseconds)
+   if(!$task.Wait($remaining)){throw ('Native bridge response timed out: '+$action)}
+   $line=$task.Result;if($null -eq $line){break};$lines+=@($line)
+   try{$parsed=$line|ConvertFrom-Json;if($parsed.kind -in @('result','error')){$body=$parsed}}catch{}
+  }
+  if(!$p.WaitForExit(15000)){throw ('Native bridge process did not exit: '+$action)}
+  if(!$body){throw ('No terminal response from '+$action+', exit '+$p.ExitCode)}
+  return @{exit=$p.ExitCode;raw=($lines-join "`n");error=if($err.IsCompleted){$err.Result}else{''};body=$body}
  }finally{$p.Dispose()}
 }
 function Check($ok,[string]$name){if(!$ok){throw "FAIL $name"};Write-Host "PASS $name"}
@@ -99,11 +104,19 @@ try{
   $p=[Diagnostics.Process]::Start($psi)
   try{
    $p.StandardInput.WriteLine(($payload|ConvertTo-Json -Compress -Depth 12));$p.StandardInput.Close()
-   $out=$p.StandardOutput.ReadToEndAsync();$err=$p.StandardError.ReadToEndAsync()
-   if(!$p.WaitForExit(180000)){throw 'Renewal bridge timeout'}
-   $lines=@($out.Result -split '\r?\n'|Where-Object {$_ -ne ''})
-   if(!$lines.Count){throw 'No native renewal bridge result'}
-   return @{exit=$p.ExitCode;raw=$out.Result;err=$err.Result;body=($lines[-1]|ConvertFrom-Json)}
+   $err=$p.StandardError.ReadToEndAsync();$lines=@();$body=$null;$deadline=[DateTime]::UtcNow.AddSeconds(180)
+   while(!$body){
+    $task=$p.StandardOutput.ReadLineAsync();$remaining=[Math]::Max(1,[int]($deadline-[DateTime]::UtcNow).TotalMilliseconds)
+    if(!$task.Wait($remaining)){throw ('Native renewal terminal response timeout: '+$action)}
+    $line=$task.Result;if($null -eq $line){break};$lines+=@($line)
+    try{$parsed=$line|ConvertFrom-Json;if($parsed.ok -is [bool]){$body=$parsed}}catch{}
+   }
+   if(!$p.WaitForExit(15000)){throw ('Native renewal process did not exit: '+$action)}
+   if(!$body){throw ('No native renewal terminal result: '+$action)}
+   # Native maintenance CLI excludes inheritance of pipe handles. Still
+   # verify stderr within its own bounded deadline, never unbounded EOF.
+   if(!$err.Wait(5000)){throw ('Native renewal stderr did not close: '+$action)}
+   return @{exit=$p.ExitCode;raw=($lines-join "`n");err=$err.Result;body=$body}
   }finally{$p.Dispose()}
  }
  $status=CallRenew renewal-status

@@ -177,6 +177,19 @@ function Invoke-BranchRenewalAction([string]$action,$request){
 }
 if(!$Library){
  [Console]::InputEncoding=[Text.UTF8Encoding]::new($false);[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+ # Match Management-Bridge: detached worker must not inherit caller pipes.
+ Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class MrasimRenewalHandles {
+ [DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int id);
+ [DllImport("kernel32.dll")] public static extern bool SetHandleInformation(IntPtr handle,uint mask,uint flags);
+}
+'@
+ foreach($streamId in @(-10,-11,-12)){
+  $handle=[MrasimRenewalHandles]::GetStdHandle($streamId)
+  if($handle -ne [IntPtr]::Zero -and $handle -ne [IntPtr]::new(-1)){[void][MrasimRenewalHandles]::SetHandleInformation($handle,1,0)}
+ }
  try{
   $script:RenewalPhase='JSON_INPUT'
   $reader=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.UTF8Encoding]::new($false),$true)
