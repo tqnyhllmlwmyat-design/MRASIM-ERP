@@ -2,7 +2,7 @@
 # Synthetic password enters only via stdin and masked input; never args/log.
 param([Parameter(Mandatory=$true)][string]$Install,[Parameter(Mandatory=$true)][string]$EvidencePrefix,[switch]$AllowVisibleLogout)
 $ErrorActionPreference='Stop'
-Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes,WindowsBase
 Add-Type -TypeDefinition @'
 using System;using System.Runtime.InteropServices;
 public static class StaffRecorderInput {
@@ -66,23 +66,39 @@ function StaffLoginPointHits($w,$target,[System.Windows.Point]$point){
  return $false
 }
 function Click-StaffLogin($w,$target){
+ $pointerStage='visible_target'
+ try{
  if(!(Visible $target)){throw 'Exact renewed staff login button unavailable'}
  $r=$target.Current.BoundingRectangle
- $points=@();$cp=[System.Windows.Point]::new()
+ $pointerStage='point_init'
+ $points=@();$cp=[System.Windows.Point]::new([double]0,[double]0)
  try{if($target.TryGetClickablePoint([ref]$cp)){$points+=@($cp)}}catch{}
- foreach($fx in @(0.5,0.25,0.75)){foreach($fy in @(0.5,0.25,0.75)){$points+=@([System.Windows.Point]::new([int]($r.X+$r.Width*$fx),[int]($r.Y+$r.Height*$fy)))}}
+ foreach($fx in @(0.5,0.25,0.75)){foreach($fy in @(0.5,0.25,0.75)){$points+=@([System.Windows.Point]::new([double]([int]($r.X+$r.Width*$fx)),[double]([int]($r.Y+$r.Height*$fy))))}}
+ $pointerStage='hit_test'
  $point=$null
- foreach($p in $points){$rounded=[System.Windows.Point]::new([int]$p.X,[int]$p.Y);if(StaffLoginPointHits $w $target $rounded){$point=$rounded;break}}
+ foreach($p in $points){$rounded=[System.Windows.Point]::new([double]([int]$p.X),[double]([int]$p.Y));if(StaffLoginPointHits $w $target $rounded){$point=$rounded;break}}
  if($null -eq $point){throw 'Exact renewed staff login pointer hit not verified'}
+ $pointerStage='pointer_move'
  if(![StaffRecorderInput]::SetCursorPos([int]$point.X,[int]$point.Y)){throw 'Actual renewed staff login pointer move failed'}
  Start-Sleep -Milliseconds 150
+ $pointerStage='target_recheck'
  $fresh=Staff-LoginControls
  if($fresh.window.handle -ne $w.handle -or (ReadValue $fresh.user) -cne 'localqa' -or !$fresh.pass.Current.IsPassword -or !(StaffLoginPointHits $fresh.window $fresh.login $point)){throw 'Exact renewed staff login target changed before submit'}
+ $pointerStage='pre_click_capture'
  Shot 'staff-login-pointer-verified'
  if(!(StaffLoginPointHits $fresh.window $fresh.login $point)){throw 'Exact renewed staff login target changed before submit'}
+ $pointerStage='physical_click'
  [StaffRecorderInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
  [StaffRecorderInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+ $pointerStage='post_click_capture'
  Shot 'staff-login-submitted'
+ }catch{
+  $known=@('Exact renewed staff login button unavailable','Exact renewed staff login pointer hit not verified','Actual renewed staff login pointer move failed','Exact renewed staff login target changed before submit')
+  if($_.Exception.Message -cin $known){throw}
+  $kind=$_.Exception.GetType().Name -replace '[^A-Za-z0-9_]',''
+  $err=([string]$_.FullyQualifiedErrorId -split ',')[0] -replace '[^A-Za-z0-9_]',''
+  throw ("STAFF_POINTER_MECHANICAL:"+$pointerStage+":"+$kind+":"+$err)
+ }
 }
 function Shot($suffix){
  $screen=[Windows.Forms.SystemInformation]::VirtualScreen;$bmp=[Drawing.Bitmap]::new($screen.Width,$screen.Height);$g=[Drawing.Graphics]::FromImage($bmp)

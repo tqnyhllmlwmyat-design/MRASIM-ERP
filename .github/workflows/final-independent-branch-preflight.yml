@@ -1,7 +1,7 @@
 name: Final local independent branch recorder source preflight only
 on:
   push:
-    branches: [qa/final-independent-branch-ui-build46-renewal-replay]
+    branches: [qa/final-independent-branch-ui-build46-renewal-final]
     paths: ['**','!qa/final-ui/independent-local-candidate-pin.json']
 permissions:
   actions: read
@@ -56,3 +56,14 @@ jobs:
       - name: Actual synthetic independent renewal Native UI control preflight (not product)
         shell: powershell
         run: .\qa\final-ui\test-independent-renewal-ui-smoke.ps1
+      - name: Verified actual synthetic renewed login hit-tested pointer single click
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $result=Join-Path $env:RUNNER_TEMP 'staff-pointer-fixed-proof.json'
+          & "$PSHOME\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File .\qa\final-ui\test-staff-login-pointer-native.ps1 -Mode fixed -Result $result
+          if($LASTEXITCODE -ne 0 -or !(Test-Path $result)){throw 'Synthetic pointer proof unavailable'}
+          $v=Get-Content -LiteralPath $result -Raw -Encoding UTF8|ConvertFrom-Json
+          Write-Host ($v|ConvertTo-Json -Depth 5 -Compress)
+          if($v.state -cne 'ACTUAL_VISIBLE_CLICK' -or !$v.typeAvailable -or !$v.clickReached){throw 'Exact renewed pointer helper synthetic proof failed'}
+          Write-Host 'PASS actual synthetic visible login button click, not product acceptance'
