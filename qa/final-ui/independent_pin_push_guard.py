@@ -2,13 +2,24 @@
 import hashlib,json,os,pathlib,re,subprocess,sys,zipfile
 from final_ui_contract import validate_pin
 PIN_PATH="qa/final-ui/independent-local-candidate-pin.json"
-REF="refs/heads/qa/final-independent-branch-ui"
+REF="refs/heads/qa/final-independent-branch-ui-v2"
 RELEASE_REF="refs/heads/release/mrasim-independent-final"
 SHA=re.compile(r"[a-f0-9]{40}\Z")
 def require(ok,message):
     if not ok:raise ValueError(message)
 def git(*args):
     return subprocess.check_output(["git",*args],text=True).strip()
+PLAN_PATH=pathlib.Path("qa/final-ui/acceptance-plan.json")
+def materialize_exact_plan(expected,path=PLAN_PATH):
+    # Git blob bytes, not checkout-translated text, are the pinned contract.
+    raw=subprocess.check_output(["git","show","HEAD:qa/final-ui/acceptance-plan.json"])
+    require(hashlib.sha256(raw).hexdigest()==expected,"Pinned Git plan blob changed")
+    before=path.read_bytes()
+    require(before==raw or (b"\r\n" not in raw and before==raw.replace(b"\n",b"\r\n")),"Checkout plan differs beyond exact CRLF conversion")
+    if before!=raw:path.write_bytes(raw)
+    require(path.read_bytes()==raw and hashlib.sha256(path.read_bytes()).hexdigest()==expected,"Materialized plan digest mismatch")
+    print(f"Exact Git plan bytes verified: checkout={len(before)} sha256={hashlib.sha256(before).hexdigest()} blob={len(raw)} sha256={expected}")
+    return path
 def verify_push(event,env,parents,diff,history,pin):
     require(env.get("GITHUB_EVENT_NAME")=="push" and env.get("GITHUB_REF")==REF and env.get("GITHUB_RUN_ATTEMPT")=="1","Only first explicit QA recorder pin push is authorized")
     current=env.get("GITHUB_SHA");before=event.get("before")
@@ -35,11 +46,11 @@ def run():
     env=os.environ;event=json.loads(pathlib.Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     pin=json.loads(pathlib.Path(PIN_PATH).read_text(encoding="utf-8-sig"))
     before=verify_push(event,env,git("rev-list","--parents","-n","1","HEAD").split(),git("diff-tree","--no-commit-id","--name-status","-r","HEAD").splitlines(),git("log","--format=%H","--",PIN_PATH).splitlines(),pin)
-    c=validate_pin(pin,pathlib.Path("qa/final-ui/acceptance-plan.json"))
+    c=validate_pin(pin,materialize_exact_plan(pin["plan_sha256"]))
     dest=pathlib.Path(env["RUNNER_TEMP"])/"final-branch-pin";dest.mkdir(exist_ok=False);(dest/"pin.json").write_text(json.dumps(pin,ensure_ascii=False),encoding="utf-8")
     subprocess.run(["git","checkout","--detach",before],check=True)
     require(git("rev-parse","HEAD")==pin["recorder_commit"] and not pathlib.Path(PIN_PATH).exists(),"Actual recorder parent checkout mismatch")
-    validate_pin(pin,pathlib.Path("qa/final-ui/acceptance-plan.json"))
+    validate_pin(pin,materialize_exact_plan(pin["plan_sha256"]))
     repo=pin["repository"];base=f"repos/{repo}"
     download_gh(f"{base}/actions/workflows/final-independent-branch-preflight.yml/runs?head_sha={before}&event=push&per_page=100",dest/"recorder-preflight.json")
     pre=json.loads((dest/"recorder-preflight.json").read_text());rows=pre.get("workflow_runs",[])

@@ -1,5 +1,6 @@
-import unittest
-from independent_pin_push_guard import verify_push, verify_delivery_receipt, PIN_PATH, REF, RELEASE_REF
+import unittest,hashlib,tempfile,pathlib
+from unittest.mock import patch
+from independent_pin_push_guard import verify_push, verify_delivery_receipt, materialize_exact_plan, PIN_PATH, REF, RELEASE_REF
 class PinPushGuardTest(unittest.TestCase):
     def setUp(self):
         self.child="a"*40;self.parent="b"*40
@@ -7,6 +8,17 @@ class PinPushGuardTest(unittest.TestCase):
         self.event={"before":self.parent,"after":self.child,"ref":REF,"created":False,"forced":False,"commits":[{"id":self.child}],"head_commit":{"id":self.child,"added":[PIN_PATH],"modified":[],"removed":[]}}
         self.pin={"recorder_commit":self.parent}
     def verify(self):return verify_push(self.event,self.env,[self.child,self.parent],["A\t"+PIN_PATH],[self.child],self.pin)
+    def test_exact_git_plan_and_only_checkout_crlf(self):
+        raw=b'{"a": 1,\n"b": 2}\n';expected=hashlib.sha256(raw).hexdigest()
+        with tempfile.TemporaryDirectory() as d, patch("independent_pin_push_guard.subprocess.check_output",return_value=raw) as show:
+            p=pathlib.Path(d)/"plan.json";p.write_bytes(raw.replace(b"\n",b"\r\n"))
+            self.assertEqual(materialize_exact_plan(expected,p),p);self.assertEqual(p.read_bytes(),raw)
+            self.assertEqual(materialize_exact_plan(expected,p),p);show.assert_called_with(["git","show","HEAD:qa/final-ui/acceptance-plan.json"])
+            p.write_bytes(raw+b"x")
+            with self.assertRaisesRegex(ValueError,"beyond exact CRLF"):materialize_exact_plan(expected,p)
+            self.assertEqual(p.read_bytes(),raw+b"x");p.write_bytes(raw)
+            with self.assertRaisesRegex(ValueError,"Git plan blob changed"):materialize_exact_plan("0"*64,p)
+            self.assertEqual(p.read_bytes(),raw)
     def test_exact_pin_push(self):self.assertEqual(self.verify(),self.parent)
     def test_optional_webhook_file_arrays_absent(self):
         self.event["head_commit"]={"id":self.child}

@@ -1,7 +1,7 @@
 name: Final local independent branch recorder source preflight only
 on:
   push:
-    branches: [qa/final-independent-branch-ui]
+    branches: [qa/final-independent-branch-ui-v2]
     paths: ['**','!qa/final-ui/independent-local-candidate-pin.json']
 permissions:
   actions: read
@@ -22,6 +22,12 @@ jobs:
           php-version: '8.4'
           extensions: sodium
           coverage: none
+      - name: Verify actual Windows checkout plan bytes against exact immutable Git blob
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          python -c "import sys; sys.path.insert(0,'qa/final-ui'); from independent_pin_push_guard import materialize_exact_plan; materialize_exact_plan('f54dba626f9969e09d33daf92b5c7483025cd6cbe4634d61061d5d929534611d')"
+          if($LASTEXITCODE -ne 0){throw 'Exact raw Git plan proof failed'}
       - name: Recorder source and contract checks only (no installer download or execution)
         shell: powershell
         run: |
