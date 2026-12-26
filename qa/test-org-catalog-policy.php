@@ -39,4 +39,12 @@ $_SERVER['HTTP_X_CSRF_TOKEN']=$_SESSION['csrf'];runAction(new Context($db),['act
 $_SESSION=[];ok(publicState(new Context($db))['org']===null,'customer portal disabled removes entire public catalog');
 $_SESSION=$ownerSession;$_SERVER['HTTP_X_CSRF_TOKEN']=$_SESSION['csrf'];runAction(new Context($db),['action'=>'org.update','requestId'=>bin2hex(random_bytes(16)),'data'=>['customers'=>true]]);
 $_SESSION=[];ok(count(publicState(new Context($db))['items'])===count($f['all']),'customer portal reenable restores actual publication scope');
+foreach(['offer','package'] as $key)denied(fn()=>bookingSelections($ctx,$a,['package_id'=>$f['badSelections'][$key]],[],false),'unpublished/inactive '.$key.' selection denied');
+denied(fn()=>bookingSelections($ctx,$a,['extras'=>[['id'=>$f['badSelections']['service'],'quantity'=>1]]],[],false),'private service selection denied');
+$_SESSION=$ownerSession;$_SERVER['HTTP_X_CSRF_TOKEN']=$_SESSION['csrf'];
+runAction(new Context($db),['action'=>'calendar.block','requestId'=>bin2hex(random_bytes(16)),'data'=>['resource_id'=>$ids['ahall2'],'start'=>$date.'T17:00','end'=>$date.'T22:00','reason'=>'Engineering catalog QA blackout fixture']]);
+$_SESSION=[];$guest=new Context($db);
+$time=['start'=>$date.'T17:00','end'=>$date.'T22:00'];
+ok(bookingAvailability($guest,['resource_id'=>$ids['ahall2']]+$time)['available']===false,'same-name hall A2 blocked at actual time');
+ok(bookingAvailability($guest,['resource_id'=>$ids['bhall2']]+$time)['available']===true,'same-name hall B2 remains available at same time');
 echo "Verified $n catalog policy assertions\n";

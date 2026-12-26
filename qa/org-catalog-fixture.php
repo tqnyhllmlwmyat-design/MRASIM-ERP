@@ -20,8 +20,9 @@ $out=$db->tx($org,function()use($db,$org,$a){
   foreach(['offer'=>'OFFER','package'=>'PACKAGE','service'=>'EXTRA','legacy'=>''] as $kind=>$value){$r=$make($unit,strtoupper($kind),['offer'=>'عرض الكتالوج','package'=>'باقة الكتالوج','service'=>'خدمة الكتالوج','legacy'=>'خدمة قديمة'][$kind].($key==='a'?' ألف':' باء'),'SERVICE',$value,1,utc());$all[]=hex($r['id']);$ids[$key.$kind]=hex($r['id']);}
  }
  $denied=[];foreach([['hidden',$hidden,1,utc(),'ACTIVE'],['inactive',$inactive,1,utc(),'ACTIVE'],['nested',$nested,1,utc(),'ACTIVE'],['unpublished',$a,1,null,'ACTIVE'],['private',$a,0,utc(),'ACTIVE'],['inactiveitem',$a,1,utc(),'INACTIVE']] as [$label,$unit,$pub,$date,$state]){$r=$make($unit,'DEN-'.strtoupper($label),'عنصر غير منشور '.$label,'HALL','',$pub,$date,$state);$denied[]=hex($r['id']);}
+ $bad=[];foreach([['offer','OFFER','ACTIVE',1,null],['package','PACKAGE','INACTIVE',1,utc()],['service','EXTRA','ACTIVE',0,utc()]] as [$label,$offering,$state,$pub,$date]){$r=$make($a,'DENIED-'.strtoupper($label),'عرض أو خدمة غير متاحة '.$label,'SERVICE',$offering,$pub,$date,$state);$bad[$label]=hex($r['id']);$denied[]=hex($r['id']);}
  $user=mrasimSeedUser($db,'customer@catalog.invalid','Catalog Customer','CatalogQaCustomer-2026!',true,$actor);
- return ['org'=>hex($org),'a'=>hex($a['id']),'b'=>hex($b['id']),'all'=>$all,'denied'=>$denied,'ids'=>$ids];
+ return ['org'=>hex($org),'a'=>hex($a['id']),'b'=>hex($b['id']),'all'=>$all,'denied'=>$denied,'badSelections'=>$bad,'ids'=>$ids];
 });
 // Second archived organization is an engineering-only isolation fixture: installation remains single active tenant.
 $otherConfig=$config;$otherConfig['public_slug']='foreign-catalog-qa';$otherDb=new Database($otherConfig);

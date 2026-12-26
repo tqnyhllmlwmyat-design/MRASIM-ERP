@@ -84,5 +84,18 @@ with sync_playwright() as pw:
  expect(page.locator('body')).to_contain_text('عرض الكتالوج ألف')
  snap(page,'05-visible-booking-draft')
  print('PASS actual visible booking draft',flush=True)
+ # A real disposable engineering blackout was created by the separate policy test.
+ # Verify public user interactions for same-name halls in the two distinct branches.
+ for key,word in [('ahall2','الموعد غير متاح'),('bhall2','متاحة للفترة مسائية')]:
+  probe=browser.new_page(viewport={'width':1440,'height':1000})
+  probe.goto(base);probe.get_by_role('link',name='بوابة عملاء المنشأة').first.click()
+  probe.get_by_role('link',name='دليل المنشأة',exact=True).first.click()
+  probe.locator('[data-p-catalog-item="'+ids[key]+'"]').get_by_role('link',name='التفاصيل').click()
+  probe.get_by_role('button',name='تحقّق من الموعد').click()
+  availability=probe.locator('form[data-p-form=availability]')
+  availability.locator('[name=date]').fill(day);availability.locator('[name=period]').select_option('evening')
+  availability.locator('button[type=submit]').click();expect(availability.locator('[data-p-message]')).to_contain_text(word)
+  snap(probe,'06-availability-'+key);probe.close()
+  print('PASS visible same-time branch availability '+key,flush=True)
  browser.close()
  assert mobile_ok,'mobile no page-level overflow'
