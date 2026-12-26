@@ -88,6 +88,7 @@ try{
     file_put_contents($tls.'/fixture.json',packJson($config));chmod($tls.'/fixture.json',0600);
     $proc=$start($port);
     $one=$sender->flush(1);
+    if($one!==['delivered'=>1,'retry'=>0,'pending'=>1]&&is_file($tls.'/worker.err'))echo file_get_contents($tls.'/worker.err');
     check($one===['delivered'=>1,'retry'=>0,'pending'=>1]&&$to->get('catalog_items',$hall)['name']==='Offline catalog revision'&&$to->get('attachments',$id)===null,'bounded FIFO sends exactly first pending row and verifies ack');
     unlink($src.'/files/'.$key);
     $two=$sender->flush(1);

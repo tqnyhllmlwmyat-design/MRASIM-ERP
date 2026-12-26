@@ -10,7 +10,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             payload = self.rfile.read(n)
             if len(payload) != n: raise ValueError()
             p = subprocess.run(["php",worker,str(root/"fixture.json"),self.headers.get("Content-Type",""),self.path], input=payload,capture_output=True,timeout=15)
-            if p.returncode: raise ValueError()
+            if p.returncode:
+                with (root/'worker.err').open('ab') as f: f.write(p.stderr[:1024])
+                raise ValueError()
             r=json.loads(p.stdout); body=r["body"].encode()
             self.send_response(r["status"]); self.send_header("Content-Type",r["content_type"]); self.send_header("Content-Length",str(len(body))); self.end_headers(); self.wfile.write(body)
         except Exception:

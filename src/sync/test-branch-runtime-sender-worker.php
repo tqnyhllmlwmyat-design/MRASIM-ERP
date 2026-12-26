@@ -5,6 +5,7 @@ require_once __DIR__.'/BranchReplicaDispatcher.php';
 require_once __DIR__.'/BranchAttachmentDelivery.php';
 require_once __DIR__.'/BranchBatchInbox.php';
 require_once __DIR__.'/BranchPeerProfile.php';
+require_once __DIR__.'/BranchWriteFence.php';
 try{
     $c=unpackJson(file_get_contents($argv[1]));$db=new Database($c['db']);$rootPk=hex2bin($c['root_public']);$secret=hex2bin($c['central_secret']);
     $m=BranchAuthorityManifest::verify($c['manifest'],$rootPk,$c['org']);$profile=BranchPeerProfile::verify($c['profile'],$c['manifest'],$rootPk,$c['org'],$c['central'],sodium_crypto_sign_publickey_from_secretkey($secret));
@@ -20,4 +21,4 @@ try{
         $body=$d->handle(basename($path),$raw);
     }else exit(1);
     echo packJson(['status'=>200,'content_type'=>'application/json','body'=>$body]);
-}catch(Throwable $e){exit(1);}
+}catch(Throwable $e){fwrite(STDERR,get_class($e).' at '.basename($e->getFile()).':'.$e->getLine()."\n");exit(1);}
