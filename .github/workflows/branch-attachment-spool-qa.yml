@@ -18,6 +18,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify authority manifest contract
+        env:
+          ATTACHMENT_TLS_QA: '1'
         run: |
           php -v
           php -r 'exit(extension_loaded("sodium") ? 0 : 1);'

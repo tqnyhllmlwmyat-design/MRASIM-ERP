@@ -79,6 +79,32 @@ check($protocol->handle('publish',$publish)===$receipt,'exact publication receip
 denied(fn()=>$protocol->handle('publish',signed(['v'=>1,'purpose'=>'MRASIM_ATTACHMENT_PUBLISH','transfer_id'=>$tid,'org'=>hex($org),'sender'=>$foreignNode,'recipient'=>$central,'partition'=>hex($a),'epoch'=>1],$other)),'foreign publication request rejected');
 $body=packetBody($receipt);$body['transfer_id']=str_repeat('0',64);
 denied(fn()=>$client->verifyReceipt($p,signed($body,$receiver)),'signed wrong receipt transfer rejected');
+if(PHP_OS_FAMILY!=='Windows'&&getenv('ATTACHMENT_TLS_QA')==='1'){
+    $tls=$root.'/tls';$net=$root.'/net';mkdir($tls,0700);mkdir($net,0700);mkdir($net.'/files',0700);
+    $manifest=signed(['v'=>1,'purpose'=>'MRASIM_BRANCH_AUTHORITY','org'=>hex($org),'revision'=>1,'central_node'=>$central,
+        'branches'=>[['branch'=>hex($a),'node'=>$node,'epoch'=>1],['branch'=>hex($b),'node'=>$foreignNode,'epoch'=>1]]],$rootKey);
+    file_put_contents($tls.'/fixture.json',packJson(['manifest'=>$manifest,'authority_public'=>bin2hex(sodium_crypto_sign_publickey_from_secretkey($rootKey)),
+        'org'=>hex($org),'storage'=>$net,'central'=>$central,'central_secret'=>bin2hex($receiver),'node'=>$node,'source_public'=>bin2hex($sourcePk)]));
+    chmod($tls.'/fixture.json',0600);
+    $q=escapeshellarg($tls);
+    exec('openssl req -x509 -newkey rsa:2048 -nodes -keyout '.$q.'/key.pem -out '.$q.'/cert.pem -days 1 -subj /CN=localhost -addext "subjectAltName=DNS:localhost" 2>/dev/null',$unused,$status);
+    check($status===0,'synthetic TLS certificate generated');
+    $pin='sha256//'.trim((string)shell_exec('openssl x509 -in '.$q.'/cert.pem -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A'));
+    $proc=proc_open(['python3',__DIR__.'/test-branch-attachment-tls-peer.py',$tls,__DIR__.'/test-branch-attachment-tls-worker.php'],
+        [0=>['pipe','r'],1=>['file',$tls.'/server.out','a'],2=>['file',$tls.'/server.err','a']],$pipes);
+    if(!is_resource($proc))throw new RuntimeException('Test TLS peer startup failed');
+    try{
+        fclose($pipes[0]);for($i=0;$i<100&&!is_file($tls.'/port');$i++)usleep(50000);
+        check(is_file($tls.'/port'),'real local TLS peer ready');
+        $base='https://localhost:'.trim(file_get_contents($tls.'/port'));
+        $https=new BranchAttachmentHttps($base.'/attachment',$tls.'/cert.pem',$pin);
+        $client->deliverPending($again,$outbox,$wire,$https);
+        check(file_get_contents($net.'/files/'.$key)===$png,'actual HTTPS pinned TLS begin/chunks/publish and signed receipt materialize exact bytes');
+        denied(fn()=>$client->deliverPending($again,$outbox,$wire,new BranchAttachmentHttps($base.'/attachment',$tls.'/cert.pem','sha256//'.base64_encode(random_bytes(32)))),'wrong TLS SPKI pin fails closed');
+        denied(fn()=>$client->deliverPending($again,$outbox,$wire,new BranchAttachmentHttps($base.'/redirect',$tls.'/cert.pem',$pin)),'HTTPS redirect is not followed');
+        denied(fn()=>new BranchAttachmentHttps('http://localhost/attachment',$tls.'/cert.pem',$pin),'cleartext attachment peer rejected');
+    }finally{proc_terminate($proc);proc_close($proc);}
+}
 $dir=$src.'/attachment-send-v1';$path=$dir.'/'.$tid.'.json';$raw=file_get_contents($path);
 check(!str_contains($raw,$key)&&!str_contains($raw,base64_encode(substr($png,0,100))),'sealed spool contains no raw storage key or file content');
 file_put_contents($path,substr($raw,0,-10));
