@@ -30,8 +30,8 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
-          $base='21c70e5bcdc1ad9906d7194fd1b858eb2622bd05'
-          if((git rev-parse "$base^{tree}").Trim() -ne 'fd3d1dd098280a7b454b4bd76a30c5c67703b358'){throw 'Source tree pin mismatch'}
+          $base='01403cb192f8674a2ba7881971a261c4ecb153a6'
+          if((git rev-parse "$base^{tree}").Trim() -ne 'd1b55715ba7a89d674c0b9efaea7bbc44e34f1bc'){throw 'Source tree pin mismatch'}
           git diff --exit-code $base HEAD -- src
           if($LASTEXITCODE -ne 0){throw 'Source-only QA changed product source'}
           python -m pip install --disable-pip-version-check imageio-ffmpeg==0.6.0 pillow==11.1.0

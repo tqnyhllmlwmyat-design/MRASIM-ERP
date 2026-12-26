@@ -34,6 +34,7 @@ def inspect(root,out,data,dirs,expected_name):
         with zipfile.ZipFile(path) as z:
             dex=z.read('classes.dex')
             insist(b'Lorg/mrasim/app/MobileFileProvider;' in dex and b'Lorg/mrasim/app/MobileFilePolicy;' in dex,'Actual APK DEX lacks native picker policy/provider')
+            insist(b'MRASIM_FILES_V1:' in dex and b'MrasimFiles.arm(' in dex,'Actual APK DEX lacks exact document challenge')
             insist(z.read('assets/site/js/native-files.js')==(root/'public/js/native-files.js').read_bytes(),'Actual APK native capability client differs from exact source')
             insist(b'native-files.js' in z.read('assets/site/index.html'),'Actual packaged shell lacks native file capability client')
             cfg=json.loads(z.read('assets/site/installation.json'));logo=z.read('assets/site/icons/organization.png')
