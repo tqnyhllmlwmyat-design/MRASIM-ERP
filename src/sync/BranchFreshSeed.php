@@ -282,6 +282,11 @@ final class BranchFreshSeed
                     'role_grants'=>['state'=>'PENDING'],
                     default=>[],
                 };
+                // The signed seed intentionally contains no global policy.
+                // An unverified independent root must not inherit the legacy
+                // standalone default of enabling the supplier portal.
+                if($table==='org_units'&&$row['unit_kind']==='ORG')
+                    $row['booking_policy']=['modules'=>['customers'=>false,'suppliers'=>false]];
                 $db->insert($table,$row,'system:fresh-seed');
             }
             if($meta['expires_at']<=time())self::fail('Seed expired before commit.');

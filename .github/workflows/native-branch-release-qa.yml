@@ -1,7 +1,19 @@
 name: Native independent branch release QA
 on:
   push:
-    branches: [feature/native-branch-release-qa]
+    branches: [feature/native-branch-release-qa, feature/independent-branch-sync]
+    paths:
+      - '.github/workflows/native-branch-release-qa.yml'
+      - 'qa/*native-branch-release*'
+      - 'src/bin/branch-release-*.php'
+      - 'src/bin/windows-local-activation.php'
+      - 'src/deployment/windows/Branch-Release*.ps1'
+      - 'src/deployment/windows/Branch-Local-Activation.ps1'
+      - 'src/deployment/windows/Launch.ps1'
+      - 'src/deployment/windows/Server.ps1'
+      - 'src/deployment/windows/Setup-Bridge.ps1'
+      - 'src/deployment/windows/DesktopHost.cs'
+      - 'src/public/js/windows-first-run.js'
   workflow_dispatch:
 permissions:
   contents: read

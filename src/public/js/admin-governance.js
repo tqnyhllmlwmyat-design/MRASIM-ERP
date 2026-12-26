@@ -221,8 +221,10 @@ export const governanceActions={
         const policy=result.policy?.status;
         const policyText=policy==='APPLIED'?'تم التحقق وتطبيق سياسة المركز. ':policy==='UNCHANGED'?'تم التحقق من سياسة المركز؛ لا تغييرات. ':'لم يتم التحقق من سياسة المركز؛ المزامنة قيد إعادة المحاولة. ';
         const text=policyText+'تم تأكيد '+count(result.delivered)+' دفعة؛ '+count(result.pending)+' بانتظار الإقرار'+(result.retry?'، أُبقيت البيانات لإعادة المحاولة':'');
-        notify(text,result.retry||result.pending||policy==='RETRY'?'info':'success');
-        try{await updateData();}catch(error){console.info('Unable to refresh branch synchronization status',error.message);}
+        let refreshed=true;
+        try{await updateData(true);rerender();}
+        catch(error){refreshed=false;console.info('Unable to refresh branch synchronization status',error.message);}
+        notify(text+(refreshed?'':'؛ تعذر تحديث العرض المحلي، حدّث الصفحة للتحقق من الحالة.'),result.retry||result.pending||policy==='RETRY'||!refreshed?'info':'success');
     },
     'gov-sync':async()=>{
         const result=await syncDrafts(...accountIds(),cmd=>api('action',{body:cmd}));
