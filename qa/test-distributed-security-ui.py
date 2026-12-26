@@ -72,7 +72,7 @@ with sync_playwright() as p:
     pages={};errors=[]
     contexts=[]
     for letter in ['A','B','center']:
-        ctx=browser.new_context(viewport={'width':1366,'height':900});contexts.append(ctx);page=ctx.new_page()
+        ctx=browser.new_context(viewport={'width':1366,'height':900},accept_downloads=True);contexts.append(ctx);page=ctx.new_page()
         page.on('pageerror',lambda e:errors.append(str(e)));pages[letter]=page
     a,b,c=[pages[k] for k in ['A','B','center']]
     login(a,'A','dist-local-a');login(b,'B','dist-local-b')
@@ -128,10 +128,26 @@ with sync_playwright() as p:
     expired=browser.new_context();ep=expired.new_page();ep.goto(urls['A']+'/#/login?mode=staff')
     check(api(ep,'session').status==503,'expired branch A fresh HTTP session blocked','API defense')
     image(ep,'06-expired-branch.png')
-    eng('renew','A')
+    # Actual owner UI signs the successor through its exclusive verified route.
+    nav(c,'sync');c.locator('[data-erp-do="gov-branch-lease-renew"]').click()
+    dialog=c.locator('#dialog')
+    receiptpath=Path(os.environ['QA_DISTRIBUTED_FIXTURE']).parent/'branch-a.mrasimaccept'
+    receiptpath.write_text(f['A']['receipt_wire'])
+    dialog.locator('input[name=renewal_receipt]').set_input_files(str(receiptpath))
+    dialog.locator('input[name=previous_lease_sha256]').fill(f['A']['lease_sha256'])
+    dialog.locator('[data-renewal-preview]').get_by_text(f['A']['node'],exact=True).wait_for()
+    dialog.locator('input[name=confirm_renewal]').check()
+    with c.expect_response(lambda r:'r=branch-lease-renew' in r.url and r.request.method=='POST') as result:dialog.locator('button[type=submit]').click()
+    r=result.value;assert r.status==200,(r.status,r.text())
+    renewal=r.json()['data'];check(renewal['sequence']==2 and renewal['state']=='LEASE_RENEWED' and renewal['remote_activated'] is False,'owner visible renewal succeeds after actual expiry')
+    dialog.locator('[data-renew-download]').wait_for()
+    with c.expect_download() as download:dialog.locator('[data-renew-download]').click()
+    download.value.save_as(str(receiptpath.parent/'successor.mrasimlease'))
+    image(c,'07-owner-renewal.png');dialog.locator('.cancel-dialog').click()
+    eng('renew-local','A')
     renewed=browser.new_context();ar=renewed.new_page();login(ar,'A','dist-local-a')
     check(set(session(ar)['permissions'])=={'catalog','bookings'} and f['B']['branch'] not in session(ar)['units'],'verified renewed branch exact staff scope')
-    image(ar,'07-renewed-branch.png');eng('transfer','A')
+    image(ar,'08-renewed-branch.png');eng('transfer','A')
     nav(c,'grants')
     revoke=c.locator('[data-erp-do="grant-revoke"][data-id="'+f['B']['grant']+'"]')
     revoke.wait_for();revoke.click()

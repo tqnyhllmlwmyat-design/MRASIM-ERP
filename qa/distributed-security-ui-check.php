@@ -21,16 +21,10 @@ if($mode==='transfer'){
 }elseif($mode==='denied'){
  check(count($packets)>0,"$letter actual queued packets retained for denial");
  foreach($packets as $packet){$r=$receiver->handle('POST','application/json',$path,$packet,true);check($r['status']===403,"$letter receiver denied expired/revoked authority");}
-}elseif($mode==='renew'){
- startAppSession($c);$owner=$center->one("SELECT * FROM users WHERE email_normalized='distributedowner@local.mrasim.invalid'");authActivateSession(authCreateSession($center,$owner,false));
- $lease=BranchSeedExport::renewBranchLease($c,['org'=>$f['org'],'receipt_wire'=>$f[$letter]['receipt_wire'],'previous_lease_sha256'=>$f[$letter]['lease_sha256'],'confirm_renewal'=>true],$_SESSION['csrf']);
- check($lease['state']==='LEASE_RENEWED'&&$lease['sequence']===2,'explicit root verified successor issued');
- $activation=new BranchLocalRuntimeActivation($branch,$id,$f[$letter]['seed_sha256']);$result=$activation->renew($lease['wire']);
- $newDb=new Database($lc);$verified=BranchRuntimeBootstrap::open($newDb);check($verified->mode()==='BRANCH_ACTIVE'&&$verified->leaseExpiry()===$lease['expires_at'],'explicit verified successor bound on fresh local runtime');
-}elseif($mode==='revoke-center'){
- // Synthetic QA fault injection to demonstrate receiver current policy denies.
- $center->execute("UPDATE role_grants SET state='REVOKED' WHERE id=?",[bytes(requireId($f[$letter]['grant']))]);
- check($center->get('role_grants',requireId($f[$letter]['grant']))['state']==='REVOKED','central simulated grant revocation');
+ }elseif($mode==='renew-local'){
+ $wire=file_get_contents(dirname(getenv('QA_DISTRIBUTED_FIXTURE')).'/successor.mrasimlease');
+ $activation=new BranchLocalRuntimeActivation($branch,$id,$f[$letter]['seed_sha256']);$result=$activation->renew($wire);
+ $newDb=new Database($lc);$verified=BranchRuntimeBootstrap::open($newDb);check($verified->mode()==='BRANCH_ACTIVE'&&$verified->leaseExpiry()===$result['expires_at'],'explicit verified successor bound on fresh local runtime');
 }elseif($mode==='revoke-local'){
  // Synthetic corruption/revocation negative, no product revocation UI claim.
  $branch->execute("UPDATE role_grants SET state='REVOKED' WHERE id=?",[bytes(requireId($f[$letter]['grant']))]);
