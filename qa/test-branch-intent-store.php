@@ -22,6 +22,17 @@ try{BranchIntentStore::ensure($a);throw new RuntimeException('malformed table un
 ck((int)$a->one("SELECT COUNT(*) n FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name LIKE 'mrasim_booking_%_v1'")['n']===1,'malformed test did not add other tables');
 $a->pdo->exec('DROP TABLE mrasim_booking_intents_v1'); // disposable test-only
 BranchIntentStore::ensure($a);BranchIntentStore::ensure($a);BranchIntentStore::ensure($b);
+$a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 MODIFY wire MEDIUMTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL');
+ck(!BranchIntentStore::installed($a)&&!BranchIntentStore::existingShapeValid($a),'present same-type wrong wire charset/collation rejected');
+$a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 MODIFY wire MEDIUMTEXT CHARACTER SET ascii COLLATE ascii_bin NOT NULL');
+ck(BranchIntentStore::installed($a),'restoring exact declared technical collation accepted');
+$a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 ADD KEY forged_idx (owner_id)');
+ck(!BranchIntentStore::installed($a),'unexpected secondary index shape rejected');
+$a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 DROP INDEX forged_idx,DROP INDEX intent_queue');
+ck(!BranchIntentStore::installed($a),'missing declared queue index rejected');
+$a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 ADD KEY intent_queue(org_id,unit_id,node_id,state,submit_expires_at)');
+ck(BranchIntentStore::installed($a),'exact queue index restored');
+
 $b->pdo->exec('DROP TABLE mrasim_booking_peer_heartbeat_v1'); // empty disposable table, simulate interrupted additive migration
 ck(BranchIntentStore::existingShapeValid($b)&&!BranchIntentStore::installed($b),'known valid partial technical schema detected');
 BranchIntentStore::ensure($b);ck(BranchIntentStore::installed($b),'repeat additive initialization completes only missing known table');

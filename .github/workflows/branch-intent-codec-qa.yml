@@ -14,5 +14,5 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: sodium
+          extensions: sodium, mbstring
       - run: php qa/test-branch-intent-codec.php

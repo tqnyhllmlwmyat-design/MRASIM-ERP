@@ -38,4 +38,13 @@ $rr=BranchIntentCodec::reply($reply,$scope,pub($center),$pr['nonce'],hash('sha25
 ck($rr['intents']===[$w]&&$rr['ack_receipts']===[hash('sha256',$ack)],'signed center exchange binds exact pull and returned wires');
 deny(fn()=>BranchIntentCodec::reply($reply,$scope,pub($center),hex(newId()),hash('sha256',$pull),$now),'stale reply nonce denied');
 deny(fn()=>BranchIntentCodec::pull($pull,$scope,pub($branch),$now+61),'expired heartbeat rejected');
+$maxRequest=$request;
+$maxRequest['requirements']=implode("\n",array_fill(0,6,str_repeat('ح',499))); // 2999 chars, six valid lines
+$maxRequest['note']=str_repeat('🎊',4000);
+$maxRequest['extras']=array_map(fn($i)=>['item_id'=>hex(newId()),'quantity'=>'999.999'],range(1,30));
+$maxRequest['resource_ids']=array_merge([$request['resource_id']],array_map(fn($i)=>hex(newId()),range(1,15)));
+$maxWire=BranchIntentCodec::makeIntent($scope,hex(newId()),'PENDING_REQUEST',3,$now,$now+86400,$maxRequest,$center,pub($branch));
+$maxReply=BranchIntentCodec::makeReply($scope,$pr['nonce'],hash('sha256',$pull),$now,'PENDING_REQUEST',3,[$maxWire],[hash('sha256',$ack)],$center);
+$maxRead=BranchIntentCodec::reply($maxReply,$scope,pub($center),$pr['nonce'],hash('sha256',$pull),$now);
+ck(BranchIntentCodec::openIntent($maxRead['intents'][0],$scope,pub($center),$branch)===$maxRequest,'full valid multilingual requirements/note, 30 extras and 16 resources survive nested signed reply without truncation');
 echo "Typed intent codec engineering contract only; no booking write or deployment.\n";
