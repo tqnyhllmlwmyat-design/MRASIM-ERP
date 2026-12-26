@@ -77,6 +77,7 @@ $d=$argv[1];$conf=dirname($d).'/legacy.cnf';file_put_contents($conf,"[req]\\ndis
     (missing/'installation.json').write_text('{}')
     r=subprocess.run([ps,'-NoProfile','-File',str(repo/'src/deployment/windows/Ensure-LocalCertificate.ps1'),'-Php',php,'-DataRoot',str(missing),'-CertificateScript',str(cert_script)],capture_output=True,text=True)
     check(r.returncode!=0 and set(x.name for x in missing.iterdir())=={'installation.json'},'installed system missing all certificate files refuses automatic identity regeneration')
+    run(missing,success=False);check(set(x.name for x in missing.iterdir())=={'installation.json'},'issuer itself will not regenerate lost installed identity')
     result=subprocess.run([ps,'-NoProfile','-File',str(repo/'src/deployment/windows/Ensure-LocalCertificate.ps1'),'-Php',php,'-DataRoot',str(discovered),'-CertificateScript',str(cert_script)],capture_output=True,text=True)
     if result.returncode: raise RuntimeError(result.stdout+' '+result.stderr)
     sans=dict(ssl._ssl._test_decode_cert(str(discovered/'server.crt')))['subjectAltName']

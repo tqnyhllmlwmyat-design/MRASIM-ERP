@@ -44,6 +44,7 @@ try{
     // and retained exactly; the current network never changes their SANs.
     $existing=tlsExisting($dir);
     if($existing!==null){echo $existing.PHP_EOL;exit(0);}
+    if(tlsPresent($dir.'/installation.json')||tlsPresent($dir.'/installation.json.pending'))throw new RuntimeException('Installed TLS identity missing; explicit recovery required.');
     $ips=[];
     foreach(array_slice($argv,2) as $ip){
         if(!tlsPrivateAddress($ip))throw new RuntimeException('Invalid private LAN address.');
