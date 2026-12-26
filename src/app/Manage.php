@@ -63,6 +63,7 @@ function orgSave(Context $ctx, array $data): array
         'public_listing'=>(int)$next['customers'],
         'hold_minutes'=>boundedInt($data['hold_minutes'] ?? $org['hold_minutes'], 5, 2880),
     ], $ctx->actor);
+    authRevokeDisabledPortalSessions($ctx,$flags,$next);
     return ['id'=>hex($updated['id']), 'message'=>'تم حفظ إعدادات المنشأة.'];
 }
 
