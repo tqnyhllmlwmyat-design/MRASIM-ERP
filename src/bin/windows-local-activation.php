@@ -10,7 +10,7 @@ function localJson(string $wire,int $max):array{
     if(strlen($wire)>$max)localReject();$v=json_decode($wire,true,20,JSON_THROW_ON_ERROR);
     if(!is_array($v)||packJson($v)!==$wire)localReject();return $v;
 }
-function localKey(mixed $v,int $length):string{
+function activationPublicKey(mixed $v,int $length):string{
     if(!is_string($v)||($raw=base64_decode($v,true))===false||strlen($raw)!==$length||base64_encode($raw)!==$v)localReject();
     return $raw;
 }
@@ -106,13 +106,13 @@ try{
     if(!$storage||is_link($root.'/storage')||file_exists($storage.'/.migration-quarantine')||is_link($storage.'/.migration-quarantine'))localReject();
     $lockPath=$storage.'/.maintenance.lock';if(is_link($lockPath))localReject();
     $lock=fopen($lockPath,'c+b');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))localReject();
-    $phase='keys';$rootPublic=localKey($q['rootPublicKey'],32);$centerPublic=localKey($q['centralPublicKey'],32);$nodePublic=localKey($q['nodePublicKey'],32);
+    $phase='keys';$rootPublic=activationPublicKey($q['rootPublicKey'],32);$centerPublic=activationPublicKey($q['centralPublicKey'],32);$nodePublic=activationPublicKey($q['nodePublicKey'],32);
     if(!hash_equals(hash('sha256',$centerPublic),localDigest($q['centralFingerprint'])))localReject();
     $private=json_decode(localFile(getenv('LOCALAPPDATA').'/MRASIM-BranchIdentity/branch-node.json',4096),true,8,JSON_THROW_ON_ERROR);
     localFields($private,['org','branch','node','public_key','secret','state','write_authority']);
     if($private['state']!=='STAGED'||$private['write_authority']!==false||$private['org']!==$q['org']||$private['branch']!==$q['branch']||
        $private['node']!==$q['node']||$private['public_key']!==$q['nodePublicKey'])localReject();
-    $nodeSecret=localKey($private['secret'],64);unset($private);
+    $nodeSecret=activationPublicKey($private['secret'],64);unset($private);
     if(!hash_equals($nodePublic,sodium_crypto_sign_publickey_from_secretkey($nodeSecret)))localReject();
     $password=getenv('MRASIM_DB_PASSWORD');if(!is_string($password)||!preg_match('/\A[a-f0-9]{64}\z/D',$password))localReject();
     $context=['v'=>1,'org'=>$q['org'],'branch'=>$q['branch'],'node'=>$q['node'],'seed_sha256'=>localDigest($q['seedSha256']),

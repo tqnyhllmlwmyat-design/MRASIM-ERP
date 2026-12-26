@@ -40,6 +40,19 @@ jobs:
             [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ('src/deployment/windows/'+$f)).Path,[ref]$tokens,[ref]$errors)
             if($errors.Count){throw ($f+': '+(($errors|ForEach-Object Message) -join '; '))}
           }
+      - name: Actual PHP activation load and fail-closed request smoke before expensive database fixture
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $source=(Resolve-Path 'src/bin/windows-local-activation.php').Path
+          & php.exe -l $source
+          if($LASTEXITCODE -ne 0){throw 'Activation PHP parse failed'}
+          $inputFile=Join-Path $env:RUNNER_TEMP 'activation-invalid-input.json'
+          $errorFile=Join-Path $env:RUNNER_TEMP 'activation-invalid-error.txt'
+          $outputFile=Join-Path $env:RUNNER_TEMP 'activation-invalid-output.txt'
+          [IO.File]::WriteAllText($inputFile,'{}',[Text.UTF8Encoding]::new($false))
+          $p=Start-Process (Get-Command php.exe).Source -ArgumentList @(('"'+$source+'"'),'activation-preflight') -RedirectStandardInput $inputFile -RedirectStandardError $errorFile -RedirectStandardOutput $outputFile -NoNewWindow -PassThru -Wait
+          if($p.ExitCode -ne 1 -or [IO.File]::ReadAllText($errorFile) -notmatch 'ACTIVATION_REJECTED request windows-local-activation.php:[0-9]+ InvalidArgumentException' -or [IO.File]::ReadAllText($outputFile)){throw 'Activation helper did not load and reject invalid request safely'}
       - name: Stage isolated PHP and pinned MySQL 8.4 runtime (no installer)
         shell: powershell
         run: |
