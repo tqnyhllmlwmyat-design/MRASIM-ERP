@@ -160,7 +160,8 @@ final class BranchLocalRuntimeActivation
         if(!$root||!$branch||$root['state']!==$unitState||$branch['state']!==$unitState)
             throw new Fault(409,'Local activated/quarantined unit state mismatch.');
         $users=[];$roles=[];$grants=[];
-        $external=$externalRepair===null?BranchExternalAccess::stored($this->db,$this->runtime):BranchExternalAccess::historyForRepair($this->db,$this->runtime,$externalRepair['user'],$externalRepair['sequence']);
+        $external=$externalRepair===null?BranchExternalAccess::stored($this->db,$this->runtime):
+            (!empty($externalRepair['discover'])?BranchExternalAccess::discoverHistoryForRepair($this->db,$this->runtime):BranchExternalAccess::historyForRepair($this->db,$this->runtime,$externalRepair['user'],$externalRepair['sequence']));
         if($initial&&$external['users']!==[])throw new Fault(409,'Unexpected external history before initial activation.');
         foreach($this->db->all('SELECT id,state FROM users') as $u){
             if(isset($external['users'][hex($u['id'])])){if(hex($u['id'])===$receipt['user'])throw new Fault(409,'External/staff identity collision.');continue;}
@@ -533,6 +534,19 @@ final class BranchLocalRuntimeActivation
     /** Exact native maintenance only, no active authority or password reset.
      * Operator may restore one latest missing/partial private digest from the
      * already-signed local DB receipt after verifying full activation history. */
+    /** Discover one latest missing/partial private receipt, no arbitrary repair
+     * target entry or access to credentials; full signed activation validation. */
+    public function inspectLatestExternalAnchorRepair():array{
+        if(PHP_SAPI!=='cli'||$this->bound!==null)throw new Fault(409,'Unbound private maintenance required.');
+        $this->independent();$this->quarantine(false);$this->durableIdentity();
+        return $this->db->tx($this->rawOrg,function(){
+            $entry=$this->stored(null,false,['discover'=>true]);
+            if($entry===null)throw new Fault(409,'Verified existing runtime required.');
+            $candidate=BranchExternalAccess::discoverHistoryForRepair($this->db,$this->runtime)['repair_candidate'];
+            return ['state'=>'EXTERNAL_ANCHOR_REPAIR_VERIFIED','write_authority'=>false,'replication_enabled'=>false,'login_enabled'=>false,
+                'lease_sha256'=>$entry['summary']['lease_sha256']]+$candidate;
+        });
+    }
     public function inspectExternalAnchorRepair(string $user,int $sequence):array{
         if(PHP_SAPI!=='cli'||$this->bound!==null)throw new Fault(409,'Unbound private maintenance required.');
         $this->independent();$this->quarantine(false);$this->durableIdentity();

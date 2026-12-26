@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [combined, ui-fixture, local-hardening]
+        mode: [combined, ui-fixture, local-hardening, legacy-runtime, legacy-renewal]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -52,6 +52,10 @@ jobs:
           elif [ "${{ matrix.mode }}" = local-hardening ]; then
             php -l src/sync/test-branch-external-local-access.php
             php -d display_errors=1 -d log_errors=0 src/sync/test-branch-external-local-access.php
+          elif [ "${{ matrix.mode }}" = legacy-runtime ]; then
+            php -d display_errors=1 -d log_errors=0 src/sync/test-branch-local-runtime-activation.php
+          elif [ "${{ matrix.mode }}" = legacy-renewal ]; then
+            php -d display_errors=1 -d log_errors=0 src/sync/test-branch-local-lease-renewal.php
           else
             export QA_EXTERNAL_UI_MANIFEST="$RUNNER_TEMP/external-ui-manifest.json"
             php -l src/sync/test-branch-external-access-ui-fixture.php

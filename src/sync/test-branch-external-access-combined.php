@@ -247,6 +247,54 @@ $wrongConfig=$lc;$wrongConfig['secret']=str_repeat('z',64);
 deny(fn()=>BranchRuntimeBootstrap::open(new Database($wrongConfig)),'wrong restored application key cannot authorize signed local runtime');
 authLogin(new Context($branchDb),['email'=>'lease-local-staff','password'=>'Local-lease-test-password-2026!']);
 ck((new Context($branchDb))->can('bookings',$branch),'original staff credential and lease still usable after actual external lifecycle');
+
+// Exact real local signed recovery, no fixture-generated node proof:
+// prior short supplier invitation issued by real owner/issuer expired unredeemed.
+$staffCtx=new Context($branchDb);$localStaffSession=['id'=>$_SESSION['mrasim_session_id'],'token'=>$_SESSION['mrasim_session_token'],'remember'=>false];
+$lostProof=BranchExternalAccess::recoveryProof($staffCtx,['user'=>hex($otherCustomer),'prior_issue_sha256'=>$short['sha256']]);
+$lostBody=unpackJson(base64_decode(unpackJson($lostProof['wire'])['body']));
+ck($lostBody['accepted_sequence']===0&&$lostBody['accepted_sha256']===null,'actual local branch STAFF confirms expired invitation never accepted');
+authActivateSession($ownerSession);$csrf=$_SESSION['csrf'];
+$centerDb->tx($org,function()use($centerDb,$supplierPermission,$shortGrant){
+    $centerDb->update('role_permissions',$centerDb->get('role_permissions',$supplierPermission),['state'=>'ENABLED'],'fixture');
+    $centerDb->update('role_grants',$centerDb->get('role_grants',$shortGrant),['valid_to'=>utc(time()+900)],'fixture');
+});
+$ri=['org'=>$o,'proof_wire'=>$lostProof['wire'],'confirm_recovery'=>true,'expected_node'=>$bn,'expected_user'=>hex($otherCustomer),'expected_prior_issue_sha256'=>$short['sha256']];
+deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,array_replace($ri,['expected_user'=>hex($customer)]),$csrf),'wrong selected recovery user refused at center');
+$replacement=BranchSeedExport::recoverExternalAccess($cc,$ri,$csrf);
+ck($replacement['state']==='EXTERNAL_ACCESS_AUTHORIZED'&&$replacement['sequence']===1&&$replacement['sha256']!==$short['sha256'],'real local absent status permits same missing sequence replacement');
+deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,$ri,$csrf),'actual local recovery challenge replay refused after replacement');
+authClearSession();
+deny(fn()=>BranchExternalAccess::redeem(new Context($branchDb),['wire'=>$short['wire'],'password'=>'Recovered-supplier-!2026']),'superseded expired original proof never activates local actor');
+ck(BranchExternalAccess::redeem(new Context($branchDb),['wire'=>$replacement['wire'],'password'=>'Recovered-supplier-!2026'])['state']==='ENROLLED','actual center replacement redeemed locally under original exact subject mapping');
+authLogin(new Context($branchDb),['email'=>'short-supplier','password'=>'Recovered-supplier-!2026']);
+ck((new Context($branchDb))->user['id']===$otherCustomer&&(new Context($branchDb))->can('portal',$branch,$supplierId),'actual recovered external supplier authenticates exact local scope');
+authLogout(new Context($branchDb));
+authActivateSession($ownerSession);$csrf=$_SESSION['csrf'];
+$centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$shortGrant),['valid_to'=>utc(time()+4)],'fixture'));
+$renewInput=['org'=>$o,'confirm_external_access'=>true,'action'=>'RENEW','node'=>$bn,'user'=>hex($otherCustomer),'username'=>'short-supplier','audience'=>'SUPPLIER','previous_sha256'=>$replacement['sha256']];
+$lostRenew=BranchSeedExport::authorizeExternalAccess($cc,$renewInput,$csrf);
+sleep(max(1,$lostRenew['redeem_by']-time()+1));
+authActivateSession($localStaffSession);$staffCtx=new Context($branchDb);
+$renewProof=BranchExternalAccess::recoveryProof($staffCtx,['user'=>hex($otherCustomer),'prior_issue_sha256'=>$lostRenew['sha256']]);
+$renewBody=unpackJson(base64_decode(unpackJson($renewProof['wire'])['body']));
+ck($renewBody['accepted_sequence']===1&&$renewBody['accepted_sha256']===$replacement['sha256'],'actual branch confirms exact prior accepted successor frontier, no silent sequence skip');
+authActivateSession($ownerSession);$csrf=$_SESSION['csrf'];
+$centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$shortGrant),['valid_to'=>utc(time()+900)],'fixture'));
+$renewRecovery=['org'=>$o,'proof_wire'=>$renewProof['wire'],'confirm_recovery'=>true,'expected_node'=>$bn,'expected_user'=>hex($otherCustomer),'expected_prior_issue_sha256'=>$lostRenew['sha256']];
+$replacementRenew=BranchSeedExport::recoverExternalAccess($cc,$renewRecovery,$csrf);
+ck($replacementRenew['sequence']===2&&$replacementRenew['sha256']!==$lostRenew['sha256'],'actual lost renewal replacement keeps exact accepted sequence');
+authClearSession();
+deny(fn()=>BranchExternalAccess::redeem(new Context($branchDb),['wire'=>$lostRenew['wire']]),'expired original renewal rejected locally');
+ck(BranchExternalAccess::redeem(new Context($branchDb),['wire'=>$replacementRenew['wire']])['state']==='RENEWED','actual replacement renewal succeeds without password overwrite');
+authLogin(new Context($branchDb),['email'=>'short-supplier','password'=>'Recovered-supplier-!2026']);
+ck((new Context($branchDb))->can('portal',$branch,$supplierId),'original local password remains valid after recovered renewal');
+authActivateSession($ownerSession);$csrf=$_SESSION['csrf'];
+$revokeRecovered=BranchSeedExport::authorizeExternalAccess($cc,array_replace($renewInput,['action'=>'REVOKE','previous_sha256'=>$replacementRenew['sha256']]),$csrf);
+ck($revokeRecovered['sequence']===3,'normal successor continues exact recovered chain');
+authClearSession();ck(BranchExternalAccess::redeem(new Context($branchDb),['wire'=>$revokeRecovered['wire']])['state']==='REVOKED','recovered identity can subsequently be revoked exactly');
+deny(fn()=>authLogin(new Context($branchDb),['email'=>'short-supplier','password'=>'Recovered-supplier-!2026']),'revoked recovered supplier cannot login');
+
 echo "COMBINED CENTER TO BRANCH EXTERNAL ACCESS CONTRACT PASSED\n";
 
 ob_end_flush();

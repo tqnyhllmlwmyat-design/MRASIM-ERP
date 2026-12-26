@@ -55,7 +55,7 @@ final class BranchExternalAccess
     /** Verify all durable extra identities, including expired/revoked history.
      * Does not grant authority; current lease/time/policy checked separately. */
     public static function stored(Database $db,BranchRuntimeIdentity $id):array{return self::readHistory($db,$id);}
-    private static function readHistory(Database $db,BranchRuntimeIdentity $id,?string $missing=null,bool $partial=false):array{
+    private static function readHistory(Database $db,BranchRuntimeIdentity $id,?string $missing=null,bool $partial=false,bool $discover=false):array{
         $rows=$db->all("SELECT * FROM audit_events WHERE created_actor=? OR result_code=? ORDER BY occurred_at,id LIMIT ".(self::LIMIT+1),[self::ACTOR,self::CODE]);
         if(count($rows)>self::LIMIT)self::fail();$chains=[];$anchors=[];
         foreach($rows as $r){
@@ -120,8 +120,13 @@ final class BranchExternalAccess
             $expected=$b['audience']==='CUSTOMER'?0:1;
             if(count($db->all("SELECT id FROM role_grants WHERE user_id=? LIMIT 2",[bytes($row['id'])]))!==$expected)self::fail();
         }
-        self::assertAnchors($db,$anchors,$missing,$partial);
-        return ['users'=>$users,'roles'=>$roles,'grants'=>$grants,'invitations'=>$invitations,'anchors'=>$anchors];
+        $candidate=self::assertAnchors($db,$anchors,$missing,$partial,$discover);$repairCandidate=null;
+        if($candidate!==null){
+            $u=substr($candidate,0,32);$seq=(int)substr($candidate,33,4);
+            if(($users[$u]['body']['sequence']??null)!==$seq)self::fail();
+            $repairCandidate=['user'=>$u,'sequence'=>$seq,'anchor_sha256'=>$anchors[$candidate]];
+        }
+        return ['users'=>$users,'roles'=>$roles,'grants'=>$grants,'invitations'=>$invitations,'anchors'=>$anchors,'repair_candidate'=>$repairCandidate];
     }
     /** Private append-only acceptance evidence; protects against DB-only
      * suffix rollback. Whole-disk rollback is outside this filesystem boundary.
@@ -149,8 +154,8 @@ final class BranchExternalAccess
         $data=file_get_contents($file,false,null,0,66);
         if(!is_string($data)||strlen($data)>65)self::fail();return $data;
     }
-    private static function assertAnchors(Database $db,array $expected,?string $missing,bool $partial):void{
-        $dir=self::anchorDir($db,false);$seen=[];
+    private static function assertAnchors(Database $db,array $expected,?string $missing,bool $partial,bool $discover):?string{
+        $dir=self::anchorDir($db,false);$seen=[];$gaps=[];
         if($dir!==null){
             $files=scandir($dir);
             if(!is_array($files)||count($files)>self::LIMIT+2)self::fail();
@@ -158,10 +163,15 @@ final class BranchExternalAccess
                 if($name==='.'||$name==='..')continue;
                 if(!preg_match('/\A[a-f0-9]{32}-[0-9]{4}\.sha256\z/D',$name)||!isset($expected[$name]))self::fail();
                 $seen[$name]=true;$actual=self::anchorBytes($dir.DIRECTORY_SEPARATOR.$name);$want=$expected[$name]."\n";
-                if(!hash_equals($want,$actual)&&!($partial&&$missing===$name&&str_starts_with($want,$actual)))self::fail();
+                if(!hash_equals($want,$actual)){
+                    if($discover&&str_starts_with($want,$actual))$gaps[$name]=true;
+                    elseif(!($partial&&$missing===$name&&str_starts_with($want,$actual)))self::fail();
+                }
             }
         }
-        foreach($expected as $name=>$digest)if(!isset($seen[$name])&&$name!==$missing)self::fail();
+        foreach($expected as $name=>$digest)if(!isset($seen[$name])){if($discover)$gaps[$name]=true;elseif($name!==$missing)self::fail();}
+        if($discover){if(count($gaps)!==1)self::fail();return array_key_first($gaps);}
+        return null;
     }
     private static function publishAnchor(Database $db,string $name,string $digest,bool $repair):void{
         if(!self::hex($digest,64)||!preg_match('/\A[a-f0-9]{32}-[0-9]{4}\.sha256\z/D',$name))self::fail();
@@ -198,6 +208,9 @@ final class BranchExternalAccess
         $dir=self::anchorDir($db,false);$file=$dir===null?null:$dir.DIRECTORY_SEPARATOR.$name;
         if($file!==null&&(file_exists($file)||is_link($file))&&hash_equals($h['anchors'][$name]."\n",self::anchorBytes($file)))self::fail();
         return $h;
+    }
+    public static function discoverHistoryForRepair(Database $db,BranchRuntimeIdentity $id):array{
+        if(PHP_SAPI!=='cli')self::fail();return self::readHistory($db,$id,null,false,true);
     }
     public static function repairEvidence(Database $db,BranchRuntimeIdentity $id,string $user,int $seq):string{
         $name=self::anchorName($user,$seq);return self::historyForRepair($db,$id,$user,$seq)['anchors'][$name];
@@ -265,7 +278,7 @@ final class BranchExternalAccess
                 'user'=>$user,'accepted_sequence'=>$e['body']['sequence']??0,'accepted_sha256'=>$e['sha']??null,'prior_issue_sha256'=>$data['prior_issue_sha256'],
                 'issued_at'=>$now,'expires_at'=>$expiry,'challenge'=>hex(newId())];
             $raw=packJson($b);$wire=packJson(['body'=>base64_encode($raw),'sig'=>base64_encode(sodium_crypto_sign_detached($raw,$id->nodeSecret()))]);
-            return ['state'=>'EXTERNAL_RECOVERY_PROOF','wire'=>$wire,'sha256'=>hash('sha256',$wire),'filename'=>'mrasim-external-recovery-'.$b['challenge'].'.mrasimrecovery'];
+            return ['state'=>'EXTERNAL_RECOVERY_PROOF','wire'=>$wire,'sha256'=>hash('sha256',$wire),'filename'=>'mrasim-external-recovery-'.$b['challenge'].'.mrasimrecovery','expires_at'=>$expiry];
         });
     }
 

@@ -10,6 +10,9 @@ require_once __DIR__.'/../app/Modules.php';
 final class BranchExternalAccessIssuer
 {
     public const RESULT='BRANCH_EXTERNAL_ACCESS_AUTHORIZED_V1';
+    public const RECOVERED='BRANCH_EXTERNAL_ACCESS_RECOVERED_V1';
+    public const RECOVERY_PURPOSE='MRASIM_BRANCH_EXTERNAL_RECOVERY_PROOF';
+    private const RECOVERY_SECONDS=120;
     public const PURPOSE='MRASIM_BRANCH_EXTERNAL_ACCESS';
     public const REDEEM_SECONDS=600;
     private const MAX_HISTORY=1024;
@@ -86,8 +89,16 @@ final class BranchExternalAccessIssuer
     private static function binding(array $b):array{
         $result=[];foreach(self::BINDING as $f)$result[$f]=$b[$f];return $result;
     }
-    private static function key(string $org,string $node,string $user,int $sequence):string{
-        return hash('sha256',packJson(['MRASIM:branch-external-access:v1',$org,$node,$user,$sequence]),true);
+    private static function key(string $org,string $node,string $user,int $sequence,?string $previous=null):string{
+        // Initial identity key remains stable. Successor keys bind the exact
+        // predecessor so a recovered logical sequence cannot collide with a
+        // historical, now-superseded successor.
+        $parts=['MRASIM:branch-external-access:v1',$org,$node,$user,$sequence];
+        if($sequence>1)$parts[]=self::sha($previous);
+        return hash('sha256',packJson($parts),true);
+    }
+    private static function recoveryKey(array $p):string{
+        return hash('sha256',packJson(['MRASIM:branch-external-access-recovery:v1',$p['org'],$p['node'],$p['user'],$p['challenge'],$p['prior_issue_sha256']]),true);
     }
     private static function details(array $b,string $wire,string $ciphertext):array{
         return ['v'=>1,'org'=>$b['org'],'branch'=>$b['partition'],'node'=>$b['node'],'user'=>$b['user'],
@@ -96,54 +107,175 @@ final class BranchExternalAccessIssuer
             'authorization_ciphertext'=>$ciphertext,'issued_at'=>$b['issued_at'],'redeem_by'=>$b['redeem_by'],'expires_at'=>$b['expires_at']];
     }
     private static function same(array $a,array $b):bool{ksort($a);ksort($b);return $a===$b;}
-    private static function auditIntegrity(array $row,array $expected,array $body):void{
-        $key=self::key($body['org'],$body['node'],$body['user'],$body['sequence']);
-        if(!self::same(unpackJson($row['event_details']),$expected)||$row['org_id']!==requireId($body['org'])||
-            $row['unit_id']!==requireId($body['partition'])||$row['entity_id']!==requireId($body['user'])||
-            $row['event_kind']!=='DOMAIN_ACTION'||$row['result_code']!==self::RESULT||$row['reason_code']!==null||
-            $row['dedupe_key']!==$key||!preg_match('/\Auser:[a-f0-9]{32}\z/D',$row['created_actor'])||
-            self::timeOf($row['occurred_at'])<$body['issued_at']||self::timeOf($row['occurred_at'])>=$body['redeem_by'])
+    private static function eventIntegrity(array $row,array $expected,string $org,string $branch,string $user,string $code,string $key,int $issued,int $deadline):void{
+        $at=self::timeOf($row['occurred_at']);
+        if(!self::same(unpackJson($row['event_details']),$expected)||$row['org_id']!==requireId($org)||
+            $row['unit_id']!==requireId($branch)||$row['entity_id']!==requireId($user)||$row['event_kind']!=='DOMAIN_ACTION'||
+            $row['result_code']!==$code||$row['reason_code']!==null||$row['dedupe_key']!==$key||
+            !preg_match('/\Auser:[a-f0-9]{32}\z/D',$row['created_actor'])||$at<$issued||$at>=$deadline)
             self::fail('External authorization journal metadata refused.');
         $d=['id'=>$row['id'],'org_id'=>$row['org_id'],'unit_id'=>$row['unit_id'],'event_kind'=>'DOMAIN_ACTION','event_details'=>$expected,
-            'trace_id'=>$row['trace_id'],'occurred_at'=>$row['occurred_at'],'entity_id'=>$row['entity_id'],'result_code'=>self::RESULT,'dedupe_key'=>$key];
+            'trace_id'=>$row['trace_id'],'occurred_at'=>$row['occurred_at'],'entity_id'=>$row['entity_id'],'result_code'=>$code,'dedupe_key'=>$key];
         foreach($d as $k=>$v)if(is_string($v)&&binaryField($k))$d[$k]=hex($v);
         ksort($d);
         if(!is_string($row['event_digest'])||!hash_equals($row['event_digest'],hash('sha256',packJson([$row['created_actor'],$d]),true)))
             self::fail('External authorization journal digest refused.');
     }
-    /** Verify contiguous history, not simply the latest claimed sequence. */
-    private static function history(Database $db,string $org,string $branch,string $node,string $user,string $root,array $leases):array{
-        $entries=[];foreach($leases as $entry)$entries[$entry['marker']['lease_sha256']]=$entry['lease'];
-        $rows=$db->all("SELECT * FROM audit_events WHERE dedupe_key=? OR (org_id=? AND unit_id=? AND entity_id=? AND result_code=?)
-            OR (org_id=? AND JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.node'))=? AND JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.user'))=?
-            AND JSON_EXTRACT(event_details,'$.authorization_ciphertext') IS NOT NULL) LIMIT ".(self::MAX_HISTORY+1),
-            [bytes(self::key($org,$node,$user,1)),bytes(requireId($org)),bytes(requireId($branch)),bytes(requireId($user)),self::RESULT,bytes(requireId($org)),$node,$user]);
-        if(count($rows)>self::MAX_HISTORY)self::fail('External authorization history limit reached.');
-        $out=[];$invitations=[];
-        foreach($rows as $row){
-            $d=unpackJson($row['event_details']);$ciphertext=$d['authorization_ciphertext']??null;
-            if(!is_string($ciphertext)||strlen($ciphertext)>65536)self::fail('External authorization journal ciphertext missing.');
-            try{$wire=decryptLocal($db->config,self::base64($ciphertext));}
-            catch(Throwable){self::fail('External authorization journal encryption authentication refused.');}
-            $b=self::parse($wire,$root);$lease=$entries[$b['lease_sha256']]??null;
-            if($b['org']!==$org||$b['partition']!==$branch||$b['node']!==$node||$b['user']!==$user||
-                isset($out[$b['sequence']])||isset($invitations[$b['invitation']])||!$lease||
-                $lease['revision']!==$b['revision']||$lease['epoch']!==$b['epoch']||$lease['expires_at']!==$b['lease_expires_at']||
-                $b['issued_at']<$lease['issued_at'])
-                self::fail('External authorization history scope refused.');
-            $expected=self::details($b,$wire,$ciphertext);self::auditIntegrity($row,$expected,$b);
-            $out[$b['sequence']]=['body'=>$b,'sha256'=>$expected['authorization_sha256'],'wire'=>$wire];$invitations[$b['invitation']]=true;
-        }
-        ksort($out,SORT_NUMERIC);$n=1;$prior=null;
-        foreach($out as $seq=>$e){
+    private static function proof(string $wire,string $nodePublic):array{
+        $f=self::decoded($wire);
+        if(array_keys($f)!==['body','sig'])self::fail('Invalid external recovery proof frame.');
+        $raw=self::base64($f['body']);$sig=self::base64($f['sig']);
+        if(strlen($nodePublic)!==SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES||strlen($sig)!==SODIUM_CRYPTO_SIGN_BYTES||
+            !sodium_crypto_sign_verify_detached($sig,$raw,$nodePublic))self::fail('External recovery proof node signature refused.');
+        $p=self::decoded($raw);
+        if(array_keys($p)!==['v','purpose','org','partition','node','revision','epoch','lease_sha256','lease_expires_at','user',
+            'accepted_sequence','accepted_sha256','prior_issue_sha256','issued_at','expires_at','challenge']||
+            $p['v']!==1||$p['purpose']!==self::RECOVERY_PURPOSE)self::fail('External recovery proof body refused.');
+        foreach(['org','partition','node','user','challenge'] as $k)self::id($p[$k]);
+        foreach(['lease_sha256','prior_issue_sha256'] as $k)self::sha($p[$k]);
+        foreach(['revision','epoch','issued_at','expires_at','lease_expires_at'] as $k)
+            if(!is_int($p[$k])||$p[$k]<1)self::fail('Invalid external recovery scope/time.');
+        if($p['partition']===$p['org']||!is_int($p['accepted_sequence'])||$p['accepted_sequence']<0||
+            $p['accepted_sequence']>self::MAX_HISTORY||$p['issued_at']>=$p['expires_at']||
+            $p['expires_at']-$p['issued_at']>self::RECOVERY_SECONDS||$p['expires_at']>$p['lease_expires_at'])
+            self::fail('External recovery scope or duration refused.');
+        if($p['accepted_sequence']===0){if($p['accepted_sha256']!==null)self::fail('Zero recovery frontier has no accepted digest.');}
+        else self::sha($p['accepted_sha256']);
+        return $p;
+    }
+    private static function leaseEvidence(array $body,array $leases):void{
+        $l=$leases[$body['lease_sha256']]['lease']??null;
+        if(!$l||$body['org']!==$l['org']||$body['partition']!==$l['partition']||$body['node']!==$l['node']||
+            $body['revision']!==$l['revision']||$body['epoch']!==$l['epoch']||$body['lease_expires_at']!==$l['expires_at']||
+            $body['issued_at']<$l['issued_at']||$body['user']===$l['user'])
+            self::fail('External journal lease scope refused.');
+    }
+    private static function leaseMap(array $leases):array{
+        $out=[];foreach($leases as $i=>$e)$out[$e['marker']['lease_sha256']]=['lease'=>$e['lease'],'rank'=>$i];
+        return $out;
+    }
+    private static function openCipher(Database $db,mixed $cipher):string{
+        if(!is_string($cipher)||strlen($cipher)>65536)self::fail('External authorization journal ciphertext missing.');
+        try{return decryptLocal($db->config,self::base64($cipher));}
+        catch(Throwable){self::fail('External authorization journal encryption authentication refused.');}
+    }
+    private static function recoveryFields(array $p,string $proofWire,string $proofCipher,array $lost,string $state):array{
+        return ['recovery_state'=>$state,'recovery_proof_sha256'=>hash('sha256',$proofWire),'recovery_proof_ciphertext'=>$proofCipher,
+            'challenge'=>$p['challenge'],'accepted_sequence'=>$p['accepted_sequence'],'accepted_sha256'=>$p['accepted_sha256'],
+            'prior_issue_sha256'=>$p['prior_issue_sha256'],'superseded_sha256'=>$lost];
+    }
+    private static function terminalDetails(array $p,string $proofWire,string $proofCipher,array $lost,int $at):array{
+        return ['v'=>1,'org'=>$p['org'],'branch'=>$p['partition'],'node'=>$p['node'],'user'=>$p['user']]+
+            self::recoveryFields($p,$proofWire,$proofCipher,$lost,'NO_LOCAL_ACCOUNT_REVOKED')+['reconciled_at'=>$at];
+    }
+    /** The exact local frontier and every lost authorization must be proven.
+     * Existing old wires remain in immutable history, never overwritten.
+     */
+    private static function recoveryPlan(array $effective,array $p,array $leaseMap):array{
+        self::leaseEvidence($p,$leaseMap);
+        $last=$effective?end($effective):null;$n=$p['accepted_sequence'];
+        if(!$last||!empty($last['reconciled_empty'])||$p['prior_issue_sha256']!==$last['sha256']||$n>=count($effective)||
+            ($n>0&&($effective[$n-1]['sha256']!==$p['accepted_sha256']||$effective[$n-1]['body']['sequence']!==$n)))
+            self::fail('External recovery does not match exact current issued and accepted frontiers.');
+        $suffix=array_slice($effective,$n);$lost=[];$revoked=false;
+        foreach($suffix as $e){
             $b=$e['body'];
-            if($seq!==$n++||($prior===null&&$b['action']!=='ENROLL')||
-                ($prior!==null&&($b['action']==='ENROLL'||$prior['body']['action']==='REVOKE'||$b['previous_sha256']!==$prior['sha256']||
-                self::binding($b)!==self::binding($prior['body'])||$b['issued_at']<$prior['body']['issued_at'])))
-                self::fail('External authorization predecessor/history refused.');
-            $prior=$e;
+            if($b['redeem_by']>=$p['issued_at']&&($b['lease_sha256']===$p['lease_sha256']||
+                $leaseMap[$b['lease_sha256']]['rank']>=$leaseMap[$p['lease_sha256']]['rank']))
+                self::fail('Prior external invitation still redeemable at recovery proof time.');
+            $lost[]=$e['sha256'];if($b['action']==='REVOKE')$revoked=true;
         }
-        return array_values($out);
+        $first=$suffix[0]['body'];
+        if($revoked&&$last['body']['action']!=='REVOKE')self::fail('External revocation history refused.');
+        return ['first'=>$first,'lost'=>$lost,'accepted'=>$n,'action'=>$revoked?'REVOKE':$first['action'],
+            'terminal'=>$revoked&&$n===0];
+    }
+    /** Verify the complete immutable issuance graph, then derive the effective
+     * logical chain. Recovery can replace only a proven irrevocably unredeemable
+     * suffix; normal successors always point at the effective prior issue.
+     */
+    private static function history(Database $db,string $org,string $branch,string $node,string $user,string $root,string $nodePublic,array $leases):array{
+        $leaseMap=self::leaseMap($leases);
+        $rows=$db->all("SELECT * FROM audit_events WHERE dedupe_key=? OR (org_id=? AND unit_id=? AND entity_id=? AND result_code IN (?,?))
+            OR (org_id=? AND JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.node'))=? AND JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.user'))=?
+            AND (JSON_EXTRACT(event_details,'$.authorization_ciphertext') IS NOT NULL OR JSON_EXTRACT(event_details,'$.recovery_proof_ciphertext') IS NOT NULL))
+            LIMIT ".(self::MAX_HISTORY+1),
+            [bytes(self::key($org,$node,$user,1)),bytes(requireId($org)),bytes(requireId($branch)),bytes(requireId($user)),
+            self::RESULT,self::RECOVERED,bytes(requireId($org)),$node,$user]);
+        if(count($rows)>self::MAX_HISTORY)self::fail('External authorization history limit reached.');
+        $records=[];$children=[];$invitations=[];$challenges=[];
+        foreach($rows as $row){
+            $d=unpackJson($row['event_details']);$code=$row['result_code'];$p=null;$body=null;$wire=null;$proofWire=null;$proofCipher=null;
+            if(!in_array($code,[self::RESULT,self::RECOVERED],true))self::fail('External authorization journal result refused.');
+            $terminal=$code===self::RECOVERED&&($d['recovery_state']??null)==='NO_LOCAL_ACCOUNT_REVOKED';
+            if(!$terminal){
+                $cipher=$d['authorization_ciphertext']??null;$wire=self::openCipher($db,$cipher);$body=self::parse($wire,$root);
+                self::leaseEvidence($body,$leaseMap);
+                if($body['org']!==$org||$body['partition']!==$branch||$body['node']!==$node||$body['user']!==$user||
+                    isset($invitations[$body['invitation']]))self::fail('External authorization history scope refused.');
+                $invitations[$body['invitation']]=true;$sha=hash('sha256',$wire);$expected=self::details($body,$wire,$cipher);
+                $entry=['body'=>$body,'sha256'=>$sha,'wire'=>$wire];$recordId=$sha;
+            }else{$entry=null;}
+            if($code===self::RESULT){
+                $parent=$body['previous_sha256'];
+                $key=self::key($org,$node,$user,$body['sequence'],$parent);
+                self::eventIntegrity($row,$expected,$org,$branch,$user,$code,$key,$body['issued_at'],$body['redeem_by']);
+            }else{
+                $proofCipher=$d['recovery_proof_ciphertext']??null;$proofWire=self::openCipher($db,$proofCipher);$p=self::proof($proofWire,$nodePublic);
+                self::leaseEvidence($p,$leaseMap);
+                if($p['org']!==$org||$p['partition']!==$branch||$p['node']!==$node||$p['user']!==$user||isset($challenges[$p['challenge']]))
+                    self::fail('External recovery journal proof scope refused.');
+                $challenges[$p['challenge']]=true;$parent=$p['prior_issue_sha256'];
+                $lost=$d['superseded_sha256']??null;
+                if(!is_array($lost)||!array_is_list($lost)||!$lost||count($lost)>self::MAX_HISTORY||count(array_unique($lost))!==count($lost))
+                    self::fail('External recovery superseded set refused.');
+                foreach($lost as $v)self::sha($v);
+                if($terminal){
+                    $at=$d['reconciled_at']??null;if(!is_int($at)||$at<$p['issued_at']||$at>=$p['expires_at'])self::fail('External terminal recovery time refused.');
+                    $expected=self::terminalDetails($p,$proofWire,$proofCipher,$lost,$at);
+                    $recordId='terminal:'.hash('sha256',$proofWire);
+                }else{
+                    if(($d['recovery_state']??null)!=='REPLACED'||$body['lease_sha256']!==$p['lease_sha256']||
+                        $body['issued_at']<$p['issued_at']||$body['issued_at']>=$p['expires_at'])self::fail('External recovery replacement scope/time refused.');
+                    $expected+=self::recoveryFields($p,$proofWire,$proofCipher,$lost,'REPLACED');
+                }
+                self::eventIntegrity($row,$expected,$org,$branch,$user,$code,self::recoveryKey($p),$p['issued_at'],$p['expires_at']);
+            }
+            $edge=$parent??'ROOT';
+            if(isset($records[$recordId])||isset($children[$edge]))self::fail('External authorization issuance graph fork refused.');
+            $records[$recordId]=['entry'=>$entry,'proof'=>$p,'lost'=>$d['superseded_sha256']??null,'terminal'=>$terminal];
+            $children[$edge]=$recordId;
+        }
+        if(!$records)return [];
+        $cursor=$children['ROOT']??null;$visited=[];$effective=[];
+        while($cursor!==null){
+            if(isset($visited[$cursor])||!isset($records[$cursor]))self::fail('External authorization issuance graph loop refused.');
+            $visited[$cursor]=true;$r=$records[$cursor];$e=$r['entry'];$p=$r['proof'];$prior=$effective?end($effective):null;
+            if($p===null){
+                $b=$e['body'];
+                if($b['sequence']!==count($effective)+1||($prior===null&&$b['action']!=='ENROLL')||
+                    ($prior!==null&&($b['action']==='ENROLL'||$prior['body']['action']==='REVOKE'||$b['previous_sha256']!==$prior['sha256']||
+                    self::binding($b)!==self::binding($prior['body'])||$b['issued_at']<$prior['body']['issued_at'])))
+                    self::fail('External authorization predecessor/history refused.');
+                $effective[]=$e;
+            }else{
+                $plan=self::recoveryPlan($effective,$p,$leaseMap);
+                if($r['lost']!==$plan['lost']||$r['terminal']!==$plan['terminal'])self::fail('External recovery journal plan refused.');
+                if($r['terminal']){
+                    $effective[count($effective)-1]['reconciled_empty']=true;
+                }else{
+                    $b=$e['body'];
+                    if($b['sequence']!==$p['accepted_sequence']+1||$b['previous_sha256']!==$p['accepted_sha256']||
+                        $b['action']!==$plan['action']||self::binding($b)!==self::binding($plan['first']))
+                        self::fail('External recovered logical authorization scope refused.');
+                    $effective=array_slice($effective,0,$plan['accepted']);$effective[]=$e;
+                }
+            }
+            $cursor=$children[$cursor]??null;
+        }
+        if(count($visited)!==count($records))self::fail('External authorization issuance graph disconnected.');
+        if($effective)$effective[count($effective)-1]['journal_count']=count($records);
+        return $effective;
     }
     private static function externalIdentity(Database $db,string $org,string $branch,string $user,string $audience,int $cap):array{
         $u=$db->get('users',requireId($user));
@@ -206,8 +338,9 @@ final class BranchExternalAccessIssuer
                 $lease['manifest_sha256']!==hash('sha256',$id->manifestWire())||$lease['profile_sha256']!==($entry['wire_sha256']??null)||
                 $lease['center_fence_sha256']!==hash('sha256',$fence)||$lease['user']===$user)
                 self::fail('Current signed branch lease scope/validity refused.');
-            $history=self::history($db,$org,$branch,$node,$user,$id->rootPublic(),$chain);
+            $history=self::history($db,$org,$branch,$node,$user,$id->rootPublic(),$entry['profile']->peerKey(),$chain);
             $prior=$history?end($history):null;
+            if(($prior['journal_count']??0)>=self::MAX_HISTORY)self::fail('External authorization history exhausted.');
             if(($action==='ENROLL')!==($prior===null)||($prior!==null&&($prior['body']['action']==='REVOKE'||$previous!==$prior['sha256']||
                 $prior['body']['username']!==$username||$prior['body']['audience']!==$audience)))
                 self::fail('External authorization action or exact predecessor refused.');
@@ -236,7 +369,7 @@ final class BranchExternalAccessIssuer
             if(self::parse($wire,$id->rootPublic())!==$body)self::fail('Generated external authorization failed verification.');
             $details=self::details($body,$wire,base64_encode(encryptLocal($db->config,$wire)));
             audit($db,'DOMAIN_ACTION',requireId($org),requireId($branch),$ctx->actor,$details,
-                ['entity_id'=>requireId($user),'result_code'=>self::RESULT,'dedupe_key'=>self::key($org,$node,$user,$seq)]);
+                ['entity_id'=>requireId($user),'result_code'=>self::RESULT,'dedupe_key'=>self::key($org,$node,$user,$seq,$previous)]);
             if(time()>=$body['redeem_by'])self::fail('External authorization expired before publication.');
             return self::response($body,$wire);
         });
@@ -280,12 +413,12 @@ final class BranchExternalAccessIssuer
                 if(count($historyUsers)>500)$truncated=true;
                 $already=[];
                 foreach(array_slice($historyUsers,0,500) as $hu){
-                    $u=hex($hu['entity_id']);$h=self::history($db,$org,$branch,$node,$u,$id->rootPublic(),$leases);
+                    $u=hex($hu['entity_id']);$h=self::history($db,$org,$branch,$node,$u,$id->rootPublic(),$p->peerKey(),$leases);
                     if(!$h)self::fail('External authorization history missing.');
                     $last=end($h);$b=$last['body'];$already[$u]=true;
                     $row['issued'][]=['user'=>$u,'username'=>$b['username'],'audience'=>$b['audience'],'sha256'=>$last['sha256'],
                         'sequence'=>$b['sequence'],'expires_at'=>$b['expires_at'],'redeem_by'=>$b['redeem_by'],
-                        'state'=>$b['action']==='REVOKE'?'REVOKE_ISSUED':($b['expires_at']<=time()?'EXPIRED':'ISSUED')];
+                        'state'=>!empty($last['reconciled_empty'])?'REVOKE_RECONCILED_EMPTY':($b['action']==='REVOKE'?'REVOKE_ISSUED':($b['expires_at']<=time()?'EXPIRED':'ISSUED'))];
                 }
                 if($unit['state']==='ACTIVE'&&$l['expires_at']>time()){
                     $row['state']='LEASE_PRESENT';
@@ -343,9 +476,9 @@ final class BranchExternalAccessIssuer
                 $lease['manifest_sha256']!==hash('sha256',$id->manifestWire())||$lease['profile_sha256']!==($e['wire_sha256']??null)||
                 $lease['center_fence_sha256']!==hash('sha256',$fence)||$lease['user']===$user)
                 self::fail('Current signed branch lease scope/validity refused.');
-            $history=self::history($db,$org,$branch,$node,$user,$id->rootPublic(),$chain);
+            $history=self::history($db,$org,$branch,$node,$user,$id->rootPublic(),$p->peerKey(),$chain);
             $last=$history?end($history):null;
-            if(!$last||!hash_equals($last['sha256'],$sha))self::fail('Exact latest external authorization required.');
+            if(!$last||!empty($last['reconciled_empty'])||!hash_equals($last['sha256'],$sha))self::fail('Exact latest external authorization required.');
             $b=$last['body'];
             if($b['lease_sha256']!==$m['lease_sha256']||$b['redeem_by']<=$now)self::fail('External authorization is expired or bound to a superseded lease.');
             if($b['action']!=='REVOKE'){
@@ -356,6 +489,81 @@ final class BranchExternalAccessIssuer
             }
             if(time()>=$b['redeem_by'])self::fail('External authorization expired before publication.');
             return self::response($b,$last['wire']);
+        });
+    }
+
+    /** Owner-authorized recovery is based only on an exact current, node-signed
+     * local redemption frontier. No account reset or password operation occurs.
+     */
+    public static function recover(Context $ctx,string $rootSecret,BranchRuntimeBootstrap $runtime,string $proofWire,array $expected):array{
+        deploymentOwner($ctx);$db=$ctx->db;
+        if($runtime!==BranchRuntimeBootstrap::verifiedFor($db)||$runtime->mode()!=='CENTRAL_FENCED'||$db->inManagedTransaction()||$db->pdo->inTransaction())
+            self::fail('Verified independent center runtime required.');
+        self::fields($expected,['expected_node','expected_user','expected_prior_issue_sha256']);
+        $node=self::id($expected['expected_node']);$user=self::id($expected['expected_user']);$latestSha=self::sha($expected['expected_prior_issue_sha256']);
+        $id=$runtime->identity();$org=$id->organization();
+        if(strlen($rootSecret)!==SODIUM_CRYPTO_SIGN_SECRETKEYBYTES||!hash_equals(sodium_crypto_sign_publickey_from_secretkey($rootSecret),$id->rootPublic())||
+            $id->partition()!==$org||hex($ctx->org['id'])!==$org||$node===$id->node())self::fail('Center root/organization scope refused.');
+        $e=$id->peers()[$node]??null;$profile=$e['profile']??null;$fence=$runtime->centralEvidence()['fenceWire']??null;
+        if(!($profile instanceof BranchPeerProfile)||$profile->sender()!==$node||$profile->recipient()!==$id->node()||
+            !$id->authority()->permits($node,$profile->partition(),$profile->epoch())||!is_string($fence))
+            self::fail('Verified independent branch peer required.');
+        $branch=$profile->partition();$p=self::proof($proofWire,$profile->peerKey());
+        if($p['org']!==$org||$p['partition']!==$branch||$p['node']!==$node||$p['user']!==$user||
+            $p['prior_issue_sha256']!==$latestSha||$p['issued_at']>time()||$p['expires_at']<=time())
+            self::fail('Exact selected external recovery scope or proof window refused.');
+        return $db->tx(requireId($org),function()use($ctx,$db,$id,$rootSecret,$org,$branch,$node,$user,$e,$profile,$fence,$p,$proofWire){
+            $unit=$db->get('org_units',requireId($branch));$orgRow=$db->get('org_units',requireId($org));
+            if(!$unit||$unit['state']!=='ACTIVE'||$unit['org_id']!==requireId($org)||$unit['unit_kind']!=='BRANCH'||
+                !$orgRow||$orgRow['state']!=='ACTIVE')self::fail('Current active branch organization required.');
+            $chain=BranchOfflineLeaseIssuer::verifiedLeaseChain($db,$org,$branch,$node,$id->rootPublic());
+            $latest=$chain[count($chain)-1];$lease=$latest['lease'];$m=$latest['marker'];$now=time();
+            if($lease['expires_at']<=$now||$lease['revision']!==$id->authority()->revision()||$lease['epoch']!==$profile->epoch()||
+                $lease['manifest_sha256']!==hash('sha256',$id->manifestWire())||$lease['profile_sha256']!==($e['wire_sha256']??null)||
+                $lease['center_fence_sha256']!==hash('sha256',$fence)||$lease['user']===$user||$p['lease_sha256']!==$m['lease_sha256']||
+                $p['issued_at']>$now||$p['expires_at']<=$now)self::fail('Current verified branch recovery lease/proof refused.');
+            $history=self::history($db,$org,$branch,$node,$user,$id->rootPublic(),$profile->peerKey(),$chain);
+            $last=$history?end($history):null;
+            if(!$last||($last['journal_count']??0)>=self::MAX_HISTORY)self::fail('External recovery history unavailable or exhausted.');
+            $plan=self::recoveryPlan($history,$p,self::leaseMap($chain));
+            $proofCipher=base64_encode(encryptLocal($db->config,$proofWire));
+            if($plan['terminal']){
+                $at=time();if($at>=$p['expires_at'])self::fail('Recovery proof expired before reconciliation.');
+                $details=self::terminalDetails($p,$proofWire,$proofCipher,$plan['lost'],$at);
+                audit($db,'DOMAIN_ACTION',requireId($org),requireId($branch),$ctx->actor,$details,
+                    ['entity_id'=>requireId($user),'result_code'=>self::RECOVERED,'dedupe_key'=>self::recoveryKey($p)]);
+                $verified=self::history($db,$org,$branch,$node,$user,$id->rootPublic(),$profile->peerKey(),$chain);
+                $v=end($verified);
+                if(empty($v['reconciled_empty'])||time()>=$p['expires_at'])self::fail('Terminal recovery verification refused.');
+                return ['state'=>'NO_LOCAL_ACCOUNT_REVOKED','org'=>$org,'branch'=>$branch,'node'=>$node,'user'=>$user,
+                    'sequence'=>0,'prior_issue_sha256'=>$p['prior_issue_sha256'],'proof_sha256'=>hash('sha256',$proofWire)];
+            }
+            $first=$plan['first'];$action=$plan['action'];$cap=$lease['expires_at'];
+            $map=array_intersect_key($first,array_flip(['supplier','role','grant','permission','role_code','seat_no']));
+            if($action!=='REVOKE'){
+                BranchOfflineLeaseIssuer::assertCurrentPolicy($db,$lease,$id->rootPublic(),$m['authorization_sha256'],$m['permission_snapshot_sha256']);
+                if(!moduleFlags($orgRow)[$first['audience']==='CUSTOMER'?'customers':'suppliers'])self::fail('External portal module disabled.');
+                [$current,$cap]=self::externalIdentity($db,$org,$branch,$user,$first['audience'],$cap);
+                if($current!==$map)self::fail('External recovery cannot change immutable actor binding.');
+            }
+            $now=time();$seq=$p['accepted_sequence']+1;
+            if($cap<=$now||$p['expires_at']<=$now||$seq>self::MAX_HISTORY)self::fail('External recovery validity exhausted.');
+            $body=['v'=>1,'purpose'=>self::PURPOSE,'action'=>$action,'org'=>$org,'partition'=>$branch,'node'=>$node,
+                'revision'=>$p['revision'],'epoch'=>$p['epoch'],'lease_sha256'=>$m['lease_sha256'],'lease_expires_at'=>$lease['expires_at'],
+                'user'=>$user,'username'=>$first['username'],'audience'=>$first['audience']]+$map+
+                ['sequence'=>$seq,'previous_sha256'=>$p['accepted_sha256'],'issued_at'=>$now,
+                'redeem_by'=>min($now+self::REDEEM_SECONDS,$cap),'expires_at'=>$cap,'invitation'=>hex(newId())];
+            if(self::binding($body)!==self::binding($first))self::fail('External recovery scope changed.');
+            $raw=packJson($body);$wire=packJson(['body'=>base64_encode($raw),'sig'=>base64_encode(sodium_crypto_sign_detached($raw,$rootSecret))]);
+            if(self::parse($wire,$id->rootPublic())!==$body)self::fail('Generated external recovery authorization refused.');
+            $details=self::details($body,$wire,base64_encode(encryptLocal($db->config,$wire)))+
+                self::recoveryFields($p,$proofWire,$proofCipher,$plan['lost'],'REPLACED');
+            audit($db,'DOMAIN_ACTION',requireId($org),requireId($branch),$ctx->actor,$details,
+                ['entity_id'=>requireId($user),'result_code'=>self::RECOVERED,'dedupe_key'=>self::recoveryKey($p)]);
+            $verified=self::history($db,$org,$branch,$node,$user,$id->rootPublic(),$profile->peerKey(),$chain);$v=end($verified);
+            if($v['sha256']!==hash('sha256',$wire)||$v['body']!==$body||time()>=$p['expires_at']||time()>=$body['redeem_by'])
+                self::fail('External recovery verification or publication window refused.');
+            return self::response($body,$wire);
         });
     }
 }

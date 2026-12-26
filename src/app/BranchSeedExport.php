@@ -462,4 +462,21 @@ final class BranchSeedExport
             return BranchExternalAccessIssuer::reexport($ctx,$runtime,$input);
         },true);
     }
+
+    /** Exact selected owner recovery; node proof and current authority are
+     * independently verified by the scoped signer. No generic signing. */
+    public static function recoverExternalAccess(array $config,array $input,string $csrf):array{
+        self::fields($input,['org','proof_wire','confirm_recovery','expected_node','expected_user','expected_prior_issue_sha256']);
+        $org=self::id($input['org']);
+        if($input['confirm_recovery']!==true||!is_string($input['proof_wire'])||strlen($input['proof_wire'])>32768)
+            throw new Fault(422,'Explicit exact branch external recovery proof required.');
+        $proof=$input['proof_wire'];unset($input['org'],$input['proof_wire'],$input['confirm_recovery']);
+        require_once __DIR__.'/../sync/BranchExternalAccessIssuer.php';
+        return self::maintenance($config,$org,$csrf,function(Context $ctx,string $dir)use($proof,$input){
+            $runtime=BranchRuntimeBootstrap::verifiedFor($ctx->db);
+            if(!$runtime)throw new Fault(409,'Verified center runtime required.');
+            $secret=self::secret($ctx,$dir);
+            try{return BranchExternalAccessIssuer::recover($ctx,$secret,$runtime,$proof,$input);}finally{sodium_memzero($secret);}
+        },true);
+    }
 }
