@@ -25,11 +25,12 @@ function Confirm-StagedPackage([string]$kind,$request){
  $path=[IO.Path]::GetFullPath($request.packagePath)
  $pattern=switch($kind){
   'credential'{'(?i)(\.credential\.json|\.mrasimcred|\.mrasim-credential)$'}
+  'acceptance'{'(?i)(\.credential\.json|\.mrasimcred|\.mrasim-credential)$'}
   'binding'{'(?i)(\.binding\.json|\.mrasimbinding|\.mrasim-binding)$'}
   'grant'{'(?i)(\.grant\.json|\.mrasimgrant|\.mrasim-grant)$'}
   default{throw 'Invalid package kind'}
  }
- $max=if($kind -eq 'credential'){32768}else{131072}
+ $max=if($kind -in @('credential','acceptance')){32768}else{131072}
  if($path -notmatch '^[a-zA-Z]:\\' -or $path.Substring(2).Contains(':') -or $path -notmatch $pattern){throw 'Only matching local package file accepted'}
  $file=Get-Item -LiteralPath $path -Force
  if($file.PSIsContainer -or $file.Length -le 0 -or $file.Length -gt $max -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid staged package file'}
@@ -57,11 +58,14 @@ function Invoke-StagedPhp([string]$action,[hashtable]$payload){
 function Invoke-StagedBranchAction([string]$action,$request){
  $fields=switch($action){
   'staged-branch-status'{'rootPublicKey'}
+  'physical-binding-request'{'rootPublicKey'}
+  'acceptance-current'{'centralFingerprint,centralPublicKey,rootPublicKey'}
   'credential-prepare'{'grantIds,roleIds,rootPublicKey,user,username'}
   'credential-inspect'{'packagePath,packageSha256,rootPublicKey'}
   'credential-stage'{'confirmed,confirmPassword,packagePath,packageSha256,password,rootPublicKey'}
   'binding-stage'{'confirmed,packagePath,packageSha256,rootPublicKey'}
   'grant-stage'{'centralFingerprint,centralPublicKey,confirmed,packagePath,packageSha256,rootPublicKey'}
+  'acceptance-stage'{'centralFingerprint,centralPublicKey,confirmed,packagePath,packageSha256,rootPublicKey'}
   default{throw 'Unsupported staged action'}
  }
  if((@($request.PSObject.Properties.Name|Sort-Object) -join ',') -cne $fields -or !(PublicBytes $request.rootPublicKey 32)){throw 'Invalid staged request'}
@@ -75,15 +79,15 @@ function Invoke-StagedBranchAction([string]$action,$request){
   if(!(NodeId $request.user) -or $request.username -isnot [string] -or $request.username -cnotmatch '\A[a-z0-9][a-z0-9_.-]{2,63}\z' -or $request.roleIds -isnot [array] -or $request.grantIds -isnot [array] -or !$request.roleIds.Count -or !$request.grantIds.Count -or $request.roleIds.Count -gt 128 -or $request.grantIds.Count -gt 128){throw 'Invalid credential selection'}
   foreach($id in @($request.roleIds)+@($request.grantIds)){if(!(NodeId $id)){throw 'Invalid credential selection identity'}}
   $payload.user=$request.user;$payload.roleIds=$request.roleIds;$payload.grantIds=$request.grantIds;$payload.username=$request.username
- }elseif($action -ne 'staged-branch-status'){
+ }elseif($action -notin @('staged-branch-status','physical-binding-request','acceptance-current')){
   $kind=$action.Split('-')[0]
   $payload.packagePath=Confirm-StagedPackage $kind $request
   $payload.packageSha256=$request.packageSha256
   if($action -eq 'credential-stage'){$payload.password=$request.password}
-  if($action -eq 'grant-stage'){
+ }
+ if($action -in @('grant-stage','acceptance-stage','acceptance-current')){
    if(!(PublicBytes $request.centralPublicKey 32) -or !(SeedDigest $request.centralFingerprint)){throw 'Independent center pin invalid'}
    $payload.centralPublicKey=$request.centralPublicKey;$payload.centralFingerprint=$request.centralFingerprint
-  }
  }
  foreach($port in @(43306,43900,43789,43790)){if(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue){throw 'Staged maintenance requires free loopback service ports'}}
  try{
