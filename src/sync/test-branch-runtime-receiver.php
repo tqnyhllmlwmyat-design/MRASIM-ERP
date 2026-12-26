@@ -76,6 +76,10 @@ try{
     denied(fn()=>new BranchRuntimeReceiver($to,$m,$central,$receiver,$different,[$profile]),'constructor rejects equivalent but unbound fence');
     denied(fn()=>new BranchRuntimeReceiver($to,$m,$central,$receiver,$fence,[$sourceProfile]),'source-local peer profile cannot be receiver profile');
     denied(fn()=>new BranchRuntimeReceiver($to,$m,$central,$other,$fence,[$profile]),'wrong central signing key rejected');
+    $modifiedManifest=packetBody($manifestWire);$modifiedManifest['branches']=array_reverse($modifiedManifest['branches']);
+    $modifiedWire=signed($modifiedManifest,$rootKey);$otherProfileBody=$profileBody;$otherProfileBody['manifest_sha256']=hash('sha256',$modifiedWire);
+    $otherProfile=BranchPeerProfile::verify(signed($otherProfileBody,$rootKey),$modifiedWire,$rootPk,hex($org),$central,$receiverPk);
+    denied(fn()=>new BranchRuntimeReceiver($to,$m,$central,$receiver,$fence,[$otherProfile]),'same revision but different signed manifest profile rejected');
     $runtime=new BranchRuntimeReceiver($to,$m,$central,$receiver,$fence,[$profile]);
     $spool=new BranchAttachmentSpool($from,$m,$node,$central,1,$source,$receiverPk);
     $scope=['org'=>hex($org),'sender'=>$node,'recipient'=>$central,'partition'=>hex($a),'epoch'=>1];
@@ -94,6 +98,14 @@ try{
     check($call('POST','application/json','/branch-sync.php',BranchChangeBatch::sign($bad,$other),true)['status']===403,'unenrolled sender refused');
     $bad=packetBody($wire);
     check($call('POST','application/json','/branch-sync.php',BranchChangeBatch::sign($bad,$other),true)['status']===403,'known sender wrong signature refused');
+    $input=fopen('php://temp','w+b');fwrite($input,$wire);rewind($input);
+    check($runtime->handleStream('POST','application/json','/branch-sync.php',$input,true,'1048577')['status']===413&&ftell($input)===0,'declared oversized stream rejected before reading');
+    check($runtime->handleStream('POST','application/json','/branch-sync.php',$input,true,'-1')['status']===400&&ftell($input)===0,'invalid content length rejected before reading');
+    check($runtime->handleStream('POST','application/json','/branch-sync.php',$input,false,(string)strlen($wire))['status']===403&&ftell($input)===0,'untrusted TLS rejected before reading stream');
+    check($runtime->handleStream('POST','application/json','/branch-sync.php',$input,true,(string)(strlen($wire)+1))['status']===400,'truncated stream and content length mismatch refused');
+    rewind($input);
+    check($runtime->handleStream('POST','application/json','/branch-sync.php',$input,true,(string)strlen($wire))['status']===409,'valid bounded stream reaches strict replica and refuses incomplete attachment');
+    fclose($input);
     $r=$call('POST','application/json','/branch-sync.php',$wire,true);
     check($r['status']===409&&$to->get('attachments',$id)===null&&$outbox->pending()===[$wire],'unmaterialized attachment row rejected before receipt');
     $fixture=['manifest'=>$manifestWire,'profile'=>$profileWire,'root_public'=>bin2hex($rootPk),'org'=>hex($org),'central'=>$central,
