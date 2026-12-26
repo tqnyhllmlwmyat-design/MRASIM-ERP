@@ -16,7 +16,7 @@ def verify_pin_commit(pin):
     assert parent==pin['recorder_commit'],'Pin must be a separate single-file commit above the exact recorder revision'
     assert git('diff','--name-only','HEAD^','HEAD')=='qa/final-ui/candidate-pin.json','Pin commit modified recorder source'
     assert git('rev-parse','HEAD')==os.environ['GITHUB_SHA']
-    assert os.environ['GITHUB_REF']=='refs/heads/qa/final-installed-standard-android-only-v2'
+    assert os.environ['GITHUB_REF']=='refs/heads/qa/final-installed-standard-android-only-v3'
     assert os.environ['GITHUB_EVENT_NAME']=='push'
     return parent
 def meta(path):
