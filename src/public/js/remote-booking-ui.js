@@ -55,9 +55,10 @@ export function intentRequestData(payload,unitId) {
     }
     return result;
 }
-export function intentDecisionAllowed(row,context) {
+export function intentDecisionAllowed(row,context,decision='REJECT') {
     return context?.mode==='BRANCH'&&context.can_review===true&&row?.can_decide===true&&row.state==='RECEIVED_UNCONFIRMED'
-        &&idPattern.test(row.id||'')&&digestPattern.test(row.expected_digest||'');
+        &&idPattern.test(row.id||'')&&digestPattern.test(row.expected_digest||'')&&['ACCEPT','REJECT'].includes(decision)
+        &&(decision!=='ACCEPT'||row.can_accept===true);
 }
 export function renderIntentList(result,context) {
     const scope=result?.scope;
@@ -68,7 +69,7 @@ export function renderIntentList(result,context) {
     if(!items.length)return '<p class="p-note">لا توجد طلبات متاحة في هذه المساحة.</p>';
     return `<div class="remote-intent-list" aria-live="polite">${items.map(row=>{
         const decisions=scope==='BRANCH_STAFF'&&intentDecisionAllowed(row,context)?`<div class="remote-intent-actions">
-          <button type="button" class="btn primary" data-erp-do="remote-intent-decision" data-remote-intent-decision="ACCEPT" data-remote-intent-id="${esc(row.id)}">قبول الطلب للمراجعة</button>
+          ${intentDecisionAllowed(row,context,'ACCEPT')?`<button type="button" class="btn primary" data-erp-do="remote-intent-decision" data-remote-intent-decision="ACCEPT" data-remote-intent-id="${esc(row.id)}">قبول الطلب للمراجعة</button>`:'<p class="p-muted">تعذر التحقق من سياسة الفرع الحالية؛ قبول الطلب غير متاح الآن.</p>'}
           <button type="button" class="btn secondary" data-erp-do="remote-intent-decision" data-remote-intent-decision="REJECT" data-remote-intent-id="${esc(row.id)}">رفض الطلب</button></div>`:'';
         return `<article class="remote-intent-row p-panel"><h3>${esc(row.resource_name || 'طلب حجز')} · ${esc(row.branch_name || 'الفرع')}</h3><p><strong>${esc(intentStateLabel(row.state))}</strong></p>
           <p>الموعد: ${esc(displayTime(row.start))} — ${esc(displayTime(row.end))}</p><p>آخر تحديث: ${esc(displayTime(row.updated_at))} · انتهاء المدة: ${esc(displayTime(row.expires_at))}</p>

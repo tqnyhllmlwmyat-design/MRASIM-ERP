@@ -444,7 +444,7 @@ async function decideRemoteIntent(button) {
     await refreshBranchIntents();
     if(session().user?.id!==uid)return;
     const row=latestBranchIntents?.items?.find(item=>item.id===id),context=session().remote_booking_context;
-    if(!intentDecisionAllowed(row,context)){notify('تعذر التحقق من صلاحية القرار أو تغيرت حالة الطلب.','error');return;}
+    if(!intentDecisionAllowed(row,context,decision)){notify('تعذر التحقق من صلاحية القرار أو تغيرت حالة الطلب.','error');return;}
     const title=decision==='ACCEPT'?'قبول الطلب للمراجعة لدى الفرع':'رفض الطلب';
     return formDialog({title,body:formGrid('<p class="erp-field-wide">'+esc(decision==='ACCEPT'?'سيُنشأ طلب تحت المراجعة إذا سمحت الإتاحة الحالية وصلاحيات الفرع. هذا ليس تأكيد حجز.':'سيُرفض هذا الطلب لدى الفرع.')+'</p>'),
       submitLabel:title,onSubmit:async(values,form)=>{
