@@ -13,10 +13,11 @@ $runTarget=function(array $cfg,string $id,bool $expected=true):array{
     if($code!==0||$err!=='')throw new RuntimeException('Unexpected CLI export refusal');
     return json_decode($out,true,512,JSON_THROW_ON_ERROR);
 };
+$rootHall=$freshCenter->tx($org,fn()=>$freshCenter->insert('catalog_items',['org_id'=>$org,'unit_id'=>$org,'item_kind'=>'HALL','item_code'=>'ANDROID-ROOT','name'=>'Root export hall','state'=>'ACTIVE'],'fixture'));
 $centerTargets=$runTarget($cc,$o);$ids=array_column($centerTargets,'id');
-ck(in_array($o,$ids,true)&&!in_array($br,$ids,true)&&!in_array(hex($sibling),$ids,true)&&!in_array(hex($hallId),$ids,true),'central target list excludes independent branch units and mirrored halls');
+ck(in_array($o,$ids,true)&&in_array(hex($rootHall['id']),$ids,true)&&!in_array($br,$ids,true)&&!in_array(hex($sibling),$ids,true)&&!in_array(hex($hallId),$ids,true),'central target list excludes independent branch units and mirrored halls');
 $localTargets=$runTarget($lc,$o);$ids=array_column($localTargets,'id');
-ck(in_array($o,$ids,true)&&in_array($br,$ids,true)&&in_array(hex($hallId),$ids,true)&&!in_array(hex($sibling),$ids,true),'actual active branch lists only own org, branch and halls');
+ck(in_array($o,$ids,true)&&in_array($br,$ids,true)&&in_array(hex($hallId),$ids,true)&&!in_array(hex($rootHall['id']),$ids,true)&&!in_array(hex($sibling),$ids,true),'actual active branch lists only own org, branch and halls');
 $runTarget($lc,hex(newId()),false);$runTarget($cc,hex(newId()),false);
 foreach([[$lc,'branch-seed.pending'],[$lc,'recovery.pending'],[$cc,'installation.json.pending'],[$lc,'server-cert.pending']] as [$cfg,$marker]){
     $path=dirname($cfg['storage']).'/'.$marker;file_put_contents($path,'fixture');
@@ -27,6 +28,13 @@ foreach([$lc,$cc] as $cfg){
     try{$runTarget($cfg,$o,false);}finally{unlink($path);}
     $path=$cfg['storage'].'/branch-runtime.json';rename($path,$path.'.moved');
     try{$runTarget($cfg,$o,false);}finally{rename($path.'.moved',$path);}
+    $path=$cfg['storage'].'/app.key';rename($path,$path.'.moved');
+    try {
+        // The fixture helper normally publishes app.key; using an intentionally wrong
+        // key while retaining the private identity demonstrates fail-closed proof.
+        file_put_contents($path,'fixture-wrong-installation-key');chmod($path,0600);
+        $runTarget($cfg,$o,false);
+    }finally{unlink($path);rename($path.'.moved',$path);}
     $path=$cfg['storage'].'/.maintenance.lock';$lock=fopen($path,'c+b');flock($lock,LOCK_EX);
     try{$runTarget($cfg,$o,false);}finally{flock($lock,LOCK_UN);fclose($lock);}
 }
