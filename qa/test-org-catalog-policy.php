@@ -41,6 +41,9 @@ $_SESSION=$ownerSession;$_SERVER['HTTP_X_CSRF_TOKEN']=$_SESSION['csrf'];runActio
 $_SESSION=[];ok(count(publicState(new Context($db))['items'])===count($f['all']),'customer portal reenable restores actual publication scope');
 foreach(['offer','package'] as $key)denied(fn()=>bookingSelections($ctx,$a,['package_id'=>$f['badSelections'][$key]],[],false),'unpublished/inactive '.$key.' selection denied');
 denied(fn()=>bookingSelections($ctx,$a,['extras'=>[['id'=>$f['badSelections']['service'],'quantity'=>1]]],[],false),'private service selection denied');
+denied(fn()=>bookingSelections($ctx,$b,['package_id'=>$f['unsupported']['bad-amenity']],[],false),'malformed amenity offer cannot be a package');
+denied(fn()=>bookingSelections($ctx,$b,['extras'=>[['id'=>$f['unsupported']['bad-amenity'],'quantity'=>1]]],[],false),'malformed amenity offer cannot be an extra');
+denied(fn()=>bookingSelections($ctx,$a,['extras'=>[['id'=>$f['unsupported']['unknown-service'],'quantity'=>1]]],[],false),'unknown legacy classification cannot be a new extra');
 $_SESSION=$ownerSession;$_SERVER['HTTP_X_CSRF_TOKEN']=$_SESSION['csrf'];
 runAction(new Context($db),['action'=>'calendar.block','requestId'=>bin2hex(random_bytes(16)),'data'=>['resource_id'=>$ids['ahall2'],'start'=>$date.'T17:00','end'=>$date.'T22:00','reason'=>'Engineering catalog QA blackout fixture']]);
 $_SESSION=[];$guest=new Context($db);
