@@ -32,6 +32,17 @@ $a->tx(null,function()use($a,$org,$branch,$sibling,$user,$otherUser,$role,$other
 $expires=time()+300;
 $wire=BranchFreshSeed::export($a,hex($org),hex($branch),$node,$receiverPub,$root,$expires);
 $digest=hash('sha256',$wire);
+check(method_exists(BranchFreshSeed::class,'preflight'),'pure preflight API available before any target DB access');
+$summary=BranchFreshSeed::preflight($wire,$digest,hex($org),hex($branch),$node,$receiver,$rootPub);
+check($summary===['org'=>hex($org),'branch'=>hex($branch),'recipient_node'=>$node,'expires_at'=>$expires,'sha256'=>$digest,'counts'=>['org_units'=>2,'users'=>1,'roles'=>1,'role_permissions'=>1,'role_grants'=>1]],'pure preflight returns exact public context and counts only');
+reject(fn()=>BranchFreshSeed::preflight($wire,$digest,hex($org),hex($branch),$node,$wrongReceiver,$rootPub),'pure preflight rejects wrong key without target database');
+$a->tx($org,function()use($a,$org,$branch,$node,$receiverPub){
+ audit($a,'MIGRATION_EVENT',$org,$branch,'fixture',['org'=>hex($org),'branch'=>hex($branch),'node'=>$node,'public_key'=>base64_encode($receiverPub),'state'=>'STAGED','write_authority'=>false,'replication_enabled'=>false],['result_code'=>'BRANCH_NODE_STAGED','entity_id'=>hex2bin($node)]);
+ audit($a,'COMMAND_RESULT',$org,$branch,'fixture',['action'=>'settings.branchNode','result'=>['state'=>'STAGED']],['result_code'=>'SUCCESS']);
+ audit($a,'COMMAND_RESULT',$org,$branch,'fixture',['action'=>'branch.save','result'=>['id'=>hex($branch)]],['result_code'=>'SUCCESS']);
+});
+check(is_string(BranchFreshSeed::export($a,hex($org),hex($branch),$node,$receiverPub,$root,$expires)),'non-authorizing staged identity and topology command history permits seed export');
+
 check(!str_contains($wire,'Approved branch employee')&&!str_contains($wire,'SYNTHETIC-PASSWORD-DIGEST'),'wire does not contain plaintext metadata or credentials');
 $import=fn(string $w,string $d,string $o,string $p,string $n,string $sk,string $pk)=>BranchFreshSeed::import($b,$w,$d,$o,$p,$n,$sk,$pk);
 // Synthetic root-authorized test helper: examine actual sealed plaintext as
