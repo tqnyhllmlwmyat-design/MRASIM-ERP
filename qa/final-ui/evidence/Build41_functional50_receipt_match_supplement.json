@@ -1,0 +1,50 @@
+{
+  "v": 1,
+  "kind": "same_observed_action_supplement_not_new_operation",
+  "source": {
+    "build_run_id": 51891172823,
+    "installer_artifact_id": 17890437626,
+    "recording_run_id": 51896685403,
+    "job_id": 160450380305,
+    "artifact_id": 17893275209,
+    "artifact_bytes": 193552374,
+    "artifact_sha256": "66cc81bd9506b2212afe5763d135b4c76a1850ce94eb7bd3a1dc8a3bafee9719",
+    "original_manifest_sha256": "02ba3dda445a44b50aedd5cdd60ea5ec0484eea4cbe514fa1a926e507fd89b32",
+    "original_video": "MRASIM_Final_Installed_core.mp4",
+    "original_video_bytes": 53799608,
+    "original_video_sha256": "63bffb5eba366995fc7ce6642dd48e7730c0daa4cf9f83dda0b9171139c0dc35",
+    "original_video_seconds": 1277.33
+  },
+  "mapping": {
+    "existing_sealed_case": "command:finance-match",
+    "existing_sealed_status": "PASS",
+    "same_semantic_functional_case": "functional:50",
+    "title": "مطابقة قبض بواسطة مراجع مستقل",
+    "original_functional_manifest_status": "BLOCKED",
+    "original_functional_audit_status": "PASS",
+    "original_proof_id": "functional-1798259822074350200",
+    "utc_start": "2026-12-26T04:37:02.074350+00:00",
+    "utc_end": "2026-12-26T04:37:03.261146+00:00",
+    "video_start_seconds": 495.647,
+    "video_end_seconds": 496.833,
+    "before": {
+      "path": "browser/case-frames/functional-1798259822074350200-before.png",
+      "bytes": 123500,
+      "sha256": "780eb683666898ac708a4f5dc84748b26774ecbe031705b2907ed6cc7659f316"
+    },
+    "after": {
+      "path": "browser/case-frames/functional-1798259822074350200-after.png",
+      "bytes": 95447,
+      "sha256": "8a12e35e355cdbb21cc4a094cdab4f4c0b1963b9b04440a9338455015fb10a9f"
+    },
+    "visible_observation_before": "Actual independent reviewer receipt reconciliation dialog, DEMO-CASH-01, amount 15000, decision مطابق وترحيل and submit control مطابقة المقبوضات.",
+    "visible_observation_after": "Dialog closed; reviewer document preview shows الصلاحية مطلوبة. This is not a visible posted-success confirmation.",
+    "corroboration": "Original functional audit PASS: upon returning to owner, already-rendered app state showed operation POSTED and actual journal rows. No hidden write performed.",
+    "why_original_case_blocked": "Sealer reversed same-title entries and picked outer owner before/after (same screen); inner reviewer dialog→result proof was independently sealed for command:finance-match.",
+    "limits": [
+      "Original manifest remains BLOCKED for functional:50 and is not rewritten.",
+      "This maps the same actual operation, not a second performed operation.",
+      "No claim reviewer can view the resulting document or that screenshot independently certifies POSTED. Read-only owner state corroborates."
+    ]
+  }
+}
