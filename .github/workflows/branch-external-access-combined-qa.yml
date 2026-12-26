@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [combined, ui-fixture]
+        mode: [combined, ui-fixture, local-hardening]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -49,6 +49,9 @@ jobs:
           php -l src/sync/test-branch-external-access-combined.php
           if [ "${{ matrix.mode }}" = combined ]; then
             php -d display_errors=1 -d log_errors=0 src/sync/test-branch-external-access-combined.php
+          elif [ "${{ matrix.mode }}" = local-hardening ]; then
+            php -l src/sync/test-branch-external-local-access.php
+            php -d display_errors=1 -d log_errors=0 src/sync/test-branch-external-local-access.php
           else
             export QA_EXTERNAL_UI_MANIFEST="$RUNNER_TEMP/external-ui-manifest.json"
             php -l src/sync/test-branch-external-access-ui-fixture.php
