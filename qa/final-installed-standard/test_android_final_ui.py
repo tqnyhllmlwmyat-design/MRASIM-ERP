@@ -58,6 +58,27 @@ class PublicMetadataContract(unittest.TestCase):
         read=(root/'src/app/Read.php').read_text(encoding='utf8')
         self.assertIn("insert('users'",auth);self.assertNotIn("insert('role_grants'",auth)
         self.assertIn('WHERE g.id IS NOT NULL OR b.id IS NOT NULL OR u.id=?',read)
+    def test_files_drawer_and_real_installer_transition(self):
+        import xml.etree.ElementTree as ET
+        a=object.__new__(m.Android)
+        def nodes(xml):return list(ET.fromstring(xml).iter('node'))
+        def ui(label,package='com.google.android.documentsui',rid='',click='false'):
+            return f'<node text="{label}" package="{package}" resource-id="{rid}" enabled="true" clickable="{click}" bounds="[0,0][100,100]"/>'
+        header=ui('Files in Downloads')
+        row='<node enabled="true" clickable="true" bounds="[0,0][120,140]">'+ui('venue-a-first.apk')+'</node>'
+        closed=nodes('<root>'+header+row+'</root>')
+        opened=nodes('<root>'+header+row+ui('Recent')+ui('Downloads')+'</root>')
+        self.assertTrue(a.files_downloads_ready(closed))
+        self.assertFalse(a.files_downloads_ready(opened))
+        self.assertIsNone(a.exact_download_apk_row(opened,'venue-a-first.apk'))
+        self.assertIsNotNone(a.exact_download_apk_row(closed,'venue-a-first.apk'))
+        self.assertIsNone(a.exact_download_apk_row(closed,'venue-a-first'))
+        self.assertIsNone(a.installer_state(nodes('<root>'+ui('Install')+'</root>')))
+        self.assertEqual(a.installer_state(nodes('<root>'+ui('Install','com.google.android.packageinstaller')+'</root>')),'install')
+        self.assertEqual(a.installer_state(nodes('<root>'+ui('For your security, unknown apps','com.google.android.packageinstaller')+ui('Settings','com.google.android.packageinstaller')+'</root>')),'source_prompt')
+        with self.assertRaises(AssertionError):a.installer_state(nodes('<root>'+ui('App not installed','com.google.android.packageinstaller')+'</root>'))
+        source=Path(m.__file__).read_text(encoding='utf8')
+        self.assertLess(source.index('state=self.wait_installer()',source.index('def open_exact_apk')),source.index("self.snap('installer-'+stem+'-opened')"))
     def test_no_hidden_business_api_or_js_mutation(self):
         s=Path(m.__file__).read_text(encoding='utf8')
         for forbidden in ('page.evaluate(','.request.post(','.request.put(','adb reverse','adb forward',"self.adb('install'","self.adb('shell','am','start'",'setWebContentsDebuggingEnabled','ignore_https_errors=True'):
