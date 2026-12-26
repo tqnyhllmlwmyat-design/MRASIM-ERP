@@ -4,6 +4,7 @@ require_once __DIR__.'/BranchRuntimeIdentity.php';
 require_once __DIR__.'/BranchAuthorityState.php';
 require_once __DIR__.'/BranchCentralFence.php';
 require_once __DIR__.'/BranchRuntimeBarrier.php';
+require_once __DIR__.'/BranchIntentSchema.php';
 
 require_once __DIR__."/BranchInitialInstallMarker.php";
 
@@ -90,9 +91,9 @@ final class BranchCentralTopology
         if(!preg_match('/\A8\.4\./',(string)$r['version'])||!preg_match('/\A[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\z/D',(string)$r['server_uuid'])||
             !preg_match('/\A[a-zA-Z0-9_]{1,64}\z/D',(string)$r['database_name'])||(int)$r['fk']!==1||(int)$r['uq']!==1||
             !preg_match('/(?:^|,)STRICT_(?:TRANS_TABLES|ALL_TABLES)(?:,|$)/',(string)$r['sql_mode']))self::fail('Verified physical MySQL 8.4 strict identity required.');
-        $tables=$db->all('SELECT TABLE_NAME AS name,ENGINE AS engine FROM information_schema.tables WHERE table_schema=DATABASE()');$names=array_column($tables,'name');$expected=array_keys(MRASIM_ENTITIES);sort($names);sort($expected);
-        if($names!==$expected)self::fail('Exact installed 21-table schema required.');
-        foreach($tables as $t)if($t['engine']!=='InnoDB')self::fail('Transactional InnoDB required.');
+        // Accept only the exact historical 21 business tables or the exact
+        // current 21+3 verified technical schema. Never repair or widen here.
+        if(!in_array(BranchIntentSchema::status($db),['LEGACY','CURRENT'],true))self::fail('Complete verified physical schema required.');
         return ['server_uuid'=>$r['server_uuid'],'database_name'=>$r['database_name']];
     }
     private static function registrations(Database $db,string $org):array{
@@ -132,6 +133,9 @@ final class BranchCentralTopology
         ksort($map,SORT_STRING);return $map;
     }
     private static function fresh(Database $db,string $org):void{
+        // Pre-activation only: serializable maintenance transaction must still
+        // have no intent/receipt/heartbeat history. Never clear prior records.
+        BranchIntentSchema::assertFreshEmpty($db);
         foreach(self::BUSINESS as $t)if($db->one("SELECT id FROM `$t` ORDER BY id LIMIT 1")!==null)self::fail('Business rows require migration before independent topology preparation.');
         $initial=BranchInitialInstallMarker::verifiedId($db,requireId($org));$initialFilter=$initial===null?'':' AND id<>?';
         $historyArgs=$initial===null?[]:[bytes($initial)];
