@@ -85,23 +85,31 @@ def record_staff_uia(r, password, label='renewed', foreground_maximize=None):
     err_path = r.work / ('staff-uia-' + label + '.stderr')
     args = [str(r.ps), '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass',
             '-File', str(helper), '-Install', str(r.install), '-EvidencePrefix', str(prefix)]
+    if label=='renewed':args.append('-AllowVisibleLogout')
     with out_path.open('xb') as output, err_path.open('xb') as error:
         completed = subprocess.run(args, input=(password + '\n').encode('utf-8'),
                                    stdout=output, stderr=error, timeout=245,
                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     if completed.returncode != 0:
         diagnostic=err_path.read_text(encoding='utf-8',errors='replace')
-        allowed=('Visible installed staff form controls missing','Actual visible input masking differs','Actual visible staff input keyboard focus not verified','Visible username input differs','Visible authenticated staff, branch role and scope not jointly observed','Actual visible independent branch option unavailable','Visible branch selection not confirmed','Actual installed app is not foreground','Exact installed staff host required','Unexpected visible root organization scope option','Unexpected visible branch scope option list')
+        allowed=('Visible installed staff form controls missing','Actual visible input masking differs','Actual visible staff input keyboard focus not verified','Visible username input differs','Visible authenticated staff, branch role and scope not jointly observed','Actual visible independent branch option unavailable','Visible branch selection not confirmed','Actual installed app is not foreground','Exact installed staff host required','Unexpected visible root organization scope option','Unexpected visible branch scope option list','Expected actual visible account logout control unavailable')
         reason=next((x for x in allowed if x in diagnostic),'VISIBLE_STAFF_UIA_REJECTED')
         if r.current is not None:r.current['failed_visible_action']={'action':'staff_login','control':'exact installed staff GUI','reason':reason}
         raise RuntimeError('Actual visible installed UIA staff login/branch scope failed: '+reason)
     status = json.loads(out_path.read_text(encoding='utf-8-sig').strip())
+    logout=status.get('visible_logout_performed');preserved=status.get('preexisting_authenticated_session_seen')
+    assert isinstance(logout,bool) and isinstance(preserved,bool) and logout==preserved and (label=='renewed' or not logout)
     assert status == {'state': 'VISIBLE_STAFF_ACCESS', 'staff_name': 'Synthetic worker',
                       'branch_name': 'Synthetic branch', 'role_code': 'QA_BRANCH',
                       'visible_scope_options': ['جميع الفروع','Synthetic branch'],
+                      'preexisting_authenticated_session_seen': preserved,'visible_logout_performed': logout,
                       'scope_method': 'actual_visible_ui_names_only', 'exact_session_ids_observed': False}
+    if logout:
+        r.action('uia_key','Actual visible authorized staff account menu and logout before renewed fresh login')
     r.action('uia_click', 'Actual visible username, masked password, login button and independent branch selector')
-    for suffix in ('staff-login-before', 'staff-login-masked', 'staff-dashboard', 'staff-branch-options', 'staff-branch-selected'):
+    shots=('staff-login-before', 'staff-login-masked', 'staff-dashboard', 'staff-branch-options', 'staff-branch-selected')
+    if logout:shots=('staff-before-visible-logout','staff-account-menu')+shots
+    for suffix in shots:
         image = Path(str(prefix) + '-' + suffix + '.png')
         if not image.is_file():
             raise RuntimeError('Actual staff UIA screenshot absent: ' + suffix)
@@ -165,6 +173,7 @@ def record_renewal(r, p, app, rootkey, receipt, lease, initial_sha, user, passwo
             # environment without the recorder's CDP arguments. No relaunch
             # or hidden debugging flags: use actual visible UIA controls.
             status = record_staff_uia(r,password,'renewed',foreground_maximize)
+            case['visible_logout_performed']=status['visible_logout_performed']
             case['scope_method'] = status['scope_method']
             case['exact_session_ids_observed'] = False
             case['visible_result'] = 'Actual native Open MRASIM action; fresh visible UIA staff login, exact Synthetic worker and QA_BRANCH role code, only all-authorized-branches filter plus independent branch option selected; raw session UUIDs not observed (CDP unavailable)'

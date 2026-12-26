@@ -1,6 +1,6 @@
 ﻿# Actual installed staff login fallback through visible WebView2 UIAutomation.
 # Synthetic password enters only via stdin and masked input; never args/log.
-param([Parameter(Mandatory=$true)][string]$Install,[Parameter(Mandatory=$true)][string]$EvidencePrefix)
+param([Parameter(Mandatory=$true)][string]$Install,[Parameter(Mandatory=$true)][string]$EvidencePrefix,[switch]$AllowVisibleLogout)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -42,7 +42,7 @@ function Click($w,$e){
  # Real keyboard activation of exact verified visible control; no blind
  # click coordinates, DOM injection or hidden setter.
  Focus-StaffControl $w $e
- if($e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button){[Windows.Forms.SendKeys]::SendWait('{ENTER}')}
+ if($e.Current.ControlType -in @([System.Windows.Automation.ControlType]::Button,[System.Windows.Automation.ControlType]::Hyperlink,[System.Windows.Automation.ControlType]::MenuItem)){[Windows.Forms.SendKeys]::SendWait('{ENTER}')}
  elseif($e.Current.ControlType -eq [System.Windows.Automation.ControlType]::ComboBox){[Windows.Forms.SendKeys]::SendWait('%{DOWN}')}
  else{throw 'Actual visible staff control has no allowed activation'}
  Start-Sleep -Milliseconds 300
@@ -66,6 +66,26 @@ function ReadValue($e){
  if($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)){return $pattern.Current.Value}
  return ''
 }
+function Logout-VisibleAuthorizedStaff($w,$all){
+ $staff=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'Synthetic worker'}catch{$false}})
+ $role=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'QA_BRANCH'}catch{$false}})
+ $menus=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'قائمة الحساب' -and $_.Current.ControlType -in @([System.Windows.Automation.ControlType]::Button,[System.Windows.Automation.ControlType]::Hyperlink,[System.Windows.Automation.ControlType]::MenuItem)}catch{$false}})
+ if(!$staff.Count -or !$role.Count -or $menus.Count -ne 1){return $false}
+ # Reopened renewed session is truly authorized. To prove new login, use
+ # only the actual visible account menu and application's own logout action.
+ Shot 'staff-before-visible-logout';Click $w $menus[0]
+ $until=[DateTime]::UtcNow.AddSeconds(15);$logout=$null;$q=$null
+ do{
+  try{$q=Window;$choices=@((Desc $q)|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'تسجيل الخروج' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button}catch{$false}})
+   if($choices.Count -eq 1){$logout=$choices[0];break}
+  }catch{}
+  Start-Sleep -Milliseconds 200
+ }while([DateTime]::UtcNow -lt $until)
+ if(!$logout){throw 'Expected actual visible account logout control unavailable'}
+ Shot 'staff-account-menu';Click $q $logout
+ return $true
+}
+$preexistingSessionSeen=$false;$visibleLogoutPerformed=$false;
 $end=[DateTime]::UtcNow.AddSeconds(90);$w=$null;$user=$null;$pass=$null;$login=$null
 while([DateTime]::UtcNow -lt $end){
  try{
@@ -74,7 +94,10 @@ while([DateTime]::UtcNow -lt $end){
   $pw=@($all|Where-Object {try{(Visible $_) -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $_.Current.IsPassword -and $_.Current.Name -match '^كلمة المرور(\s*\*)?$'}catch{$false}})
   $b=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'تسجيل الدخول' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button}catch{$false}})
   if($u.Count -eq 1 -and $pw.Count -eq 1 -and $b.Count -eq 1){$w=$q;$user=$u[0];$pass=$pw[0];$login=$b[0];break}
- }catch{}
+  if($AllowVisibleLogout -and !$visibleLogoutPerformed){
+   if(Logout-VisibleAuthorizedStaff $q $all){$preexistingSessionSeen=$true;$visibleLogoutPerformed=$true}
+  }
+ }catch{if($_.Exception.Message -eq 'Expected actual visible account logout control unavailable'){throw}}
  Start-Sleep -Milliseconds 300
 }
 if(!$w){throw 'Visible installed staff form controls missing'}
@@ -158,4 +181,4 @@ while([DateTime]::UtcNow -lt $end){
 }
 if(!$selected){throw 'Visible branch selection not confirmed'}
 Shot 'staff-branch-selected'
-[Console]::WriteLine((@{state='VISIBLE_STAFF_ACCESS';staff_name='Synthetic worker';branch_name='Synthetic branch';role_code='QA_BRANCH';visible_scope_options=@('جميع الفروع','Synthetic branch');scope_method='actual_visible_ui_names_only';exact_session_ids_observed=$false}|ConvertTo-Json -Compress))
+[Console]::WriteLine((@{state='VISIBLE_STAFF_ACCESS';staff_name='Synthetic worker';branch_name='Synthetic branch';role_code='QA_BRANCH';visible_scope_options=@('جميع الفروع','Synthetic branch');preexisting_authenticated_session_seen=$preexistingSessionSeen;visible_logout_performed=$visibleLogoutPerformed;scope_method='actual_visible_ui_names_only';exact_session_ids_observed=$false}|ConvertTo-Json -Compress))
