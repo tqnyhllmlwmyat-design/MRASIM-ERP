@@ -69,6 +69,15 @@ foreach([
  ] as $name=>$change){$bad=sig(array_replace($f,$change),$root,$center);deny(fn()=>$grant->stage($m,$cw,$bad,sig(array_replace($g,['center_fence_sha256'=>hash('sha256',$bad)]),$root),$seed),$name);}
 $bad=sig($f,$root,$wrong);deny(fn()=>$grant->stage($m,$cw,$bad,sig(array_replace($g,['center_fence_sha256'=>hash('sha256',$bad)]),$root),$seed),'center fence signature independent');
 $bad=sig($f,$wrong,$center);deny(fn()=>$grant->stage($m,$cw,$bad,sig(array_replace($g,['center_fence_sha256'=>hash('sha256',$bad)]),$root),$seed),'root fence signature independent');
+foreach([
+ 'wrong central binding signature'=>sig($cb,$root,$wrong),
+ 'wrong central binding role'=>sig(array_replace($cb,['partition'=>$branch]),$root,$center),
+ 'same physical server center and branch'=>sig(array_replace($cb,['server_uuid'=>$lb['server_uuid']]),$root,$center),
+ 'central binding falsely active'=>sig(array_replace($cb,['state'=>'ACTIVE','write_authority'=>true]),$root,$center)
+ ] as $name=>$badBinding){
+ $badFence=sig(array_replace($f,['center_binding_sha256'=>hash('sha256',$badBinding)]),$root,$center);
+ deny(fn()=>$grant->stage($m,$badBinding,$badFence,sig(array_replace($g,['center_fence_sha256'=>hash('sha256',$badFence)]),$root),$seed),$name);
+}
 ck(countGrant($local)===0&&countGrant($centralDb)===0,'rejects leave journal empty');
 try{$local->tx(requireId($org),function()use($grant,$m,$cw,$fw,$gw,$seed){$grant->stage($m,$cw,$fw,$gw,$seed);throw new RuntimeException('expected rollback');});throw new RuntimeException('no rollback');}
 catch(RuntimeException $e){if($e->getMessage()!=='expected rollback')throw $e;}
@@ -82,6 +91,22 @@ ck((new BranchActivationGrant(db((string)getenv('SYNC_QA_PORT_A')),$org,$rootPub
 ck($localState->current()===$s,'separate journal leaves authority STAGED unchanged');
 $ev=$local->one("SELECT * FROM audit_events WHERE result_code='BRANCH_GRANT_STAGED_V1'");
 ck(!str_contains($ev['event_details'],base64_encode($root))&&!str_contains($ev['event_details'],base64_encode($center))&&!str_contains($ev['event_details'],base64_encode($node)),'private keys not persisted');
+deny(fn()=>$grant->current(str_repeat('a',64)),'stored grant rejected for different independently verified seed');
+ // Privileged SQL fault injection ONLY in isolated QA fixture: reconstruct signed
+ // evidence after corrupting the stored unsigned summary, then restore transaction.
+ try{
+ $local->tx(requireId($org),function()use($local,$ev,$grant,$seed){
+    $d=unpackJson($ev['event_details']);$d['summary']['write_authority']=true;
+    $update=$local->pdo->prepare("UPDATE audit_events SET event_details=? WHERE id=UNHEX(?)");
+    $update->execute([packJson($d),hex($ev['id'])]);
+    deny(fn()=>$grant->current($seed),'tampered persisted summary rejected');
+    $d=unpackJson($ev['event_details']);$d['grant_wire'].=' ';
+    $update->execute([packJson($d),hex($ev['id'])]);
+    deny(fn()=>$grant->current($seed),'tampered persisted signed evidence rejected');
+    throw new RuntimeException('restore fixture');
+ });
+ }catch(RuntimeException $e){if($e->getMessage()!=='restore fixture')throw $e;}
+ ck($grant->current($seed)===$out,'fault injection rollback restores exact valid evidence');
 $centralDb->insert('audit_events',$ev,$ev['created_actor']);
 deny(fn()=>(new BranchActivationGrant($centralDb,$org,$rootPub,$n,$nodePub,$centerPub))->current($seed),'copied stored grant cannot confer authority');
 $spec['revision']=2;$m2=sig($spec,$root);$lb['revision']=2;$lb['manifest_sha256']=hash('sha256',$m2);$lb['previous_binding_sha256']=$s['binding_sha256'];
