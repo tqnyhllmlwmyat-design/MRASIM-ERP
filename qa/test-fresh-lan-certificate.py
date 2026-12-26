@@ -72,6 +72,11 @@ $d=$argv[1];$conf=dirname($d).'/legacy.cnf';file_put_contents($conf,"[req]\\ndis
     discovered=temp/'discovered';discovered.mkdir()
     sid=subprocess.run([ps,'-NoProfile','-Command','[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'],capture_output=True,text=True,check=True).stdout.strip()
     subprocess.run(['icacls',str(discovered),'/inheritance:r','/grant:r',f'*{sid}:(OI)(CI)F','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F'],check=True,capture_output=True,text=True)
+    missing=temp/'missing-installed';missing.mkdir()
+    subprocess.run(['icacls',str(missing),'/inheritance:r','/grant:r',f'*{sid}:(OI)(CI)F','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F'],check=True,capture_output=True,text=True)
+    (missing/'installation.json').write_text('{}')
+    r=subprocess.run([ps,'-NoProfile','-File',str(repo/'src/deployment/windows/Ensure-LocalCertificate.ps1'),'-Php',php,'-DataRoot',str(missing),'-CertificateScript',str(cert_script)],capture_output=True,text=True)
+    check(r.returncode!=0 and set(x.name for x in missing.iterdir())=={'installation.json'},'installed system missing all certificate files refuses automatic identity regeneration')
     result=subprocess.run([ps,'-NoProfile','-File',str(repo/'src/deployment/windows/Ensure-LocalCertificate.ps1'),'-Php',php,'-DataRoot',str(discovered),'-CertificateScript',str(cert_script)],capture_output=True,text=True)
     if result.returncode: raise RuntimeError(result.stdout+' '+result.stderr)
     sans=dict(ssl._ssl._test_decode_cert(str(discovered/'server.crt')))['subjectAltName']

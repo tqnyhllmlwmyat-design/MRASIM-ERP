@@ -20,6 +20,21 @@ if(!$existing){
  $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
  if(!$acl.AreAccessRulesProtected){throw 'Fresh TLS identity requires a protected DataRoot ACL'}
  $allowed=@($sid,'S-1-5-18','S-1-5-32-544')
+ if((Test-Path -LiteralPath (Join-Path $DataRoot 'installation.json')) -or (Test-Path -LiteralPath (Join-Path $DataRoot 'installation.json.pending'))){throw 'Installed TLS identity missing; manual recovery required'}
+ # icacls /grant:r only replaces matching SIDs, so remove any lingering
+ # explicit Allow ACEs on this fresh, already-protected managed root. Keep
+ # owner/group and Deny ACEs; never change an existing identity's ACL.
+ $changed=$false
+ foreach($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+  if($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and $rule.IdentityReference.Value -notin $allowed){
+   if($rule.IsInherited){throw 'Unexpected inherited DataRoot access grant'}
+   $acl.RemoveAccessRuleSpecific($rule)
+   $changed=$true
+  }
+ }
+ if($changed){Set-Acl -LiteralPath $DataRoot -AclObject $acl}
+ $acl=Get-Acl -LiteralPath $DataRoot
+ if(!$acl.AreAccessRulesProtected){throw 'DataRoot ACL protection changed'}
  foreach($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
   if($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and $rule.IdentityReference.Value -notin $allowed){throw 'Unexpected DataRoot access grant'}
  }
