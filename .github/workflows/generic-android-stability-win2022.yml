@@ -1,0 +1,23 @@
+name: Generic visible Android stability alternative Windows runner (not MRASIM)
+on:
+  push:
+    branches: [qa/generic-android-stability-win2022]
+    paths: ['.github/workflows/generic-android-stability-win2022.yml']
+permissions:
+  contents: read
+jobs:
+  generic-visible-ui:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright imageio-ffmpeg==0.6.0
+      - name: Compile recorder and generic fixture
+        run: python -m py_compile qa/final-installed-standard/android_final_ui.py qa/final-installed-standard/generic_android_controls_preflight.py
+      - name: Real visible generic APK install, exact launcher, private LAN WebView and desktop capture
+        run: python -u qa/final-installed-standard/generic_android_controls_preflight.py
