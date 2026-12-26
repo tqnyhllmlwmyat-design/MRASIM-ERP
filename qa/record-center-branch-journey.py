@@ -120,5 +120,5 @@ with sync_playwright() as pw:
  except Exception as e:
   failed=True;manifest['failure_type']=type(e).__name__;print('FAIL',manifest['cases'][-1]['id'] if manifest['cases'] else 'startup',type(e).__name__,flush=True)
  finally:
-  ctx.close();video.save_as(str(R/'video.webm'));browser.close();raw=R/'video.webm';manifest['video']={'path':'video.webm','bytes':raw.stat().st_size,'sha256':sha(raw.read_bytes()),'continuous':True};manifest['ended_utc']=utc();manifest['status']='FAIL' if failed else 'PASS';write(R/'manifest.json',manifest)
+  ctx.close();video.save_as(str(R/'video.webm'));browser.close();raw=R/'video.webm';duration=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nk=1:nw=1',str(raw)],text=True).strip());assert duration>0;manifest['video']={'path':'video.webm','bytes':raw.stat().st_size,'sha256':sha(raw.read_bytes()),'duration_seconds':duration,'continuous':True};manifest['ended_utc']=utc();manifest['status']='FAIL' if failed else 'PASS';manifest['case_counts']={method:sum(c['method']==method and c['status']=='PASS' for c in manifest['cases']) for method in ['VISIBLE_UI','ENGINEERING_FIXTURE']};write(R/'manifest.json',manifest)
  if failed:raise SystemExit(1)

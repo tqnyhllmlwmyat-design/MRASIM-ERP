@@ -68,7 +68,7 @@ jobs:
         with:
           path: candidate
           ref: ${{ inputs.source_commit || '8e036f02f251bd5fac14d0b28506dad95dd0e034' }}
-      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg && pip install playwright && python -m playwright install --with-deps chromium
       - name: Continuous source-only Chromium recording
         env:
           QA_SOURCE_COMMIT: ${{ inputs.source_commit || '8e036f02f251bd5fac14d0b28506dad95dd0e034' }}
