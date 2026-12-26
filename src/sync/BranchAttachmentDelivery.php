@@ -71,13 +71,25 @@ final class BranchAttachmentDelivery
 final class BranchAttachmentHttps
 {
     private readonly ?Closure $beforeRequest;
-    public function __construct(private readonly string $base,private readonly string $ca,private readonly string $pin,?callable $beforeRequest=null){
+    private readonly string $ca;
+    public function __construct(private readonly string $base,string $ca,private readonly string $pin,?callable $beforeRequest=null){
         $this->beforeRequest=$beforeRequest===null?null:Closure::fromCallable($beforeRequest);
         $v=parse_url($base);
         if(!is_array($v)||($v['scheme']??null)!=='https'||!isset($v['host'],$v['path'])||isset($v['user'],$v['pass'])||
             array_intersect(['user','pass','query','fragment'],array_keys($v))||!preg_match('~\A/[A-Za-z0-9/_-]*[A-Za-z0-9_-]\z~D',$v['path'])||
-            !preg_match('~\Asha256//[A-Za-z0-9+/]{43}=\z~D',$pin)||!is_file($ca)||is_link($ca)||realpath($ca)!=$ca)
+            !preg_match('~\Asha256//[A-Za-z0-9+/]{43}=\z~D',$pin))
             throw new InvalidArgumentException('Invalid enrolled attachment HTTPS peer');
+        // PHP on Windows returns native separators from realpath(), but the
+        // verified sender uses a canonical directory plus '/peer-ca.pem'.
+        // Accept only the same resolved absolute file, never a dot/redirected
+        // alias. Reuse the private storage reader's regular, single-link,
+        // stable inode/size checks and retain the actual canonical path.
+        $real=realpath($ca);
+        $normalize=static fn(string $p):string=>PHP_OS_FAMILY==='Windows'?strtolower(str_replace('\\','/',$p)):$p;
+        if($real===false||$normalize($real)!==$normalize($ca)||!is_file($ca)||is_link($ca))
+            throw new InvalidArgumentException('Invalid enrolled attachment HTTPS peer CA');
+        BranchAttachmentFiles::read(dirname($real),basename($real),1048576);
+        $this->ca=$real;
     }
     public function post(string $action,string $wire):string{
         if(!in_array($action,['begin','chunk','publish'],true)||strlen($wire)>BranchAttachmentWire::MAX_PACKET||!function_exists('curl_init'))
