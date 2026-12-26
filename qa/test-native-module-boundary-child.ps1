@@ -64,7 +64,19 @@ $tasks=@(Get-ScheduledTask -ErrorAction Stop)
 if(!$tasks.Count){throw 'Native ScheduledTasks query failed'}
 foreach($cmd in @('ConvertTo-SecureString','ConvertFrom-SecureString','Get-Acl','Set-Acl','Get-AuthenticodeSignature','Get-FileHash','Get-NetIPAddress','Get-NetTCPConnection','Get-NetUDPEndpoint','Get-CimInstance','Get-ScheduledTask')){
  $resolved=Get-Command $cmd -ErrorAction Stop
- if(!$resolved.Module -or !$resolved.Module.Path.StartsWith($nativeModules+'\',[StringComparison]::OrdinalIgnoreCase)){
+ $nativeManifest=[bool]($resolved.Module -and $resolved.Module.Path -and $resolved.Module.Path.StartsWith($nativeModules+'\',[StringComparison]::OrdinalIgnoreCase))
+ $trustedCimBinary=$false
+ if($cmd -eq 'Get-CimInstance' -and $resolved.Module -and $resolved.Module.Name -ceq 'CimCmdlets' -and $resolved.Module.Path){
+  # Native WindowsPS CIM cmdlet is a GAC binary, not a module-directory
+  # manifest: exact observed OS path and strong-name assembly identity.
+  $cimPath=[IO.Path]::Combine($windowsRoot,'Microsoft.Net','assembly','GAC_MSIL','Microsoft.Management.Infrastructure.CimCmdlets','v4.0_1.0.0.0__31bf3856ad364e35','Microsoft.Management.Infrastructure.CimCmdlets.dll')
+  if([string]::Equals($resolved.Module.Path,$cimPath,[StringComparison]::OrdinalIgnoreCase)){
+   $assembly=[Reflection.AssemblyName]::GetAssemblyName($cimPath)
+   $token=([BitConverter]::ToString($assembly.GetPublicKeyToken())).Replace('-','').ToLowerInvariant()
+   $trustedCimBinary=($assembly.Name -ceq 'Microsoft.Management.Infrastructure.CimCmdlets' -and $assembly.Version.ToString() -ceq '1.0.0.0' -and $token -ceq '31bf3856ad364e35')
+  }
+ }
+ if(!$nativeManifest -and !$trustedCimBinary){
   $osPath=[bool]($resolved.Module -and $resolved.Module.Path -and $resolved.Module.Path.StartsWith($windowsRoot+'\',[StringComparison]::OrdinalIgnoreCase))
   $display=if($osPath){$resolved.Module.Path}else{'[NON_OS_PATH_OR_MODULE_OMITTED]'}
   [Console]::WriteLine("COMMAND_PROVENANCE $cmd module=$($resolved.Module.Name) path=$display")
