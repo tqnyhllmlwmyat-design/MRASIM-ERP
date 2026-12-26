@@ -81,6 +81,7 @@ reject(fn()=>BranchCentralTopology::loadForActivation($db,hex($org),$root),'ambi
 $db->execute("DELETE FROM audit_events WHERE result_code='BRANCH_NODE_STAGED' AND entity_id=?",[bytes(hex2bin($extra['node']))]); // disposable test fixture only
 $pending=BranchCentralTopology::loadForActivation($db,hex($org),$root);
 $id=BranchRuntimeIdentity::validate($pending['runtime']);
+ok($pending['candidate_sha256']===$r['candidate_sha256'],'private loader returns exact pinned candidate digest');
 ok($id->node()===$r['central_node']&&$id->partition()===hex($org)&&count($id->peers())===2,'private candidate matches runtime identity contract');
 ok(!str_contains(file_get_contents($dir.'/storage/central-topology.pending.json'),base64_encode($id->nodeSecret()))&&!str_contains(packJson($r),base64_encode($id->nodeSecret())),'central private node key encrypted, never public');
 reject(fn()=>BranchCentralTopology::loadForActivation($otherDb,hex($org),$root),'candidate cannot bind another physical MySQL database');

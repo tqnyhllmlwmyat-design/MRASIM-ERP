@@ -176,6 +176,18 @@ final class BranchSeedExport
         if(!hash_equals($event['event_digest'],hash('sha256',packJson([$event['created_actor'],$digestInput]),true)))throw new Fault(409,'Staged identity event integrity check failed.');
         return $key;
     }
+    /** Owner-only pending central topology. No final runtime or fence marker. */
+    public static function prepareCentralTopology(array $config,array $input,string $csrf):array{
+        self::fields($input,['org','endpoint','confirm_pending_only']);
+        $org=self::id($input['org']);$endpoint=$input['endpoint'];
+        if(!is_string($endpoint)||strlen($endpoint)>1024||$input['confirm_pending_only']!==true)throw new Fault(422,'Explicit staged-only central topology confirmation required.');
+        require_once __DIR__.'/../sync/BranchCentralTopology.php';
+        return self::maintenance($config,$org,$csrf,function(Context $ctx,string $dir)use($org,$endpoint){
+            $secret=self::secret($ctx,$dir);
+            try{return BranchCentralTopology::prepare($ctx->db,$org,$secret,$endpoint,$ctx->actor);}
+            finally{sodium_memzero($secret);}
+        });
+    }
     public static function export(array $config,array $input,string $csrf):array{
         self::fields($input,['org','branch','node','confirm_fresh_only']);
         $org=self::id($input['org']);$branch=self::id($input['branch']);$node=self::id($input['node']);
