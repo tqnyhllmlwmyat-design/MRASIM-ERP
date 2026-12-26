@@ -18,3 +18,40 @@ jobs:
       - run: python qa/test-branch-seed-wizard.py
       - run: python qa/test-branch-identity-wizard.py
       - run: python qa/test-windows-setup-ui.py
+  windows-contract:
+    runs-on: windows-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sodium, pdo_mysql
+          coverage: none
+      - name: Stage isolated PHP and pinned MySQL 8.4 runtime (no installer)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Resolve-Path '.\src').Path
+          New-Item -ItemType Directory -Force "$root\runtime\php"|Out-Null
+          Copy-Item ((Split-Path (Get-Command php.exe).Source)+'\*') "$root\runtime\php" -Recurse -Force
+          '{}'|Set-Content "$root\runtime\ready.json"
+          $zip=Join-Path $env:RUNNER_TEMP 'mysql-fresh-seed.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $zip 'https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip'
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $zip -Algorithm MD5).Hash.ToLowerInvariant() -ne '7b94489d5524dea9b27097068bea25a8'){throw 'Pinned MySQL runtime download failed'}
+          $expanded=Join-Path $env:RUNNER_TEMP 'mysql-fresh-seed'
+          Expand-Archive $zip $expanded
+          Move-Item (Join-Path $expanded 'mysql-8.4.13-winx64') "$root\runtime\mysql"
+      - name: Actual seed staging bridge and quarantined MySQL contract
+        shell: powershell
+        run: .\qa\test-branch-seed-bridge.ps1
+      - name: Compile changed native desktop host only (no packaging)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $sdkZip=Join-Path $env:RUNNER_TEMP 'webview2-sdk.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $sdkZip 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg'
+          if($LASTEXITCODE -ne 0){throw 'WebView2 SDK download failed'}
+          $sdk=Join-Path $env:RUNNER_TEMP 'webview2-sdk'
+          Expand-Archive $sdkZip $sdk
+          & .\src\deployment\windows\Build-DesktopHost.ps1 -SdkDirectory $sdk -OutputDirectory (Join-Path $env:RUNNER_TEMP 'desktop')

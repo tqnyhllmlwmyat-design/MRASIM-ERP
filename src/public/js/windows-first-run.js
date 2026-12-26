@@ -22,6 +22,7 @@
       observeStage(reply.stage);
       const live=$('provision-status');
       if(live) live.innerHTML=stageBody();
+      const seedProgress=$('seed-progress');if(seedProgress)seedProgress.textContent=String(reply.progress);
       const log=$('setup-progress');
       if(log) log.textContent=state.progress.join('\n');
       return;
@@ -30,6 +31,7 @@
     reply.ok ? task.resolve(reply.data) : task.reject(new Error(reply.error));
   });
   const state = {step:1,orgId:'',branchId:'',kind:'INSTITUTION',mode:'LOCAL',customers:false,suppliers:false,ip:'127.0.0.1',endpoint:'',key:'',name:'',branch:'',city:'',owner:'',username:'owner',password:'',confirm:'',logo:'',logoName:'',busy:false,done:false,progress:[]};
+  const seed={status:'UNAVAILABLE',selection:null,key:'',fingerprint:'',sha:'',verified:null,confirmed:false,result:null};
   let run = null;
   let environment = null;
   let resuming = false;
@@ -60,6 +62,37 @@
     const imported=remote()&&!newCloud();
     return [['نوع التهيئة',state.kind==='BRANCH'?'ربط جهاز فرع':'مؤسسة جديدة'],['طريقة التشغيل',modes[state.mode]],['المنشأة',state.name||(imported?'تُستورد من الخادم':'لم تحدد بعد')],['الفرع',state.branch||(imported?'يُستورد من الخادم':'لم يحدد بعد')],...(!remote()?[['المدينة',state.city||'—']]:[]),['بوابة العملاء',imported?'حسب إعدادات الخادم':state.customers?'مفعلة':'داخلي فقط'],['الموردون',imported?'حسب إعدادات الخادم':state.suppliers?'مفعلة':'تنفيذ داخلي']];
   }
+  const digestValid=v=>/^[a-f0-9]{64}$/.test(v);
+  function applySeedStatus(status){
+    seed.status=['READY','QUARANTINED','IMPORTED','UNAVAILABLE'].includes(status.branchSeedState)?status.branchSeedState:'UNAVAILABLE';
+    seed.result=seed.status==='IMPORTED'?status.branchSeedResult:null;
+    seed.verified=null;seed.confirmed=false;
+  }
+  function seedRequest(){
+    if(!seed.selection?.selectionToken||!/^[A-Za-z0-9+/]{43}=$/.test(seed.key)||!digestValid(seed.fingerprint)||!digestValid(seed.sha))throw Error('اختر الحزمة وأدخل المفتاح العام وبصمته وبصمة الحزمة SHA-256 كما وصلتك بشكل مستقل.');
+    return {selectionToken:seed.selection.selectionToken,rootPublicKey:seed.key,rootFingerprint:seed.fingerprint,seedSha256:seed.sha};
+  }
+  function seedSummary(value,expected){
+    const keys=['org_units','users','roles','role_permissions','role_grants'];
+    if(!value||value.org!==state.orgId||value.branch!==state.branchId||value.recipient_node!==state.result.node||value.sha256!==expected.seedSha256||!Number.isInteger(value.expires_at)||!value.counts||Object.keys(value.counts).sort().join(',')!==keys.sort().join(',')||keys.some(k=>!Number.isInteger(value.counts[k])||value.counts[k]<0))throw Error('ملخص الحزمة لا يطابق هوية هذا الفرع.');
+    return value;
+  }
+  function seedPanel(){
+    if(seed.status==='IMPORTED')return group('تم استيراد بيانات الفرع الأولية',`<div id="seed-imported" role="status">${pairs([['حالة القاعدة','محجوزة وغير مفعّلة'],['بصمة الحزمة',seed.result?.sha256||'—'],['الكتابة والمزامنة','غير مفعّلة']])}</div>`+note('لا توجد صلاحية دخول أو تشغيل. يجب إكمال الاعتماد والمرجعية لاحقًا.'));
+    if(seed.status==='QUARANTINED')return group('استيراد الفرع متوقف',note('مجلد بيانات الفرع محجوز بسبب محاولة إعداد غير مكتملة. احتفظ به ولا تعاود الاستيراد أو تشغيل النظام.'));
+    if(seed.status!=='READY')return '';
+    const disabled=state.busy?'disabled':'';
+    const input=(id,title,value)=>`<label class="field"><span>${title}</span><input id="${id}" dir="ltr" autocomplete="off" value="${escape(value)}" ${disabled}></label>`;
+    const review=seed.verified?`<div id="seed-review">${pairs([['بصمة الحزمة',seed.verified.sha256],['بصمة مفتاح المؤسسة',seed.fingerprint],['الوحدات',String(seed.verified.counts.org_units)],['المستخدمون المعلقون',String(seed.verified.counts.users)],['الأدوار المعطلة',String(seed.verified.counts.roles)],['التفويضات المعلقة',String(seed.verified.counts.role_grants)]])}</div>`:'';
+    return group('استيراد حزمة تهيئة الفرع الجديد',note('استلم الحزمة المشفرة ومفتاح المؤسسة العام وبصمته وبصمة الحزمة من مالك المؤسسة عبر قناة موثوقة مستقلة. لا تستورد نسخة احتياطية أو بيانات فرع آخر.')+
+      `<button type="button" class="btn" id="seed-choose" ${disabled}>اختيار حزمة الفرع</button><p id="seed-filename"><bdi>${escape(seed.selection?.fileName||'لم تُختَر حزمة')}</bdi></p><div class="fields">${input('seed-root-key','مفتاح المؤسسة العام (Base64)',seed.key)}${input('seed-root-fingerprint','بصمة المفتاح SHA-256',seed.fingerprint)}${input('seed-sha256','بصمة الحزمة SHA-256',seed.sha)}</div><button type="button" class="btn" id="seed-verify" ${disabled}>التحقق قبل إنشاء قاعدة البيانات</button><div id="seed-progress" role="status" aria-live="polite"></div>${review}<label class="field"><span><input id="seed-confirm" type="checkbox" ${seed.confirmed?'checked':''} ${!seed.verified||state.busy?'disabled':''}> أوافق على إنشاء قاعدة فرع جديدة معزولة دون تفعيل.</span></label><button type="button" class="btn primary" id="seed-import" ${!seed.verified||!seed.confirmed||state.busy?'disabled':''}>استيراد الحزمة إلى قاعدة جديدة غير مفعّلة</button>`);
+  }
+  function seedInvalidate(){
+    seed.verified=null;seed.confirmed=false;
+    $('seed-review')?.remove();
+    if($('seed-confirm')){$('seed-confirm').checked=false;$('seed-confirm').disabled=true;}
+    if($('seed-import'))$('seed-import').disabled=true;
+  }
   function content() {
     if(independent() && state.step===2) return ['معرّفات الربط','اطلب المعرّفين العامّين من مالك المؤسسة على الخادم المركزي.',
       group('بيانات الربط العامة',`<div class="fields">${field('orgId','معرّف المؤسسة (32 رمزًا)')}${field('branchId','معرّف الفرع (32 رمزًا)')}</div>`)+note('لا يلزم اتصال بالخادم لإعداد الهوية ولا تُنشأ قاعدة بيانات.')];
@@ -68,7 +101,7 @@
     if(independent() && state.step===4) return ['راجع إعداد هوية الفرع','تحقق من المعرّفين قبل إنشاء الهوية الوحيدة المخصصة لهذا الجهاز.',
       group('مراجعة البيانات',pairs(details()))+note('لا يمكن استبدال هوية محفوظة. أرسل البيانات العامة الناتجة إلى مالك المؤسسة لاعتماد التسجيل.')];
     if(independent() && state.step===5) return ['تم إعداد هوية الفرع','انسخ بيانات الهوية العامة وأرسلها إلى مالك المؤسسة.',
-      group('الهوية العامة فقط',`<label class="field"><span>بيانات JSON العامة الموقعة</span><textarea id="branch-public-identity" rows="6" dir="ltr" readonly style="width:100%;box-sizing:border-box;overflow-wrap:anywhere">${escape(JSON.stringify(state.result,null,2))}</textarea></label><button type="button" class="btn" id="select-branch-public">تحديد النص للنسخ</button>`)+note('الخادم غير مهيأ بعد. لا توجد صلاحية كتابة أو مزامنة. يلزم اعتماد مركزي ثم تهيئة مستقلة آمنة.')];
+      group('الهوية العامة فقط',`<label class="field"><span>بيانات JSON العامة الموقعة</span><textarea id="branch-public-identity" rows="6" dir="ltr" readonly style="width:100%;box-sizing:border-box;overflow-wrap:anywhere">${escape(JSON.stringify(state.result,null,2))}</textarea></label><button type="button" class="btn" id="select-branch-public">تحديد النص للنسخ</button>`)+note('الخادم غير مهيأ بعد. لا توجد صلاحية كتابة أو مزامنة. يلزم اعتماد مركزي ثم تهيئة مستقلة آمنة.')+seedPanel()];
 
     if(state.step===1) return ['ابدأ إعداد مراسيم','حدد المؤسسة وطريقة تشغيل النظام.',
       group('نوع التهيئة',`<div class="choices">${choice('kind','INSTITUTION','مؤسسة جديدة','تهيئة المنشأة والفرع الأول','building')}${choice('kind','BRANCH','ربط جهاز فرع','الاتصال بخادم معتمد باستخدام مفتاح ربط','network')}${environment?.branchPreparationEligible?choice('kind','INDEPENDENT_BRANCH','خادم فرع مستقل','إعداد الهوية العامة فقط (غير مفعل)','server'):''}</div>`)+
@@ -137,6 +170,8 @@
   function error(message){$('error').hidden=false;$('error').textContent=message;}
   form.addEventListener('input',event=>{
     const control=event.target;
+    const key={'seed-root-key':'key','seed-root-fingerprint':'fingerprint','seed-sha256':'sha'}[control.id];
+    if(key){seed[key]=control.value;seedInvalidate();return;}
     if(Object.hasOwn(state,control.name)&&control.type!=='file'){
       state[control.name]=control.type==='checkbox'?control.checked:control.value;
       const summary=$('setup-summary');
@@ -145,6 +180,8 @@
   });
   form.addEventListener('change',async event=>{
     const control=event.target;
+    if(control.id==='seed-confirm'){seed.confirmed=control.checked;if($('seed-import'))$('seed-import').disabled=!seed.confirmed||!seed.verified;return;}
+    if(control.id?.startsWith('seed-'))return;
     if(control.type==='radio'||control.type==='checkbox'){state[control.name]=control.type==='checkbox'?control.checked:control.value;render();}
     if(control.name==='logoFile'&&control.files[0]){
       const file=control.files[0];
@@ -163,7 +200,7 @@
         state.busy=true;render();
         const result=publicIdentity(await request('prepare-branch',{orgId:state.orgId,branchId:state.branchId}));
         if(result.org!==state.orgId||result.branch!==state.branchId)throw Error('الهوية الواردة لا تطابق معرّفات الربط.');
-        state.result=result;state.done=true;state.step=5;environment.branchPreparationEligible=false;
+        state.result=result;state.done=true;state.step=5;environment.branchPreparationEligible=false;seed.status='READY';
         state.busy=false;render();return;
       }
       if(state.step===5){await request('open');return;}
@@ -192,7 +229,33 @@
     }catch(cause){if(state.step===4 && run && state.busy){run.failed=true;if(run.current>=0)run.status[run.current]='failed';}state.busy=false;render();error(cause.message||'تعذر إتمام التهيئة. أعد المحاولة.');return;}
     state.busy=false;render();
   });
-  document.addEventListener('click',event=>{
+  document.addEventListener('click',async event=>{
+    const seedButton=event.target.closest('#seed-choose,#seed-verify,#seed-import');
+    if(seedButton&&!state.busy&&independent()&&seed.status==='READY'){
+      const action=seedButton.id;
+      try{
+        if(action==='seed-import'&&(!seed.verified||!seed.confirmed))throw Error('تحقق من الحزمة وأكد إنشاء قاعدة الفرع المعزولة.');
+        const payload=action==='seed-choose'?null:seedRequest();
+        state.busy=true;render();
+        if(action==='seed-choose'){
+          const selected=await request('choose-branch-seed');
+          if(selected?.selectionToken&&typeof selected.fileName==='string'){seed.selection=selected;seed.verified=null;seed.confirmed=false;}
+        }else if(action==='seed-verify'){
+          seed.verified=null;seed.confirmed=false;
+          seed.verified=seedSummary(await request('preflight-branch-seed',payload),payload);
+        }else{
+          const result=seedSummary(await request('import-branch-seed',{...payload,confirmed:true}),payload);
+          if(result.state!=='IMPORTED'||result.write_authority!==false||result.replication_enabled!==false)throw Error('لم يتم إثبات الاستيراد المحجوز.');
+          seed.status='IMPORTED';seed.result=result;seed.verified=null;seed.confirmed=false;
+        }
+      }catch(cause){
+        if(action==='seed-import'){
+          try{applySeedStatus(await request('status'));}catch{seed.status='QUARANTINED';}
+        }
+        state.busy=false;render();error(cause.message||'تعذر إتمام استيراد الفرع.');return;
+      }
+      state.busy=false;render();return;
+    }
     if(event.target.closest('[data-back]')&&!state.busy){state.step--;render();}
     if(event.target.closest('#select-branch-public')){$('branch-public-identity').focus();$('branch-public-identity').select();}
     if(event.target.closest('#help-button'))$('help-dialog').showModal();
@@ -206,6 +269,7 @@
       if(environment.configured){await request('open');return;}
       if(!environment.runtimeReady)throw Error('مكونات التشغيل غير جاهزة. أعد تشغيل مثبت مراسيم.');
       if(environment.preparedBranchIdentity){
+        applySeedStatus(environment);
         const result=publicIdentity(environment.preparedBranchIdentity);
         state.kind='INDEPENDENT_BRANCH';state.orgId=result.org;state.branchId=result.branch;state.result=result;state.done=true;state.step=5;
         $('install').hidden=true;$('setup-app').hidden=false;render();return;

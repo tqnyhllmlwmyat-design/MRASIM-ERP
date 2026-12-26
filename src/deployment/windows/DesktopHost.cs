@@ -18,6 +18,7 @@ internal sealed class DesktopHost : Form {
     readonly bool management;
     bool provisioning;
     Process worker;
+    string selectedSeedPath, selectedSeedToken;
     const string SetupOrigin = "https://setup.mrasim.local";
 
     DesktopHost(string url, bool manage) {
@@ -107,6 +108,39 @@ internal sealed class DesktopHost : Form {
                 if(provisioning) { Send(new {id=id,ok=false,error="توجد عملية قيد التنفيذ."}); return; }
                 provisioning = true;
                 try { await RunBridge(id,command,message.ContainsKey("payload") ? json.Serialize(message["payload"]) : "{}"); }
+                finally { provisioning = false; }
+                return;
+            }
+            if(command == "choose-branch-seed") {
+                if(provisioning) { Send(new {id=id,ok=false,error="توجد عملية إعداد قيد التنفيذ."}); return; }
+                using(var picker = new OpenFileDialog()) {
+                    picker.Title = "اختيار حزمة إعداد الفرع الجديدة";
+                    picker.Filter = "MRASIM branch seed (*.seed.json;*.mrasimseed;*.mrasim-seed)|*.seed.json;*.mrasimseed;*.mrasim-seed";
+                    picker.Multiselect = false; picker.CheckFileExists = true; picker.CheckPathExists = true; picker.DereferenceLinks = false;
+                    if(picker.ShowDialog(this) != DialogResult.OK) { Send(new {id=id,ok=true,data=(object)null}); return; }
+                    string path = Path.GetFullPath(picker.FileName);
+                    string name = Path.GetFileName(path);
+                    if(path.StartsWith(@"\\",StringComparison.Ordinal) || !(name.EndsWith(".seed.json",StringComparison.OrdinalIgnoreCase) || name.EndsWith(".mrasimseed",StringComparison.OrdinalIgnoreCase) || name.EndsWith(".mrasim-seed",StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidOperationException();
+                    selectedSeedPath = path; selectedSeedToken = Guid.NewGuid().ToString("N");
+                    Send(new {id=id,ok=true,data=new {selectionToken=selectedSeedToken,fileName=name}});
+                }
+                return;
+            }
+            if(command == "preflight-branch-seed" || command == "import-branch-seed") {
+                if(provisioning) { Send(new {id=id,ok=false,error="توجد عملية إعداد قيد التنفيذ."}); return; }
+                var payload = message.ContainsKey("payload") ? message["payload"] as Dictionary<string,object> : null;
+                bool importing = command == "import-branch-seed";
+                string[] fields = importing ? new[]{"selectionToken","rootPublicKey","rootFingerprint","seedSha256","confirmed"} : new[]{"selectionToken","rootPublicKey","rootFingerprint","seedSha256"};
+                if(payload == null || payload.Count != fields.Length || String.IsNullOrEmpty(selectedSeedPath) || String.IsNullOrEmpty(selectedSeedToken)) throw new InvalidOperationException();
+                foreach(string field in fields) if(!payload.ContainsKey(field)) throw new InvalidOperationException();
+                if(!String.Equals(payload["selectionToken"] as string,selectedSeedToken,StringComparison.Ordinal) ||
+                   !(payload["rootPublicKey"] is string) || !(payload["rootFingerprint"] is string) || !(payload["seedSha256"] is string) ||
+                   importing && (!(payload["confirmed"] is bool) || !(bool)payload["confirmed"])) throw new InvalidOperationException();
+                // The page cannot supply a path: only the host's own current selection is passed.
+                payload.Remove("selectionToken"); payload["seedPath"] = selectedSeedPath;
+                provisioning = true;
+                try { await RunBridge(id,command,json.Serialize(payload)); }
                 finally { provisioning = false; }
                 return;
             }

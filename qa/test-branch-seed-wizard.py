@@ -26,7 +26,7 @@ with sync_playwright() as p:
     for w,h in [(1440,1000),(1024,697),(430,932)]:
         page=page_for(browser,w,h)
         page.locator('#seed-choose').click(timeout=3000)
-        assert 'branch.seed.json' in page.locator('#seed-filename').inner_text()
+        page.locator('#seed-filename').get_by_text('branch.seed.json',exact=True).wait_for()
         page.locator('#seed-root-key').fill(KEY)
         page.locator('#seed-root-fingerprint').fill(FP)
         page.locator('#seed-sha256').fill('invalid')
