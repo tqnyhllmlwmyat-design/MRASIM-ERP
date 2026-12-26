@@ -256,8 +256,27 @@ final class BranchCentralFence
     private function runtimeHistory(BranchAuthorityManifest $m,bool $allowMarker):void{
         // Explicit non-authorizing known events only; no generic migration,
         // retirement, activation, handover or replication evidence accepted.
+        $filter='';$args=[];
+        if($allowMarker){
+            $units=$this->db->all("SELECT id FROM org_units WHERE org_id=? AND unit_kind='BRANCH' AND state='ACTIVE' LIMIT 129",[bytes($this->rawOrg)]);
+            if(!$units||count($units)>128)throw new Fault(409,'Invalid center inbox scope.');
+            foreach($units as $u)if($m->writer(hex($u['id']))===null)throw new Fault(409,'Invalid center inbox partition.');
+            $params=implode(',',array_fill(0,count($units),'?'));
+            // Applied business receipts are not authority-stage history. Only
+            // the exact scoped center inbox stream is exempt on reload, not
+            // initial fencing or unknown/foreign migration records.
+            $filter=" AND NOT (COALESCE(result_code,'')='BRANCH_BATCH_APPLIED_V1' AND created_actor=? AND org_id IS NOT NULL AND org_id=? AND unit_id IS NOT NULL AND unit_id IN ($params))";
+            $args=['sync-inbox:'.$this->centralNode,bytes($this->rawOrg)];
+            foreach($units as $u)$args[]=bytes($u['id']);
+            // Bounded latest marker per center stream (indexed org+actor+time).
+            // The exact receipt is checked again on every predecessor/replay,
+            // so ordinary bootstrap never scans an unbounded valid inbox.
+            $latest=$this->db->one("SELECT * FROM audit_events WHERE org_id=? AND created_actor=? AND event_kind='MIGRATION_EVENT' AND result_code='BRANCH_BATCH_APPLIED_V1' ORDER BY occurred_at DESC,id DESC LIMIT 1",
+                [bytes($this->rawOrg),'sync-inbox:'.$this->centralNode]);
+            if($latest){require_once __DIR__.'/BranchBatchInbox.php';BranchBatchInbox::verifyStoredReceiptRow($latest,$m,$this->centralNode,$this->centralPublicKey);}
+        }
         $rows=$this->db->all("SELECT id,org_id,unit_id,entity_id,event_kind,created_actor,result_code,dedupe_key,event_details,trace_id,occurred_at,event_digest FROM audit_events
-                              WHERE event_kind='MIGRATION_EVENT' OR result_code IN ('BRANCH_SEED_SIGNER_PINNED','BRANCH_FRESH_SEED_EXPORTED','BRANCH_FRESH_SEED_SELECTION_V1','BRANCH_LOCAL_CREDENTIAL_AUTHORIZED_V1') ORDER BY id LIMIT 4097");
+                              WHERE (event_kind='MIGRATION_EVENT' OR result_code IN ('BRANCH_SEED_SIGNER_PINNED','BRANCH_FRESH_SEED_EXPORTED','BRANCH_FRESH_SEED_SELECTION_V1','BRANCH_LOCAL_CREDENTIAL_AUTHORIZED_V1'))".$filter." ORDER BY id LIMIT 4097",$args);
         if(count($rows)>4096)throw new Fault(409,'Runtime history verification bound exceeded.');
         $pin=0;$exports=[];$selections=[];$authorizations=[];
         foreach($rows as $row){
