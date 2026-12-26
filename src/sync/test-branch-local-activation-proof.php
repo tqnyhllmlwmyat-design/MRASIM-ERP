@@ -53,6 +53,19 @@ $bad=audit($centerDb,'EXPORT',$org,$branch,'user:'.hex($owner),array_replace($ex
 deny(fn()=>$centerGate->stageAndBind($m,$cw,sig($f,$root,$center)),'wrong seed export root fingerprint rejected');
 $centerDb->pdo->prepare("DELETE FROM audit_events WHERE id=UNHEX(?)")->execute([hex($bad['id'])]);
 audit($centerDb,'EXPORT',$org,$branch,'user:'.hex($owner),$export,['result_code'=>'BRANCH_FRESH_SEED_EXPORTED','entity_id'=>requireId($bn)]);
+$selection=['v'=>1,'purpose'=>'MRASIM_BRANCH_FRESH_SEED_SELECTION','org'=>$o,'branch'=>$br,'recipient_node'=>$bn,'seed_sha256'=>$seed,
+ 'root_key_sha256'=>hash('sha256',$rootPub),'grant_bindings'=>[hash('sha256','synthetic selected grant')],'role_bindings'=>[hash('sha256','synthetic selected role')]];
+$auth=['v'=>1,'org'=>$o,'branch'=>$br,'node'=>$bn,'seed_sha256'=>$seed,'user'=>hex($user),'role_ids'=>[hex($role)],'grant_ids'=>[hex($grantId)],
+ 'challenge_sha256'=>hash('sha256','synthetic challenge'),'request_sha256'=>hash('sha256','synthetic request'),'authorization_sha256'=>hash('sha256','synthetic authorization'),'expires_at'=>time()+300,'login_enabled'=>false];
+audit($centerDb,'DOMAIN_ACTION',$org,$branch,'user:'.hex($owner),$auth,['result_code'=>'BRANCH_LOCAL_CREDENTIAL_AUTHORIZED_V1','entity_id'=>$user,
+ 'dedupe_key'=>hash('sha256',packJson(['MRASIM:branch-local-credential-authorized:v1',$o,$bn,'synthetic challenge']),true)]);
+deny(fn()=>$centerGate->stageAndBind($m,$cw,sig($f,$root,$center)),'credential authorization without matching export selection rejected');
+audit($centerDb,'EXPORT',$org,$branch,'user:'.hex($owner),$selection,['result_code'=>'BRANCH_FRESH_SEED_SELECTION_V1','entity_id'=>requireId($bn),
+ 'dedupe_key'=>hash('sha256',packJson(['MRASIM:branch-fresh-seed-selection:v1',$o,$br,$bn,$seed]),true)]);
+$command=audit($centerDb,'COMMAND_RESULT',$org,$branch,'user:'.hex($owner),['action'=>'booking.save'],['result_code'=>'SUCCESS']);
+deny(fn()=>$centerGate->stageAndBind($m,$cw,sig($f,$root,$center)),'successful business command history rejected');
+$centerDb->pdo->prepare("DELETE FROM audit_events WHERE id=UNHEX(?)")->execute([hex($command['id'])]);
+audit($centerDb,'COMMAND_RESULT',$org,$branch,'user:'.hex($owner),['action'=>'settings.branchNode'],['result_code'=>'SUCCESS']);
 $fw=$centerGate->stageAndBind($m,$cw,sig($f,$root,$center));
 ck($centerGate->boundManifest()===$centerGate->boundManifest()&&$centerGate->boundFence()===$centerGate->boundFence(),'center exposes exact bound objects after verified pin/export audit and fence');
 deny(fn()=>(new BranchAuthorityState($local,$o,$rootPub,$bn,$nodePub))->stage($m,$lw),'restricted topology denied without independently pinned seed evidence');
