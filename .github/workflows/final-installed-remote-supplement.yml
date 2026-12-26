@@ -1,7 +1,7 @@
 name: Exact installed global policy targeted visible sync (no packaging)
 on:
   push:
-    branches: [qa/final-installed-attachment-policy-targeted]
+    branches: [qa/final-installed-attachment-policy-navigation]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read

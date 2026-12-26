@@ -179,7 +179,8 @@ try:
     print('REMOTE UI PASS LABELS',len(report['visible_pass_labels']),flush=True)
     if result.returncode!=0 or not expected.issubset(set(report['visible_pass_labels'])):raise RuntimeError('Visible installed product remote UI incomplete')
     screen_files=list((out/'screenshots').glob('*.png'))
-    if len(screen_files)<(14 if lane=='intent' else 10) or any(p.name.startswith('failure-') for p in screen_files):raise RuntimeError('Visible screenshot evidence incomplete')
+    required_policy_screens=["global-policy-originally-enabled.png","policy-owner-overview-disable.png","policy-owner-parent-disable.png","policy-owner-tab-disable.png","policy-owner-confirm-disable.png","global-policy-center-disabled.png","global-policy-disabled-sync-before.png","global-policy-disabled-sync-after.png","global-policy-branch-denied.png","policy-owner-tab-reenable.png","policy-owner-confirm-reenable.png","global-policy-center-reenabled.png","global-policy-reenabled-sync-before.png","global-policy-reenabled-sync-after.png","global-policy-branch-reenabled.png"]
+    if lane!='intent' or not set(required_policy_screens).issubset({p.name for p in screen_files}) or any(p.name.startswith('failure-') for p in screen_files):raise RuntimeError('Visible policy navigation and post-state screenshot evidence incomplete')
     report['checks']['actual_visible_remote_journey']={'status':'PASS','mutation_origin':'visible_ui','scope':'actual installed Build46 same-host synthetic independent stores; no physical multi-host credit'};code=0
 except Exception as e:
     # Never print raw fixture/Playwright exceptions containing signed wire or credentials.
@@ -206,6 +207,10 @@ finally:
     report['peer_diagnostics']=[v for p in private.glob('mrasim-lease-issuer-*/tls/peer.out') for v in safe_diagnostics(p,'PEER_DIAG ')]
     for v in report['fixture_diagnostics']+report['peer_diagnostics']:print('SAFE_REMOTE_DIAGNOSTIC',json.dumps(v),flush=True)
     report['visible_pass_labels']=safe_passes(private/'ui.log')
+    allowed_policy_stages={'disable-parent-navigation','disable-policy-tab','disable-owner-saved','global-policy-disabled-sync-response-verified','global-policy-disabled-sync-visible-state-verified','global-policy-originally-enabled','global-policy-branch-denied','reenable-policy-tab','reenable-owner-saved','global-policy-reenabled-sync-response-verified','global-policy-reenabled-sync-visible-state-verified','global-policy-branch-reenabled'}
+    try:report['safe_policy_stages']=[line.removeprefix('POLICY_STAGE ') for line in (private/'ui.log').read_text(encoding='utf-8',errors='replace').splitlines() if line.startswith('POLICY_STAGE ') and line.removeprefix('POLICY_STAGE ') in allowed_policy_stages]
+    except OSError:report['safe_policy_stages']=[]
+    print('SAFE_POLICY_STAGES',json.dumps(report['safe_policy_stages']),flush=True)
     if fixture is not None:
         try:
             if manifest is not None:pathlib.Path(str(manifest)+'.stop').touch()

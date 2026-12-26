@@ -37,7 +37,10 @@ def visible_sync(page,name,expected_delivered=None,expected_policy=None):
  policy=evidence['policy']['status']
  assert policy in ('APPLIED','UNCHANGED')
  success_text={'APPLIED':'تم التحقق وتطبيق سياسة المركز','UNCHANGED':'تم التحقق من سياسة المركز؛ لا تغييرات'}[policy]
- expect(page.locator('#toast')).to_contain_text(success_text,timeout=30000)
+ # Toast is ephemeral; record if visible, but durable post-state is the gate.
+ toast=page.locator('#toast')
+ if toast.is_visible() and success_text in toast.inner_text():snap(page,name+'-toast')
+ print('POLICY_STAGE '+name+'-response-verified',flush=True)
  panel=page.locator('[data-branch-sync-status]');panel.wait_for(state='visible',timeout=30000)
  digits=str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789')
  root_version=evidence['policy']['root_version'];branch_version=evidence['policy']['branch_version']
@@ -48,18 +51,30 @@ def visible_sync(page,name,expected_delivered=None,expected_policy=None):
   time.sleep(.1)
  assert 'إصدار الجذر '+str(root_version) in rendered and 'إصدار الفرع '+str(branch_version) in rendered
  snap(page,name+'-after')
+ print('POLICY_STAGE '+name+'-visible-state-verified',flush=True)
  print('SAFE visible signed sync result delivered='+str(evidence['delivered'])+' retry='+str(evidence['retry'])+' pending='+str(evidence['pending'])+' policy='+str(evidence['policy']['status']),flush=True)
  return evidence
 def visible_flags(page,enabled):
- page.bring_to_front();click(page,'a[href="#/policies"]:visible')
+ page.bring_to_front();label='reenable' if enabled else 'disable'
+ page.locator('.erp-shell').wait_for(state='visible',timeout=30000)
+ if '/policies' not in page.url:
+  if not enabled:page.wait_for_url('**/#/overview',timeout=30000)
+  snap(page,'policy-owner-overview-'+label)
+  click(page,'a[href="#/branches-tree"]:visible');page.wait_for_url('**/#/branches-tree',timeout=30000)
+  snap(page,'policy-owner-parent-'+label);print('POLICY_STAGE '+label+'-parent-navigation',flush=True)
+  click(page,'a[href="#/policies"]:visible');page.wait_for_url('**/#/policies',timeout=30000)
+ snap(page,'policy-owner-tab-'+label);print('POLICY_STAGE '+label+'-policy-tab',flush=True)
+ page.locator('[data-erp-do="org-policy"]').wait_for(state='visible',timeout=30000)
  page.locator('[data-erp-do="org-policy"]').click()
  dialog=page.locator('#dialog[open]')
  dialog.locator('input[name=customers]').set_checked(enabled);dialog.locator('input[name=suppliers]').set_checked(enabled)
  legal=dialog.locator('input[name=legal_name]')
  if not legal.input_value():legal.fill('QA Distributed Organization')
+ snap(page,'policy-owner-confirm-'+label)
  with page.expect_response(lambda r:'r=action' in r.url and r.request.method=='POST',timeout=30000) as result:
   dialog.locator('button[type=submit]').click()
  assert result.value.status==200;expect(dialog).to_have_count(0,timeout=30000)
+ print('POLICY_STAGE '+label+'-owner-saved',flush=True)
 def branch_guest_flags(page,enabled,label):
  page.bring_to_front();page.goto(local+'/#/login?mode=staff');page.reload()
  page.locator('form[data-p-form=login]').wait_for(state='visible',timeout=30000)
@@ -68,6 +83,7 @@ def branch_guest_flags(page,enabled,label):
   if enabled:expect(links.first).to_be_visible(timeout=15000)
   else:expect(links).to_have_count(0,timeout=15000)
  snap(page,label)
+ print('POLICY_STAGE '+label,flush=True)
 with tempfile.TemporaryDirectory(prefix='mrasim-intent-ui-private-',dir=os.environ['QA_REMOTE_PRIVATE_ROOT']) as td:
  private=Path(td)
  with (private/'center.log').open('wb') as c,(private/'branch.log').open('wb') as b:

@@ -4,7 +4,7 @@ ROOT=HERE.parents[1]
 class RemoteInstalledContract(unittest.TestCase):
  def test_pin_only_and_no_package(self):
   w=(ROOT/'.github/workflows/final-installed-remote-supplement.yml').read_text()
-  self.assertIn('branches: [qa/final-installed-attachment-policy-targeted]',w);self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
+  self.assertIn('branches: [qa/final-installed-attachment-policy-navigation]',w);self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
   self.assertNotIn('workflow_dispatch:',w);self.assertNotIn('Build-Installer',w)
   self.assertIn('pin_fetch.py verified-remote-candidate',w)
  def test_exact_installed_assets_and_real_visible_browser(self):
@@ -51,6 +51,10 @@ class RemoteInstalledContract(unittest.TestCase):
   s=(HERE/'intent_visible.py').read_text()
   for marker in ("'APPLIED':'تم التحقق وتطبيق سياسة المركز'","'UNCHANGED':'تم التحقق من سياسة المركز؛ لا تغييرات'","expected_delivered=0,expected_policy='APPLIED'","visible_flags(owner,False)","visible_flags(owner,True)","branch_guest_flags(guest,False","branch_guest_flags(guest,True"):
    self.assertIn(marker,s)
+  self.assertIn('a[href="#/branches-tree"]:visible',s)
+  self.assertLess(s.index('a[href="#/branches-tree"]:visible'),s.index('a[href="#/policies"]:visible'))
+  self.assertIn('policy-owner-parent-',s)
+  self.assertIn('root_version=evidence',s)
   for forbidden in ('attachment.upload','expect_download','def pump(','set_mode(owner,','data-mode=intent'):
    self.assertNotIn(forbidden,s)
   r=(HERE/'record.py').read_text()
