@@ -1,5 +1,6 @@
-﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[Parameter(Mandatory=$true)][string]$DataRoot,[switch]$Initialize,[switch]$DatabaseOnly,[switch]$CompleteBranchRelease)
+﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[Parameter(Mandatory=$true)][string]$DataRoot,[switch]$Initialize,[switch]$DatabaseOnly,[switch]$CompleteBranchRelease,[string]$FreshOrgId='')
 $ErrorActionPreference='Stop'
+if($FreshOrgId -and ($FreshOrgId -cnotmatch '^[a-f0-9]{32}$' -or $Initialize -or $DatabaseOnly -or $CompleteBranchRelease)){throw 'Invalid fresh organization startup request'}
 . "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 if(!$DatabaseOnly -and (Test-Path "$DataRoot\branch-seed.pending")){throw 'Staged branch seed remains quarantined; web services must not start.'}
 if(!$DatabaseOnly){
@@ -53,6 +54,8 @@ AssertPortOwner 43306 $mysqld
 $env:MRASIM_DB_PASSWORD=[Net.NetworkCredential]::new('',(Get-Content $secretFile|ConvertTo-SecureString)).Password
 if($DatabaseOnly){return}
 if(Test-Path "$DataRoot\recovery.pending"){throw 'Recovery not validated; web services must remain stopped'}
+. "$PSScriptRoot\Invoke-IntentSchemaMaintenance.ps1"
+Ensure-IntentJournalSchema -InstallRoot $InstallRoot -DataRoot $DataRoot -NoUpgrade:$CompleteBranchRelease -FreshOrgId $FreshOrgId
 if($CompleteBranchRelease){
  $proof=& $php "$InstallRoot\bin\branch-release-start-check.php" 2>$null
  if($LASTEXITCODE -ne 0 -or $proof -cne 'BRANCH_RELEASE_START_VERIFIED'){throw 'Independent branch guarded runtime not verified for release startup'}

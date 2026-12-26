@@ -219,6 +219,13 @@ class Database
         $this->branchWriteFence = $fence;
     }
 
+    /** No distributed fence means a normal local/linked single-store read.
+     * Once bound, only that store's current catalog authority may attest availability. */
+    public function locallyAuthoritativeCatalog(array $row): bool
+    {
+        return $this->branchWriteFence === null || $this->branchWriteFence->locallyAuthoritativeCatalog($row);
+    }
+
     /** Receiver guard: exact bound fence, not an equivalent standalone object. */
     public function hasBoundBranchFence(BranchWriteFence $expected): bool
     {
@@ -354,6 +361,54 @@ class Database
             $this->branchMutationJournal?->capture($table, null, $row);
         }
         return $row;
+    }
+
+    /** Sole typed import of a signed external identity. Exact current root/node
+     * lease and fixed SQL, no arbitrary central writes or journaled passwords. */
+    public function importBranchExternalAccess(BranchExternalAccess $access,mixed $password): array
+    {
+        $runtime=BranchRuntimeBootstrap::verifiedFor($this);
+        if (!$this->mysql || $runtime?->mode()!=='BRANCH_ACTIVE' || $this->depth!==0 || $this->pdo->inTransaction() ||
+            $this->branchWriteFence===null || $this->branchMutationJournal===null) throw new Fault(403,'مرجعية الفرع غير متاحة.');
+        $this->branchWriteFence->assertLeaseCurrent();
+        $org=requireId($runtime->identity()->organization());$actor=BranchExternalAccess::ACTOR;
+        $result=$this->tx($org,function()use($runtime,$access,$password,$org,$actor){
+            $this->branchWriteFence->assertLeaseCurrent();
+            $p=$access->plan($this,$runtime,$password);$b=$p['body'];$u=requireId($b['user']);$branch=requireId($b['partition']);
+            if ($b['action']==='ENROLL') {
+                $this->executeValidatedMutation("INSERT INTO users (id,display_name,email_normalized,state,created_actor,updated_actor) VALUES (?,?,?,'ACTIVE',?,?)",
+                    [bytes($u),$b['username'],authNormalizedEmail($b['username']),$actor,$actor]);
+                $this->executeValidatedMutation("INSERT INTO auth_records (id,user_id,credential_kind,issuer_key,secret_digest,state,created_actor,updated_actor) VALUES (?,?,'PASSWORD','LOCAL',?,'ACTIVE',?,?)",
+                    [bytes(requireId($p['credential'])),bytes($u),$p['digest'],$actor,$actor]);
+                if($b['audience']==='SUPPLIER'){
+                    $role=requireId($b['role']);$grant=requireId($b['grant']);
+                    if(!$p['existing_role']){
+                        $this->executeValidatedMutation("INSERT INTO roles (id,org_id,role_code,label,audience,scope_allowed,unit_kind_allowed,state,is_protected,created_actor,updated_actor) VALUES (?,?,?,?,'SUPPLIER','UNIT_ONLY','BRANCH','ACTIVE',0,?,?)",
+                            [bytes($role),bytes($org),$b['role_code'],'بوابة المورد المحلي',$actor,$actor]);
+                        $this->executeValidatedMutation("INSERT INTO role_permissions (id,org_id,role_id,permission_code,state,created_actor,updated_actor) VALUES (?,?,?,'portal','ENABLED',?,?)",
+                            [bytes(requireId($b['permission'])),bytes($org),bytes($role),$actor,$actor]);
+                    }
+                    $this->executeValidatedMutation("INSERT INTO role_grants (id,org_id,unit_id,user_id,role_id,audience,supplier_id,scope_mode,valid_from,valid_to,state,created_actor,updated_actor) VALUES (?,?,?,?,?,'SUPPLIER',?,'UNIT',?,?,'ACTIVE',?,?)",
+                        [bytes($grant),bytes($org),bytes($branch),bytes($u),bytes($role),bytes(requireId($b['supplier'])),utc(),utc($b['expires_at']),$actor,$actor]);
+                }
+            } else {
+                if($b['action']==='REVOKE'){
+                    if($this->executeValidatedMutation("UPDATE users SET state='SUSPENDED',auth_epoch=auth_epoch+1,updated_at=?,updated_actor=?,row_version=row_version+1 WHERE id=? AND created_actor=? AND state='ACTIVE'",
+                        [utc(),$actor,bytes($u),$actor])->rowCount()!==1)throw new Fault(409,'تغير الحساب المحلي.');
+                }
+                if($b['audience']==='SUPPLIER'){
+                    $state=$b['action']==='REVOKE'?'REVOKED':'ACTIVE';
+                    if($this->executeValidatedMutation("UPDATE role_grants SET state=?,valid_to=?,updated_at=?,updated_actor=?,row_version=row_version+1 WHERE id=? AND user_id=? AND created_actor=? AND state='ACTIVE'",
+                        [$state,utc($b['expires_at']),utc(),$actor,bytes(requireId($b['grant'])),bytes($u),$actor])->rowCount()!==1)throw new Fault(409,'تغير تفويض المورد.');
+                }
+            }
+            $this->branchWriteFence->assertLeaseCurrent();
+            return $access->record($this,$runtime,$p);
+        });
+        // DB commit precedes private anchor publication. A missing/partial
+        // anchor quarantines normal runtime until explicit exact repair.
+        $access->publishAfterCommit($this,$runtime);
+        return $result;
     }
 
     /** Exact node-authorized central global policy import. No generic local

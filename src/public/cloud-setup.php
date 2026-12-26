@@ -13,4 +13,4 @@ try{
     $in=json_decode($body,true,8,JSON_THROW_ON_ERROR);
     if(!is_array($in))throw new Fault(422,'Invalid setup');
     echo packJson(['ok'=>true,'data'=>CloudSetup::create($c,$in)]);
-}catch(Throwable $e){http_response_code($e instanceof Fault?$e->status:422);echo packJson(['ok'=>false,'error'=>'تعذر تهيئة المؤسسة السحابية. تحقق من إعدادات الخادم ومفتاح التهيئة.']);}
+}catch(Throwable $e){http_response_code($e instanceof Fault?$e->status:422);echo packJson(['ok'=>false,'error'=>$e instanceof Fault&&$e->getMessage()===InitialMigration::TECHNICAL_STATE_BLOCKED?InitialMigration::TECHNICAL_STATE_BLOCKED:'تعذر تهيئة المؤسسة السحابية. تحقق من إعدادات الخادم ومفتاح التهيئة.']);}

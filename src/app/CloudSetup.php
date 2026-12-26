@@ -15,6 +15,7 @@ final class CloudSetup {
         try{
             if(file_exists($c['storage'].'/.migration-quarantine'))throw new RuntimeException('Quarantined database');
             $db=new Database($c);$db->install();
+            InitialMigration::assertPlacementSchema($db);
             foreach(array_keys(MRASIM_ENTITIES) as $table)if($db->pdo->query('SELECT 1 FROM '.$table.' LIMIT 1')->fetchColumn()!==false)throw new RuntimeException('Cloud bootstrap requires empty database');
             if($c['secret']===''){
                 $key=$c['storage'].'/app.key';
@@ -47,9 +48,7 @@ final class CloudSetup {
                 if (!is_array($in['modules'])) throw new Fault(422,'خيارات الوحدات غير صالحة.');
                 $setup['modules']=moduleChoices($in['modules'],['customers'=>false,'suppliers'=>false]);
             }
-            $db=new Database($c);$tables=$db->all('SELECT TABLE_NAME AS name FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type=\'BASE TABLE\'');
-            $actual=array_column($tables,'name');$expected=array_keys(MRASIM_ENTITIES);sort($actual);sort($expected);
-            if($actual!==$expected||count($actual)!==21)throw new Fault(503,'Prepared 21-table schema required');
+            $db=new Database($c);InitialMigration::assertPlacementSchema($db);$expected=array_keys(MRASIM_ENTITIES);
             $existing=$db->one("SELECT * FROM org_units WHERE unit_kind='ORG'");
             if($existing){
                 $record=$db->one("SELECT event_details FROM audit_events WHERE org_id=? AND result_code='CLOUD_BOOTSTRAPPED' AND event_kind='MIGRATION_EVENT'",[bytes($existing['id'])]);
@@ -61,6 +60,7 @@ final class CloudSetup {
             }
             foreach($expected as $table)if($db->pdo->query('SELECT 1 FROM '.$table.' LIMIT 1')->fetchColumn()!==false)throw new Fault(409,'Database is not empty');
             return $db->tx(null,function()use($db,$owner,$name,$setup,$url,$rid){
+                InitialMigration::assertPlacementSchema($db);
                 $id=initializeMrasim($db,$owner,$name,false,$setup);$org=requireId($id['id']);
                 $b=$db->one("SELECT * FROM org_units WHERE org_id=? AND unit_kind='BRANCH' AND unit_code='MAIN'",[bytes($org)]);
                 $plan=['revision'=>1,'active_mode'=>'CLOUD','requested_mode'=>'CLOUD','status'=>'ACTIVE','cloud_url'=>$url,'sync_seconds'=>60];

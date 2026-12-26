@@ -1,0 +1,66 @@
+name: Actual owner visible offer classification (no packaging)
+on:
+  push:
+    branches: [feature/final-visible-offer-classification, qa/installer-expanded-final-preflight-v2]
+    paths: ['src/app/Manage.php','src/public/js/admin-screens.js','qa/test-visible-offer-classification.py','.github/workflows/visible-offer-classification-source-qa.yml']
+permissions:
+  contents: read
+jobs:
+  source-catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: catalog_qa
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-catalog-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-catalog-only -D catalog_qa -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, pdo_sqlite, sodium, mbstring
+      - run: pip install playwright==1.51.0 && python -m playwright install --with-deps chromium
+      - name: Actual owner visible classification on real MySQL and SQLite
+        shell: bash
+        env:
+          MRASIM_DB_DSN: mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=catalog_qa;charset=utf8mb4
+          MRASIM_DB_USER: qa
+          MRASIM_DB_PASSWORD: qa-catalog-only
+          MRASIM_PUBLIC_SLUG: org-catalog-qa
+          MRASIM_TIMEZONE: UTC
+          MRASIM_CURRENCY: USD
+          MRASIM_DEMO: '0'
+          MRASIM_MAIL_ENABLED: '0'
+        run: |
+          set -e
+          for engine in mysql sqlite; do
+            export QA_DB_LABEL="$engine"
+            export MRASIM_STORAGE="$RUNNER_TEMP/offer-$engine"
+            mkdir -m 700 "$MRASIM_STORAGE"
+            export MRASIM_APP_KEY="$(openssl rand -hex 32)"
+            export QA_CATALOG_FIXTURE="$RUNNER_TEMP/offer-$engine.json"
+            if [ "$engine" = sqlite ]; then export MRASIM_DB_DSN="sqlite:$MRASIM_STORAGE/catalog.sqlite"; fi
+            php qa/org-catalog-fixture.php > "$QA_CATALOG_FIXTURE"
+            php -S 127.0.0.1:43190 -t src/public > "$RUNNER_TEMP/offer-$engine.log" 2>&1 &
+            server=$!
+            trap 'kill "$server" 2>/dev/null || true' EXIT
+            for i in $(seq 1 40); do curl -fsS http://127.0.0.1:43190/ >/dev/null && break; sleep 1; done
+            python -u qa/test-visible-offer-classification.py
+            kill "$server"; wait "$server" || true; trap - EXIT
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-visible-offer-classification
+          path: reports/offer-classification/*.png
+          if-no-files-found: ignore

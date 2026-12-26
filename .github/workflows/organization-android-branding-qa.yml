@@ -1,0 +1,18 @@
+name: Organization mobile branding source QA (no installer)
+on:
+  push:
+    branches: [feature/org-mobile-branding-build44, qa/installer-expanded-final-preflight-v2]
+    paths: ['qa/test-organization-android-branding.ps1','.github/workflows/organization-android-branding-qa.yml','src/deployment/windows/Android-Branding.ps1','src/deployment/windows/Export-Android.ps1','src/deployment/android/**','src/public/setup/control.html','src/public/js/desktop-control.js']
+permissions:
+  contents: read
+jobs:
+  branding:
+    runs-on: windows-2025
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test exact PowerShell image outputs and Android source contract
+        shell: powershell
+        run: ./qa/test-organization-android-branding.ps1

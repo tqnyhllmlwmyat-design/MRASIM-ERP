@@ -25,6 +25,20 @@ function CallBridge([string]$action,$payload=@{}) {
 function Check($ok,[string]$name){if(!$ok){throw "FAIL $name"};Write-Host "PASS $name"}
 function PortsFree{return (!(@(43306,43900,43789,43790)|Where-Object {Get-NetTCPConnection -LocalPort $_ -State Listen -ErrorAction SilentlyContinue}).Count)}
 function WriteJson([string]$file,$value){[IO.File]::WriteAllText($file,($value|ConvertTo-Json -Depth 20 -Compress),[Text.UTF8Encoding]::new($false))}
+# Mutate only this disposable source-engineering fixture under its DPAPI root.
+# The actual staged UI bridge must reject pre-activation activity and foreign shape.
+function Probe-StagedSchemaSql([string]$sql) {
+ Check (PortsFree) 'isolated schema fixture ports free'
+ & "$src\deployment\windows\Server.ps1" -InstallRoot $src -DataRoot $data -DatabaseOnly|Out-Null
+ try{
+  $env:MYSQL_PWD=[Net.NetworkCredential]::new('',(Get-Content "$data\root.dpapi"|ConvertTo-SecureString)).Password
+  & "$src\runtime\mysql\bin\mysql.exe" --protocol=TCP -h 127.0.0.1 -P 43306 -u root -D mrasim -e $sql|Out-Null
+  if($LASTEXITCODE){throw 'Synthetic staged schema mutation failed'}
+ }finally{
+  try{& $mysqladmin --protocol=TCP -h 127.0.0.1 -P 43306 -u root shutdown|Out-Null;if($LASTEXITCODE){throw 'Fixture shutdown failed'}}finally{Remove-Item Env:MYSQL_PWD,Env:MRASIM_DB_PASSWORD -ErrorAction SilentlyContinue}
+ }
+ Check (PortsFree) 'isolated schema fixture database closed'
+}
 try{
  $prepared=CallBridge prepare-branch @{orgId=('a'*32);branchId=('b'*32)}
  Check ($prepared.exit -eq 0) 'real prepared branch identity'
@@ -42,6 +56,20 @@ try{
  }finally{[IO.File]::WriteAllBytes($ini,$original)}
  $status=CallBridge staged-branch-status $request
  Check ($status.exit -eq 0 -and $status.body.data.staff.Count -eq 1 -and $status.body.data.staff[0].grants.Count -eq 1 -and $status.body.data.physical.database_name -eq 'mrasim' -and (PortsFree)) 'verified marker, physical identity and scoped staff read'
+ if($env:MRASIM_TEST_STAGED_SCHEMA_NEGATIVE -ceq '1'){
+ Probe-StagedSchemaSql "INSERT INTO mrasim_booking_peer_heartbeat_v1(org_id,unit_id,node_id,scope_sha256,request_sha256,pull_wire,reply_wire,issued_at,seen_at) VALUES(REPEAT('1',32),REPEAT('2',32),REPEAT('3',32),REPEAT('4',64),REPEAT('5',64),'synthetic-pull','synthetic-reply',100,101)"
+ Check ((CallBridge staged-branch-status $request).exit -ne 0 -and (PortsFree)) 'nonempty preactivation technical journal rejected'
+ Probe-StagedSchemaSql 'DELETE FROM mrasim_booking_peer_heartbeat_v1'
+ Check ((CallBridge staged-branch-status $request).exit -eq 0 -and (PortsFree)) 'empty exact technical schema remains accepted'
+ Probe-StagedSchemaSql 'CREATE TABLE staged_unexpected_qa (id INT PRIMARY KEY) ENGINE=InnoDB'
+ Check ((CallBridge staged-branch-status $request).exit -ne 0 -and (PortsFree)) 'unknown physical table rejected before staff read'
+ Probe-StagedSchemaSql 'DROP TABLE staged_unexpected_qa; ALTER TABLE mrasim_booking_intents_v1 ADD COLUMN invalid_shape INT'
+ Check ((CallBridge staged-branch-status $request).exit -ne 0 -and (PortsFree)) 'malformed known technical table rejected'
+ Probe-StagedSchemaSql 'ALTER TABLE mrasim_booking_intents_v1 DROP COLUMN invalid_shape'
+ $status=CallBridge staged-branch-status $request
+ Check ($status.exit -eq 0 -and $status.body.data.staff.Count -eq 1 -and $status.body.data.staff[0].grants.Count -eq 1 -and $status.body.data.physical.database_name -eq 'mrasim' -and (PortsFree)) 'exact restored shape and scoped staff after negative fixtures'
+
+ }
  $staff=$status.body.data.staff[0];$grantIds=@($staff.grants[0].grant_id);$roleIds=@($staff.grants[0].role_id)
  $bad=@{rootPublicKey=$f.rootPublicKey;user=$staff.id;roleIds=$roleIds;grantIds=@('0'*32);username='localqa'}
  Check ((CallBridge credential-prepare $bad).exit -ne 0 -and (PortsFree)) 'wrong delegated grant rejected'

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/../app/Core.php';
 require_once __DIR__.'/BranchInitialInstallMarker.php';
+require_once __DIR__.'/BranchIntentSchema.php';
 
 /**
  * INTERNAL fresh-only branch metadata seed. Not a migration, trust enrollment,
@@ -84,10 +85,8 @@ final class BranchFreshSeed
         if((int)($session['fk']??0)!==1||(int)($session['uq']??0)!==1||!preg_match('/(?:^|,)STRICT_(?:TRANS_TABLES|ALL_TABLES)(?:,|$)/',(string)($session['sql_mode']??'')))
             self::fail('Fresh seed requires enabled relational integrity and strict SQL mode.');
         if(!is_string($v)||!preg_match('/\A8\.4\./',$v))self::fail('Fresh seed requires MySQL 8.4.');
-        $rows=$db->all('SELECT TABLE_NAME AS name, ENGINE AS engine FROM information_schema.tables WHERE table_schema=DATABASE()');
-        $actual=array_column($rows,'name');$expected=array_keys(MRASIM_ENTITIES);sort($actual);sort($expected);
-        if($actual!==$expected)self::fail('Expected exact installed 21-table schema.');
-        foreach($rows as $r)if($r['engine']!=='InnoDB')self::fail('Fresh seed requires transactional tables.');
+        $shape=BranchIntentSchema::status($db);
+        if($shape==='PARTIAL')self::fail('Expected exact 21 business tables or 21 plus three verified technical journals.');
     }
     private static function readRows(Database $db,string $table,string $where,array $params,int $limit):array{
         if(!isset(self::FIELDS[$table])||$limit<1||$limit>self::MAX_PERMISSIONS)self::fail('Unsupported seed projection.');
@@ -275,6 +274,7 @@ final class BranchFreshSeed
             // concurrent insertion either waits or deadlocks; no overwrite.
             foreach(array_keys(MRASIM_ENTITIES) as $table)if($db->one("SELECT id FROM `$table` ORDER BY id LIMIT 1 FOR UPDATE")!==null)
                 self::fail('Target database is not empty.');
+            BranchIntentSchema::assertFreshEmpty($db);
             foreach(self::TABLES as $table)foreach($rows[$table] as $row){
                 foreach(self::ID_FIELDS as $f)if(isset($row[$f]))$row[$f]=hex2bin($row[$f]);
                 // Deliberately disabled metadata, independent local credentials

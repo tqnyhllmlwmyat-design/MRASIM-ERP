@@ -52,5 +52,5 @@ try{
     if((file_exists($relay)||is_link($relay))&&!unlink($relay))throw new RuntimeException('Cannot remove retired relay configuration');
     if(!unlink($t['storage'].'/.migration-quarantine'))throw new RuntimeException('Could not release verified destination');
     echo packJson(['activated'=>true,'active_mode'=>$plan['requested_mode'],'source_retired'=>true,'reauthentication_required'=>true,'tables'=>count($verified)]).PHP_EOL;
-}catch(Throwable $e){fwrite(STDERR,'Standby operation failed; preserve state and check the private server logs. Never remove a fence manually.'.PHP_EOL);error_log(get_class($e).': '.$e->getMessage());exit(1);}
+}catch(Throwable $e){if($e->getMessage()===InitialMigration::TECHNICAL_STATE_BLOCKED)fwrite(STDERR,InitialMigration::TECHNICAL_STATE_BLOCKED.PHP_EOL);fwrite(STDERR,'Standby operation failed; preserve state and check the private server logs. Never remove a fence manually.'.PHP_EOL);error_log(get_class($e).': '.$e->getMessage());exit(1);}
 finally{foreach(array_reverse($locks) as $l){flock($l,LOCK_UN);fclose($l);}}

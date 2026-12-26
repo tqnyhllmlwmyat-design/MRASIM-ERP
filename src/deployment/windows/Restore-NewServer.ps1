@@ -62,7 +62,9 @@ try{
  if(Test-Path "$stage\signing"){Copy-Item "$stage\signing" "$root\signing" -Recurse}
  $settings.logo="$root\logo.png";$settings.endpoint="https://$($addr.IPAddressToString):43790/"
  $settings|ConvertTo-Json -Depth 10|Set-Content -Encoding UTF8 "$root\installation.json.pending"
- & "$InstallRoot\runtime\php\php.exe" "$InstallRoot\bin\validate-recovery.php" "$root\installation.json.pending"
+ $validateArgs=@("$InstallRoot\bin\validate-recovery.php","$root\installation.json.pending")
+ if(Test-Path -LiteralPath "$stage\intent-journal.json" -PathType Leaf){$validateArgs+=@("$stage\intent-journal.json")}
+ & "$InstallRoot\runtime\php\php.exe" @validateArgs
  if($LASTEXITCODE -ne 0){throw 'Restored database or identity failed validation'}
  $env:MYSQL_PWD=[Net.NetworkCredential]::new('',(Get-Content "$root\root.dpapi"|ConvertTo-SecureString)).Password
  try{

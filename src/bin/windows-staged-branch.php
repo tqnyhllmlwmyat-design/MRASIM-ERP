@@ -5,6 +5,7 @@ require_once __DIR__.'/../sync/BranchImportedSeedEvidence.php';
 require_once __DIR__.'/../sync/BranchLocalCredential.php';
 require_once __DIR__.'/../sync/BranchActivationGrant.php';
 require_once __DIR__.'/../sync/BranchLocalActivationProof.php';
+require_once __DIR__.'/../sync/BranchIntentSchema.php';
 
 function rejectStage():never{throw new InvalidArgumentException('Staged branch request rejected.');}
 function exactStageFields(array $v,array $expected):void{
@@ -84,8 +85,15 @@ try{
     $actual=$db->one('SELECT @@datadir AS root,@@server_uuid AS server_uuid,DATABASE() AS database_name');
     $dbRoot=realpath($actual['root']);$expectedRoot=realpath($root.'/mysql-data');
     if(!$dbRoot||!$expectedRoot||strcasecmp($dbRoot,$expectedRoot)!==0||$actual['database_name']!=='mrasim')rejectStage();
-    $schema=array_column($db->all('SELECT TABLE_NAME AS name FROM information_schema.tables WHERE table_schema=DATABASE()'),'name');
-    $tables=array_keys(MRASIM_ENTITIES);sort($schema);sort($tables);if($schema!==$tables)rejectStage();
+    // Staged legacy profiles contain the approved 21 business tables; new
+    // native provisioning also creates exactly three empty technical tables.
+    // Preserve strict physical inventory and reject any activity before activation.
+    $schema=BranchIntentSchema::status($db);
+    if(!in_array($schema,['LEGACY','CURRENT'],true))rejectStage();
+    if($schema==='CURRENT'){
+        foreach(BranchIntentStore::tableNames() as $table)
+            if($db->one("SELECT org_id FROM `$table` LIMIT 1")!==null)rejectStage();
+    }
     $org=$q['org'];$branch=$q['branch'];$node=$q['node'];$seed=$q['seedSha256'];
     // Source of expected seed digest and keys is the immutable actual local imported marker.
     $context=BranchImportedSeedEvidence::verify($db,$org,$node,$rootPublic,$nodePublic,$seed,true);

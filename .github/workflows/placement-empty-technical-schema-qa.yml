@@ -1,0 +1,54 @@
+name: Local/cloud placement exact empty technical schema QA (no installer)
+on:
+  push:
+    branches: [qa/placement-technical-schema-qa, qa/installer-expanded-final-preflight-v2]
+    paths: ['src/app/InitialMigration.php','src/app/CloudSetup.php','src/public/cloud-setup.php','src/bin/migrate-initial.php','src/bin/standby.php','qa/test-placement-empty-technical-schema.php','.github/workflows/placement-empty-technical-schema-qa.yml']
+permissions:
+  contents: read
+jobs:
+  actual-mysql-placement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [migration,cloud]
+    services:
+      branch-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+      branch-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, sodium, openssl, mbstring
+          coverage: none
+      - name: Exact business placement and fail-closed technical state
+        env:
+          SYNC_QA_PORT_A: ${{ job.services['branch-a'].ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
+          SYNC_QA_PASSWORD: qa-transport-only
+          QA_PLACEMENT_MODE: ${{ matrix.mode }}
+        run: |
+          php -l qa/test-placement-empty-technical-schema.php
+          php -d display_errors=1 -d log_errors=0 qa/test-placement-empty-technical-schema.php

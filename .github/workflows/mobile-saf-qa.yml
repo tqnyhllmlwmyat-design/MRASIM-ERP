@@ -1,0 +1,26 @@
+name: Mobile native file SAF source and policy QA (no installer)
+on:
+  push:
+    branches: [feature/org-mobile-saf-build44, qa/installer-expanded-final-preflight-v2]
+    paths: ['qa/test-mobile-saf-contract.py','qa/MobileFilePolicyTest.java','qa/test-mobile-saf-client.js','.github/workflows/mobile-saf-qa.yml','src/deployment/android/**','src/public/js/native-files.js','src/deployment/windows/Export-Android.ps1']
+permissions:
+  contents: read
+jobs:
+  source-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python qa/test-mobile-saf-contract.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: mkdir -p /tmp/mrasim-saf && javac -d /tmp/mrasim-saf src/deployment/android/src/org/mrasim/app/MobileFilePolicy.java qa/MobileFilePolicyTest.java && java -cp /tmp/mrasim-saf org.mrasim.app.MobileFilePolicyTest
+      - name: Compile exact Android native classes against actual SDK35
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          mkdir -p /tmp/mrasim-android-classes
+          javac -encoding UTF-8 -source 8 -target 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d /tmp/mrasim-android-classes src/deployment/android/src/org/mrasim/app/*.java
+      - run: node --check src/public/js/native-files.js
+      - run: node qa/test-mobile-saf-client.js

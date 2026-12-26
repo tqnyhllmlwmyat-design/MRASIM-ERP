@@ -57,13 +57,27 @@ function login(route) {
         return authCard({title:'مرحبًا '+personName(),subtitle:'حسابك متصل بمراسيم.',route:'home',glyph:'user',body:`<div class="p-form-actions">${actionBtn('logout','تسجيل الخروج','log-out','secondary')}${returnRoutes.has(route.query.get('next')) ? nextLink : contextLink}</div>`});
     }
     const demo=state.session?.demo ? `<details class="p-demo-credentials"${revealCredentials?' open':''}><summary>حسابات التجربة</summary><div class="p-demo-users">${[['admin','الإدارة'],['client','العميل'],['supplier','المورد'],['finance','المالية'],['reviewer','المراجع']].map(([role,label])=>actionBtn('fill-demo',label,'','secondary',{role})).join('')}</div><small>كلمة المرور المشتركة <b dir="ltr">Mrasim-demo-2026!</b></small></details>` : '';
-    const navigation=(mode==='customer' && state.session.modules?.customers ? `<a href="${htmlLink('signup','',keepQuery(route))}">إنشاء حساب جديد</a>` : '')+(mode!=='staff'?`<a href="${htmlLink('login','',{mode:'staff'})}">دخول الإدارة</a>`:'')+(mode!=='customer'&&state.session.modules?.customers?`<a href="${htmlLink('login','',{mode:'customer'})}">دخول العملاء</a>`:'')+(mode!=='supplier'&&state.session.modules?.suppliers?`<a href="${htmlLink('login','',{mode:'supplier'})}">دخول الموردين</a>`:'');
+    const navigation=(state.session.branchExternalEnrollment?`<a href="${htmlLink('branch-external-redeem','',{mode})}">تفعيل وصول بإذن المنشأة</a>`:(mode==='customer' && state.session.modules?.customers ? `<a href="${htmlLink('signup','',keepQuery(route))}">إنشاء حساب جديد</a>` : ''))+(mode!=='staff'?`<a href="${htmlLink('login','',{mode:'staff'})}">دخول الإدارة</a>`:'')+(mode!=='customer'&&state.session.modules?.customers?`<a href="${htmlLink('login','',{mode:'customer'})}">دخول العملاء</a>`:'')+(mode!=='supplier'&&state.session.modules?.suppliers?`<a href="${htmlLink('login','',{mode:'supplier'})}">دخول الموردين</a>`:'');
     return authCard({title,subtitle:mode==='supplier'?'استخدم الحساب الذي أنشأته إدارة المنشأة.':'',route:'home',glyph:'user',body:`${form('login',authEmail()+authPassword()+check('البقاء متصلًا على هذا الجهاز','remember'),'تسجيل الدخول')}${demo}<div class="p-auth-links">${state.session.demo?`<a href="${htmlLink('forgot')}">نسيت كلمة المرور؟</a>`:'<span>لاستعادة الحساب تواصل مع الإدارة</span>'}${navigation}</div>${!mode ? `<div class="p-auth-workspaces"><a href="${htmlLink('login','',{mode:'staff'})}">${icon('layout',17)}دخول الإدارة</a><a href="${htmlLink('login','',{mode:'supplier'})}">${icon('briefcase',17)}دخول الموردين</a></div>` : ''}`});
 }
+function signedAccessGate(route) {
+    return authCard({title:'وصول محلي بإذن المنشأة',body:`<p>يتطلب هذا الفرع المستقل إذنًا موقّعًا من إدارة المنشأة للعميل أو المورد. لا يمكن إنشاء حساب عام في الفرع.</p>${routeBtn('branch-external-redeem','تفعيل وصول بإذن المنشأة','shield','primary','',{mode:modeOf(route)})}`});
+}
+function branchExternalRedeem(route) {
+    if(!state.session.branchExternalEnrollment)return authCard({title:'الإذن المحلي غير متاح',body:routeBtn('login','العودة لتسجيل الدخول')});
+    if(currentUser())return authCard({title:'استيراد إذن محلي',body:`<p>سجّل الخروج من الحساب الحالي قبل استيراد إذن لحساب محلي.</p>${actionBtn('logout','تسجيل الخروج','log-out','secondary')}`});
+    const fields=field('ملف الإذن الموقّع','access_file',{type:'file',accept:'.mrasimaccess',full:true})+
+      field('أو الصق نص الإذن الموقّع','wire',{type:'password',max:16384,full:true,autocomplete:'off'})+
+      field('كلمة المرور المحلية عند التسجيل الأول فقط','password',{type:'password',max:500,autocomplete:'new-password'})+
+      field('تأكيد كلمة المرور المحلية','confirm_password',{type:'password',max:500,autocomplete:'new-password'});
+    return authCard({title:'تفعيل وصول بإذن المنشأة',subtitle:'اختر الملف أو الصق الإذن. لا تدخل كلمة مرور المركز. اترك كلمة المرور فارغة للتجديد أو الإلغاء.',glyph:'shield',body:form('branch-external-redeem',fields,'استيراد الإذن')+`<p class="p-note">يُتحقق من الفرع والحساب والصلاحية قبل التفعيل. يمكن استيراد إذن الإلغاء حتى إذا أُوقفت البوابة.</p>`});
+}
 function signup(route) {
+    if(state.session.branchExternalEnrollment)return signedAccessGate(route);
     return authCard({title:'إنشاء حساب عميل',subtitle:'تابع طلبات حجزك وعروض الأسعار والعقود من حسابك.',glyph:'user-plus',body:`${form('signup',field('الاسم الكامل','display_name',{required:true,full:true,max:160,autocomplete:'name'})+authEmail()+field('رقم الهاتف الدولي','phone',{type:'tel',full:true,placeholder:'+967…',autocomplete:'tel',max:16})+authPassword('password','كلمة المرور',true),'إنشاء الحساب')}<div class="p-auth-links"><a href="${htmlLink('login','',keepQuery(route))}">لديك حساب؟ تسجيل الدخول</a></div>`});
 }
 function invite(route) {
+    if(state.session.branchExternalEnrollment)return signedAccessGate(route);
     const token=route.query.get('token') || '';
     return authCard({title:'قبول الدعوة',subtitle:'استخدم رمز الدعوة المرسل من إدارة المنشأة.',glyph:'mail',body:form('invite',field('رمز الدعوة','token',{value:token,required:true,full:true,max:400,autocomplete:'off'})+field('الاسم الكامل','display_name',{full:true,max:160,autocomplete:'name'})+authPassword('password','كلمة المرور',true),'قبول الدعوة')});
 }
@@ -77,6 +91,7 @@ function reset(route) {
     return forgot();
 }
 function twoFactor(route) {
+    if(state.session.branchExternalLocal)return security(route);
     const loggedIn=currentUser();
     const setup=loggedIn && route.query.get('setup')==='1';
     if (setup) {
@@ -90,11 +105,13 @@ function accountPage(route,title,body,options={}) {
 }
 function profile(route) {
     const user=currentUser();
+    if(state.session.branchExternalLocal)return accountPage(route,'الملف الشخصي',panel('بيانات وصول محلي موقّع',`<p>${esc(user.display_name)}</p><p dir="ltr">${esc(user.email_normalized)}</p><p>تُدار هوية الحساب وصلاحياته لدى المنشأة المانحة للإذن.</p>`),{side:actionBtn('logout','تسجيل الخروج','log-out','secondary')});
     const verified='<span class="p-badge">حساب محلي</span>';
     const fields=field('الاسم الكامل','display_name',{required:true,max:160,value:user.display_name,autocomplete:'name'})+field('اسم المستخدم','email',{type:'text',required:true,max:254,value:user.email_normalized,autocomplete:'username'})+field('رقم الهاتف الدولي','phone',{type:'tel',value:user.phone_e164,placeholder:'+967…',max:16,autocomplete:'tel'})+field('كلمة المرور الحالية','current_password',{type:'password',autocomplete:'current-password',max:500,hint:'مطلوبة عند تغيير اسم المستخدم.'});
     return accountPage(route,'الملف الشخصي',panel('بيانات الحساب',form('profile',fields,'حفظ البيانات'),verified),{side:actionBtn('logout','تسجيل الخروج','log-out','secondary')});
 }
 function security(route) {
+    if(state.session.branchExternalLocal)return accountPage(route,'أمان الحساب',panel('وصول محلي موقّع','<p>لا يُعدّل هذا الحساب صلاحيات المركز أو كلمة مروره أو المصادقة الثنائية من الفرع. عند الحاجة إلى استعادة الوصول تواصل مع إدارة المنشأة.</p>'));
     const enabled=isTwoFactorEnabled();
     const mfa=enabled ? `${form('totp-disable',authPassword()+authCode(),'إيقاف المصادقة')}` : `<p>يمكنك تأكيد الدخول باستخدام رمز من تطبيق المصادقة.</p>${routeBtn('two-factor','إعداد المصادقة الثنائية','shield','primary','',{setup:'1'})}`;
     return accountPage(route,'أمان الحساب',`<div class="p-panel-grid">${panel('تغيير كلمة المرور',form('password',authPassword('current_password','كلمة المرور الحالية')+authPassword('password','كلمة المرور الجديدة',true)+authPassword('confirm_password','تأكيد كلمة المرور الجديدة',true),'تحديث كلمة المرور'))}${panel('المصادقة الثنائية',`<div class="p-sheet-copy">${mfa}</div>`,enabled ? '<span class="p-badge success">مفعّلة</span>' : '<span class="p-badge">غير مفعّلة</span>')}</div>`);
@@ -112,6 +129,7 @@ function sessions(route) {
     return accountPage(route,'الجلسات والأجهزة',panel('جلسات تسجيل الدخول',list));
 }
 function notificationPrefs(route) {
+    if(state.session.branchExternalLocal)return accountPage(route,'تفضيلات الإشعارات',panel('وصول محلي موقّع','<p>تُدار تفضيلات الحساب المركزي لدى المنشأة.</p>'));
     const prefs=currentUser()?.notification_preferences || {};
     const email=Boolean(prefs.email || prefs.channels?.EMAIL || prefs.optional?.email);
     const reminders=Boolean(prefs.reminders || prefs.optional?.reminders || prefs.reminders?.email);
@@ -150,7 +168,7 @@ function offlineUnlock(route) {
 }
 export function renderIdentity(route) {
     if (signedRoutes.has(route.name) && !currentUser()) return authCard({title:'سجّل الدخول للمتابعة',route:'home',body:routeBtn('login','تسجيل الدخول','user','primary','',{next:route.name})});
-    const views={login,signup,invites:invite,invite,verify,forgot,reset,'two-factor':twoFactor,context,profile,security,sessions,'notification-prefs':notificationPrefs,'offline-unlock':offlineUnlock,notifications};
+    const views={login,signup,'branch-external-redeem':branchExternalRedeem,invites:invite,invite,verify,forgot,reset,'two-factor':twoFactor,context,profile,security,sessions,'notification-prefs':notificationPrefs,'offline-unlock':offlineUnlock,notifications};
     return (views[route.name] || login)(route);
 }
 
@@ -164,9 +182,27 @@ function showDemoToken(title,result,route) {
     showSheet(title,`<div class="p-sheet-copy"><p>رمز المعاينة في البيئة التجريبية</p><strong class="p-demo-token" dir="ltr">${esc(token)}</strong><div class="p-form-actions">${routeBtn(route,'استخدام الرمز','arrow-left','primary','',{token})}</div></div>`);
     return true;
 }
-export const identityForms=new Set(['login','signup','invite','verify','forgot','reset','totp-login','totp-begin','totp-enable','totp-disable','profile','password','notification-prefs']);
+export const identityForms=new Set(['login','signup','branch-external-redeem','invite','verify','forgot','reset','totp-login','totp-begin','totp-enable','totp-disable','profile','password','notification-prefs']);
 export async function identitySubmit(key,data,el) {
     const route=state.route;
+    if(key==='branch-external-redeem'){
+        if(!state.session.branchExternalEnrollment||currentUser())throw new Error('استيراد الإذن متاح من مساحة الدخول المحلية فقط.');
+        const file=data.access_file,hasFile=file&&typeof file.text==='function'&&file.size>0;
+        const pasted=String(data.wire||'');
+        if(hasFile&&pasted)throw new Error('اختر الملف أو الصق الإذن، لا تستخدم الطريقتين معًا.');
+        if(hasFile&&file.size>16384)throw new Error('حجم ملف الإذن غير صالح.');
+        const wire=hasFile?await file.text():pasted;
+        if(!wire||new TextEncoder().encode(wire).length>16384)throw new Error('أدخل إذنًا موقّعًا صالح الحجم.');
+        const password=String(data.password||''),confirm=String(data.confirm_password||'');
+        if(password!==confirm)throw new Error('كلمتا المرور غير متطابقتين.');
+        const result=await act('auth.branchExternalRedeem',password?{wire,password}:{wire});
+        if(!['ENROLLED','RENEWED','REVOKED'].includes(result?.state))throw new Error('تعذر التحقق من نتيجة الاستيراد.');
+        if(el?.isConnected)el.reset();
+        notify(result.state==='REVOKED'?'طُبّق إلغاء الإذن محليًا.':result.state==='RENEWED'?'جُدد الإذن المحلي؛ سجّل الدخول بحسابك المحلي.':'فُعّل الوصول؛ سجّل الدخول بحسابك المحلي.','info');
+        go('login','',{mode:result.audience==='SUPPLIER'?'supplier':'customer'});return;
+    }
+    if(state.session.branchExternalEnrollment&&['signup','invite'].includes(key))throw new Error('يتطلب هذا الفرع إذنًا موقّعًا من المنشأة.');
+    if(state.session.branchExternalLocal&&['profile','password','totp-begin','totp-enable','totp-disable','notification-prefs','reset','forgot'].includes(key))throw new Error('تُدار هوية هذا الحساب لدى المنشأة.');
     if(key==='login' || key==='totp-login') {
         const result=await act('auth.login',key==='totp-login' ? {code:data.code} : {...data,remember:data.remember==='1'});
         if (result?.totpRequired) { go('two-factor','',keepQuery(route)); return; }

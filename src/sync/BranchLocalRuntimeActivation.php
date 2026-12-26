@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/BranchRuntimeIdentity.php';
 require_once __DIR__.'/BranchLocalActivationProof.php';
 require_once __DIR__.'/BranchWriteFence.php';
+require_once __DIR__.'/BranchExternalAccess.php';
 
 /**
  * Internal local maintenance transition, never an HTTP endpoint. Root-signed
@@ -153,18 +154,23 @@ final class BranchLocalRuntimeActivation
         return ['lease'=>$l,'receipt'=>$receipt];
     }
 
-    private function selected(array $receipt,array $lease,bool $initial):array{
+    private function selected(array $receipt,array $lease,bool $initial,?array $externalRepair=null):array{
         $root=$this->db->get('org_units',$this->rawOrg);$branch=$this->db->get('org_units',requireId($this->partition));
         $unitState=$initial?'RESTRICTED':'ACTIVE';
         if(!$root||!$branch||$root['state']!==$unitState||$branch['state']!==$unitState)
             throw new Fault(409,'Local activated/quarantined unit state mismatch.');
         $users=[];$roles=[];$grants=[];
+        $external=$externalRepair===null?BranchExternalAccess::stored($this->db,$this->runtime):
+            (!empty($externalRepair['discover'])?BranchExternalAccess::discoverHistoryForRepair($this->db,$this->runtime):BranchExternalAccess::historyForRepair($this->db,$this->runtime,$externalRepair['user'],$externalRepair['sequence']));
+        if($initial&&$external['users']!==[])throw new Fault(409,'Unexpected external history before initial activation.');
         foreach($this->db->all('SELECT id,state FROM users') as $u){
+            if(isset($external['users'][hex($u['id'])])){if(hex($u['id'])===$receipt['user'])throw new Fault(409,'External/staff identity collision.');continue;}
             $selected=hex($u['id'])===$receipt['user'];
             if($u['state']!==($selected&&!$initial?'ACTIVE':'SUSPENDED'))throw new Fault(409,'Unexpected user activation state.');
             if($selected)$users[]=$this->db->get('users',$u['id']);
         }
         foreach($this->db->all('SELECT id,state,org_id,role_code,audience,scope_allowed,unit_kind_allowed FROM roles') as $r){
+            if(isset($external['roles'][hex($r['id'])])){if(in_array(hex($r['id']),$receipt['role_ids'],true))throw new Fault(409,'External/staff role collision.');continue;}
             $selected=in_array(hex($r['id']),$receipt['role_ids'],true);
             if($r['state']!==($selected&&!$initial?'ACTIVE':'DISABLED'))throw new Fault(409,'Unexpected role activation state.');
             if($selected){
@@ -176,6 +182,7 @@ final class BranchLocalRuntimeActivation
             }
         }
         foreach($this->db->all('SELECT id,state,org_id,unit_id,user_id,role_id,audience,scope_mode,supplier_id,parent_grant_id,valid_from,valid_to FROM role_grants') as $g){
+            if(isset($external['grants'][hex($g['id'])])){if(in_array(hex($g['id']),$receipt['grant_ids'],true))throw new Fault(409,'External/staff grant collision.');continue;}
             $selected=in_array(hex($g['id']),$receipt['grant_ids'],true);
             if($g['state']!==($selected&&!$initial?'ACTIVE':'PENDING'))throw new Fault(409,'Unexpected grant activation state.');
             if($selected){
@@ -320,7 +327,7 @@ final class BranchLocalRuntimeActivation
         }finally{if(is_resource($h))fclose($h);umask($old);}
         if(!hash_equals($wire,$this->anchorBytes($file)))throw new Fault(409,'Published renewal anchor does not match signed evidence.');
     }
-    private function stored(?int $allowMissingAnchor=null,bool $allowPartialAnchor=false):?array{
+    private function stored(?int $allowMissingAnchor=null,bool $allowPartialAnchor=false,?array $externalRepair=null):?array{
         $rows=$this->db->all("SELECT org_id,unit_id,entity_id,event_kind,created_actor,result_code,reason_code,dedupe_key,event_details,occurred_at
                        FROM audit_events WHERE created_actor=? OR result_code LIKE 'BRANCH_LOCAL_RUNTIME_ACTIVE%' LIMIT 2",[self::ACTOR]);
         $renewals=$this->renewalRows();
@@ -369,7 +376,7 @@ final class BranchLocalRuntimeActivation
         // Historical cryptography does not bypass current local identity/policy.
         // If roles, aliases, grants or scope changed, fail closed even for a
         // mathematically valid chain. Only the frontier may confer live authority.
-        $this->selected($previous['receipt'],$previous['lease'],false);
+        $this->selected($previous['receipt'],$previous['lease'],false,$externalRepair);
         if($allowMissingAnchor!==null&&($previous['sequence']!==$allowMissingAnchor||$allowMissingAnchor<2))
             throw new Fault(409,'Only exact latest signed renewal anchor may be repaired.');
         $this->anchors($anchors,$allowMissingAnchor,$allowPartialAnchor);
@@ -523,6 +530,45 @@ final class BranchLocalRuntimeActivation
             throw new Fault(409,'Repaired anchor verification failed.');
         return ['state'=>'LEASE_ANCHOR_REPAIRED','write_authority'=>false,'replication_enabled'=>false,'login_enabled'=>false,
                 'lease_sequence'=>$sequence,'renewal_receipt_sha256'=>$expectedReceiptSha256,'expires_at'=>$entry['lease']['expires_at']];
+    }
+    /** Exact native maintenance only, no active authority or password reset.
+     * Operator may restore one latest missing/partial private digest from the
+     * already-signed local DB receipt after verifying full activation history. */
+    /** Discover one latest missing/partial private receipt, no arbitrary repair
+     * target entry or access to credentials; full signed activation validation. */
+    public function inspectLatestExternalAnchorRepair():array{
+        if(PHP_SAPI!=='cli'||$this->bound!==null)throw new Fault(409,'Unbound private maintenance required.');
+        $this->independent();$this->quarantine(false);$this->durableIdentity();
+        return $this->db->tx($this->rawOrg,function(){
+            $entry=$this->stored(null,false,['discover'=>true]);
+            if($entry===null)throw new Fault(409,'Verified existing runtime required.');
+            $candidate=BranchExternalAccess::discoverHistoryForRepair($this->db,$this->runtime)['repair_candidate'];
+            return ['state'=>'EXTERNAL_ANCHOR_REPAIR_VERIFIED','write_authority'=>false,'replication_enabled'=>false,'login_enabled'=>false,
+                'lease_sha256'=>$entry['summary']['lease_sha256']]+$candidate;
+        });
+    }
+    public function inspectExternalAnchorRepair(string $user,int $sequence):array{
+        if(PHP_SAPI!=='cli'||$this->bound!==null)throw new Fault(409,'Unbound private maintenance required.');
+        $this->independent();$this->quarantine(false);$this->durableIdentity();
+        return $this->db->tx($this->rawOrg,function()use($user,$sequence){
+            $entry=$this->stored(null,false,['user'=>$user,'sequence'=>$sequence]);
+            if($entry===null)throw new Fault(409,'Verified existing runtime required.');
+            $digest=BranchExternalAccess::repairEvidence($this->db,$this->runtime,$user,$sequence);
+            return ['state'=>'EXTERNAL_ANCHOR_REPAIR_VERIFIED','write_authority'=>false,'replication_enabled'=>false,'login_enabled'=>false,
+                'user'=>$user,'sequence'=>$sequence,'anchor_sha256'=>$digest,'lease_sha256'=>$entry['summary']['lease_sha256']];
+        });
+    }
+    public function repairExternalAnchor(string $user,int $sequence,string $expectedSha):array{
+        if(PHP_SAPI!=='cli'||$this->bound!==null||!preg_match('/\A[a-f0-9]{64}\z/D',$expectedSha))
+            throw new Fault(409,'Exact signed-evidence repair confirmation required.');
+        $this->independent();$this->quarantine(false);$this->durableIdentity();
+        $this->db->execute('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+        $proof=$this->inspectExternalAnchorRepair($user,$sequence);
+        if(!hash_equals($expectedSha,$proof['anchor_sha256']))throw new Fault(409,'Approved anchor fingerprint mismatch.');
+        BranchExternalAccess::publishRepair($this->db,$this->runtime,$user,$sequence,$expectedSha);
+        $checked=$this->db->tx($this->rawOrg,fn()=>$this->stored());
+        if($checked===null||$checked['summary']['lease_sha256']!==$proof['lease_sha256'])throw new Fault(409,'Exact repaired runtime verification failed.');
+        return array_replace($proof,['state'=>'EXTERNAL_ANCHOR_REPAIRED']);
     }
     public function activate(string $leaseWire):array{
         $this->independent();$this->durableIdentity();$this->quarantine(true);

@@ -1,7 +1,7 @@
 name: Exact Build42 runtime native wizard engineering overlay (no package)
 on:
   push:
-    branches: [qa/native-powershell-module-boundary-v1, qa/installer-native-runtime-final-preflight]
+    branches: [qa/native-powershell-module-boundary-v1, qa/installer-native-runtime-final-preflight, qa/installer-expanded-final-preflight-v2]
     paths: ['qa/test-native-module-wizard-overlay.ps1','qa/test-native-source-wizard.ps1','src/deployment/windows/Runtime-NativePowerShell.ps1','src/deployment/windows/DesktopHost.cs','src/deployment/windows/InstallerHost.cs', '.github/workflows/native-module-wizard-overlay-qa.yml']
 permissions:
   contents: read

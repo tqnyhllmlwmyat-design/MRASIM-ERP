@@ -1,0 +1,110 @@
+name: Native intent journal schema provisioning QA (no packaging)
+on:
+  push:
+    branches: [feature/native-intent-journal-schema-qa, feature/native-intent-journal-schema-qa-v2, feature/native-intent-journal-schema-qa-v3, qa/native-intent-packaging-gate, qa/installer-expanded-final-preflight-v2]
+    paths: ['src/sync/BranchIntent*.php','src/sync/BranchFreshSeed.php','src/sync/test-native-intent*.php','src/bin/*.php','src/deployment/windows/*.ps1','src/deployment/windows/Installer-Source-Inventory.json','qa/test-native-intent-schema.ps1','.github/workflows/native-intent-schema-qa.yml']
+permissions:
+  contents: read
+jobs:
+  independent-mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      branch-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+      branch-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sodium, pdo_mysql
+          coverage: none
+      - name: Actual additive journal, fresh seed, restricted privilege and recovery gates
+        env:
+          SYNC_QA_PORT_A: ${{ job.services['branch-a'].ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
+          SYNC_QA_ROOT_PASSWORD: qa-root-only
+          SYNC_QA_PASSWORD: qa-transport-only
+        run: php src/sync/test-native-intent-schema.php
+      - name: Actual full schema-scoped MySQL dump and fresh import
+        env:
+          SOURCE_CONTAINER: ${{ job.services['branch-a'].id }}
+          TARGET_CONTAINER: ${{ job.services['branch-b'].id }}
+          SYNC_QA_PORT_A: ${{ job.services['branch-a'].ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
+          SYNC_QA_PASSWORD: qa-transport-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MYSQL_PWD="$SYNC_QA_PASSWORD"
+          dump="$(mktemp)"
+          trap 'rm -f "$dump"' EXIT
+          chmod 600 "$dump"
+          docker exec -e MYSQL_PWD "$SOURCE_CONTAINER" mysqldump --protocol=TCP --host=127.0.0.1 --user=qa --default-character-set=utf8mb4 --single-transaction --quick --no-tablespaces --skip-triggers --set-gtid-purged=OFF --hex-blob --skip-add-drop-table --skip-add-locks transport > "$dump"
+          docker exec -i -e MYSQL_PWD "$TARGET_CONTAINER" mysql --protocol=TCP --host=127.0.0.1 --user=qa --binary-mode --local-infile=0 --default-character-set=utf8mb4 intent_roundtrip < "$dump"
+          php src/sync/test-native-intent-roundtrip.php
+  native-windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sodium, pdo_mysql, zip
+          coverage: none
+      - name: Exact delivery schema acceptance regression
+        run: python qa/test-intent-delivery-gate.py
+      - name: Source parser and test-implemented contract
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($f in @('Server.ps1','Invoke-IntentSchemaMaintenance.ps1','Restore-NewServer.ps1','Branch-Seed-Stage.ps1','Invoke-Provision.ps1')){
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ('src/deployment/windows/'+$f)).Path,[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw ($f+': '+(($errors|ForEach-Object Message) -join '; '))}
+          }
+          foreach($f in @('src/bin/windows-intent-schema.php','src/bin/windows-provision.php','src/bin/windows-branch-seed.php','src/bin/validate-recovery.php','src/bin/mysql-backup.php','src/sync/BranchIntentSchema.php')){php -l $f;if($LASTEXITCODE){throw 'PHP parse failed'}}
+      - name: Stage pinned actual MySQL 8.4 Windows runtime (not installer)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Resolve-Path '.\src').Path
+          New-Item -ItemType Directory -Force "$root\runtime\php"|Out-Null
+          Copy-Item ((Split-Path (Get-Command php.exe).Source)+'\*') "$root\runtime\php" -Recurse -Force
+          '{}'|Set-Content "$root\runtime\ready.json"
+          $zip=Join-Path $env:RUNNER_TEMP 'mysql-native-intent-schema.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $zip 'https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip'
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $zip -Algorithm MD5).Hash.ToLowerInvariant() -ne '7b94489d5524dea9b27097068bea25a8'){throw 'Pinned MySQL runtime download failed'}
+          $expanded=Join-Path $env:RUNNER_TEMP 'mysql-native-intent-schema'
+          Expand-Archive $zip $expanded
+          Move-Item (Join-Path $expanded 'mysql-8.4.13-winx64') "$root\runtime\mysql"
+      - name: Real Windows DPAPI root isolated additive migration and least privilege
+        shell: powershell
+        run: .\qa\test-native-intent-schema.ps1

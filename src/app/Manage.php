@@ -129,7 +129,11 @@ function saveCatalog(Context $ctx, ?string $id, ?int $version, array $data): arr
     $prices = array_replace($oldPrices, $options);
     if (isset($data['photo'])) $prices['photo'] = choiceValue(basename((string) $data['photo'], '.webp'), ['hall','banquet','royal','romance','reception','garden','ceremony','table']);
     if (isset($data['category'])) $prices['category'] = label($data['category'], 100, false);
-    if (isset($data['offering'])) $prices['offering'] = choiceValue($data['offering'], ['','PACKAGE','OFFER','SERVICE','ADDON']);
+    if (isset($data['offering'])) {
+        $offering = choiceValue($data['offering'], ['','PACKAGE','OFFER','SERVICE','ADDON']);
+        if (in_array($offering, ['PACKAGE','OFFER'], true) && $kind !== 'SERVICE') throw new Fault(422, 'العروض والباقات من نوع خدمة فقط.');
+        $prices['offering'] = $offering;
+    }
     $price = $data['base_price'] ?? $old['base_price'] ?? 0;
     $currency = $data['currency_code'] ?? $old['currency_code'] ?? $fallbackCurrency;
     if (!is_string($currency) || !preg_match('/^[A-Z][A-Z0-9-]{2,11}$/D', $currency)) throw new Fault(422, 'رمز العملة غير صالح.');
