@@ -658,6 +658,15 @@ function saveGrant(button) {
     (session().modules?.suppliers?select('supplier_id','المورد',[option('لإسناد المورد فقط'),...supplierOptions()]):'')+
     field('valid_to','ينتهي في','','datetime-local')+reasonField('',false),v=>v);
 }
+function serviceOfferingField(row,kind){
+  if(kind!=='SERVICE')return '';
+  const existing=row?.price_rules?.offering;
+  const known=['','SERVICE','ADDON','OFFER','PACKAGE'];
+  const current=existing==null?'':known.includes(existing)?existing:'__KEEP__';
+  const choices=[['','خدمة أو إضافة عامة'],['SERVICE','خدمة'],['ADDON','إضافة'],['OFFER','عرض'],['PACKAGE','باقة']];
+  if(current==='__KEEP__')choices.unshift(['__KEEP__','الإبقاء على التصنيف السابق دون تغييره']);
+  return select('offering','تصنيف العرض والخدمة',choices,current,{required:false,hint:'العرض والباقة من نوع خدمة، وتظهران في دليل المنشأة بعد النشر.'});
+}
 function catalogDefinition(row, kind, pricingOnly = false) {
   const pricing = row?.price_rules || {};
   const currentUnit = row?.unit_id || unitDefault();
@@ -667,6 +676,7 @@ function catalogDefinition(row, kind, pricingOnly = false) {
     select('price_unit','وحدة التسعير',pairOptions(['FIXED','HOUR','ITEM']),row?.price_unit || 'FIXED');
   const sourceFields = field('name','اسم العنصر',row?.name,'text',{required:true,maxlength:180})+
     select('item_kind','النوع',pairOptions([...roomKinds,...serviceKinds]),kind,{required:true})+
+    serviceOfferingField(row,kind)+
     select('unit_id','الفرع المشغّل',[option('اختر الفرع'),...branchOptions()],currentUnit,{required:true})+
     select('parent_id','المورد الأعلى',[option('دون مورد أعلى'),...parents],row?.parent_id)+
     codeField('item_code','الرمز',row?.item_code)+
@@ -687,9 +697,10 @@ function saveCatalog(button,pricingOnly = false) {
   const kind = row?.item_kind || button.dataset.kind || 'HALL';
   if (pricingOnly && !row) return;
   transaction('catalog.save',row,pricingOnly?'حفظ الأسعار':row?'حفظ العنصر':'إضافة العنصر',catalogDefinition(row,kind,pricingOnly),values=>{
-    const {rules,...fields} = values;
+    const {rules,offering,...fields} = values;
     const original = row?.price_rules || {};
     const base = {...original};
+    if(!pricingOnly&&['OFFER','PACKAGE'].includes(offering)&&fields.item_kind!=='SERVICE')throw new Error('اختر نوع خدمة لإضافة عرض أو باقة، أو امسح التصنيف.');
     if (pricingOnly) {
       let list;
       try { list = JSON.parse(rules || '[]'); } catch { throw new Error('صيغة قواعد التسعير غير صحيحة.'); }
@@ -700,6 +711,7 @@ function saveCatalog(button,pricingOnly = false) {
       ...(pricingOnly ? {name:row.name,item_kind:kind,unit_id:row.unit_id,parent_id:row.parent_id,capacity:row.capacity,is_public:Number(row.is_public)===1,
         state:row.state,description:row.description,setup_minutes:row.setup_minutes,cleanup_minutes:row.cleanup_minutes,photo:row.photo || original.photo,category:row.category || original.category}
         : {...fields,is_public:fields.is_public==='1'}),
+      ...(!pricingOnly&&offering!==undefined&&offering!=='__KEEP__'?{offering}:{}),
       base_price:fields.base_price || null,price_unit:fields.price_unit,price_rules:base
     };
   },pricingOnly?null:goTo('resource-edit'));
