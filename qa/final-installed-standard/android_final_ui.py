@@ -184,7 +184,8 @@ class Android:
             lines+=[f"file '{path.as_posix()}'",f'duration {max(.04,duration):.5f}']
         lines.append(f"file '{self.frames[-1][1].as_posix()}'")
         manifest.write_text('\n'.join(lines)+'\n',encoding='utf-8')
-        ff=shutil.which('ffmpeg')
+        ff=os.environ.get('MRASIM_QA_FFMPEG') or shutil.which('ffmpeg')
+        if ff:require(Path(ff).is_file(),'Configured FFmpeg executable missing')
         require(ff,'FFmpeg missing for actual screen frame evidence')
         run([ff,'-hide_banner','-loglevel','error','-y','-f','concat','-safe','0','-i',manifest,'-vf','fps=10,scale=720:-2','-c:v','libx264','-pix_fmt','yuv420p',
              self.e.root/'android-screen-frames.mp4'],timeout=180)
@@ -198,8 +199,12 @@ class Android:
         finally:
             if self.proc:
                 self.adb('emu','kill',ok=False)
-                try:self.proc.wait(15)
-                except subprocess.TimeoutExpired:self.proc.terminate()
+                try:self.proc.wait(30)
+                except subprocess.TimeoutExpired:
+                    run(['taskkill','/PID',str(self.proc.pid),'/T','/F'],timeout=20,ok=False)
+                    try:self.proc.wait(15)
+                    except subprocess.TimeoutExpired:self.proc.terminate();self.proc.wait(10)
+                time.sleep(3)
             if self.log:self.log.close()
     def snap(self,stage):
         raw=self.adb('exec-out','screencap','-p',binary=True);require(raw.startswith(b'\x89PNG'),'Actual screenshot invalid')
@@ -220,13 +225,16 @@ class Android:
                 time.sleep(1)
             raise AssertionError('Visible launcher did not open exact installed activity')
     def choose_downloads(self):
-        try:self.tap('Downloads',exact=True,seconds=6);return
-        except AssertionError:pass
+        # The actual official Files app often starts directly in Downloads.
+        # Its non-clickable toolbar/header is state evidence, not a button.
+        nodes=self.nodes()
+        if any(self.visible(n) and 'Files in Downloads' in self.desc(n) for n in nodes):return
         for nav in ('Show roots','Open navigation drawer','Menu','Navigation drawer'):
-            try:self.tap(nav,seconds=4);break
+            try:self.tap(nav,seconds=12);break
             except AssertionError:continue
         else:raise AssertionError('Visible Files navigation drawer unavailable')
-        self.tap('Downloads',exact=True,seconds=15)
+        self.tap('Downloads',exact=True,seconds=20)
+        self.find('Files in Downloads',seconds=20)
     def launch(self,item,update=False):
         pkg=item['metadata']['package'];name=item['metadata']['name']
         guest='/sdcard/Download/'+item['apk'].name
@@ -267,12 +275,14 @@ class Android:
         self.e.check('visible_android_launcher_'+item['apk'].stem,{'package':pkg})
         self.e.case('android:android-launch' if item['apk'].stem=='venue-a-first' else 'android:'+item['apk'].stem+'-launch',launched,'installer-'+item['apk'].stem+'-installed.png','launcher-'+item['apk'].stem+'-opened.png',['Home','app drawer','exact app icon'],'adb_visible_tap')
     @staticmethod
-    def desc(n):return (n.get('text','')+' '+n.get('content-desc','')).strip()
+    def desc(n):
+        a=n.get('text','').strip();b=n.get('content-desc','').strip();return a if a==b else (a+' '+b).strip()
     @staticmethod
     def bounds(n):
         nums=[int(x) for x in re.findall(r'\d+',n.get('bounds',''))]
         return nums if len(nums)==4 else [0,0,0,0]
     def nodes(self):
+        self.adb('shell','rm','-f','/sdcard/mrasim-final-ui.xml')
         self.adb('shell','uiautomator','dump','/sdcard/mrasim-final-ui.xml')
         xml=self.adb('shell','cat','/sdcard/mrasim-final-ui.xml')
         return list(ET.fromstring(xml).iter('node'))
@@ -286,7 +296,7 @@ class Android:
         end=time.monotonic()+seconds
         while time.monotonic()<end:
             try:
-                matches=[n for n in self.nodes() if self.visible(n) and (self.desc(n)==label if exact else label in self.desc(n))]
+                matches=[n for n in self.nodes() if self.visible(n) and (label in (self.desc(n),n.get('text','').strip(),n.get('content-desc','').strip()) if exact else label in self.desc(n))]
                 if matches:
                     matches.sort(key=lambda n:(n.get('class')!='android.widget.Button',n.get('clickable')!='true',
                         (self.bounds(n)[2]-self.bounds(n)[0])*(self.bounds(n)[3]-self.bounds(n)[1])))
@@ -507,7 +517,7 @@ def main(evidence):
     passwd='Aa9-'+secrets.token_hex(12)+'!'
     token=secrets.token_hex(5);emails=[f'lan-a-{token}@example.test',f'lan-b-{token}@example.test']
     ownerpw=os.environ.get('QA_OWNER_PASSWORD');require(ownerpw,'Synthetic owner password environment missing')
-    with tempfile.TemporaryDirectory(prefix='mrasim-final-android-') as tempdir:
+    with tempfile.TemporaryDirectory(prefix='mrasim-final-android-',ignore_cleanup_errors=True) as tempdir:
         try:
             pin_started=utc();items=public_identity(evidence,sdk);a,upd,b=items
             pin=verify_live_tls(items,data)
