@@ -1,0 +1,103 @@
+name: Final exact installer local independent branch UI supplement (no packaging)
+on:
+  push:
+    branches: [qa/final-independent-branch-ui]
+    paths: ['qa/final-ui/**','.github/workflows/final-independent-branch-ui.yml']
+  workflow_dispatch:
+    inputs:
+      pin_json:
+        description: Exact final verified artifact and recorder pin JSON (required; no old defaults)
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+jobs:
+  qa-preflight:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sodium
+          coverage: none
+      - name: Recorder source and contract checks only (no installer download or execution)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($f in @('record-independent-branch.ps1','independent-native-picker.ps1','test-independent-native-picker.ps1')){
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ('qa/final-ui/'+$f)).Path,[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw ($f+': '+(($errors|ForEach-Object Message) -join '; '))}
+          }
+          php -l qa/final-ui/independent-owner-fixture.php
+          if($LASTEXITCODE -ne 0){throw 'Synthetic public fixture syntax failed'}
+          python -m py_compile qa/final-ui/record-independent-branch.py
+          if($LASTEXITCODE -ne 0){throw 'Recorder Python syntax failed'}
+          python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
+          if($LASTEXITCODE -ne 0){throw 'Final evidence contract failed'}
+      - name: Synthetic actual Windows native picker smoke only (no MRASIM installation)
+        shell: powershell
+        run: .\qa\final-ui\test-independent-native-picker.ps1
+  record-local-supplement:
+    if: github.event_name == 'workflow_dispatch'
+    needs: qa-preflight
+    runs-on: windows-2025
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact final pin and download official raw artifact ZIP and metadata only
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FINAL_PIN_JSON: ${{ inputs.pin_json }}
+        run: |
+          import json, os, pathlib, subprocess, sys
+          sys.path.insert(0,'qa/final-ui')
+          from final_ui_contract import validate_pin
+          pin=json.loads(os.environ['FINAL_PIN_JSON'])
+          plan=pathlib.Path('qa/final-ui/acceptance-plan.json')
+          c=validate_pin(pin,plan)
+          assert pin['recorder_commit']==os.environ['GITHUB_SHA']
+          dest=pathlib.Path(os.environ['RUNNER_TEMP'])/'final-branch-pin'
+          dest.mkdir(exist_ok=False)
+          (dest/'pin.json').write_text(json.dumps(pin,ensure_ascii=False),encoding='utf-8')
+          repo=pin['repository']
+          for leaf,api in [('run.json',f'repos/{repo}/actions/runs/{c["build_run_id"]}'),('artifact.json',f'repos/{repo}/actions/artifacts/{c["artifact_id"]}'),('commit.json',f'repos/{repo}/git/commits/{c["build_commit"]}'),('artifact.zip',f'repos/{repo}/actions/artifacts/{c["artifact_id"]}/zip')]:
+              with (dest/leaf).open('xb') as f:
+                  subprocess.run(['gh','api',api],stdout=f,check=True,timeout=1200)
+          subprocess.run([sys.executable,'qa/final-ui/final_ui_contract.py','verify','--pin',str(dest/'pin.json'),'--plan',str(plan),'--archive',str(dest/'artifact.zip'),'--run-metadata',str(dest/'run.json'),'--artifact-metadata',str(dest/'artifact.json'),'--commit-metadata',str(dest/'commit.json'),'--recorder-commit',os.environ['GITHUB_SHA'],'--out',str(dest/'verified')],check=True)
+      - name: Install video/visible UI test recorder tools, not product build tools
+        shell: powershell
+        run: python -m pip install --disable-pip-version-check playwright Pillow imageio-ffmpeg==0.6.0
+      - name: Real final installed Windows UI local branch record with synthetic external owner stimuli only
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $p=Join-Path $env:RUNNER_TEMP 'final-branch-pin'
+          & .\qa\final-ui\record-independent-branch.ps1 -VerifiedDirectory (Join-Path $p 'verified') -Pin (Join-Path $p 'pin.json') -Evidence 'final-branch-local-evidence' -Work (Join-Path $env:RUNNER_TEMP ('synthetic-external-owner-'+[guid]::NewGuid().ToString('N')))
+      - name: Preserve actual local supplement evidence, not a full branch final gate session
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-final-local-independent-branch-UI-supplement
+          path: |
+            final-branch-local-evidence/*.json
+            final-branch-local-evidence/*.jsonl
+            final-branch-local-evidence/*.png
+            final-branch-local-evidence/*.mp4
+            final-branch-local-evidence/segments/*.mkv
+          if-no-files-found: warn
+          retention-days: 7
