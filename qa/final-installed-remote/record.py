@@ -1,4 +1,4 @@
-"""Exact official installed product, same-host remote fixture supplement.
+"""Engineering source-overlay on exact verified Build45 installed runtime.
 Actual UI actions only in browser scripts. Synthetic setup creates two physical
 MySQL stores on one disposable Windows VM; no native branch/physical LAN credit.
 """
@@ -20,7 +20,7 @@ out.mkdir(parents=True)
 for name in ('source-identity.json','official-delivery-receipt.json'):shutil.copyfile(candidate/name,out/name)
 env=dict(os.environ,PYTHONUTF8='1',PYTHONIOENCODING='utf-8',QA_TEMP_PASSWORD='QaT!'+secrets.token_hex(18),QA_OWNER_PASSWORD='QaN!'+secrets.token_hex(18),MRASIM_PORTAL_MATRIX='00',MRASIM_REQUIRE_NON_LOOPBACK='1',MRASIM_FINAL_PORTAL_SESSION='0',MRASIM_MATRIX_ONLY='1',MRASIM_QA_INSTALL=str(root),MRASIM_QA_DATA=str(data))
 for key in ('GITHUB_TOKEN','GH_TOKEN','MRASIM_ARTIFACT_TOKEN'):env.pop(key,None)
-report={'v':1,'scope':'INSTALLED_PRODUCT_REMOTE_SAME_HOST_SYNTHETIC_FIXTURES','lane':lane,'pin_id':identity['pin_id'],'verified_installer_identity':identity,'native_branch_or_physical_lan_credit':False,'fixture_preparation':{},'checks':{},'visible_pass_labels':[],'screenshots':[]}
+report={'v':1,'scope':'ENGINEERING_SOURCE_OVERLAY_BUILD45_REMOTE_SAME_HOST_FIXTURES','final_installed_acceptance_credit':False,'lane':lane,'pin_id':identity['pin_id'],'verified_installer_identity':identity,'native_branch_or_physical_lan_credit':False,'fixture_preparation':{},'checks':{},'visible_pass_labels':[],'screenshots':[]}
 def save():
  p=out/'remote-supplement-status.json';tmp=out/'remote-supplement-status.tmp';tmp.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8');tmp.replace(p)
 def listen(port):
@@ -147,6 +147,20 @@ try:
     assert (out/'capture-ready.json').exists()
     subprocess.run(['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','RemoteSigned','-File',str(STD/'native.ps1'),'-Installer',str(exe),'-Evidence',str(out)],env=env,check=True,timeout=1800)
     report['checks']['native_install_visible']={'status':'PASS','scope':'actual installed native wizard on this host; remote fixture separate'};save()
+    # Engineering-only: prove exact immutable Build45 original source, then
+    # substitute exactly ONE independently verified correction on this disposable VM.
+    original=root/'sync'/'BranchAttachmentDelivery.php'; correction=HERE/'overlay'/'BranchAttachmentDelivery.php'
+    def git_blob_sha(raw):return hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\\0'+raw).hexdigest()
+    assert original.is_file() and not original.is_symlink() and correction.is_file() and not correction.is_symlink()
+    before=original.read_bytes();after=correction.read_bytes().replace(b'\\r\\n',b'\\n')
+    assert git_blob_sha(before.replace(b'\\r\\n',b'\\n'))=='e3fa1384d8d5376d0c3e2e4536474bc1b6617aa1','Actual installed original source does not match Build45'
+    assert git_blob_sha(after)=='5e04ea3d3acca61a298b3925eb19a4f3ad42be5f','Overlay correction does not match verified source'
+    temp=original.with_name('BranchAttachmentDelivery.qa-'+secrets.token_hex(8)+'.tmp')
+    with temp.open('xb') as h:h.write(after);h.flush();os.fsync(h.fileno())
+    os.replace(temp,original)
+    assert original.read_bytes()==after
+    report['checks']['exact_single_source_overlay']={'status':'PASS','path':'sync/BranchAttachmentDelivery.php','original_git_blob_sha1':'e3fa1384d8d5376d0c3e2e4536474bc1b6617aa1','overlay_git_blob_sha1':'5e04ea3d3acca61a298b3925eb19a4f3ad42be5f','original_installed_sha256':hashlib.sha256(before).hexdigest(),'overlay_sha256':hashlib.sha256(after).hexdigest(),'final_installed_acceptance_credit':False}
+    save();print('ENGINEERING SOURCE OVERLAY exact original/corrected verified; no final installed acceptance',flush=True)
     pair=RemoteMysqlPair(private/'mysql-pair');pair.start()
     key='SYNC_QA_BROWSER_MANIFEST' if lane=='intent' else 'QA_EXTERNAL_UI_MANIFEST'
     manifest=private/(lane+'-manifest.json');pair.env[key]=manifest.as_posix()
@@ -170,13 +184,31 @@ try:
     if result.returncode!=0 or not expected.issubset(set(report['visible_pass_labels'])):raise RuntimeError('Visible installed product remote UI incomplete')
     screen_files=list((out/'screenshots').glob('*.png'))
     if len(screen_files)<(14 if lane=='intent' else 10) or any(p.name.startswith('failure-') for p in screen_files):raise RuntimeError('Visible screenshot evidence incomplete')
-    report['checks']['actual_visible_remote_journey']={'status':'PASS','mutation_origin':'visible_ui','scope':'installed product assets on same-host synthetic independent stores'};code=0
+    report['checks']['actual_visible_remote_journey']={'status':'PASS','mutation_origin':'visible_ui','scope':'engineering source overlay on Build45 same-host synthetic independent stores; no final acceptance'};code=0
 except Exception as e:
     # Never print raw fixture/Playwright exceptions containing signed wire or credentials.
     report['checks']['remote_supplement_completion']={'status':'BLOCKED','reason':type(e).__name__,'scope':'partial installed product review only'}
     print('REMOTE SUPPLEMENT BLOCKED',type(e).__name__,flush=True)
 finally:
     report['fixture_setup_labels']=safe_passes(private/'fixture.log')
+    def safe_diagnostics(path,prefix):
+        result=[]
+        try:
+            for line in path.read_text(encoding='utf-8',errors='replace').splitlines():
+                if not line.startswith(prefix) or len(line)>500:continue
+                try:v=json.loads(line[len(prefix):])
+                except ValueError:continue
+                if not isinstance(v,dict) or not isinstance(v.get('stage'),str) or not re.fullmatch(r'[A-Z_]{1,48}',v['stage']):continue
+                ok={}
+                for k,x in v.items():
+                    if k in ('code','status','line','delivered','retry','pending') and type(x) is int:ok[k]=x
+                    elif k in ('stage','category','class','file','policy','intent','status') and isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9_.\\-]{1,80}',x):ok[k]=x
+                result.append(ok)
+        except OSError:pass
+        return result
+    report['fixture_diagnostics']=safe_diagnostics(private/'fixture.log','DIAG ')
+    report['peer_diagnostics']=[v for p in private.glob('mrasim-lease-issuer-*/tls/peer.out') for v in safe_diagnostics(p,'PEER_DIAG ')]
+    for v in report['fixture_diagnostics']+report['peer_diagnostics']:print('SAFE_REMOTE_DIAGNOSTIC',json.dumps(v),flush=True)
     report['visible_pass_labels']=safe_passes(private/'ui.log')
     if fixture is not None:
         try:

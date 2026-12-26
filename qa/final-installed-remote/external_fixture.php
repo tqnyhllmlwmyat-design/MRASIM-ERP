@@ -95,7 +95,7 @@ unlink($rootDir.'/branch-seed.pending');unlink($rootDir.'/recovery.pending');
 $branchDb=new Database($lc);$branchRuntime=BranchRuntimeBootstrap::open($branchDb);
 ck($branchRuntime?->mode()==='BRANCH_ACTIVE','fixture verified branch runtime');
 $branchDb->tx($org,fn()=>$branchDb->insert('suppliers',['id'=>$supplierId,'org_id'=>$org,'managing_unit_id'=>$branch,'supplier_code'=>'TEST-EXTERNAL','supplier_name'=>'Test supplier','state'=>'ACTIVE','service_tags'=>['TASK']],'user:'.hex($staff)));
-$delivered=$branchRuntime->sender()->synchronize(16);
+$delivered=$branchRuntime->sender()->synchronize(16);echo 'DIAG '.packJson(['stage'=>'SIGNED_SYNC_RESULT','policy'=>$delivered['policy']['status']??null,'intent'=>$delivered['intent']['status']??null,'delivered'=>$delivered['delivered']??null,'retry'=>$delivered['retry']??null,'pending'=>$delivered['pending']??null])."\n";
 ck(($delivered['policy']['status']??null)==='APPLIED'&&$delivered['delivered']===1&&$delivered['retry']===0&&$centerDb->get('suppliers',$supplierId)!==null,'actual pinned HTTPS supplier replica and initial policy verified');
 $centerDb->tx($org,function()use($centerDb,$org,$branch,$supplierId,$supplierUser,$supplierRole,$supplierGrant,$supplierPermission,$centerCtx){
     $centerDb->insert('roles',['id'=>$supplierRole,'org_id'=>$org,'role_code'=>'LOCAL_SUPPLIER','label'=>'Local supplier','audience'=>'SUPPLIER','scope_allowed'=>'UNIT_ONLY','unit_kind_allowed'=>'BRANCH','state'=>'ACTIVE'],$centerCtx->actor);

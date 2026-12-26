@@ -4,7 +4,7 @@ ROOT=HERE.parents[1]
 class RemoteInstalledContract(unittest.TestCase):
  def test_pin_only_and_no_package(self):
   w=(ROOT/'.github/workflows/final-installed-remote-supplement.yml').read_text()
-  self.assertIn('branches: [qa/final-installed-expanded-remote-recovery]',w);self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
+  self.assertIn('branches: [qa/final-installed-expanded-remote-source-overlay]',w);self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
   self.assertNotIn('workflow_dispatch:',w);self.assertNotIn('Build-Installer',w)
   self.assertIn('pin_fetch.py verified-remote-candidate',w)
  def test_exact_installed_assets_and_real_visible_browser(self):
@@ -29,4 +29,13 @@ class RemoteInstalledContract(unittest.TestCase):
   self.assertNotIn('runAction(', (HERE/'intent_fixture.php').read_text())
   self.assertNotIn('BranchExternalAccessIssuer::', (HERE/'external_fixture.php').read_text())
   self.assertIn('->sender()->synchronize(16)',(HERE/'external_fixture.php').read_text())
+ def test_exact_single_overlay_no_final_credit(self):
+  import hashlib
+  p=HERE/'overlay/BranchAttachmentDelivery.php';raw=p.read_bytes().replace(b'\\r\\n',b'\\n')
+  self.assertEqual(hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\\0'+raw).hexdigest(),'5e04ea3d3acca61a298b3925eb19a4f3ad42be5f')
+  self.assertEqual(len(list((HERE/'overlay').glob('*.php'))),1)
+  r=(HERE/'record.py').read_text()
+  self.assertIn('e3fa1384d8d5376d0c3e2e4536474bc1b6617aa1',r)
+  self.assertIn("'final_installed_acceptance_credit':False",r)
+  self.assertIn('os.replace(temp,original)',r)
 if __name__=='__main__':unittest.main()

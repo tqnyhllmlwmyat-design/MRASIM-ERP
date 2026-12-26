@@ -1,7 +1,7 @@
-name: Expanded final installed remote same-host UI supplement (no packaging)
+name: Build45 exact source-overlay remote UI engineering only (no packaging)
 on:
   push:
-    branches: [qa/final-installed-expanded-remote-recovery]
+    branches: [qa/final-installed-expanded-remote-source-overlay]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
@@ -15,9 +15,9 @@ jobs:
       matrix:
         include:
           - lane: intent
-            video: MRASIM_Final_Installed_Remote_Intent_Partial.mp4
+            video: MRASIM_Engineering_Source_Overlay_Remote_Intent_Partial.mp4
           - lane: external
-            video: MRASIM_Final_Installed_Remote_External_Partial.mp4
+            video: MRASIM_Engineering_Source_Overlay_Remote_External_Partial.mp4
     env:
       PYTHONUTF8: '1'
       PYTHONIOENCODING: utf-8
@@ -37,7 +37,7 @@ jobs:
         env:
           MRASIM_ARTIFACT_TOKEN: ${{ github.token }}
         run: python qa/final-installed-standard/pin_fetch.py verified-remote-candidate
-      - name: Actual installed visible remote journey, explicitly same-host engineering fixtures
+      - name: Engineering source-overlay visible remote journey after verified Build45 provenance
         run: python qa/final-installed-remote/record.py verified-remote-candidate remote-review ${{ matrix.lane }}
       - name: Finalize actual continuous desktop capture
         if: always()
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MRASIM-Final-Installed-Remote-${{ matrix.lane }}-Partial-SameHostFixtures
+          name: MRASIM-Engineering-Source-Overlay-Remote-${{ matrix.lane }}-SameHostFixtures
           path: |
             remote-review/source-identity.json
             remote-review/official-delivery-receipt.json
