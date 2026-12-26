@@ -28,4 +28,12 @@ with sync_playwright() as p:
     host(dict(kind='error',message='فشل تجهيز متطلبات Windows'))
     require(page.locator('[data-stage=vc]').get_attribute('data-state')=='FAILED','failed prerequisite visibly indicated')
     require(page.locator('#open').is_hidden(),'failed prerequisite cannot open wizard')
+    page.locator('#install').click()
+    for stage in ['files','vc','webview','php','mysql','caddy','jdk','android']:
+        host(dict(kind='stage',stage=stage,state='DONE'))
+    host(dict(kind='stage',stage='finish',state='RUNNING'))
+    require('8 من 9' in page.locator('#stage-count').inner_text(),'only eight stages completed while strict final verification pending')
+    host(dict(kind='error',message='تعذر التحقق من جاهزية التثبيت الحالي',stage='finish'))
+    require(page.locator('[data-stage=finish]').get_attribute('data-state')=='FAILED','strict current marker failure visibly marks final verification failed')
+    require('8 من 9' in page.locator('#stage-count').inner_text() and page.locator('#open').is_hidden() and page.locator('#install').is_enabled(),'invalid final marker never reports 9/9 or exposes Open; retry available')
     b.close()

@@ -29,6 +29,11 @@ internal static class InstallerCurrentAttemptTest {
             var type=typeof(InstallerEntry).Assembly.GetType("InstallerReadiness");
             require=type==null?null:type.GetMethod("RequireReady",BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public);
             Assert(require!=null,"real compiled installer contains a current-attempt readiness gate");
+            var stageGate=type.GetMethod("CanForwardEngineStage",BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public);
+            Assert(stageGate!=null,"actual compiled stage gate exists");
+            Assert(!(bool)stageGate.Invoke(null,new object[]{"finish","DONE"}),"raw Inno finish DONE cannot precede strict outer readiness");
+            Assert((bool)stageGate.Invoke(null,new object[]{"vc","DONE"}),"actual prerequisite completion stage remains visible");
+            Assert((bool)stageGate.Invoke(null,new object[]{"finish","RUNNING"}),"final verification in progress may be visible");
             root=Path.Combine(Path.GetTempPath(),"mrasim-current-attempt-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Path.Combine(root,"runtime"));Directory.CreateDirectory(Path.GetDirectoryName(Host));
             Assert(!Accept(),"nominal engine success without marker or host is refused");
