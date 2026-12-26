@@ -40,10 +40,7 @@ jobs:
           $root=(Resolve-Path '.\src').Path
           $rel=Invoke-RestMethod 'https://api.github.com/repos/caddyserver/caddy/releases/tags/v2.11.9'
           $asset=$rel.assets|Where-Object name -eq 'caddy_2.11.9_windows_amd64.zip'|Select-Object -First 1
-          if(!$asset -or $asset.digest -notmatch '^sha256:([0-9a-f]{64})
-        shell: powershell
-        run: .\qa\test-native-release-renewal-integration.ps1
-){throw 'Pinned Caddy metadata missing'}
+          if(!$asset -or $asset.digest -notmatch '^sha256:([0-9a-f]{64})$'){throw 'Pinned Caddy metadata missing'}
           $expected=$Matches[1];$zip=Join-Path $env:RUNNER_TEMP 'native-release-caddy.zip'
           curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $zip $asset.browser_download_url
           if($LASTEXITCODE -ne 0 -or (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected){throw 'Caddy runtime digest mismatch'}
@@ -51,4 +48,4 @@ jobs:
           & "$root\runtime\caddy\caddy.exe" version
       - name: Actual native branch release, lease expiry, renewal and anchor repair
         shell: powershell
-        run: .\qa\test-native-branch-renewal-bridge.ps1
+        run: .\qa\test-native-release-renewal-integration.ps1
