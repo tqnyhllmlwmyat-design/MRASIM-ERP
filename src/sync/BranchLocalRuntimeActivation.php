@@ -421,6 +421,36 @@ final class BranchLocalRuntimeActivation
         $v=$this->lease($wire,null,$previous);$this->selected($v['receipt'],$v['lease'],false);
         return ['previous'=>$previous,'next'=>$v['lease']];
     }
+    /** Native maintenance readback only; even an expired frontier is verified
+     * historically and exposed as a digest, never as live authority. */
+    public function renewalStatus():array{
+        $this->independent();$this->quarantine(false);$this->durableIdentity();
+        return $this->db->tx($this->rawOrg,function(){
+            $v=$this->stored();
+            if($v===null)throw new Fault(409,'Local runtime activation missing.');
+            $live=time()<$v['lease']['expires_at'];
+            return $this->verificationSummary($v['lease'],$v['lease_wire'],$live?'LEASE_LIVE':'LEASE_EXPIRED',$v['sequence'])
+                +['current_predecessor_sha256'=>self::sha($v['lease_wire']),'lease_live'=>$live];
+        });
+    }
+    /** Select a candidate latest sequence only from the private journal;
+     * inspectAnchorRepair repeats full signed-chain/head verification. */
+    public function inspectLatestAnchorRepair():array{
+        $this->independent();$this->quarantine(false);$this->durableIdentity();
+        return $this->db->tx($this->rawOrg,function(){
+            $row=$this->db->one("SELECT reason_code FROM audit_events WHERE org_id=? AND result_code=? AND created_actor=? ORDER BY reason_code DESC,id DESC LIMIT 1",
+                                [bytes($this->rawOrg),self::RENEWED,self::RENEWAL_ACTOR]);
+            $reason=$row['reason_code']??null;
+            if(!is_string($reason)||preg_match('/\A[0-9]{10}\z/D',$reason)!==1||(int)$reason<2)
+                throw new Fault(409,'No exact latest renewal anchor candidate.');
+            $entry=$this->stored((int)$reason,true);
+            if($entry===null||$entry['sequence']!==(int)$reason||!is_string($entry['renewal_wire']??null))
+                throw new Fault(409,'Exact latest signed renewal evidence unavailable.');
+            return ['state'=>'LEASE_ANCHOR_REPAIR_VERIFIED','write_authority'=>false,'replication_enabled'=>false,'login_enabled'=>false,
+                    'lease_sequence'=>$entry['sequence'],'renewal_receipt_sha256'=>self::sha($entry['renewal_wire']),
+                    'lease_sha256'=>self::sha($entry['lease_wire']),'expires_at'=>$entry['lease']['expires_at']];
+        });
+    }
     public function inspectRenewal(string $wire):array{
         $this->independent();$this->quarantine(false);$this->durableIdentity();
         return $this->db->tx($this->rawOrg,function()use($wire){

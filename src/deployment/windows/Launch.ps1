@@ -45,7 +45,8 @@ function Open-MrasimWindow([string]$Url) {
 try{
  $splash = Open-StartupSplash
  if(!(Test-Path "$root\runtime\ready.json") -or !(Test-Path "$root\runtime\php\php.exe") -or !(Test-Path "$root\runtime\mysql\bin\mysqld.exe")){throw 'Runtime not prepared. Run MRASIM setup again and complete the prerequisite wizard.'}
- if((Test-Path "$data\branch-seed.pending") -or ((Test-Path "$data\storage\branch-release.json") -and !(Test-Path "$data\storage\branch-release-complete.json"))){
+ $releaseIncomplete=(Test-Path -LiteralPath "$data\storage\branch-release.json" -PathType Leaf) -and !(Test-Path -LiteralPath "$data\storage\branch-release-complete.json" -PathType Leaf)
+ if((Test-Path "$data\branch-seed.pending") -or $releaseIncomplete){
   # Staged or interrupted release remains quarantined even if a crash removed both markers. Reopen the setup view for verified repair.
   Remove-Item Env:MRASIM_DB_PASSWORD -ErrorAction SilentlyContinue
   Remove-Item Env:MRASIM_APP_KEY -ErrorAction SilentlyContinue
@@ -85,12 +86,32 @@ try{
   }
   Open-MrasimWindow ([string]$result.login_url)
   return
- }else{& "$PSScriptRoot\Server.ps1" -InstallRoot $root -DataRoot $data}
+ }else{Remove-Item Env:MRASIM_APP_KEY -ErrorAction SilentlyContinue;& "$PSScriptRoot\Server.ps1" -InstallRoot $root -DataRoot $data}
+ # Do not inherit the database password into the visible app/WebView process.
+ Remove-Item Env:MRASIM_DB_PASSWORD -ErrorAction SilentlyContinue
+ $profile=Get-Content -Raw -Encoding UTF8 $settings|ConvertFrom-Json
+ $distributedRuntime=($profile.independentBranch -is [bool] -and $profile.independentBranch) -or (Test-Path -LiteralPath "$data\storage\branch-runtime.json")
+ if($distributedRuntime){
+  $verified=$false
+  try{
+   $health=Invoke-RestMethod 'http://127.0.0.1:43789/api.php?r=session' -TimeoutSec 12 -MaximumRedirection 0
+   $verified=[bool]($health.ok -and $health.data.org.id -ceq $profile.orgId)
+  }catch{$verified=$false}
+  if(!$verified){
+   Close-StartupSplash $splash
+   if($profile.independentBranch -is [bool] -and $profile.independentBranch -and (Test-Path "$PSScriptRoot\Renew-BranchLease.ps1" -PathType Leaf)){
+    $answer=[Windows.Forms.MessageBox]::Show('تعذر التحقق من تفويض تشغيل الفرع. هل تريد فتح إدارة التفويض المحلية؟','مراسيم',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning)
+    if($answer -eq [Windows.Forms.DialogResult]::Yes){& "$PSScriptRoot\Renew-BranchLease.ps1"}
+    return
+   }
+   throw 'تعذر التحقق من مرجعية الخادم المستقل. لم تُفتح واجهة العمليات.'
+  }
+ }
  Close-StartupSplash $splash
  try{& "$PSScriptRoot\Discovery.ps1" -Settings $settings}catch{[Windows.Forms.MessageBox]::Show('Local discovery unavailable: '+$_.Exception.Message)|Out-Null}
  # Start the configured standby worker only after the managed server is available.
  $worker="$data\storage\standby-worker.json"
- if((Test-Path $worker -PathType Leaf) -and !(Test-Path "$data\storage\.migration-quarantine") -and !(Test-Path "$data\storage\.standby-worker-stop")){
+ if(!$distributedRuntime -and (Test-Path $worker -PathType Leaf) -and !(Test-Path "$data\storage\.migration-quarantine") -and !(Test-Path "$data\storage\.standby-worker-stop")){
   Start-Process "$root\runtime\php\php.exe" -ArgumentList @('"'+"$root\bin\standby-worker.php"+'"','loop','"'+$worker+'"') -WindowStyle Hidden
  }
  Open-MrasimWindow 'http://127.0.0.1:43789/'

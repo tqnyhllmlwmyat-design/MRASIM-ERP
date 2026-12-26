@@ -107,7 +107,7 @@ internal sealed class DesktopHost : Form {
             string command = Convert.ToString(message["command"]);
             if(id.Length > 80) throw new InvalidOperationException();
             if(management) {
-                if(Array.IndexOf(new [] {"status","export","backup","extract","schedule","disable","stop"},command)<0) throw new InvalidOperationException();
+                if(Array.IndexOf(new [] {"status","export","backup","extract","schedule","disable","stop","renew-branch"},command)<0) throw new InvalidOperationException();
                 if(provisioning) { Send(new {id=id,ok=false,error="توجد عملية قيد التنفيذ."}); return; }
                 provisioning = true;
                 try { await RunBridge(id,command,message.ContainsKey("payload") ? json.Serialize(message["payload"]) : "{}"); }
