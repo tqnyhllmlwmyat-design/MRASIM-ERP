@@ -1,7 +1,7 @@
 name: MRASIM targeted actual mixed-role and Android supplement (same Build41)
 on:
   push:
-    branches: [qa/final-installed-standard-targeted]
+    branches: [qa/final-installed-standard-targeted-v2]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read

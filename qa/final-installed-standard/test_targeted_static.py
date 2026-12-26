@@ -8,6 +8,15 @@ class TargetedScope(unittest.TestCase):
         self.assertNotIn("row('roles','role_code','DEMOREPORT')",s)
         self.assertNotIn('request.post(',s)
         self.assertNotIn('/api.php',s)
+    def test_mixed_uses_actual_product_context_cards(self):
+        s=(HERE/'targeted_mixed.py').read_text(encoding='utf-8')
+        for selector in ('.erp-profile summary:visible','a[href="#/profile"]:visible','a[href="#/context"]:visible','.p-workspace-card[href="#/supplier"]:visible','.p-workspace-card[href="#/overview"]:visible'):
+            self.assertIn(selector,s)
+        self.assertIn("assert not mixed.locator('.p-workspace-card[href=\"#/supplier\"]:visible').count()",s)
+        source=(HERE.parents[1]/'src/public/js/portal-common.js').read_text(encoding='utf-8')
+        self.assertIn("state.session.staff ? 'overview' : state.session.supplier ? 'supplier'",source)
+        identity=(HERE.parents[1]/'src/public/js/portal-identity.js').read_text(encoding='utf-8')
+        self.assertIn("if (s.supplier) cards.push(['supplier'",identity)
     def test_targeted_does_not_claim_full_core(self):
         s=(HERE/'seal_evidence.py').read_text(encoding='utf-8')
         self.assertIn('supplement_only=True',s)

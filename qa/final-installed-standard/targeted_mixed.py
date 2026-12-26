@@ -18,8 +18,17 @@ def run(g):
         f=tab.locator('form[data-p-form=login]');f.wait_for(state='visible',timeout=30000)
         if mode=='supplier':tab.locator('a[href="#/login?mode=supplier"]:visible').first.click(timeout=12000)
         f.locator('[name=email]').fill('videosupplier');f.locator('[name=password]').fill(pwd);f.locator('[type=submit]').click()
-        if mode=='staff':tab.locator('.erp-shell').wait_for(state='visible',timeout=30000)
-        else:tab.locator('a[href="#/supplier-orders"]:visible').first.wait_for(state='visible',timeout=30000)
+        # Build41 deliberately defaults a mixed identity to its STAFF overview,
+        # even when the supplier login option was selected. Switch through actual UI.
+        tab.locator('.erp-shell').wait_for(state='visible',timeout=30000)
+        if mode=='supplier':
+            assert session(tab).get('staff') is True and session(tab).get('supplier') is True
+            tab.locator('.erp-profile summary:visible').first.click(timeout=10000)
+            tab.locator('a[href="#/profile"]:visible').first.click(timeout=10000)
+            tab.locator('a[href="#/context"]:visible').first.click(timeout=10000)
+            card=tab.locator('.p-workspace-card[href="#/supplier"]:visible')
+            card.wait_for(state='visible',timeout=15000);card.click(timeout=10000)
+            tab.locator('a[href="#/supplier-orders"]:visible').first.wait_for(state='visible',timeout=30000)
         return ctx,tab
     def set_enabled(value):
         owner.bring_to_front();route('policies');click('org-policy');f=form()
@@ -86,12 +95,22 @@ def run(g):
         assert not mixed.locator('a[href="#/supplier-orders"]:visible').count()
         mixed.screenshot(path=str(out/'mixed-staff-supplier-disabled.png'))
         result['staffSessionPreserved']=True;result['supplierAuthorityRemoved']=True
+        # Prove actual visible context chooser no longer presents supplier workspace.
+        mixed.locator('.erp-profile summary:visible').first.click(timeout=10000)
+        mixed.locator('a[href="#/profile"]:visible').first.click(timeout=10000)
+        mixed.locator('a[href="#/context"]:visible').first.click(timeout=10000)
+        mixed.locator('.p-workspace-card[href="#/overview"]:visible').wait_for(state='visible',timeout=15000)
+        assert not mixed.locator('.p-workspace-card[href="#/supplier"]:visible').count()
+        mixed.screenshot(path=str(out/'mixed-context-supplier-card-hidden.png'))
+        mixed.locator('.p-workspace-card[href="#/overview"]:visible').click();mixed.locator('.erp-shell').wait_for(state='visible',timeout=30000)
+        result['supplierContextCardHidden']=True
         stage='existing-supplier-workspace-denied'
         supplier.bring_to_front();supplier.reload(wait_until='domcontentloaded',timeout=30000)
         # The same mixed identity may still hold STAFF authority: require the supplier
         # workspace visibly denied, not arbitrary logout of the legitimate STAFF role.
         supplier.locator('.p-empty:visible,form[data-p-form=login]:visible,.erp-shell:visible').first.wait_for(state='visible',timeout=30000)
         current=session(supplier);assert current.get('supplier') is not True and not supplier.locator('a[href="#/supplier-orders"]:visible').count()
+        assert (supplier.locator('.erp-shell').is_visible() and current.get('staff') is True) or supplier.locator('form[data-p-form=login]').first.is_visible() or supplier.get_by_text('الدور المطلوب غير متاح لحسابك',exact=True).first.is_visible() or supplier.get_by_text('سجّل الدخول لفتح مساحة عملك',exact=True).first.is_visible(),'No actual visible denied workspace or legitimate staff redirect'
         supplier.screenshot(path=str(out/'mixed-supplier-portal-disabled.png'))
         result['existingSupplierWorkspaceDenied']=True
         stage='fresh-staff-login-while-supplier-disabled'
@@ -101,6 +120,11 @@ def run(g):
         set_enabled(True);mixed.bring_to_front();mixed.reload(wait_until='domcontentloaded',timeout=30000)
         mixed.locator('.erp-shell').wait_for(state='visible',timeout=30000)
         current=session(mixed);assert current.get('staff') is True and current.get('supplier') is True
+        mixed.locator('.erp-profile summary:visible').first.click(timeout=10000)
+        mixed.locator('a[href="#/profile"]:visible').first.click(timeout=10000)
+        mixed.locator('a[href="#/context"]:visible').first.click(timeout=10000)
+        mixed.locator('.p-workspace-card[href="#/supplier"]:visible').wait_for(state='visible',timeout=15000)
+        mixed.screenshot(path=str(out/'mixed-context-supplier-card-restored.png'))
         result['supplierAuthorityRestored']=True
         stage='revoke-temporary-staff-grant'
         owner.bring_to_front();route('grants');click('grant-revoke',f'[data-id="{added["id"]}"]');submit()
