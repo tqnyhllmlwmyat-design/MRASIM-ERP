@@ -150,6 +150,18 @@ function safeRow(string $table, array $row): array
     if ($table === 'approvals') {
         unset($row['request_summary']['beneficiary_reference_ciphertext']);
     }
+    if ($table === 'audit_events' && ($row['result_code'] ?? '') === 'BRANCH_BATCH_OUT_PENDING_V1') {
+        // Synchronization packets are a private durable queue, never an audit UI
+        // payload. This also hides old unsealed wire values if present in a copy.
+        $details=$row['event_details'] ?? [];
+        $visible=[];
+        if(is_int($details['seq']??null)&&$details['seq']>0&&$details['seq']<=2147483647)$visible['seq']=$details['seq'];
+        if(is_string($details['batch_id']??null)&&preg_match('/\A[a-f0-9]{32}\z/D',$details['batch_id']))$visible['batch_id']=$details['batch_id'];
+        foreach(['wire_sha256','change_sha256'] as $field){
+            if(is_string($details[$field]??null)&&preg_match('/\A[a-f0-9]{64}\z/D',$details[$field]))$visible[$field]=$details[$field];
+        }
+        $row['event_details']=$visible;
+    }
     return $row;
 }
 

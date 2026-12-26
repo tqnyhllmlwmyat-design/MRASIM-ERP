@@ -25,14 +25,72 @@ final class BranchBatchOutbox
         $this->org=requireId($authority->organization());$this->partition=$p;
         $this->actor='sync-outbox:'.$node.':'.$recipient;
         $this->prefix=sprintf('%010d:',$epoch);
+        // A branch without its own application key must never write a raw packet.
+        $key=localKey($this->db->config,'branch-outbox-wire:v1');sodium_memzero($key);
     }
     private function key(string $kind,string $id):string{
         return hash('sha256',packJson(['MRASIM:branch:outbox:v1',$this->authority->organization(),$this->node,$this->recipient,$this->partition,$this->epoch,$kind,$id]),true);
     }
+    /** Bind storage encryption to the exact node/peer, sequence and batch metadata. */
+    private function storageContext(array $d):string{
+        return packJson(['MRASIM_BRANCH_OUTBOX_WIRE_V1',$this->authority->organization(),
+            $this->node,$this->recipient,$this->partition,$this->epoch,$d['seq'],$d['batch_id'],
+            $d['wire_sha256'],$d['change_sha256']]);
+    }
+    private function sealWire(string $wire,array $d):string{
+        $key=localKey($this->db->config,'branch-outbox-wire:v1');
+        try{
+            $nonce=random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
+            $cipher=sodium_crypto_aead_xchacha20poly1305_ietf_encrypt($wire,$this->storageContext($d),$nonce,$key);
+            return base64_encode($nonce.$cipher);
+        }finally{sodium_memzero($key);}
+    }
+    /** Recover and verify the exact previously signed packet. The database row
+     * identity is checked as well as the encrypted payload, so wholesale row
+     * substitutions cannot turn one queue entry into a duplicate of another. */
+    private function openQueued(array $row,?string $expectedBatch=null):array{
+        $key=null;
+        try{
+            $d=unpackJson($row['event_details']);
+            self::fields($d,['seq','batch_id','wire_sha256','change_sha256','sealed_wire']);
+            if(!is_int($d['seq'])||$d['seq']<1||$d['seq']>2147483647||
+                !is_string($d['batch_id'])||!preg_match('/\A[a-f0-9]{32}\z/D',$d['batch_id'])||
+                ($expectedBatch!==null&&$d['batch_id']!==$expectedBatch)||
+                !is_string($d['wire_sha256'])||!preg_match('/\A[a-f0-9]{64}\z/D',$d['wire_sha256'])||
+                !is_string($d['change_sha256'])||!preg_match('/\A[a-f0-9]{64}\z/D',$d['change_sha256'])||
+                ($row['entity_id']??null)!==requireId($d['batch_id'])||
+                ($row['reason_code']??null)!==$this->prefix.sprintf('%010d',$d['seq'])||
+                !is_string($row['dedupe_key']??null)||!hash_equals($this->key('queue',$d['batch_id']),$row['dedupe_key']))
+                throw new InvalidArgumentException('Invalid queue metadata');
+            $encoded=$d['sealed_wire'];
+            $nonceSize=SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES;
+            $overhead=$nonceSize+SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_ABYTES;
+            if(!is_string($encoded)||strlen($encoded)>4*(int)ceil((BranchChangeBatch::MAX_WIRE+$overhead)/3))
+                throw new InvalidArgumentException('Invalid sealed queue size');
+            $raw=self::base64($encoded);
+            if(strlen($raw)<=$overhead||strlen($raw)>BranchChangeBatch::MAX_WIRE+$overhead)
+                throw new InvalidArgumentException('Invalid sealed queue encoding');
+            $key=localKey($this->db->config,'branch-outbox-wire:v1');
+            $wire=sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(substr($raw,$nonceSize),
+                $this->storageContext($d),substr($raw,0,$nonceSize),$key);
+            if(!is_string($wire)||!hash_equals($d['wire_sha256'],hash('sha256',$wire)))
+                throw new InvalidArgumentException('Queue authentication rejected');
+            $v=BranchChangeBatch::verify($wire,sodium_crypto_sign_publickey_from_secretkey($this->secret),
+                $this->authority,$this->recipient,$this->node);
+            if($v['partition']!==$this->partition||$v['epoch']!==$this->epoch||$v['seq']!==$d['seq']||
+                $v['batch_id']!==$d['batch_id']||!hash_equals($d['change_sha256'],hash('sha256',packJson($v['changes']))))
+                throw new InvalidArgumentException('Queued packet context mismatch');
+            unset($d['sealed_wire']);
+            return $d+['wire'=>$wire]; // transient internal value, never persisted
+        }catch(Throwable $e){
+            // No private packet, ciphertext or key is included in failure messages.
+            throw new Fault(409,'Queued change could not be authenticated.');
+        }finally{if(is_string($key))sodium_memzero($key);}
+    }
     private function prior(string $result,string $kind,string $id):?array{
-        $r=$this->db->one("SELECT event_details FROM audit_events WHERE org_id=? AND created_actor=? AND event_kind='MIGRATION_EVENT' AND result_code=? AND dedupe_key=?",
+        $r=$this->db->one("SELECT entity_id,reason_code,dedupe_key,event_details FROM audit_events WHERE org_id=? AND created_actor=? AND event_kind='MIGRATION_EVENT' AND result_code=? AND dedupe_key=?",
             [bytes($this->org),$this->actor,$result,bytes($this->key($kind,$id))]);
-        return $r?unpackJson($r['event_details']):null;
+        return $r?($result===self::QUEUED?$this->openQueued($r,$id):unpackJson($r['event_details'])):null;
     }
     private function record(string $result,string $kind,string $id,int $seq,array $details):void{
         audit($this->db,'MIGRATION_EVENT',$this->org,requireId($this->partition),$this->actor,$details,[
@@ -49,9 +107,9 @@ final class BranchBatchOutbox
                 if(($old['change_sha256']??null)!==$digest||!is_string($old['wire']??null))throw new Fault(409,'Conflicting outbox batch identity.');
                 return $old['wire'];
             }
-            $last=$this->db->one("SELECT event_details FROM audit_events WHERE org_id=? AND created_actor=? AND result_code=? AND reason_code LIKE ? ORDER BY reason_code DESC LIMIT 1",
+            $last=$this->db->one("SELECT entity_id,reason_code,dedupe_key,event_details FROM audit_events WHERE org_id=? AND created_actor=? AND result_code=? AND reason_code LIKE ? ORDER BY reason_code DESC LIMIT 1",
                 [bytes($this->org),$this->actor,self::QUEUED,$this->prefix.'%']);
-            $prior=$last?unpackJson($last['event_details']):null;
+            $prior=$last?$this->openQueued($last):null;
             if($prior!==null&&(!is_int($prior['seq']??null)||$prior['seq']<1||!is_string($prior['wire_sha256']??null)))
                 throw new Fault(409,'Invalid previous outbox state.');
             $seq=$prior===null?1:$prior['seq']+1;
@@ -59,21 +117,19 @@ final class BranchBatchOutbox
                 'recipient'=>$this->recipient,'partition'=>$this->partition,'epoch'=>$this->epoch,'seq'=>$seq,'batch_id'=>$batchId,
                 'previous_sha256'=>$prior['wire_sha256']??null,'changes'=>$changes];
             $wire=BranchChangeBatch::sign($data,$this->secret);
-            $this->record(self::QUEUED,'queue',$batchId,$seq,['seq'=>$seq,'batch_id'=>$batchId,'wire_sha256'=>hash('sha256',$wire),
-                'change_sha256'=>$digest,'wire'=>$wire]);
+            $details=['seq'=>$seq,'batch_id'=>$batchId,'wire_sha256'=>hash('sha256',$wire),'change_sha256'=>$digest];
+            $details['sealed_wire']=$this->sealWire($wire,$details);
+            $this->record(self::QUEUED,'queue',$batchId,$seq,$details);
             return $wire;
         });
     }
     public function pending(int $limit=100):array{
         if($limit<1||$limit>1000)throw new InvalidArgumentException('Invalid pending page size');
-        $rows=$this->db->all("SELECT q.event_details FROM audit_events q WHERE q.org_id=? AND q.created_actor=? AND q.result_code=? AND q.reason_code LIKE ?
+        $rows=$this->db->all("SELECT q.entity_id,q.reason_code,q.dedupe_key,q.event_details FROM audit_events q WHERE q.org_id=? AND q.created_actor=? AND q.result_code=? AND q.reason_code LIKE ?
             AND NOT EXISTS(SELECT 1 FROM audit_events d WHERE d.org_id=q.org_id AND d.created_actor=q.created_actor AND d.entity_id=q.entity_id AND d.reason_code=q.reason_code AND d.result_code=?)
             ORDER BY q.reason_code ASC LIMIT ".$limit,
             [bytes($this->org),$this->actor,self::QUEUED,$this->prefix.'%',self::ACKED]);
-        return array_map(function($row){
-            $d=unpackJson($row['event_details']);if(!is_string($d['wire']??null))throw new Fault(409,'Invalid queued change.');
-            return $d['wire'];
-        },$rows);
+        return array_map(fn($row)=>$this->openQueued($row)['wire'],$rows);
     }
     private static function decode(string $s):array{
         try{$v=json_decode($s,true,12,JSON_THROW_ON_ERROR);}
