@@ -758,6 +758,24 @@ with sync_playwright() as pw:
         report['networkErrors'].append({'status':'NETWORK_FAILED','path':request.url.split('?')[0].split('#')[0],'error':request.failure,'elapsedSeconds':round(time.monotonic()-began,1)})
     page.on('requestfailed',observe_failed_request)
     login_owner();mark('لوحة الإدارة عبر Edge على الخادم المثبت (ليست نافذة Native)','verified')
+    if os.environ.get('MRASIM_TARGETED_CATALOG')=='1':
+        report['surface']='FINAL_INSTALLER_UI: targeted catalog booking only; prior 175 accepted cases are not repeated'
+        try:
+            branch_demo();halls()
+            branch=row('branches','unit_code','DEMOB');hall=row('items','item_code','DEMOHALL')
+            route('branch-edit','/'+branch['id']);click('branch-save');form=wait_dialog()
+            form.locator('[name=public_listing]').check();submit(form)
+            route('resource-edit','/'+hall['id']);click('catalog-save');form=wait_dialog()
+            form.locator('[name=is_public]').check();submit(form)
+            assert int(row('branches','id',branch['id']).get('public_listing') or 0)==1
+            assert int(row('items','id',hall['id']).get('is_public') or 0)==1
+            from expanded_catalog import run_expanded_catalog
+            report['expandedCatalog']=run_expanded_catalog(globals(),targeted_only=True)
+        except Exception as exc:
+            report['expandedCatalog']={'accepted':False,'failure':type(exc).__name__,'failure_phase':'visible-owner-preparation'};snapshot('targeted-catalog-preparation','failed')
+        report['acceptancePassed']=report['expandedCatalog']['accepted'] is True
+        report['targetedCatalogOnly']=True
+        write();browser.close();sys.exit(0 if report['acceptancePassed'] else 2)
     if os.environ.get('MRASIM_TARGETED_FINAL_SUPPLEMENT')=='1':
         report['surface']='FINAL_INSTALLER_UI: targeted Android-only visible APK preconditions; not a full core replay'
         def publish_targeted():

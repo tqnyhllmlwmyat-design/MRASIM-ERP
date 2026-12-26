@@ -1,7 +1,7 @@
 name: MRASIM expanded final installed standard UI recording
 on:
   push:
-    branches: [qa/final-installed-expanded-standard-portal00-recovery]
+    branches: [qa/final-installed-expanded-catalog-booking-recovery]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: ['00']
+        lane: [catalog]
     defaults:
       run:
         shell: powershell

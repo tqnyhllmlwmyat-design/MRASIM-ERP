@@ -20,6 +20,10 @@ if r['lane']=='core':
     report['actual_native_apks']=read('apk-public-identity.json') if (p/'apk-public-identity.json').is_file() else []
     ok=ok and report['expanded_catalog'].get('accepted') is True and b.get('acceptancePassed') is True and len(c.get('verifiedStandard',[]))==64 and not c.get('missingStandard') and len(cases)==67 and all(x=='PASS' for x in cases.values()) and len(roles)==6 and all(x is True for x in roles.values()) and report['portal_sessions'].get('accepted') is True and report['native_pdf']=='VERIFIED_VIA_NATIVE_DIALOG' and len(report['actual_native_apks'])==3
     report['remaining_combined_scope']=['Actual distinct independent branch activation and sync, including legacy gov-branch-node','Sibling four clean initial portal-state matrix recordings','Physical Android signed APK/private-LAN business acceptance remains external; no older APK substitution','Visual review of original recordings and exact case evidence']
+elif r['lane']=='catalog':
+    report['targeted_catalog_booking']=b.get('expandedCatalog',{})
+    report['supplement_only']=True
+    ok=ok and b.get('targetedCatalogOnly') is True and b.get('acceptancePassed') is True and report['targeted_catalog_booking'].get('cases',{}).get('catalog:correct-branch-booking') is True
 else:
     matrix=b.get('portalBranchMatrix',{})
     cycle=['00','01','11','10'];start=cycle.index(r['lane']);expected=[cycle[(start+i)%4] for i in range(5)]

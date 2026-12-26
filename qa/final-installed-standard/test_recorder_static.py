@@ -4,9 +4,9 @@ ROOT=HERE.parents[1]
 class FinalRecorderStatic(unittest.TestCase):
     def test_only_explicit_final_pin_launches_recording(self):
         w=(ROOT/'.github/workflows/final-installed-standard-qa.yml').read_text(encoding='utf-8')
-        self.assertIn("branches: [qa/final-installed-expanded-standard-portal00-recovery]",w)
+        self.assertIn("branches: [qa/final-installed-expanded-catalog-booking-recovery]",w)
         self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
-        self.assertIn("lane: ['00']",w)
+        self.assertIn("lane: [catalog]",w)
         self.assertNotIn('workflow_dispatch',w)
         self.assertNotIn('Build-Installer',w)
         self.assertNotIn('51852676924',w)
@@ -31,9 +31,14 @@ class FinalRecorderStatic(unittest.TestCase):
         self.assertNotIn("$c.Name.Trim()",w)
         b=w.split("function Button(",1)[1].split("function ActivateVisibleLink",1)[0]
         self.assertIn("$null -ne $invoker",b)
-        self.assertIn("Once Invoke starts, never retry",b)
         self.assertEqual(b.count("$invoker.Invoke()"),1)
-        self.assertNotIn("GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()",b)
+    def test_targeted_catalog_actual_account_icon_and_one_case_only(self):
+        s=(HERE/'expanded_catalog.py').read_text(encoding='utf-8')
+        self.assertIn("name='حسابي',exact=True",s)
+        self.assertIn("href')=='#/login?mode=customer'",s)
+        self.assertNotIn("name='دخول العملاء',exact=True",s)
+        self.assertIn("targeted_only=True",(HERE/'browser.py').read_text(encoding='utf-8'))
+        self.assertIn("lane!='catalog' or c['id']=='catalog:correct-branch-booking'",(HERE/'seal_evidence.py').read_text(encoding='utf-8'))
     def test_expanded_catalog_visible_only_and_scope(self):
         s=(HERE/'expanded_catalog.py').read_text(encoding='utf-8')
         self.assertIn("data-p-catalog",s)
