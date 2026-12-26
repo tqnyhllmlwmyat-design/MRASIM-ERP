@@ -11,12 +11,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Read-only OCR dependency for synthetic screenshot
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ara
       - name: Verify exact archived actual evidence and print only safe statuses
         env:
           QA_ARTIFACT_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
-          import requests,hashlib,zipfile,json,tempfile,os,pathlib
+          import requests,hashlib,zipfile,json,tempfile,os,pathlib,subprocess
           repo='tqnyhllmlwmyat-design/MRASIM-ERP'
           artifact=17921553583
           metadata=requests.get(f'https://api.github.com/repos/{repo}/actions/artifacts/{artifact}',headers={'Authorization':'Bearer '+os.environ['QA_ARTIFACT_TOKEN'],'Accept':'application/vnd.github+json'},timeout=30);metadata.raise_for_status();m=metadata.json()
@@ -48,4 +50,20 @@ jobs:
               print('MANAGEMENT',json.dumps({k:x.get('status') for k,x in m.items() if isinstance(x,dict) and 'status' in x},ensure_ascii=False))
               from collections import Counter
               print('SEALED',json.dumps({'counts':Counter(x['status'] for x in s['cases']),'nonpass':[{k:x.get(k) for k in ('id','case_id','status')} for x in s['cases'] if x['status'] not in ('PASS','NOT_APPLICABLE','NOT_APPROVED')]},ensure_ascii=False))
+              rows=[json.loads(line) for line in z.read('browser/case-evidence.jsonl').decode('utf-8-sig').splitlines() if line.strip()]
+              case=[x for x in rows if x.get('kind')=='catalog-expanded' and x.get('title')=='catalog:correct-branch-booking']
+              assert len(case)==1 and case[0]['status']=='FAIL'
+              row=case[0];print('CATALOG_CASE',json.dumps({k:row.get(k) for k in ('title','status','utc_start','utc_end','before','after')},ensure_ascii=False))
+              output=pathlib.Path('catalog-debug');output.mkdir()
+              for key in ('before','after'):
+                name=row[key];assert name and pathlib.PurePath(name).name==name and name.endswith('.png')
+                data=z.read('browser/case-frames/'+name);p=output/(key+'.png');p.write_bytes(data)
+                print('EXACT_SCREEN',key,len(data),hashlib.sha256(data).hexdigest())
+                text=subprocess.run(['tesseract',str(p),'stdout','-l','ara+eng','--psm','11'],capture_output=True,text=True,timeout=30,check=True).stdout
+                print('VISIBLE_OCR_'+key, text[:3000].replace('\n',' | '))
           PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Build45-core-catalog-blocked-exact-two-frames
+          path: catalog-debug/*.png
+          if-no-files-found: error
