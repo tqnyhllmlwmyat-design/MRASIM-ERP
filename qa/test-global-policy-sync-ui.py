@@ -35,7 +35,7 @@ def guest_flags(page,key,customers,suppliers,label):
     check(api(page,'session')['modules']=={'customers':customers,'suppliers':suppliers},label+' safe session flags exact')
     if not customers:
         page.goto(urls[key]+'/#/home')
-        page.locator('form[data-p-form="login"]').wait_for()
+        page.wait_for_url('**/#/login*');page.locator('form[data-p-form="login"]').wait_for()
         check('/login' in page.url and page.locator('[data-p-hall]').count()==0,label+' disabled customer landing redirects')
 def public_halls(page,key,ids,label):
     page.goto(urls[key]+'/#/halls')
@@ -84,7 +84,7 @@ def sync(page,key,expected,delivered,pending):
     trace=routes()[before:]
     if expected=='RETRY':
         check(v['retry']==1 and trace==[],f'{key} unavailable center no policy or business receipt')
-        page.locator('#toast').get_by_text('لم يتم التحقق من سياسة المركز',exact=False).wait_for()
+        page.wait_for_function("document.querySelector('#toast')?.textContent.includes('لم يتم التحقق من سياسة المركز')")
     else:
         expected_routes=['/branch-policy.php']+['/branch-sync.php']*delivered
         # Route log may be flushed immediately after response; wait bounded.

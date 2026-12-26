@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/../app/Core.php';
 if(!is_file(__DIR__.'/BranchFreshSeed.php'))throw new RuntimeException('RED: fresh-only sealed seed not implemented');
 require_once __DIR__.'/BranchFreshSeed.php';
+require_once __DIR__.'/../app/Modules.php';
 
 function check(bool $condition,string $name):void{if(!$condition)throw new RuntimeException($name);echo "PASS $name\n";}
 function reject(callable $f,string $name):void{try{$f();}catch(Fault|InvalidArgumentException|PDOException $e){echo "PASS $name\n";return;}throw new RuntimeException('Expected rejection: '.$name);}
@@ -92,6 +93,7 @@ $seedMarker=$b->one("SELECT event_details FROM audit_events WHERE result_code='B
 check($seedMarker!==null&&unpackJson($seedMarker['event_details'])['seed_sha256']===$digest,'successful import durable seed digest marker');
 check(num($b,'org_units')===2&&$b->get('org_units',$branch)['parent_id']===$org&&$b->get('org_units',$sibling)===null,'exact organization and selected branch hierarchy only');
 check($b->get('org_units',$org)['public_contact']===null&&(int)$b->get('org_units',$org)['public_listing']===0&&$b->get('org_units',$branch)['state']==='RESTRICTED','no public/private contact or public activation');
+check(moduleFlags($b->get('org_units',$org))===['customers'=>false,'suppliers'=>false]&&unpackJson($b->get('org_units',$org)['booking_policy'])===['modules'=>['customers'=>false,'suppliers'=>false]],'fresh imported root explicitly disables both portals until signed policy');
 check(num($b,'users')===1&&$b->get('users',$otherUser)===null&&$b->get('users',$user)['display_name']==='Approved branch employee','only selected branch user metadata');
 check($b->get('users',$user)['email_normalized']===null&&$b->get('users',$user)['state']==='SUSPENDED'&&(int)$b->get('users',$user)['auth_epoch']===1&&num($b,'auth_records')===0,'no auth secrets or active login');
 check(num($b,'roles')===1&&$b->get('roles',$otherRole)===null&&$b->get('roles',$role)['state']==='DISABLED','only branch role imported disabled');
