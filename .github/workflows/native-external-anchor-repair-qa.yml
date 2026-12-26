@@ -1,7 +1,7 @@
 name: Native external account anchor repair QA (no packaging)
 on:
   push:
-    branches: [feature/native-external-anchor-repair-qa, feature/native-external-anchor-repair-qa-v2]
+    branches: [feature/native-external-anchor-repair-qa, feature/native-external-anchor-repair-qa-v2, feature/native-external-anchor-repair-qa-v3]
     paths: ['qa/*external-anchor*','qa/test-native-branch-release-bridge.ps1','src/deployment/windows/Renew-BranchLease.ps1','src/deployment/windows/Branch-Renewal-Actions.ps1','src/bin/windows-branch-renewal.php','.github/workflows/native-external-anchor-repair-qa.yml']
 permissions:
   contents: read
@@ -20,7 +20,15 @@ jobs:
           coverage: none
       - name: Native visible anchor repair source contract
         shell: powershell
-        run: .\qa\test-native-external-anchor-contract.ps1
+        run: |
+          .\qa\test-native-external-anchor-contract.ps1
+          php -l qa/external-anchor-prepare.php
+          if($LASTEXITCODE){throw 'Synthetic fixture syntax failed'}
+          foreach($path in @('qa/test-native-external-anchor-ui.ps1','qa/test-native-branch-release-bridge.ps1')){
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path).Path,[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw 'UI fixture PowerShell syntax failed'}
+          }
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

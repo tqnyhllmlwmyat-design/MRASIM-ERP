@@ -79,7 +79,7 @@ function WaitWindow([string]$title,[string]$class='',[int]$seconds=60){
   try{
    $root=[System.Windows.Automation.AutomationElement]::RootElement
    $windows=@(foreach($e in $root.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition)){
-    if($e.Current.Name -ceq $title -and (!$class -or $e.Current.ClassName -ceq $class) -and !$e.Current.IsOffscreen){try{Owner $e $shellExe $installedScript;$e}catch{}}
+    if($e.Current.Name -ceq $title -and (!$class -or $e.Current.ClassName -ceq $class) -and !$e.Current.IsOffscreen){try{Owner $e $shellExe $sourceScript;$e}catch{}}
    })
    if($windows.Count -eq 1){[void][RenewalRecorderInput]::SetForegroundWindow([IntPtr]$windows[0].Current.NativeWindowHandle)}
   }catch{}
@@ -87,7 +87,7 @@ function WaitWindow([string]$title,[string]$class='',[int]$seconds=60){
  }
  if($DiagnosticFixture){
   try{$q=Foreground;[Console]::Error.WriteLine('Synthetic foreground title='+$q.element.Current.Name+' class='+$q.element.Current.ClassName)}catch{}
-  $count=@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'"|Where-Object {$_.CommandLine -and [RenewalRecorderInput]::ExactFileArgument($_.CommandLine,$installedScript)}).Count
+  $count=@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'"|Where-Object {$_.CommandLine -and [RenewalRecorderInput]::ExactFileArgument($_.CommandLine,$sourceScript)}).Count
   [Console]::Error.WriteLine('Synthetic exact script processes='+$count)
  }
  throw ('Actual native window did not appear: '+$title)
