@@ -62,3 +62,35 @@ function qaWaitManifest(string $manifest):never{
  if(!is_file($stop))throw new RuntimeException('Remote fixture timed out.');
  echo "PASS disposable fixture stopped\n";exit;
 }
+
+function qaDiag(string $stage,array $data=[]):void{
+ $v=['stage'=>$stage]+$data;echo 'DIAG '.json_encode($v,JSON_UNESCAPED_SLASHES)."\n";if(ob_get_level())ob_flush();flush();
+}
+function qaDiagError(Throwable $e):array{
+ $m=$e->getMessage();$w=(string)(error_get_last()['message']??'');$s=strtolower($m.' '.$w);
+ $category=match(true){
+ str_contains($s,'certificate verify failed'),str_contains($s,'certificate verification'),str_contains($s,'fingerprint')=>'TLS_CERTIFICATE',
+ str_contains($s,'timed out'),str_contains($s,'timeout')=>'TRANSPORT_TIMEOUT',
+ str_contains($s,'connection refused'),str_contains($s,'actively refused')=>'CONNECTION_REFUSED',
+ str_contains($s,'unable to connect'),str_contains($s,'failed to open stream')=>'STREAM_CONNECT',
+ str_contains($s,'endpoint unavailable')=>'POLICY_ENDPOINT',
+ str_contains($s,'response unavailable')=>'POLICY_RESPONSE',
+ default=>'OTHER'};
+ return ['category'=>$category,'class'=>get_class($e),'file'=>basename($e->getFile()),'line'=>$e->getLine()];
+}
+function qaDiagnosticSync(BranchRuntimeSender $sender,int $limit,array $tlsInfo,string $tls):array{
+ $endpoint=$tlsInfo['endpoint'];$port=parse_url($endpoint,PHP_URL_PORT);if(!is_int($port))throw new RuntimeException('Fixture port missing.');
+ $cert=openssl_x509_read($tlsInfo['pem']);$ssl=['verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false,'peer_name'=>'localhost','peer_fingerprint'=>['sha256'=>openssl_x509_fingerprint($cert,'sha256')],'cafile'=>$tls.'/cert.pem'];
+ foreach(['localhost','127.0.0.1'] as $host){
+  error_clear_last();$errno=0;$errstr='';$started=microtime(true);
+  try{$f=@stream_socket_client('tls://'.$host.':'.$port,$errno,$errstr,3,STREAM_CLIENT_CONNECT,stream_context_create(['ssl'=>$ssl]));
+   qaDiag('TLS_PROBE',['host'=>$host,'success'=>is_resource($f),'errno'=>$errno,'elapsed_ms'=>(int)((microtime(true)-$started)*1000)]);
+   if(is_resource($f))fclose($f);
+  }catch(Throwable $e){qaDiag('TLS_PROBE_ERROR',['host'=>$host]+qaDiagError($e));}
+ }
+ error_clear_last();qaDiag('SIGNED_POLICY_PULL_START');
+ try{$p=$sender->pullGlobalPolicy();qaDiag('SIGNED_POLICY_PULL_RESULT',['status'=>$p['status']??null]);}
+ catch(Throwable $e){qaDiag('SIGNED_POLICY_PULL_ERROR',qaDiagError($e));throw $e;}
+ $r=$sender->synchronize($limit);
+ qaDiag('SIGNED_SYNC_RESULT',['policy'=>$r['policy']['status']??null,'intent'=>$r['intent']['status']??null,'delivered'=>$r['delivered']??null,'retry'=>$r['retry']??null,'pending'=>$r['pending']??null]);return $r;
+}

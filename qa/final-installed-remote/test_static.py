@@ -4,7 +4,7 @@ ROOT=HERE.parents[1]
 class RemoteInstalledContract(unittest.TestCase):
  def test_pin_only_and_no_package(self):
   w=(ROOT/'.github/workflows/final-installed-remote-supplement.yml').read_text()
-  self.assertIn('branches: [qa/final-installed-expanded-remote-recovery]',w);self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
+  self.assertIn('branches: [qa/final-installed-expanded-remote-diagnostic]',w);self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
   self.assertNotIn('workflow_dispatch:',w);self.assertNotIn('Build-Installer',w)
   self.assertIn('pin_fetch.py verified-remote-candidate',w)
  def test_exact_installed_assets_and_real_visible_browser(self):
@@ -28,5 +28,13 @@ class RemoteInstalledContract(unittest.TestCase):
   self.assertIn('SSLContext(ssl.PROTOCOL_TLS_SERVER)',(HERE/'tls_relay.py').read_text())
   self.assertNotIn('runAction(', (HERE/'intent_fixture.php').read_text())
   self.assertNotIn('BranchExternalAccessIssuer::', (HERE/'external_fixture.php').read_text())
-  self.assertIn('->sender()->synchronize(16)',(HERE/'external_fixture.php').read_text())
+  self.assertIn('qaDiagnosticSync($branchRuntime->sender(),16,',(HERE/'external_fixture.php').read_text())
+ def test_safe_diagnostic_only(self):
+  r=(HERE/'record.py').read_text()
+  self.assertIn('Diagnostic-only stop after verified fixture',r)
+  self.assertIn('SAFE_REMOTE_DIAGNOSTIC',r)
+  h=(HERE/'fixture_scope.php').read_text()
+  self.assertIn("$sender->pullGlobalPolicy()",h)
+  self.assertIn("'verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false",h)
+  self.assertNotIn("echo $e->getMessage()",h)
 if __name__=='__main__':unittest.main()

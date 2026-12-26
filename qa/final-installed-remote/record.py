@@ -162,6 +162,9 @@ try:
         time.sleep(.5)
     else:raise TimeoutError('Synthetic verified fixture did not publish manifest')
     report['checks']['exact_installed_synthetic_fixture']={'status':'PASS','scope':'fixture setup only, two independent MySQL UUIDs on one host; signed TLS transport','safe_setup_labels':safe_passes(private/'fixture.log')};save()
+    # Diagnostic-only run: no remote user actions or acceptance credit.
+    report['checks']['diagnostic_fixture_ready']={'status':'PASS','scope':'engineering fixture only; no business UI attempted'};save()
+    raise RuntimeError('Diagnostic-only stop after verified fixture')
     with (private/'ui.log').open('wb') as log:
         result=subprocess.run([sys.executable,'-u',str(ui_file)],env=pair.env,stdout=log,stderr=subprocess.STDOUT,timeout=1200)
     report['visible_pass_labels']=safe_passes(private/'ui.log')
@@ -177,6 +180,26 @@ except Exception as e:
     print('REMOTE SUPPLEMENT BLOCKED',type(e).__name__,flush=True)
 finally:
     report['fixture_setup_labels']=safe_passes(private/'fixture.log')
+    # Only allowlisted scalar status/counters, fixed stage and known filenames.
+    def safe_diagnostics(path,prefix):
+        result=[]
+        try:
+            for line in path.read_text(encoding='utf-8',errors='replace').splitlines():
+                if not line.startswith(prefix) or len(line)>500:continue
+                try:v=json.loads(line[len(prefix):])
+                except ValueError:continue
+                if not isinstance(v,dict) or not isinstance(v.get('stage'),str) or not re.fullmatch(r'[A-Z_]{1,48}',v['stage']):continue
+                ok={}
+                for k,x in v.items():
+                    if k in ('code','status','errno','elapsed_ms','line','delivered','retry','pending') and type(x) is int:ok[k]=x
+                    elif k=='success' and type(x) is bool:ok[k]=x
+                    elif k in ('stage','category','class','file','host','policy','intent','status') and isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9_.\\-]{1,80}',x):ok[k]=x
+                result.append(ok)
+        except OSError:pass
+        return result
+    report['fixture_diagnostics']=safe_diagnostics(private/'fixture.log','DIAG ')
+    report['peer_diagnostics']=[v for p in private.glob('mrasim-lease-issuer-*/tls/peer.out') for v in safe_diagnostics(p,'PEER_DIAG ')]
+    for v in report['fixture_diagnostics']+report['peer_diagnostics']:print('SAFE_REMOTE_DIAGNOSTIC',json.dumps(v),flush=True)
     report['visible_pass_labels']=safe_passes(private/'ui.log')
     if fixture is not None:
         try:
