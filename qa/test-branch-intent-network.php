@@ -37,17 +37,21 @@ $a=new Database($cc);$b=new Database($lc);$a->install();$b->install();startAppSe
 ck(physical($a)['server_uuid']!==physical($b)['server_uuid'],'two independent physical MySQL stores');
 $org=newId();$branch=newId();$sibling=newId();$siblingNode=hex(newId());$siblingKey=keypair();$owner=newId();$staff=newId();$ownerRole=newId();$staffRole=newId();$staffGrant=newId();$perm=newId();$o=hex($org);$br=hex($branch);$cn=hex(newId());$bn=hex(newId());
 $center=keypair();$node=keypair();$wrong=keypair();
+$browserManifest=getenv('SYNC_QA_BROWSER_MANIFEST')?:'';$browserMode=$browserManifest!=='';
+$browserOwnerPassword='Fixture-owner-'.bin2hex(random_bytes(12)).'!';$browserCustomerPassword='Fixture-customer-'.bin2hex(random_bytes(12)).'!';
 $a->tx(null,function()use($a,$org,$branch,$sibling,$owner,$staff,$ownerRole,$staffRole,$staffGrant,$perm){
  $a->insert('org_units',['id'=>$org,'org_id'=>$org,'unit_kind'=>'ORG','unit_code'=>'LEASEQA','display_name'=>'Offline lease test','public_slug'=>'off-lease-gate-qa','state'=>'ACTIVE','timezone_name'=>'UTC','default_currency'=>'USD','hold_minutes'=>30,'public_listing'=>1,'public_contact'=>['private'=>'CENTRAL-CONTACT-NOT-SYNCED'],'booking_policy'=>['version'=>'1','modules'=>['customers'=>true,'suppliers'=>true],'is_demo'=>false,'deployment_mode'=>'central-private','deposit_mode'=>'PERCENT','deposit_value'=>10,'unknown'=>'CENTRAL-UNKNOWN-NOT-SYNCED'],'approval_policy'=>['version'=>1,'separate_maker_reviewer_executor'=>true,'notification_preferences'=>['email_sender'=>'CENTRAL-CHANNEL-NOT-SYNCED']]],'fixture');
  $a->insert('org_units',['id'=>$branch,'org_id'=>$org,'parent_id'=>$org,'unit_kind'=>'BRANCH','unit_code'=>'A','display_name'=>'Branch A','state'=>'ACTIVE','public_listing'=>1],'fixture');
  $a->insert('org_units',['id'=>$sibling,'org_id'=>$org,'parent_id'=>$org,'unit_kind'=>'BRANCH','unit_code'=>'B','display_name'=>'Sibling not replicated','state'=>'ACTIVE','public_listing'=>1],'fixture');
- foreach([[$owner,'Owner'],[$staff,'Selected staff']] as [$id,$name])$a->insert('users',['id'=>$id,'display_name'=>$name,'state'=>'ACTIVE'],'fixture');
+ foreach([[$owner,'Owner'],[$staff,'Selected staff']] as [$id,$name])$a->insert('users',['id'=>$id,'display_name'=>$name,'state'=>'ACTIVE']+($id===$owner?['email_normalized'=>'owner@qa.invalid']:[]),'fixture');
  foreach([[$ownerRole,'OWNER','ORG','WITH_SUBTREE','*',newId(),$owner,$org,'SUBTREE',newId()],[$staffRole,'BRANCH_STAFF','BRANCH','UNIT_ONLY','bookings',$perm,$staff,$branch,'UNIT',$staffGrant]] as [$r,$code,$kind,$scope,$permission,$pid,$usr,$unit,$mode,$gid]){
   $a->insert('roles',['id'=>$r,'org_id'=>$org,'role_code'=>$code,'label'=>$code,'audience'=>'STAFF','scope_allowed'=>$scope,'unit_kind_allowed'=>$kind,'state'=>'ACTIVE'],'fixture');
   $a->insert('role_permissions',['id'=>$pid,'org_id'=>$org,'role_id'=>$r,'permission_code'=>$permission,'state'=>'ENABLED'],'fixture');
   $a->insert('role_grants',['id'=>$gid,'org_id'=>$org,'unit_id'=>$unit,'user_id'=>$usr,'role_id'=>$r,'audience'=>'STAFF','scope_mode'=>$mode,'valid_from'=>utc(),'valid_to'=>$usr===$staff?utc(time()+7200):null,'state'=>'ACTIVE'],'fixture');
  }
+ $a->insert('role_permissions',['org_id'=>$org,'role_id'=>$staffRole,'permission_code'=>'operations','state'=>'ENABLED'],'fixture');
 });
+if($browserMode)$a->tx($org,fn()=>authSetPassword($a,$owner,$browserOwnerPassword,'fixture'));
 if(getenv('ANDROID_TARGET_AUTHORITY_QA')==='1'){
     require __DIR__.'/../src/sync/test-android-target-authority.php';
     $standalone=$runTarget($cc,$o);
@@ -119,7 +123,7 @@ $respond=fn(string $wire):string=>BranchGlobalPolicy::respond($a,$centerId,$boun
 $preBody=['v'=>1,'purpose'=>'MRASIM_BRANCH_GLOBAL_POLICY_REQUEST_V1','org'=>$o,'partition'=>$br,'node'=>$bn,'center'=>$cn,'epoch'=>1,
  'manifest_sha256'=>hash('sha256',$manifest),'profile_sha256'=>hash('sha256',$profile),'nonce'=>hex(newId()),'issued_at'=>time()];
 deny(fn()=>$respond(sig($preBody,$node)),'valid node signed request before root lease denied');
-$result=BranchOfflineLeaseIssuer::issue($centerCtx,$root,$runtime,$receiptWire,getenv('ANDROID_TARGET_AUTHORITY_QA')==='1'?45:600);
+$result=BranchOfflineLeaseIssuer::issue($centerCtx,$root,$runtime,$receiptWire,getenv('ANDROID_TARGET_AUTHORITY_QA')==='1'?45:($browserMode?1800:600));
 file_put_contents(dirname($lc['storage']).'/branch-seed.pending','STAGED');
 file_put_contents(dirname($lc['storage']).'/recovery.pending','BRANCH_SEED_STAGED');
 $activation=new BranchLocalRuntimeActivation($b,$localId,$seed);
@@ -131,8 +135,14 @@ $apply=fn(string $req,string $snapshot)=>BranchGlobalPolicy::apply($b,$localId,$
 $read=fn()=>new Context($b);
 authClearSession();
 ck($read()->publicInfo()['org']===null,'initial fresh branch publication remains fail closed');
-$hall=$b->tx($org,fn()=>$b->insert('catalog_items',['org_id'=>$org,'unit_id'=>$branch,'item_kind'=>'HALL','item_code'=>'LOCAL-HALL','name'=>'Local Hall','state'=>'ACTIVE','is_public'=>1,'published_at'=>utc()],'fixture'));
-$hallId=$hall['id'];
+[$hall,$offer,$extra]=$b->tx($org,function()use($b,$org,$branch){
+ $common=['org_id'=>$org,'unit_id'=>$branch,'state'=>'ACTIVE','is_public'=>1,'published_at'=>utc(),'currency_code'=>'USD'];
+ return [
+ $b->insert('catalog_items',$common+['item_kind'=>'HALL','item_code'=>'LOCAL-HALL','name'=>'Local Hall','capacity'=>150,'base_price'=>'100.00','price_unit'=>'FIXED'],'fixture'),
+ $b->insert('catalog_items',$common+['item_kind'=>'SERVICE','item_code'=>'LOCAL-OFFER','name'=>'Local Offer','description'=>'Synthetic published package','base_price'=>'100.00','price_unit'=>'ITEM','price_rules'=>['version'=>1,'offering'=>'OFFER']],'fixture'),
+ $b->insert('catalog_items',$common+['item_kind'=>'SERVICE','item_code'=>'LOCAL-EXTRA','name'=>'Local Extra','description'=>'Synthetic published extra','base_price'=>'12.00','price_unit'=>'ITEM','price_rules'=>['version'=>1,'offering'=>'EXTRA']],'fixture')];
+});
+$hallId=$hall['id'];$offerId=$offer['id'];$extraId=$extra['id'];
 $req=$request();$snapshot=$respond($req);$body=unpackJson(base64_decode(unpackJson($snapshot)['body']));
 ck(!str_contains(packJson($body),'CENTRAL-CONTACT')&&!str_contains(packJson($body),'CENTRAL-UNKNOWN')&&!str_contains(packJson($body),'CENTRAL-CHANNEL')&&!str_contains(packJson($body),'central-private')&&!str_contains(packJson($body),hex($staff))&&!str_contains(packJson($body),hex($sibling)),'response excludes unapproved fields, sibling and auth identities');
 $firstSync=$sender->synchronize(1);$first=$firstSync['policy'];
@@ -145,6 +155,18 @@ $localStaff=$localDb->tx($org,fn()=>authCreateSession($localDb,$localDb->get('us
 $c=newId();$c2=newId();$centerDb->tx($org,function()use($centerDb,$c,$c2){
  foreach([[$c,'Synthetic Central Customer','customer@qa.invalid','+967700000000'],[$c2,'Other Central Customer','other@qa.invalid','+967700000002']] as [$uid,$n,$e,$phone])$centerDb->insert('users',['id'=>$uid,'display_name'=>$n,'email_normalized'=>$e,'phone_e164'=>$phone,'state'=>'ACTIVE'],'fixture');
 });
+if($browserMode){
+ $centerDb->tx($org,fn()=>authSetPassword($centerDb,$c,$browserCustomerPassword,'fixture'));
+ if(!str_starts_with($browserManifest,sys_get_temp_dir().'/')||file_exists($browserManifest)||is_link($browserManifest)||!is_dir(dirname($browserManifest)))throw new RuntimeException('Private new temp fixture manifest path required');
+ $stop=$browserManifest.'.stop';
+ $manifestInfo=['center'=>$cc,'branch'=>$lc,'org_slug'=>'off-lease-gate-qa','branch_id'=>$br,'hall_id'=>hex($hallId),'offer_id'=>hex($offerId),'extra_id'=>hex($extraId),
+ 'owner'=>['login'=>'owner@qa.invalid','password'=>$browserOwnerPassword],'customer'=>['login'=>'customer@qa.invalid','password'=>$browserCustomerPassword],
+ 'staff'=>['login'=>'lease-local-staff','password'=>'Local-lease-test-password-2026!'],'stop_file'=>$stop];
+ $f=fopen($browserManifest,'x');if(!$f)throw new RuntimeException('Private manifest creation failed');chmod($browserManifest,0600);fwrite($f,packJson($manifestInfo));fclose($f);
+ echo "PASS browser fixture ready (private manifest, no credentials in output)\n";
+ authClearSession();session_write_close();$until=time()+1100;while(time()<$until&&!is_file($stop))usleep(250000);
+ if(!is_file($stop))throw new RuntimeException('Browser fixture timed out');echo "PASS browser fixture shutdown\n";exit;
+}
 $customer=$centerDb->tx($org,fn()=>authCreateSession($centerDb,$centerDb->get('users',$c),false));
 $otherCustomer=$centerDb->tx($org,fn()=>authCreateSession($centerDb,$centerDb->get('users',$c2),false));
 $call=function(Database $db,array $session,string $action,array $data,?string $id=null,?string $requestId=null):array{
@@ -161,7 +183,7 @@ deny(fn()=>$call($centerDb,$customer,'branch.remoteBookingMode',['unit_id'=>$br,
 $mode=$call($centerDb,$ownerSession,'branch.remoteBookingMode',['unit_id'=>$br,'mode'=>'PENDING_REQUEST']);
 ck($mode['mode']==='PENDING_REQUEST'&&$proj($centerDb,$customer,$br)['can_submit_intent']===true,'owner pending mode and actual customer eligibility');
 $start=gmdate('Y-m-d\TH:i:s\Z',time()+86400*7);$end=gmdate('Y-m-d\TH:i:s\Z',time()+86400*7+3600);
-$data=['unit_id'=>$br,'resource_id'=>hex($hallId),'start'=>$start,'end'=>$end,'expected_guests'=>12,'event_type'=>'WEDDING','customer_name'=>'Synthetic central guest','phone'=>'+967700000001','email'=>'guest@qa.invalid','requirements'=>'synthetic private requirements','note'=>'synthetic note','package_id'=>null,'extras'=>[]];
+$data=['unit_id'=>$br,'resource_id'=>hex($hallId),'start'=>$start,'end'=>$end,'expected_guests'=>12,'event_type'=>'WEDDING','customer_name'=>'Synthetic central guest','phone'=>'+967700000001','email'=>'guest@qa.invalid','requirements'=>'synthetic private requirements','note'=>'synthetic note','package_id'=>hex($offerId),'extras'=>[['item_id'=>hex($extraId),'quantity'=>'2.000']]];
 $rid=hex(newId());$firstIntent=$call($centerDb,$customer,'intent.create',$data,null,$rid);$intentId=$firstIntent['id'];
 ck($firstIntent['state']==='PENDING'&&$firstIntent['booking_id']===null&&$branchStore->get($branchScope,$intentId)===null,'central disconnected pending no remote business write');
 ck($call($centerDb,$customer,'intent.create',$data,null,$rid)['id']===$intentId,'same authenticated request id duplicate remains single intent');
@@ -175,6 +197,7 @@ deny(fn()=>$call($centerDb,$ownerSession,'intent.decide',['decision'=>'ACCEPT','
 $accepted=$call($localDb,$localStaff,'intent.decide',['decision'=>'ACCEPT','expected_digest'=>$bi['expected_digest']],$intentId);
 ck($accepted['state']==='UNDER_REVIEW'&&is_string($accepted['booking_id'])&&$localDb->get('bookings',requireId($accepted['booking_id']))['state']==='UNDER_REVIEW','real authorized local staff creates UNDER_REVIEW booking, not confirmed');
 $localBook=$localDb->get('bookings',requireId($accepted['booking_id']));ck($localBook['customer_user_id']===null&&str_contains(decryptLocal($lc,$localBook['guest_contact_encrypted']),'Synthetic central guest'),'guest contact encrypted under branch key, no central identity credential copied');
+$details=unpackJson($localBook['policy_snapshot']);ck($details['selected_package']['id']===hex($offerId)&&$details['selected_extras'][0]['id']===hex($extraId)&&$details['selected_extras'][0]['quantity']==='2.000'&&$details['requirements']===$data['requirements']&&$localBook['note']===$data['note'],'authoritative booking retains exact published package, quantity, requirements and note');
 $again=$call($localDb,$localStaff,'intent.decide',['decision'=>'ACCEPT','expected_digest'=>$bi['expected_digest']],$intentId);ck($again['booking_id']===$accepted['booking_id'],'staff retry cannot create another booking');
 $pull();$listed=$readList($centerDb,$customer);ck($listed['items'][0]['state']==='UNDER_REVIEW'&&$listed['items'][0]['booking_id']===$accepted['booking_id'],'central signed receipt reflects actual branch-local under-review booking');
 $call($centerDb,$ownerSession,'branch.remoteBookingMode',['unit_id'=>$br,'mode'=>'STOP_WHEN_UNVERIFIED']);$pull();
@@ -183,4 +206,20 @@ $live=$call($centerDb,$customer,'intent.create',$data);ck($live['state']==='CONT
 $pull();$pull();
 $liveRow=$centerStore->get($centerScope,$live['id']);ck($liveRow['state']==='RECEIVED_UNCONFIRMED'&&$liveRow['booking_id']===null,'timely actual live branch check signed ACK, no automatic staff booking');
 $wrongScope=$centerScope;$wrongScope['partition']=hex($sibling);ck($centerStore->get($wrongScope,$live['id'])===null,'wrong branch cannot read technical intent');
+$beforeCount=(int)$localDb->one('SELECT COUNT(*) n FROM bookings')['n'];
+$block=$call($localDb,$localStaff,'calendar.block',['resource_id'=>hex($hallId),'start'=>$start,'end'=>$end,'reason'=>'Synthetic competing operational blackout']);
+$reviewItems=$readList($localDb,$localStaff)['items'];$reviewItem=array_values(array_filter($reviewItems,fn($x)=>$x['id']===$live['id']))[0];
+$race=$call($localDb,$localStaff,'intent.decide',['decision'=>'ACCEPT','expected_digest'=>$reviewItem['expected_digest']],$live['id']);
+ck($race['state']==='REJECTED'&&$race['booking_id']===null&&(int)$localDb->one('SELECT COUNT(*) n FROM bookings')['n']===$beforeCount,'authoritative calendar changed after ACK: staff acceptance rejects with no booking creation');
+$pull();$conflicting=$call($centerDb,$customer,'intent.create',$data);ck($conflicting['state']==='CONTACTING','fresh STOP is connectivity not availability');
+$pull();$pull();ck($centerStore->get($centerScope,$conflicting['id'])['state']==='REJECTED','actual branch blocked slot signed rejection');
+$unanswered=$call($centerDb,$customer,'intent.create',$data);
+ck($unanswered['state']==='CONTACTING','unanswered STOP initially contacting only');
+sleep(BranchIntentCodec::HEARTBEAT_FRESH+2);
+$stale=$proj($centerDb,$customer,$br);ck($stale['freshness']==='STALE'&&$stale['can_submit_intent']===false,'disconnected STOP stale disables new submission');
+deny(fn()=>$call($centerDb,$customer,'intent.create',$data),'stale STOP rejected rather than queued');
+ck($centerStore->effective($centerStore->get($centerScope,$unanswered['id']),time())==='EXPIRED','short unanswered STOP expires with no late branch state');
+$call($centerDb,$ownerSession,'branch.remoteBookingMode',['unit_id'=>$br,'mode'=>'PENDING_REQUEST']);
+$pending=$call($centerDb,$customer,'intent.create',$data);ck($pending['state']==='PENDING'&&$branchStore->get($branchScope,$pending['id'])===null,'owner pending mode permits explicit nonconfirmed offline queue');
+$pull();$pull();ck($centerStore->get($centerScope,$pending['id'])['state']==='REJECTED'&&$branchStore->get($branchScope,$unanswered['id'])===null,'reconnect checks branch occupancy and never delivers expired STOP');
 echo "Actual signed HTTPS intent UI-action domain engineering proof; no physical or installed UI acceptance.\n";
