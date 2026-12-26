@@ -49,7 +49,7 @@ jobs:
           SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
           SYNC_QA_PASSWORD: qa-transport-only
         run: |
-          private="$(mktemp -d "$RUNNER_TEMP/intent-visible.XXXXXXXX")"
+          private="$(mktemp -d "/tmp/mrasim-intent-visible.XXXXXXXX")"
           chmod 700 "$private"
           export SYNC_QA_BROWSER_MANIFEST="$private/manifest.json"
           php qa/test-branch-intent-network.php > "$private/fixture.log" 2>&1 &
@@ -58,7 +58,7 @@ jobs:
           trap cleanup EXIT
           for i in $(seq 1 240); do
             test -s "$SYNC_QA_BROWSER_MANIFEST" && break
-            kill -0 "$fixture_pid" || { echo 'Engineering fixture failed before browser manifest'; exit 1; }
+            kill -0 "$fixture_pid" || { echo 'Engineering fixture failed before browser manifest'; grep '^PASS ' "$private/fixture.log" || true; grep -oF 'Private new temp fixture manifest path required' "$private/fixture.log" || true; exit 1; }
             sleep 1
           done
           test -s "$SYNC_QA_BROWSER_MANIFEST"
