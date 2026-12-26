@@ -506,3 +506,52 @@ a.p-row-main:hover strong { text-decoration:underline; text-underline-offset:3px
 }
 
 .p-auth-photo.p-auth-internal{background:#123b31;display:grid;place-items:center;min-height:300px}.p-internal-identity{display:grid;justify-items:center;gap:18px;text-align:center;color:#fff;padding:24px}.p-internal-identity strong{font-size:1.5rem}.p-internal-identity small{font-size:1rem;color:#dbe9df}.p-auth-internal .p-internal-identity img{width:100px;height:100px;object-fit:contain;position:static}
+
+/* Organization catalog: scoped to the new catalog; existing cards/dialogs unchanged. */
+.unified-catalog{min-width:0;max-width:100%}
+.unified-catalog-controls{width:100%;min-width:0;margin:0 0 12px;box-sizing:border-box}
+.unified-catalog-controls summary{cursor:pointer;font-weight:850;color:var(--green);padding:6px 0;overflow-wrap:anywhere}
+.unified-catalog-controls[open] summary{margin-block-end:12px}
+.unified-catalog-controls .p-form-grid{min-width:0}
+.unified-catalog-controls .p-form-actions{flex-wrap:wrap}
+.unified-catalog .p-card-grid{min-width:0}
+@media(max-width:560px){
+  .unified-catalog-controls .p-form-grid{grid-template-columns:minmax(0,1fr)}
+  .unified-catalog-controls .p-form-actions>*{flex:1 1 130px}
+}
+
+/* Mobile public header: long real organization names must not push account controls off-screen. */
+@media(max-width:680px){
+  .p-portal-public .p-header-inner{grid-template-columns:auto minmax(0,1fr) auto}
+  .p-portal-public .p-header-inner>.p-brand{min-width:0;max-width:100%}
+  .p-portal-public .p-header-inner>.p-brand>span:last-child{min-width:0}
+  .p-portal-public .p-header-inner>.p-brand strong{white-space:normal;overflow-wrap:anywhere;font-size:clamp(.9rem,3.7vw,1.34rem)}
+  .p-portal-public .p-header-inner>.p-brand .p-brand-mark{flex:none}
+}
+
+/* Small desktop/tablet: all existing navigation links fit in their own wrapping row. */
+@media(min-width:681px) and (max-width:1200px){
+  .p-portal-public .p-header-inner{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px;padding-block:8px}
+  .p-portal-public .p-header-inner>.p-brand{grid-column:1;grid-row:1;min-width:0;max-width:100%;justify-self:start}
+  .p-portal-public .p-header-inner>.p-brand>span:last-child{min-width:0}
+  .p-portal-public .p-header-inner>.p-brand strong{white-space:normal;overflow-wrap:anywhere}
+  .p-portal-public .p-header-inner>.p-brand .p-brand-mark{flex:none}
+  .p-portal-public .p-header-inner>.p-header-actions{grid-column:2;grid-row:1}
+  .p-portal-public .p-header-inner>.p-site-nav{grid-column:1/-1;grid-row:2;min-width:0;justify-content:center;flex-wrap:wrap;gap:5px 16px}
+  .p-portal-public .p-header-inner>.p-site-nav a{padding-block:9px}
+  .p-portal-public .p-header-inner>.p-site-nav a[aria-current]::after{inset-block-end:2px}
+}
+
+/* Scoped independent branch intent UI; no changes to existing card/header rules. */
+.remote-intent-badge{margin-block:6px;color:var(--p-muted,#526b61);font-size:.83rem;overflow-wrap:anywhere}
+.remote-intent-badge strong,.remote-intent-notice strong{color:var(--green,#123e35)}
+.remote-intent-notice{margin-block:10px;overflow-wrap:anywhere}
+.remote-intent-notice p{margin-block:4px}
+.remote-intent-list{display:grid;gap:12px;min-width:0}
+.remote-intent-row{min-width:0;overflow-wrap:anywhere;padding:12px;border:1px solid var(--p-line,#dce7df);border-radius:12px;background:#fff}
+.remote-intent-row p{margin-block:5px}
+.remote-intent-actions,.branch-external-ui .erp-actions{display:flex;gap:8px;flex-wrap:wrap;margin-block-start:10px}
+.branch-external-ui,.remote-intent-owner{min-width:0;overflow-wrap:anywhere}
+.branch-external-ui [data-external-access-proof]{padding:12px;margin-block-start:12px;border:1px solid #b9935b;border-radius:12px}
+
+.remote-intent-request-details{margin:.75rem 0;padding:.65rem .8rem;border:1px solid var(--p-line,#ddd);border-radius:10px;min-width:0;overflow-wrap:anywhere}.remote-intent-request-details summary{font-weight:700;cursor:pointer}.remote-intent-request-details dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.65rem;margin:.7rem 0 0}.remote-intent-request-details dl div{min-width:0}.remote-intent-request-details dt{font-weight:700;font-size:.88rem;color:var(--p-muted,#566)}.remote-intent-request-details dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}

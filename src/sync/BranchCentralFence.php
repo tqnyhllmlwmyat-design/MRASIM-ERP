@@ -86,7 +86,11 @@ final class BranchCentralFence
         $tables=$this->db->all('SELECT TABLE_NAME AS name,ENGINE AS engine FROM information_schema.tables WHERE table_schema=DATABASE()');
         $names=array_column($tables,'name');$expected=array_keys(MRASIM_ENTITIES);
         sort($names,SORT_STRING);sort($expected,SORT_STRING);
-        if($names!==$expected)throw new Fault(409,'Center fence requires the exact installed schema.');
+        if($names!==$expected){
+            require_once __DIR__.'/BranchIntentStore.php';
+            $known=array_merge($expected,BranchIntentStore::tableNames());sort($known,SORT_STRING);
+            if($names!==$known||!BranchIntentStore::installed($this->db))throw new Fault(409,'Center fence requires the exact installed schema.');
+        }
         foreach($tables as $table)if($table['engine']!=='InnoDB')
             throw new Fault(409,'Center fence requires transactional InnoDB tables.');
     }
@@ -298,6 +302,12 @@ final class BranchCentralFence
             throw new Fault(409,'Seed and credential fingerprint marker chain inconsistent.');
     }
     private function fresh(BranchAuthorityManifest $m):void{
+        // A preprovisioned technical journal in a genuinely fresh center must
+        // be empty; never hide prior independent intent history from activation.
+        require_once __DIR__.'/BranchIntentStore.php';
+        if(BranchIntentStore::installed($this->db))foreach(BranchIntentStore::tableNames() as $known){
+            if($this->db->one("SELECT 1 n FROM `$known` LIMIT 1"))throw new Fault(409,'Fresh center intent journal must be empty.');
+        }
         // Initial marker only; never reject valid central business rows on
         // reload merely because central operations occurred after fencing.
         // Called in SERIALIZABLE org-locked maintenance transaction.

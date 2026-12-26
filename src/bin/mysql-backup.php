@@ -3,6 +3,7 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli' || PHP_OS_FAMILY !== 'Windows') exit(2);
 require_once __DIR__.'/../app/Core.php';
 require_once __DIR__.'/../app/MigrationControl.php';
+require_once __DIR__.'/../sync/BranchIntentSchema.php';
 
 const BACKUP_MAGIC = "MRASIM-MYSQL-ENC-1\n";
 const BACKUP_CHUNK = 1048576;
@@ -68,7 +69,7 @@ function removeStage(string $dir): void {
     @rmdir($dir);
 }
 function safeEntry(string $name): bool {
-    return in_array($name,['database.sql','storage/app.key','storage/mobile-connection.json','storage/transport-node.json','storage/hybrid-origin.json','logo.png','installation.json','server.crt','server.key','server-ca.crt','signing/release.p12','signing/identity.json','signing/logo.png'],true)
+    return in_array($name,['database.sql','intent-journal.json','storage/app.key','storage/mobile-connection.json','storage/transport-node.json','storage/hybrid-origin.json','logo.png','installation.json','server.crt','server.key','server-ca.crt','signing/release.p12','signing/identity.json','signing/logo.png'],true)
         ||preg_match('~\Asigning/targets/(?:hall|branch)-[a-f0-9]{32}/(?:release\.p12|identity\.json|logo\.png|recovery\.txt)\z~D',$name)===1
         ||preg_match('~\Astorage/files/[a-f0-9]{48}\z~D',$name)===1;
 }
@@ -93,8 +94,12 @@ function createEncryptedBackup(array $config,string $root,string $stage,string $
         $db=new Database($config);migrationAssertActive($db);
         if(!$db->mysql)failBackup('MySQL required');
         $rows=$db->all("SELECT storage_key,size_bytes,sha256_digest,state FROM attachments WHERE state IN ('PENDING_SCAN','CLEAN','ARCHIVED')");
+        $journal=BranchIntentSchema::snapshot($db);
         $dump=$stage.'/database.sql';runDump($config,$dump);
-        $files=['database.sql'=>$dump,'storage/app.key'=>$config['storage'].'/app.key'];
+        if(BranchIntentSchema::snapshot($db)!==$journal)failBackup('Technical journal changed during backup.');
+        $journalFile=$stage.'/intent-journal.json';$raw=packJson($journal);
+        if(strlen($raw)>4096||file_put_contents($journalFile,$raw,LOCK_EX)!==strlen($raw))failBackup('Technical journal verification metadata unavailable.');
+        $files=['database.sql'=>$dump,'intent-journal.json'=>$journalFile,'storage/app.key'=>$config['storage'].'/app.key'];
         foreach(['mobile-connection.json','transport-node.json','hybrid-origin.json'] as $name){
             $p=$config['storage'].'/'.$name;if(is_file($p)&&!is_link($p))$files['storage/'.$name]=$p;
         }

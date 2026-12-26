@@ -1,0 +1,89 @@
+name: Final organization catalog source QA (no packaging)
+on:
+  push:
+    branches: [feature/final-org-catalog, feature/expanded-final-integration-qa, qa/installer-expanded-final-preflight]
+    paths: ['src/app/Booking.php','src/public/js/portal-*.js','qa/*org-catalog*','.github/workflows/final-org-catalog-source-qa.yml']
+permissions:
+  contents: read
+jobs:
+  source-catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: catalog_qa
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-catalog-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-catalog-only -D catalog_qa -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, pdo_sqlite, sodium, mbstring
+      - run: pip install playwright==1.51.0 && python -m playwright install --with-deps chromium
+      - name: Disposable MySQL engineering fixture; actual visible browser and separate policy tests
+        shell: bash
+        env:
+          MRASIM_DB_DSN: mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=catalog_qa;charset=utf8mb4
+          MRASIM_DB_USER: qa
+          MRASIM_DB_PASSWORD: qa-catalog-only
+          MRASIM_PUBLIC_SLUG: org-catalog-qa
+          MRASIM_TIMEZONE: UTC
+          MRASIM_CURRENCY: USD
+          MRASIM_DEMO: '0'
+          MRASIM_MAIL_ENABLED: '0'
+        run: |
+          set -e
+          export MRASIM_STORAGE="$RUNNER_TEMP/qa-catalog-mysql"
+          mkdir -m 700 "$MRASIM_STORAGE"
+          export MRASIM_APP_KEY="$(openssl rand -hex 32)"
+          export QA_CATALOG_FIXTURE="$RUNNER_TEMP/catalog-fixture.json"
+          mkdir -p reports/catalog
+          php -l qa/org-catalog-fixture.php
+          php -l qa/test-org-catalog-policy.php
+          php qa/org-catalog-fixture.php > "$QA_CATALOG_FIXTURE"
+          php -S 127.0.0.1:43190 -t src/public > "$RUNNER_TEMP/catalog-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do curl -fsS http://127.0.0.1:43190/ >/dev/null && break; sleep 1; done
+          set +e
+          php qa/test-org-catalog-policy.php
+          policy=$?
+          python -u qa/test-org-catalog-ui.py
+          ui=$?
+          set -e
+          test "$policy" -eq 0 && test "$ui" -eq 0
+      - name: SQLite direct engineering policy regression
+        if: always()
+        shell: bash
+        env:
+          MRASIM_PUBLIC_SLUG: org-catalog-qa
+          MRASIM_TIMEZONE: UTC
+          MRASIM_CURRENCY: USD
+          MRASIM_DEMO: '0'
+          MRASIM_MAIL_ENABLED: '0'
+        run: |
+          export MRASIM_STORAGE="$RUNNER_TEMP/qa-catalog-sqlite"
+          mkdir -m 700 "$MRASIM_STORAGE"
+          export MRASIM_DB_DSN="sqlite:$MRASIM_STORAGE/catalog.sqlite"
+          export MRASIM_APP_KEY="$(openssl rand -hex 32)"
+          export QA_CATALOG_FIXTURE="$RUNNER_TEMP/catalog-sqlite-fixture.json"
+          php qa/org-catalog-fixture.php > "$QA_CATALOG_FIXTURE"
+          php qa/test-org-catalog-policy.php
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: org-catalog-visible-source-proof
+          path: reports/catalog
+          if-no-files-found: ignore
+  existing-api-regressions:
+    uses: ./.github/workflows/api-security-qa.yml

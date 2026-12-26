@@ -45,6 +45,8 @@ final class BranchWriteFence
     /** Wall-clock lease guard for local branch runtime only. Administrative
      * rollback of system time or full-disk cloning is outside this boundary. */
     public function leaseIsCurrent():bool{return $this->notAfter===null||time()<$this->notAfter;}
+    /** Bounded branch review deadline, null only for central authority. */
+    public function leaseEndsAt():?int{return $this->notAfter;}
     public function assertLeaseCurrent():void{
         if(!$this->leaseIsCurrent())throw new Fault(409,'انتهت صلاحية التفويض المؤقت للفرع.');
     }
@@ -69,6 +71,16 @@ final class BranchWriteFence
             throw new Fault(403,'تعذر التحقق من نطاق ملكية السجل.');
         }
         $this->check($owner);
+    }
+    /** Read-only authoritative-availability decision. Reuses the same signed
+     * ownership and current lease fence without granting any write permission. */
+    public function locallyAuthoritativeCatalog(array $row):bool{
+        try{
+            $this->check($this->ownership->partition('catalog_items',$row));
+            return true;
+        }catch(Fault|InvalidArgumentException){
+            return false;
+        }
     }
     public function assertInsert(string $table,array $row):void{
         $this->validated(fn()=>$this->ownership->partition($table,$row));

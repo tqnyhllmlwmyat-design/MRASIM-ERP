@@ -53,6 +53,8 @@ AssertPortOwner 43306 $mysqld
 $env:MRASIM_DB_PASSWORD=[Net.NetworkCredential]::new('',(Get-Content $secretFile|ConvertTo-SecureString)).Password
 if($DatabaseOnly){return}
 if(Test-Path "$DataRoot\recovery.pending"){throw 'Recovery not validated; web services must remain stopped'}
+. "$PSScriptRoot\Invoke-IntentSchemaMaintenance.ps1"
+Ensure-IntentJournalSchema -InstallRoot $InstallRoot -DataRoot $DataRoot -NoUpgrade:$CompleteBranchRelease
 if($CompleteBranchRelease){
  $proof=& $php "$InstallRoot\bin\branch-release-start-check.php" 2>$null
  if($LASTEXITCODE -ne 0 -or $proof -cne 'BRANCH_RELEASE_START_VERIFIED'){throw 'Independent branch guarded runtime not verified for release startup'}

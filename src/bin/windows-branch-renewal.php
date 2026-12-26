@@ -68,14 +68,15 @@ function renewPublished(string $root,string $storage,BranchRuntimeIdentity $id,a
 }
 $q=null;$config=null;$secret=null;$password=null;$lock=null;$result=null;$code=1;$phase='ENTRY';
 try{
- if($argc!==2||!in_array($argv[1],['renewal-status','renewal-inspect','renewal-commit','repair-inspect','repair-commit'],true))renewReject();
+ if($argc!==2||!in_array($argv[1],['renewal-status','renewal-inspect','renewal-commit','repair-inspect','repair-commit','external-repair-inspect','external-repair-commit'],true))renewReject();
  $action=$argv[1];$q=renewJson(stream_get_contents(STDIN,65537));
  $fields=['dataRoot'];
  if(in_array($action,['renewal-inspect','renewal-commit'],true))$fields=array_merge($fields,['leasePath','leaseSha256']);
  if($action==='renewal-commit')$fields[]='confirmed';
  if($action==='repair-commit')$fields=array_merge($fields,['sequence','receiptSha256','confirmed']);
+ if($action==='external-repair-commit')$fields=array_merge($fields,['user','sequence','anchorSha256','confirmed']);
  renewFields($q,$fields);
- if(($action==='renewal-commit'||$action==='repair-commit')&&$q['confirmed']!==true)renewReject();
+ if(in_array($action,['renewal-commit','repair-commit','external-repair-commit'],true)&&$q['confirmed']!==true)renewReject();
  if(!is_string($q['dataRoot']))renewReject();
  $root=realpath($q['dataRoot']);$default=realpath(getenv('LOCALAPPDATA').'/MRASIM');
  if(!$root||!$default||strcasecmp($root,$default)!==0||is_link($q['dataRoot']))renewReject();
@@ -115,6 +116,11 @@ try{
  elseif($action==='repair-commit'){
   if(!is_int($q['sequence'])||$q['sequence']<2)renewReject();
   $result=$engine->repairLatestAnchor($q['sequence'],renewDigest($q['receiptSha256']));
+ }elseif($action==='external-repair-inspect'){
+  $result=$engine->inspectLatestExternalAnchorRepair();
+ }elseif($action==='external-repair-commit'){
+  if(!is_string($q['user'])||!preg_match('/\A[a-f0-9]{32}\z/D',$q['user'])||!is_int($q['sequence'])||$q['sequence']<1||$q['sequence']>1024)renewReject();
+  $result=$engine->repairExternalAnchor($q['user'],$q['sequence'],renewDigest($q['anchorSha256']));
  }else{
   $wire=renewFile($q['leasePath'],32768);
   if(!hash_equals(hash('sha256',$wire),renewDigest($q['leaseSha256'])))renewReject();
@@ -131,6 +137,13 @@ try{
       !($runtime->sender() instanceof BranchRuntimeSender))renewReject();
    $result+=['bootstrap_verified'=>true,'sender_bound'=>true,'lease_live'=>true];
   }
+ }
+ if(in_array($action,['external-repair-inspect','external-repair-commit'],true)){
+  $expectedState=$action==='external-repair-inspect'?'EXTERNAL_ANCHOR_REPAIR_VERIFIED':'EXTERNAL_ANCHOR_REPAIRED';
+  if(($result['state']??null)!==$expectedState||($result['write_authority']??null)!==false||($result['replication_enabled']??null)!==false||($result['login_enabled']??null)!==false||
+     !is_string($result['user']??null)||!preg_match('/\A[a-f0-9]{32}\z/D',$result['user'])||!is_int($result['sequence']??null)||$result['sequence']<1||$result['sequence']>1024)renewReject();
+  renewDigest($result['anchor_sha256']??null);renewDigest($result['lease_sha256']??null);
+  if($action==='external-repair-commit'&&($result['user']!==$q['user']||$result['sequence']!==$q['sequence']||!hash_equals($result['anchor_sha256'],$q['anchorSha256'])))renewReject();
  }
  // Recheck ordinary publication still exact; nothing clears any marker.
  renewPublished($root,$storage,$identity,$prep);

@@ -1,0 +1,18 @@
+name: Branch booking intent codec and engineering journal QA (no package)
+on:
+  push:
+    branches: [feature/branch-booking-intents-qa, qa/installer-expanded-final-preflight]
+    paths: ['qa/test-branch-intent-codec.php','src/sync/BranchIntentCodec.php','.github/workflows/branch-intent-codec-qa.yml']
+permissions:
+  contents: read
+jobs:
+  exact-codec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: sodium, mbstring
+      - run: php qa/test-branch-intent-codec.php

@@ -1,4 +1,5 @@
 ﻿# Synthetic isolated Windows/MySQL staged credential and authority evidence contract.
+param([switch]$ExternalAnchorRepair)
 $ErrorActionPreference='Stop'
 $src=(Resolve-Path "$PSScriptRoot\..\src").Path
 $oldLocal=$env:LOCALAPPDATA;$scope=Join-Path $env:RUNNER_TEMP ('native-local-active-'+[guid]::NewGuid().ToString('N'))
@@ -220,6 +221,21 @@ try{
  if($LASTEXITCODE -ne 0){throw 'Visible released local staff login failed'}
  & "$src\deployment\windows\Stop-ManagedServer.ps1" -InstallRoot $src -DataRoot $data|Out-Null
  Check (PortsFree) 'actual released session and service stopped cleanly'
+ if($ExternalAnchorRepair){
+  & "$src\deployment\windows\Server.ps1" -InstallRoot $src -DataRoot $data -DatabaseOnly|Out-Null
+  $fixture=& $php "$PSScriptRoot\external-anchor-prepare.php" prepare $signer
+  if($LASTEXITCODE -ne 0){throw 'Synthetic external anchor preparation failed'}
+  $fixture=$fixture|ConvertFrom-Json
+  & "$src\deployment\windows\Stop-ManagedServer.ps1" -InstallRoot $src -DataRoot $data|Out-Null
+  Check (PortsFree) 'synthetic partial anchor fixture prepared with services stopped'
+  & "$PSScriptRoot\test-native-external-anchor-ui.ps1" -InstallRoot $src -DataRoot $data -User $fixture.user -Digest $fixture.anchor_sha256 -AnchorPrefix $fixture.prefix
+  if(!(PortsFree)){throw 'Native external maintenance unexpectedly restarted services'}
+  & "$src\deployment\windows\Server.ps1" -InstallRoot $src -DataRoot $data -DatabaseOnly|Out-Null
+  & $php "$PSScriptRoot\external-anchor-prepare.php" verify $fixture.user
+  if($LASTEXITCODE -ne 0){throw 'Exact repaired external runtime verification failed'}
+  & "$src\deployment\windows\Stop-ManagedServer.ps1" -InstallRoot $src -DataRoot $data|Out-Null
+  Check (PortsFree) 'native anchor repair verification leaves managed services stopped'
+ }
 
 }finally{
  if((Test-Path "$data\installation.json") -and !(PortsFree)){try{& "$src\deployment\windows\Stop-ManagedServer.ps1" -InstallRoot $src -DataRoot $data|Out-Null}catch{}}

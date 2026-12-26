@@ -77,7 +77,11 @@ final class BranchLocalActivationProof
         if(!$db->mysql||!is_string($v)||preg_match('/\A8\.4\./',$v)!==1)throw new Fault(409,'Local acceptance requires MySQL 8.4.');
         $rows=$db->all('SELECT TABLE_NAME AS name,ENGINE AS engine FROM information_schema.tables WHERE table_schema=DATABASE()');
         $names=array_column($rows,'name');$expected=array_keys(MRASIM_ENTITIES);sort($names);sort($expected);
-        if($names!==$expected)throw new Fault(409,'Local acceptance requires exact schema.');
+        if($names!==$expected){
+            require_once __DIR__.'/BranchIntentStore.php';
+            $withTechnical=array_merge($expected,BranchIntentStore::tableNames());sort($withTechnical);
+            if($names!==$withTechnical||!BranchIntentStore::installed($db))throw new Fault(409,'Local acceptance requires exact schema.');
+        }
         foreach($rows as $r)if($r['engine']!=='InnoDB')throw new Fault(409,'Local acceptance requires transactional tables.');
     }
     private static function markerKey(string $org):string{return hash('sha256',packJson(['MRASIM:branch-local-accepted:v1',$org]),true);}
@@ -228,6 +232,10 @@ final class BranchLocalActivationProof
                 if(self::sha($credentialAuthorizationWire)!==$old['receipt']['credential_authorization_sha256'])
                     throw new Fault(409,'Accepted receipt replacement is not supported.');
                 return $old['receipt'];
+            }
+            // A new acceptance is fresh-only; durable replay above may contain active journal rows.
+            if(class_exists('BranchIntentStore',false)&&BranchIntentStore::installed($this->db))foreach(BranchIntentStore::tableNames() as $table){
+                if((int)$this->db->one('SELECT COUNT(*) AS n FROM '.$table)['n']!==0)throw new Fault(409,'Fresh acceptance requires empty technical journals.');
             }
             $import=BranchImportedSeedEvidence::verify($this->db,$this->org,$this->node,$this->rootPublic,$this->nodePublic,$this->seed,true);
             $credential=self::credential($this->db,$import,self::id($request['user']??null),$request,$credentialAuthorizationWire);
