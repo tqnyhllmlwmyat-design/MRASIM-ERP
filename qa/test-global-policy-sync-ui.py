@@ -3,7 +3,7 @@ Synthetic three-store enrollment only; external local customer/supplier identiti
 All mutation and sync operations here go through product visible UI."""
 import json, os, socket, subprocess, time
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 f=json.loads(Path(os.environ['QA_DISTRIBUTED_FIXTURE']).read_text())
 urls={'center':'http://127.0.0.1:43185','A':'http://127.0.0.1:43186','B':'http://127.0.0.1:43187'}
 peerroot=Path(os.environ['MRASIM_STORAGE']).parent
@@ -84,7 +84,8 @@ def sync(page,key,expected,delivered,pending):
     trace=routes()[before:]
     if expected=='RETRY':
         check(v['retry']==1 and trace==[],f'{key} unavailable center no policy or business receipt')
-        page.wait_for_function("!document.querySelector('#toast')?.hidden && document.querySelector('#toast')?.textContent.includes('لم يتم التحقق من سياسة المركز')")
+        toast=page.locator('#toast');expect(toast).to_be_visible();expect(toast).to_contain_text('لم يتم التحقق من سياسة المركز');expect(toast).to_have_attribute('data-type','info')
+        check(True,f'{key} visible retry alert is informative, not success')
     else:
         expected_routes=['/branch-policy.php']+['/branch-sync.php']*delivered
         # Route log may be flushed immediately after response; wait bounded.
