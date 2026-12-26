@@ -15,21 +15,38 @@ $tmp=Join-Path $env:RUNNER_TEMP ('center-readiness-fixture-'+[Guid]::NewGuid().T
 $Evidence=Join-Path $tmp 'evidence';$selected=Join-Path $tmp 'MRASIM'
 $ready=Join-Path $selected 'runtime\ready.json';$hostPath=Join-Path $selected 'deployment\windows\MRASIM.Desktop.exe'
 New-Item -ItemType Directory -Force $Evidence,(Split-Path $ready),(Split-Path $hostPath)|Out-Null
+$previousLocalAppData=$env:LOCALAPPDATA
+$env:LOCALAPPDATA=Join-Path $tmp 'synthetic-local'
+$logDir=Join-Path $env:LOCALAPPDATA 'MRASIM-InstallerLogs'
+New-Item -ItemType Directory -Force $logDir|Out-Null
+$began=[DateTime]::UtcNow.AddSeconds(-2)
+$attempt='a'*32
+$logPath=Join-Path $logDir ('setup-20261226-000000-'+$attempt+'.log')
+'synthetic current attempt only'|Set-Content -LiteralPath $logPath
+function Write-Marker([string]$source,[bool]$network,[string]$id,[datetime]$stamp){
+ @{source=$source;networkDownload=$network;installedAt=$stamp.ToString('o');attemptId=$id}|ConvertTo-Json -Compress|Set-Content -LiteralPath $ready -Encoding UTF8
+}
 try{
- $s=Readiness-State $selected
+ $s=Readiness-State $selected $began
  if($s.ready -or $s.runtimeReady.present -or $s.desktopHost.present){throw 'Absent readiness failed closed'}
  Write-Host 'PASS absent marker and host refused'
- '{"source":"bundled offline QA runtime","networkDownload":false,"installedAt":"2026-12-26T00:00:00Z"}'|Set-Content -LiteralPath $ready -Encoding UTF8
- $s=Readiness-State $selected
+ Write-Marker 'bundled offline QA runtime' $false $attempt ([DateTime]::UtcNow)
+ $s=Readiness-State $selected $began
  if($s.ready -or !$s.runtimeMarkerValid -or $s.desktopHost.present){throw 'Missing host must fail closed'}
  Write-Host 'PASS marker alone insufficient'
  'synthetic fixture only'|Set-Content -LiteralPath $hostPath -Encoding ASCII
- '{"source":"wrong","networkDownload":true,"installedAt":"2026-12-26T00:00:00Z"}'|Set-Content -LiteralPath $ready -Encoding UTF8
- if((Readiness-State $selected).ready){throw 'Wrong marker must fail closed'}
+ Write-Marker 'wrong' $true $attempt ([DateTime]::UtcNow)
+ if((Readiness-State $selected $began).ready){throw 'Wrong marker must fail closed'}
  Write-Host 'PASS wrong marker rejected'
- '{"source":"bundled offline QA runtime","networkDownload":false,"installedAt":"2026-12-26T00:00:00Z"}'|Set-Content -LiteralPath $ready -Encoding UTF8
- if(!(Readiness-State $selected).ready){throw 'Complete synthetic readiness not recognized'}
- Write-Host 'PASS exact marker and regular nonempty host recognized'
+ Write-Marker 'bundled offline QA runtime' $false $attempt ([DateTime]::UtcNow)
+ if(!(Readiness-State $selected $began).ready){throw 'Complete synthetic readiness not recognized'}
+ Write-Host 'PASS exact current attempt marker and regular nonempty host recognized'
+ Write-Marker 'bundled offline QA runtime' $false ('b'*32) ([DateTime]::UtcNow)
+ if((Readiness-State $selected $began).ready){throw 'Wrong attempt log must fail closed'}
+ Write-Marker 'bundled offline QA runtime' $false $attempt ($began.AddMinutes(-1))
+ if((Readiness-State $selected $began).ready){throw 'Stale timestamp must fail closed'}
+ Write-Marker 'bundled offline QA runtime' $false $attempt ([DateTime]::UtcNow)
+ Write-Host 'PASS wrong attempt and stale timestamp refused'
  Remove-Item -LiteralPath $hostPath
  $blocked=$false
  try{Wait-InstalledReadiness $selected ([DateTime]::UtcNow) 1}catch{$blocked=$_.Exception.Message -like '*bounded wait*'}
@@ -42,4 +59,4 @@ try{
  $i3=$text.LastIndexOf('$open.GetCurrentPattern')
  if($i1 -lt 0 -or $i2 -le $i1 -or $i3 -le $i2 -or $text -notmatch 'ValuePattern' -or $text -notmatch 'matchesExpected'){throw 'Visible readiness ordering not verified'}
  Write-Host 'PASS actual Open remains after visible destination and bounded readiness validation'
-}finally{Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue}
+}finally{$env:LOCALAPPDATA=$previousLocalAppData;Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue}

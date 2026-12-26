@@ -28,11 +28,12 @@ function Find-Button($app,[string]$name){
   }
  }catch [System.Windows.Automation.ElementNotAvailableException]{}
 }
-function Wait-Button($app,[string]$name,[int]$seconds){
+function Wait-Button($app,[string]$name,[int]$seconds,[switch]$FailOnVisibleRetry){
  $until=[DateTime]::UtcNow.AddSeconds($seconds)
  do {
   if($app.HasExited){throw "Installer exited before visible milestone: $name"}
   $el=Find-Button $app $name;if($el){return $el}
+  if($FailOnVisibleRetry -and (Find-Button $app 'إعادة محاولة التثبيت')){throw 'Installer visibly reported failure and retry; no automatic retry attempted'}
   Start-Sleep -Milliseconds 600
  }while([DateTime]::UtcNow -lt $until)
  throw "Installer button not visible: $name"
@@ -82,16 +83,23 @@ function Readiness-File([string]$path){
  }catch{}
  return $state
 }
-function Readiness-State([string]$selected){
+function Readiness-State([string]$selected,[datetime]$began){
  $readyPath=Join-Path $selected 'runtime\ready.json'
  $hostPath=Join-Path $selected 'deployment\windows\MRASIM.Desktop.exe'
  $r=Readiness-File $readyPath;$h=Readiness-File $hostPath
  $markerValid=$false;$safeMarker=$null
+ $attemptFormat=$false;$attemptLogMatches=$false;$timestampCurrent=$false
  if($r.regular -and $r.bytes -gt 0 -and $r.bytes -le 65536){
   try{
    $meta=Get-Content -Raw -LiteralPath $readyPath -Encoding UTF8 -ErrorAction Stop|ConvertFrom-Json
-   $markerValid=($meta.source -ceq 'bundled offline QA runtime' -and $meta.networkDownload -is [bool] -and $meta.networkDownload -eq $false -and $meta.installedAt -is [string] -and ![string]::IsNullOrWhiteSpace($meta.installedAt))
-   $safeMarker=@{sourceMatchesExpected=($meta.source -ceq 'bundled offline QA runtime');networkDownloadIsFalse=($meta.networkDownload -is [bool] -and $meta.networkDownload -eq $false);installedAtPresent=($meta.installedAt -is [string] -and ![string]::IsNullOrWhiteSpace($meta.installedAt));restartRequested=($meta.restartRequested -eq $true)}
+   $attemptFormat=($meta.attemptId -is [string] -and $meta.attemptId -cmatch '^[0-9a-f]{32}$')
+   $stamp=[datetime]::MinValue
+   $timestampCurrent=($meta.installedAt -is [string] -and [datetime]::TryParseExact([string]$meta.installedAt,'o',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::RoundtripKind,[ref]$stamp) -and $stamp.Kind -eq [DateTimeKind]::Utc -and $stamp -ge $began -and $stamp -le [datetime]::UtcNow.AddSeconds(5))
+   $dir=Join-Path $env:LOCALAPPDATA 'MRASIM-InstallerLogs'
+   $latest=Get-ChildItem -LiteralPath $dir -Filter 'setup-*.log' -File -ErrorAction SilentlyContinue|Where-Object {$_.LastWriteTimeUtc -ge $began.AddSeconds(-5)}|Sort-Object LastWriteTimeUtc -Descending|Select-Object -First 1
+   $attemptLogMatches=($attemptFormat -and $null -ne $latest -and $latest.Name -cmatch ('^setup-[0-9]{8}-[0-9]{6}-'+[regex]::Escape($meta.attemptId)+'\.log$'))
+   $markerValid=($meta.source -ceq 'bundled offline QA runtime' -and $meta.networkDownload -is [bool] -and $meta.networkDownload -eq $false -and $attemptFormat -and $timestampCurrent -and $attemptLogMatches)
+   $safeMarker=@{attemptIdFormatValid=$attemptFormat;currentAttemptLogMatches=$attemptLogMatches;installedTimestampCurrent=$timestampCurrent;sourceMatchesExpected=($meta.source -ceq 'bundled offline QA runtime');networkDownloadIsFalse=($meta.networkDownload -is [bool] -and $meta.networkDownload -eq $false);installedAtPresent=($meta.installedAt -is [string] -and ![string]::IsNullOrWhiteSpace($meta.installedAt));restartRequested=($meta.restartRequested -eq $true)}
   }catch{}
  }
  return @{selectedPath=$selected;runtimeReady=$r;desktopHost=$h;runtimeMarkerValid=[bool]$markerValid;runtimeMarker=$safeMarker;ready=([bool]$markerValid -and $h.regular -and $h.bytes -gt 0)}
@@ -119,7 +127,7 @@ function Readiness-LogSummary([string]$selected,[datetime]$began){
 function Wait-InstalledReadiness([string]$selected,[datetime]$began,[int]$seconds=90){
  $timer=[Diagnostics.Stopwatch]::StartNew();$state=$null
  do{
-  $state=Readiness-State $selected
+  $state=Readiness-State $selected $began
   if($state.ready){break}
   Start-Sleep -Milliseconds 1200
  }while($timer.Elapsed.TotalSeconds -lt $seconds)
@@ -146,8 +154,8 @@ Mark 'visible-install-destination-verified'
 $button=Wait-Button $app 'تثبيت مراسيم' 15
 $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 Mark 'actual-install-button-invoked'
-try{$open=Wait-Button $app 'فتح معالج المؤسسة' 950}catch{
- $state=Readiness-State $selected;$state['diagnostics']=Readiness-LogSummary $selected $installBegan;$state['observedUtc']=[DateTime]::UtcNow.ToString('o')
+try{$open=Wait-Button $app 'فتح معالج المؤسسة' 950 -FailOnVisibleRetry}catch{
+ $state=Readiness-State $selected $installBegan;$state['diagnostics']=Readiness-LogSummary $selected $installBegan;$state['observedUtc']=[DateTime]::UtcNow.ToString('o')
  $state|ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $Evidence 'native-install-readiness.json') -Encoding UTF8
  Mark 'installer-completion-unavailable';throw
 }
