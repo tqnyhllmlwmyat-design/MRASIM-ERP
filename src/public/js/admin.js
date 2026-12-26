@@ -35,7 +35,7 @@ for (const [name,title,...permissions] of [...bookingRoutes,...documentRoutes]) 
 const routes = {...localScreens,...adminScreens};
 export const adminRoutes = Object.keys(routes);
 const supplierRoutesHidden=new Set(['suppliers','supplier','beneficiaries','work-orders','work-receive','supplier-accruals','report-suppliers']);
-const allowed = name => !(name==='booking-client' && !session().modules?.customers) && !(supplierRoutesHidden.has(name) && !session().modules?.suppliers && !(['supplier-accruals','report-suppliers'].includes(name)&&list('operations').some(x=>x.supplier_id))) && !!routes[name] && (!routes[name][1].length || can(...routes[name][1]));
+const allowed = name => !(name==='branch-intents'&&!(session().remote_booking_context?.mode==='BRANCH'&&session().remote_booking_context?.can_review)) && !(name==='branch-external-access'&&session().branchExternalIssuer!==true) && !(name==='branch-external-recovery'&&session().branchExternalRecovery!==true) && !(name==='booking-client' && !session().modules?.customers) && !(supplierRoutesHidden.has(name) && !session().modules?.suppliers && !(['supplier-accruals','report-suppliers'].includes(name)&&list('operations').some(x=>x.supplier_id))) && !!routes[name] && (!routes[name][1].length || can(...routes[name][1]));
 const rowTitle = row => row.customer_name || row.booking_ref;
 const eventTitle = value => eventTypes[value] || value || '—';
 const currency = row => row.currency_code || row.settlement_currency || row.source_currency || org().default_currency;
@@ -48,6 +48,7 @@ const groups = [
     ['overview','نظرة عامة','layout-dashboard',[]],
     ['desk','الاستقبال','clipboard-list',['desk','booking-new','booking-client']],
     ['bookings','الحجوزات','list',['booking','booking-change','holds']],
+    ['branch-intents','طلبات الفروع','clipboard-list',[]],
     ['calendar','التقويم','calendar-days',['availability','blackouts']],
     ['documents','الوثائق','file-text',['quote','contract','invoice','document','revisions']],
     ['operations','التشغيل','clipboard-list',['event','tasks','work-orders','work','work-receive','readiness','handover','event-close','complaints']],
@@ -57,9 +58,10 @@ const groups = [
   ['الإدارة والمالية', [
     ['finance','المالية','wallet',['accounts','cash-close','balances','expenses','receipts','reconciliation','unapplied','deposits','refunds','supplier-accruals','payouts','payout-execution','ledger']],
     ['reports','التقارير','chart-bar',['report-occupancy','report-bookings','report-financial','report-suppliers','report-operations']],
-    ['branches-tree','المنشأة والفروع','building-2',['branch-edit','policies','setup']],
+    ['branches-tree','المنشأة والفروع','building-2',['branch-edit','branch-external-access','policies','setup']],
     ['resources','الكتالوج','grid',['resource-edit','services','pricing','media']],
     ['accounts-users','المستخدمون والصلاحيات','users',['account-user','roles','role-permissions','grants']],
+    ['branch-external-recovery','إثبات استرداد الوصول المحلي','shield',[]],
     ['audit','سجل التدقيق','shield',['audit-event']],
     ['notifications','مركز الإشعارات','bell',['notification-channels','notification-delivery']],
     ['sync','المزامنة والنسخ','sync',['sync-conflicts','sync-errors','backups']]

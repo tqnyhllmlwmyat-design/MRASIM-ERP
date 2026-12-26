@@ -7,6 +7,7 @@ require_once __DIR__.'/BranchReplicaDispatcher.php';
 require_once __DIR__.'/BranchAttachmentDelivery.php';
 require_once __DIR__.'/BranchBatchNetwork.php';
 require_once __DIR__.'/BranchGlobalPolicy.php';
+require_once __DIR__.'/BranchIntentExchange.php';
 
 /** Exact activated branch runtime. Bootstrap must first bind its verified
  * local write fence. This class owns the matching source journal/outbox and
@@ -61,6 +62,9 @@ final class BranchRuntimeSender
         // Last step only: any invalid identity, peer or storage leaves journal
         // unbound; normal distributed app bootstrap must fail closed.
         $db->bindBranchMutationJournal($this->journal);
+        // Additive technical journal only. Failure disables the new intent feature;
+        // it does not weaken or prevent ordinary signed business replication.
+        try{BranchIntentStore::ensure($db);}catch(Throwable){}
     }
     public static function bind(Database $db,BranchRuntimeIdentity $identity,BranchWriteFence $fence):self{return new self($db,$identity,$fence);}
     private function verifiedCa():string{
@@ -99,6 +103,22 @@ final class BranchRuntimeSender
         $this->fence->assertLeaseCurrent();
         return BranchGlobalPolicy::apply($this->db,$this->identity,$request,$body)+['verified_at'=>utc()];
     }
+    /** Typed extension of the already authorized fixed TLS policy endpoint. */
+    public function exchangeBookingIntents():array{
+        $ca=$this->verifiedCa();$this->fence->assertRequestWindow(9);
+        $request=BranchIntentExchange::request($this->db,$this->identity,$this->fence,$this->journal);
+        $ssl=['verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false,'peer_fingerprint'=>['sha256'=>$this->profile->certificatePin()],'cafile'=>$ca];
+        $ctx=stream_context_create(['ssl'=>$ssl,'http'=>['method'=>'POST','header'=>"Content-Type: application/json\r\nAccept: application/json\r\nConnection: close\r\n",'content'=>$request,
+            'timeout'=>8,'ignore_errors'=>true,'follow_location'=>0,'max_redirects'=>0]]);
+        $f=@fopen($this->profile->policyEndpoint(),'rb',false,$ctx);
+        if(!$f)throw new RuntimeException('Verified intent endpoint unavailable.');
+        try{$meta=stream_get_meta_data($f);$body=stream_get_contents($f,BranchIntentCodec::MAX_REPLY+1);}finally{fclose($f);}
+        $status=$meta['wrapper_data'][0]??'';
+        if(!is_string($status)||!preg_match('~^HTTP/\d(?:\.\d)? 200(?: |$)~',$status)||!is_string($body)||$body===''||strlen($body)>BranchIntentCodec::MAX_REPLY)
+            throw new RuntimeException('Verified intent exchange unavailable.');
+        $this->fence->assertLeaseCurrent();
+        return BranchIntentExchange::applyReply($this->db,$this->identity,$this->fence,$this->journal,$request,$body);
+    }
     /** Safe durable applied policy metadata only; not a live connection claim. */
     public function policyStatus():array{
         if(!$this->db->hasBoundBranchSource($this->fence,$this->journal)||
@@ -117,7 +137,8 @@ final class BranchRuntimeSender
             'delivered'=>0,'retry'=>1,'pending'=>$this->outbox->pendingCount()];}
         try{$delivery=$this->flush($limit);}
         catch(Throwable){$delivery=['delivered'=>0,'retry'=>1,'pending'=>$this->outbox->pendingCount()];}
-        return ['policy'=>$policy]+$delivery;
+        try{$intent=$this->exchangeBookingIntents();}catch(Throwable){$intent=['status'=>'RETRY','received'=>0];}
+        return ['policy'=>$policy,'intent'=>$intent]+$delivery;
     }
     /** Bounded FIFO; network failure or missing receipt leaves exact pending
      * wire in durable outbox. Returns counts only, no keys or raw packets. */

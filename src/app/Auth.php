@@ -94,6 +94,7 @@ final class Context
             authClearSession();
             return;
         }
+        if(class_exists('BranchExternalAccess')&&!BranchExternalAccess::permitted($this->db,$user)){authClearSession();return;}
         $this->user = $user;
         $this->sessionRecord = $row;
         $this->actor = 'user:' . hex($user['id']);
@@ -254,10 +255,15 @@ final class Context
             }
         }
         $user = $this->user === null ? null : safeRow('users', $this->user);
+        $externalBranches=class_exists('BranchExternalAccess')?BranchExternalAccess::issuerBranches($this):[];
         $totp = $this->user === null ? null : authCredential($this->db, $this->user['id'], 'TOTP');
         return [
             'user' => $user, 'org' => $this->safeUnit($this->org), 'staff' => $staff, 'supplier' => $supplier,
             'modules'=>moduleFlags($this->org),
+            'branchExternalEnrollment'=>class_exists('BranchRuntimeBootstrap')&&BranchRuntimeBootstrap::verifiedFor($this->db)?->mode()==='BRANCH_ACTIVE',
+            'branchExternalLocal'=>$this->user!==null&&class_exists('BranchExternalAccess')&&$this->user['created_actor']===BranchExternalAccess::ACTOR,
+            'branchExternalIssuer'=>$externalBranches!==[], 'branchExternalBranches'=>$externalBranches,
+            'branchExternalRecovery'=>class_exists('BranchExternalAccess')&&BranchExternalAccess::canPrepareRecovery($this),
             'roles' => array_keys($roles), 'roleLabels' => array_values($roles), 'supplierIds' => array_keys($supplierIds),
             'permissions' => array_keys($permissions), 'units' => array_keys($units), 'csrf' => $_SESSION['csrf'],
             'sessionId' => hex($this->sessionRecord['id'] ?? null), 'totpEnabled' => $totp !== null,
@@ -450,11 +456,13 @@ function authCreateSession(Database $db, array $user, bool $remember): array
         $agent = 'متصفح';
     }
     $actor = 'user:' . hex($user['id']);
+    $expiry=time()+($remember?2592000:43200);
+    if(class_exists('BranchExternalAccess'))$expiry=BranchExternalAccess::sessionExpiry($db,$user,$expiry);
     $row = $db->insert('auth_records', [
         'user_id' => $user['id'], 'credential_kind' => 'SESSION', 'issuer_key' => 'LOCAL',
         'selector_digest' => authDigest($db->config, 'session', $token),
         'auth_epoch_at_issue' => $user['auth_epoch'], 'state' => 'ACTIVE', 'used_at' => utc(),
-        'expires_at' => utc(time() + ($remember ? 2592000 : 43200)),
+        'expires_at' => utc($expiry),
         'public_metadata' => ['device_name' => $agent, 'user_agent' => $agent],
     ], $actor);
     return ['id' => hex($row['id']), 'token' => $token, 'remember' => $remember];
@@ -548,6 +556,7 @@ function authLogin(Context $ctx, array $data): array
         if ($fresh === null || $fresh['state'] !== 'ACTIVE' || $fresh['auth_epoch'] !== $user['auth_epoch']) {
             return new Fault(401, 'تغيرت حالة الحساب. سجّل الدخول مجدداً.');
         }
+        if(class_exists('BranchExternalAccess')&&!BranchExternalAccess::permitted($ctx->db,$fresh))return new Fault(403,'تفويض الحساب المحلي منتهي أو غير متاح.');
         // Re-evaluate the persisted policy while holding the same organization
         // transaction lock as org.update; reject before creating an active session.
         $org=$ctx->db->get('org_units',$ctx->org['id']);
@@ -587,6 +596,7 @@ function authLogin(Context $ctx, array $data): array
 
 function authSignup(Context $ctx, array $data): array
 {
+    if(class_exists('BranchRuntimeBootstrap')&&BranchRuntimeBootstrap::verifiedFor($ctx->db)?->mode()==='BRANCH_ACTIVE')throw new Fault(403,'يلزم تفويض حساب محلي موقّع من الإدارة المركزية.');
     requireModule($ctx,'customers');
     if ($ctx->user !== null) {
         throw new Fault(409, 'سجّل الخروج أولاً لإنشاء حساب عميل جديد.');
@@ -1177,6 +1187,8 @@ function authAction(Context $ctx, string $name, array $data): array
     return match ($name) {
         'login', 'totpVerify' => authLogin($ctx, $data),
         'signup' => authSignup($ctx, $data),
+        'branchExternalRedeem' => BranchExternalAccess::redeem($ctx,$data),
+        'branchExternalRecoveryProof' => BranchExternalAccess::recoveryProof($ctx,$data),
         'logout' => authLogout($ctx),
         'invite' => authInvite($ctx, $data),
         'password' => authPasswordChange($ctx, $data),

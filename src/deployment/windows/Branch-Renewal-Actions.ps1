@@ -1,4 +1,4 @@
-﻿param([ValidateSet('renewal-status','renewal-inspect','renewal-commit','repair-inspect','repair-commit')][string]$Action='renewal-status',[switch]$Library)
+﻿param([ValidateSet('renewal-status','renewal-inspect','renewal-commit','repair-inspect','repair-commit','external-repair-inspect','external-repair-commit')][string]$Action='renewal-status',[switch]$Library)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 . "$PSScriptRoot\Runtime-FileSha256.ps1"
@@ -44,6 +44,14 @@ function Confirm-RenewalStore {
   Assert-RenewPrivate $anchor $true
   foreach($item in @(Get-ChildItem -LiteralPath $anchor -Force)){
    if($item.Name -cnotmatch '\A[0-9]{10}\.receipt\z'){throw 'Unexpected private renewal anchor object'}
+   Assert-RenewPrivate $item.FullName $false
+  }
+ }
+ $externalAnchor=Join-Path $data 'storage\branch-external-acceptance-v1'
+ if(Test-RenewPath $externalAnchor){
+  Assert-RenewPrivate $externalAnchor $true
+  foreach($item in @(Get-ChildItem -LiteralPath $externalAnchor -Force)){
+   if($item.Name -cnotmatch '\A[a-f0-9]{32}-[0-9]{4}\.sha256\z'){throw 'Unexpected private external acceptance anchor object'}
    Assert-RenewPrivate $item.FullName $false
   }
  }
@@ -108,6 +116,8 @@ function Invoke-BranchRenewalAction([string]$action,$request){
   'renewal-commit'{'confirmed,leasePath,leaseSha256'}
   'repair-inspect'{''}
   'repair-commit'{'confirmed,receiptSha256,sequence'}
+  'external-repair-inspect'{''}
+  'external-repair-commit'{'anchorSha256,confirmed,sequence,user'}
   default{throw 'Unsupported branch maintenance operation'}
  }
  $actual=@();if($null -ne $request){$actual=@($request.PSObject.Properties|ForEach-Object {$_.Name}|Sort-Object)}
@@ -121,6 +131,11 @@ function Invoke-BranchRenewalAction([string]$action,$request){
  if($action -eq 'repair-commit'){
   if(($request.sequence -isnot [int] -and $request.sequence -isnot [long]) -or $request.sequence -lt 2 -or !(Test-RenewDigest $request.receiptSha256)){throw 'Invalid approved anchor fingerprint'}
   $payload.sequence=[int]$request.sequence;$payload.receiptSha256=$request.receiptSha256
+ }
+ if($action -eq 'external-repair-commit'){
+  if($request.user -isnot [string] -or $request.user -cnotmatch '\A[a-f0-9]{32}\z' -or
+     ($request.sequence -isnot [int] -and $request.sequence -isnot [long]) -or $request.sequence -lt 1 -or $request.sequence -gt 1024 -or !(Test-RenewDigest $request.anchorSha256)){throw 'Invalid exact external anchor confirmation'}
+  $payload.user=$request.user;$payload.sequence=[int]$request.sequence;$payload.anchorSha256=$request.anchorSha256
  }
  if($action.EndsWith('-commit')){$payload.confirmed=$true}
  $script:RenewalPhase='MUTEX_CREATE'
@@ -150,6 +165,13 @@ function Invoke-BranchRenewalAction([string]$action,$request){
   $script:RenewalPhase='PHP_VERIFICATION'
   $result=Invoke-RenewalPhp $action $payload
   $workerStarted=$false
+  if($action -in @('external-repair-inspect','external-repair-commit')){
+   $expectedState=if($action -eq 'external-repair-inspect'){'EXTERNAL_ANCHOR_REPAIR_VERIFIED'}else{'EXTERNAL_ANCHOR_REPAIRED'}
+   if($result.state -cne $expectedState -or $result.write_authority -ne $false -or $result.replication_enabled -ne $false -or
+      $result.login_enabled -ne $false -or $result.service_started -ne $false -or $result.user -cnotmatch '\A[a-f0-9]{32}\z' -or
+      $result.sequence -lt 1 -or $result.sequence -gt 1024 -or !(Test-RenewDigest $result.anchor_sha256) -or !(Test-RenewDigest $result.lease_sha256)){throw 'External anchor repair verification unavailable'}
+   if($action -eq 'external-repair-commit' -and ($result.user -cne $payload.user -or $result.sequence -ne $payload.sequence -or $result.anchor_sha256 -cne $payload.anchorSha256)){throw 'External anchor candidate changed'}
+  }
   if($action -eq 'renewal-commit'){
    if($result.state -cne 'LEASE_RENEWED' -or $result.bootstrap_verified -ne $true -or $result.sender_bound -ne $true -or
       $result.lease_live -ne $true -or $result.session_created -ne $false -or $result.write_authority -ne $false -or

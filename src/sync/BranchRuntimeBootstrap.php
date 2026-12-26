@@ -16,7 +16,7 @@ final class BranchRuntimeBootstrap
     private static ?WeakMap $opened=null;
     private function __construct(private readonly BranchRuntimeIdentity $identity,private readonly string $mode,
         private readonly ?BranchRuntimeReceiver $receiver=null,private readonly ?BranchRuntimeSender $sender=null,
-        private readonly ?string $fenceWire=null,private readonly ?string $bindingWire=null,private readonly ?int $leaseExpiry=null){}
+        private readonly ?string $fenceWire=null,private readonly ?string $bindingWire=null,private readonly ?int $leaseExpiry=null,private readonly ?string $leaseDigest=null){}
     private static function pinnedRoot(Database $db,BranchRuntimeIdentity $id):void{
         $org=requireId($id->organization());$dedupe=hash('sha256','MRASIM:seed-root-signer:v1:'.$id->organization(),true);
         $rows=$db->all("SELECT * FROM audit_events WHERE org_id=? AND (result_code='BRANCH_SEED_SIGNER_PINNED' OR dedupe_key=?) LIMIT 2",[bytes($org),bytes($dedupe)]);
@@ -85,7 +85,7 @@ final class BranchRuntimeBootstrap
         $activation=new BranchLocalRuntimeActivation($db,$id,$seed);
         $summary=$activation->loadAndBind();
         $sender=BranchRuntimeSender::bind($db,$id,$activation->boundFence());
-        return new self($id,'BRANCH_ACTIVE',null,$sender,null,null,$summary['expires_at']);
+        return new self($id,'BRANCH_ACTIVE',null,$sender,null,null,$summary['expires_at'],$summary['lease_sha256']);
     }
     /** Native setup CLI only, called with exact two quarantine markers present
      * and exclusive setup maintenance lock. This proves bound source runtime
@@ -109,6 +109,7 @@ final class BranchRuntimeBootstrap
     }
     public function mode():string{return $this->mode;}
     public function leaseExpiry():?int{return $this->leaseExpiry;}
+    public function leaseDigest():?string{return $this->leaseDigest;}
     public function receiver():BranchRuntimeReceiver{return $this->receiver??throw new Fault(503,'Center receiver unavailable.');}
     public function sender():BranchRuntimeSender{return $this->sender??throw new Fault(503,'Local branch sender unavailable.');}
 }

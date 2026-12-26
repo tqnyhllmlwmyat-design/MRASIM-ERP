@@ -1,7 +1,7 @@
 name: Native Windows PowerShell module boundary source QA (no packaging)
 on:
   push:
-    branches: [qa/native-powershell-module-boundary-v1, qa/installer-native-runtime-final-preflight]
+    branches: [qa/native-powershell-module-boundary-v1, qa/installer-native-runtime-final-preflight, qa/installer-expanded-final-preflight]
     paths: ['src/deployment/windows/**','qa/test-native-module-boundary*','qa/test-native-shell-startinfo.cs','qa/test-windows-script-encoding.ps1', '.github/workflows/native-module-boundary-source-qa.yml']
 permissions:
   contents: read

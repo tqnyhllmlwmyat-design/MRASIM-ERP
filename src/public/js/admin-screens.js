@@ -1,5 +1,7 @@
 import { esc, fmtMoney, num, dt, icon, act, state, go, link, notify, formDialog, formCommandId } from './shared.js';
 import { governanceScreens, governanceActions, hydrateGovernance } from './admin-governance.js';
+import {remoteBranchInfo,remoteModeLabel,renderRemoteOwnerMode,renderIntentRegion,loadIntentRegion,intentDecisionAllowed,intentStateLabel} from './remote-booking-ui.js';
+import {externalOwnerAllowed,renderExternalOwnerLink,renderExternalAccessRegion,loadExternalOptions,externalAccessAction,renderBranchRecoveryRegion,hydrateBranchRecovery,branchRecoveryAction} from './branch-external-ui.js';
 
 export const data = () => state.data || {};
 export const session = () => state.session || {};
@@ -409,8 +411,51 @@ function branchEdit(route) {
     (row ? panel('بيانات الفرع',details([['رمز الفرع',ident(row.unit_code)],['يتبع',esc(branchName(row.parent_id))],['هاتف التواصل',ident(contact.display_phone || contact.phone)],
       ['العنوان',esc(contact.address_text || contact.address || '—')],['النشر',badge(row.public_listing?'ACTIVE':'INACTIVE',row.public_listing?'منشور':'غير منشور')],
       ['القاعات المسجلة',count(linked.length)]]))+
+      renderRemoteOwnerMode(row,session().remote_booking_context)+renderExternalOwnerLink(row,session())+
       panel('القاعات التابعة',table(['القاعة','السعة','الحالة'],linked.map(item=>[textLink('resource-edit',item.id,item.name),count(item.capacity),badge(item.state)]),{empty:'لا توجد قاعات في هذا الفرع'})) :
       panel('بيانات الفرع الجديد',empty('أدخل اسم الفرع ورمزه والوحدة التي يتبع لها','','building',action('branch-save','إدخال بيانات الفرع','','plus','erp-primary'))));
+}
+function branchIntents(route) {
+    return pageHead('طلبات الفروع الواردة',{back:['bookings','الحجوزات'],actions:action('remote-intent-refresh','تحديث الحالات','','refresh-cw')})+
+      panel('طلبات مستقلة غير مؤكدة',renderIntentRegion());
+}
+function branchExternalRecovery(route){
+  return pageHead('إثبات استرداد الوصول المحلي',{desc:'موظف الفرع المستقل المخوّل'})+panel('طلب إثبات من المالك',renderBranchRecoveryRegion());
+}
+function externalAccess(route) {
+    const row=get('branches',route.id);
+    if(!row || !externalOwnerAllowed(session(),row.id))return missing(['branches-tree','هيكل الفروع']);
+    return pageHead('إذن الوصول المحلي',{back:['branch-edit','بيانات الفرع',row.id],desc:row.display_name})+
+      panel('إذن موقّع للعميل أو المورد',renderExternalAccessRegion());
+}
+let latestBranchIntents=null;
+async function refreshBranchIntents(){
+    latestBranchIntents=await loadIntentRegion('BRANCH_STAFF',document.querySelector('[data-remote-intent-region]'));
+}
+function branchRemoteMode(button) {
+    const row=get('branches',button.dataset.id),r=remoteBranchInfo(row),context=session().remote_booking_context;
+    if(!r?.can_manage_mode||context?.mode!=='CENTER'||!context.can_manage_mode)return;
+    return transaction('branch.remoteBookingMode',null,'حفظ وضع استقبال طلبات الفرع',
+      select('mode','وضع استقبال الطلبات',[['PENDING_REQUEST',remoteModeLabel('PENDING_REQUEST')],['STOP_WHEN_UNVERIFIED',remoteModeLabel('STOP_WHEN_UNVERIFIED')]],r.mode,{required:true,wide:true})+
+      '<p class="erp-field-wide">الطلب عند أي وضع ليس حجزًا مؤكّدًا. يُراجَع لدى الفرع المخوّل.</p>',
+      values=>({unit_id:row.id,mode:values.mode}));
+}
+async function decideRemoteIntent(button) {
+    const id=button.dataset.remoteIntentId,decision=button.dataset.remoteIntentDecision;
+    if(!['ACCEPT','REJECT'].includes(decision))return;
+    const uid=session().user?.id;
+    await refreshBranchIntents();
+    if(session().user?.id!==uid)return;
+    const row=latestBranchIntents?.items?.find(item=>item.id===id),context=session().remote_booking_context;
+    if(!intentDecisionAllowed(row,context,decision)){notify('تعذر التحقق من صلاحية القرار أو تغيرت حالة الطلب.','error');return;}
+    const title=decision==='ACCEPT'?'قبول الطلب للمراجعة لدى الفرع':'رفض الطلب';
+    return formDialog({title,body:formGrid('<p class="erp-field-wide">'+esc(decision==='ACCEPT'?'سيُنشأ طلب تحت المراجعة إذا سمحت الإتاحة الحالية وصلاحيات الفرع. هذا ليس تأكيد حجز.':'سيُرفض هذا الطلب لدى الفرع.')+'</p>'),
+      submitLabel:title,onSubmit:async(values,form)=>{
+        const payload={decision,expected_digest:row.expected_digest};
+        const result=await act('intent.decide',payload,{id:row.id},formCommandId(form,'intent.decide',payload,{id:row.id}));
+        await refreshBranchIntents();
+        return {message:intentStateLabel(result?.state)};
+      }});
 }
 function userTable(rows) {
   return table(['المستخدم','البريد الإلكتروني','الهاتف','توثيق البريد','الحالة',''],rows.map(row=>[
@@ -1472,6 +1517,9 @@ export const adminScreens = {
   policies: ['سياسة الحجز والهوية',['org','settings'],policies],
   'branches-tree': ['هيكل المنشأة والفروع',['org','settings'],branchesTree],
   'branch-edit': ['بيانات الفرع',['org','settings'],branchEdit],
+  'branch-intents': ['طلبات الفروع الواردة',['bookings'],branchIntents],
+  'branch-external-access': ['إذن الوصول المحلي',['org','settings'],externalAccess],
+  'branch-external-recovery': ['إثبات استرداد الوصول المحلي',[],branchExternalRecovery],
   'accounts-users': ['حسابات المستخدمين',['users','roles'],accountsUsers],
   'account-user': ['ملف المستخدم',['users','roles'],accountUser],
   roles: ['الأدوار الوظيفية',['users','roles'],roles],
@@ -1519,6 +1567,19 @@ export const screenActions = {
   'org-policy': button=>saveOrg(button,false),
   'branch-save': saveBranch,
   'branch-move': moveBranch,
+  'branch-remote-mode': branchRemoteMode,
+  'remote-intent-refresh': refreshBranchIntents,
+  'remote-intent-decision': decideRemoteIntent,
+  'external-access-enroll': externalAccessAction,
+  'external-access-renew': externalAccessAction,
+  'external-access-revoke': externalAccessAction,
+  'external-access-reexport': externalAccessAction,
+  'external-access-download': externalAccessAction,
+  'external-access-refresh': externalAccessAction,
+  'external-access-recovery-request': externalAccessAction,
+  'external-access-recover': externalAccessAction,
+  'external-recovery-create': branchRecoveryAction,
+  'external-recovery-download': branchRecoveryAction,
   invite: inviteUser,
   'copy-invite': async () => {
     const input = document.querySelector('.erp-copy-value');
@@ -1574,4 +1635,9 @@ export const screenActions = {
   ...governanceActions
 };
 
-export const hydrateScreen = hydrateGovernance;
+export function hydrateScreen(route){
+  if(route.name==='branch-intents')return refreshBranchIntents();
+  if(route.name==='branch-external-access')return loadExternalOptions(route.id);
+  if(route.name==='branch-external-recovery')return hydrateBranchRecovery();
+  return hydrateGovernance(route);
+}

@@ -10,6 +10,7 @@ require_once __DIR__.'/MigrationControl.php';
 require_once __DIR__.'/Enrollment.php';
 require_once __DIR__.'/BranchNodeRegistration.php';
 require_once __DIR__.'/../sync/BranchRuntimeBootstrap.php';
+require_once __DIR__.'/BranchIntentApplication.php';
 
 function bootContext(): Context
 {
@@ -105,8 +106,11 @@ function backupRows(Context $ctx): array
     return $rows;
 }
 
-function handleBusiness(Context $ctx, string $name, ?string $id, ?int $version, array $data): array
+function handleBusiness(Context $ctx, string $name, ?string $id, ?int $version, array $data, ?string $requestId=null): array
 {
+    if($name==='branch.remoteBookingMode')return BranchIntentApplication::setMode($ctx,$data);
+    if($name==='intent.create')return BranchIntentApplication::create($ctx,$data,$requestId??'');
+    if($name==='intent.decide')return BranchIntentApplication::decide($ctx,$id??'',$data);
     if (preg_match('/^(booking|calendar|document)\./D',$name)) {
         require_once __DIR__.'/Booking.php';
         require_once __DIR__.'/Finance.php';
@@ -167,7 +171,7 @@ function runAction(Context $ctx,array $request): array
                 if (!hash_equals($previous['command_digest'],$digest)) throw new Fault(409,'استُخدم المرجع لعملية مختلفة.');
                 return unpackJson($previous['event_details'])['result'] ?? [];
             }
-            $result=handleBusiness($fresh,$name,$id,$version,$data);
+            $result=handleBusiness($fresh,$name,$id,$version,$data,$requestId);
             $category=explode('.',$name,2)[0];
             $resultId=$category==='approval' ? ($result['approval_id'] ?? $result['id'] ?? null) : ($result['id'] ?? null);
             $entity=is_string($resultId) ? refId($resultId) : null;

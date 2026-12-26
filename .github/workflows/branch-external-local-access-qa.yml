@@ -1,0 +1,72 @@
+# Exact-source release preflight: coordinated engineering-only QA.
+name: Branch external local actor QA (no packaging)
+on:
+  push:
+    branches: [feature/branch-external-local-access-qa, qa/installer-expanded-final-preflight]
+    paths:
+      - 'src/app/Core.php'
+      - 'src/app/Auth.php'
+      - 'src/app/MigrationControl.php'
+      - 'src/app/bootstrap.php'
+      - 'src/app/BranchSyncManual.php'
+      - 'src/app/BranchSyncStatus.php'
+      - 'src/sync/BranchRuntime*.php'
+      - 'src/sync/BranchLocal*.php'
+      - 'src/sync/BranchActivationGrant.php'
+      - 'src/sync/BranchImportedSeedEvidence.php'
+      - 'src/sync/BranchWriteFence.php'
+      - 'src/sync/BranchSyncRunLock.php'
+      - 'src/sync/test-branch-local-runtime-activation.php'
+      - 'src/sync/test-branch-runtime-sender*'
+      - 'src/sync/BranchExternalAccess.php'
+      - 'src/sync/test-branch-external-local-access.php'
+      - '.github/workflows/branch-external-local-access-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [external-local-access]
+    services:
+      branch-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+      branch-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify actual isolated branch activation and offline lease
+        env:
+          SYNC_QA_PASSWORD: qa-transport-only
+          SYNC_QA_PORT_A: ${{ job.services['branch-a'].ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
+        run: |
+          php -r 'exit(extension_loaded("pdo_mysql") && extension_loaded("sodium") ? 0 : 1);'
+          php -l src/sync/test-branch-${{ matrix.test }}.php
+          php -d display_errors=1 -d log_errors=0 src/sync/test-branch-${{ matrix.test }}.php

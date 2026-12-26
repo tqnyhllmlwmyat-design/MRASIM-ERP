@@ -2,7 +2,7 @@
 name: Final release build guard contract (no packaging)
 on:
   push:
-    branches: [qa/final-release-build-guard, feature/independent-branch-sync, qa/controlled-release-recovery-encoding-v4, qa/installer-corrected-final-preflight-v2, qa/installer-native-runtime-final-preflight]
+    branches: [qa/final-release-build-guard, feature/independent-branch-sync, qa/controlled-release-recovery-encoding-v4, qa/installer-corrected-final-preflight-v2, qa/installer-native-runtime-final-preflight, qa/installer-expanded-final-preflight]
     paths: ['qa/final-ui/**','.github/workflows/offline-web-v2-qa.yml','.github/workflows/final-release-build-guard-qa.yml']
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
           python-version: '3.12'
       - run: python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
       - name: Verify actual failed release evidence and exact corrective source without packaging
-        if: github.ref != 'refs/heads/qa/installer-corrected-final-preflight-v2' && github.ref != 'refs/heads/qa/installer-native-runtime-final-preflight'
+        if: github.ref != 'refs/heads/qa/installer-corrected-final-preflight-v2' && github.ref != 'refs/heads/qa/installer-native-runtime-final-preflight' && github.ref != 'refs/heads/qa/installer-expanded-final-preflight'
         env:
           MRASIM_RELEASE_ACTIONS_TOKEN: ${{ github.token }}
         run: python qa/final-ui/recovery_official_preflight.py
@@ -34,3 +34,8 @@ jobs:
         env:
           MRASIM_RELEASE_ACTIONS_TOKEN: ${{ github.token }}
         run: python qa/final-ui/native_runtime_release_guard.py --source-only
+      - name: Verify integrated reviewed source and preserved prior deliveries without packaging
+        if: github.ref == 'refs/heads/qa/installer-expanded-final-preflight'
+        env:
+          MRASIM_RELEASE_ACTIONS_TOKEN: ${{ github.token }}
+        run: python qa/final-ui/expanded_final_release_guard.py --source-only

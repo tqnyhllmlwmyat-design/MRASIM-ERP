@@ -68,9 +68,15 @@ try{
  [IO.File]::WriteAllText("$work\AndroidManifest.xml",$manifest,[Text.UTF8Encoding]::new($false))
  $name=[Security.SecurityElement]::Escape(([string]$identity.name).Replace("\","\\").Replace('"','\"'));$name=$name.Replace("'","\'")
  [IO.File]::WriteAllText("$work\res\values\strings.xml",'<resources><string name="app_name" formatted="false">"'+$name+'"</string></resources>',[Text.UTF8Encoding]::new($false))
- New-AndroidBranding $chosenLogo "$work\res"
- [IO.File]::WriteAllText("$work\res\values\colors.xml",'<resources><color name="icon_background">#123e35</color></resources>',[Text.UTF8Encoding]::new($false))
- Copy-Item "$work\res\drawable\logo.png" "$site\icons\organization.png"; $mobile=@{name=$identity.name;orgId=$c.orgId;targetId=$TargetId;targetKind=$TargetKind;package=$package;endpoint=$c.endpoint;pin=$c.pin};[IO.File]::WriteAllText("$site\installation.json",($mobile|ConvertTo-Json -Compress),[Text.UTF8Encoding]::new($false))
+ $branding=New-AndroidBranding $chosenLogo "$work\res"
+ # Only the exported app gets the generated, strictly numeric palette CSS.
+ # Keep business controls, contrast and the desktop portal theme unchanged.
+ $brandCss=':root{--mrasim-brand-background:'+$branding.background+';--mrasim-brand-foreground:'+$branding.foreground+';--mrasim-brand-surface:'+$branding.surface+';background:var(--mrasim-brand-surface)}.p-portal,.p-portal-private{background:var(--mrasim-brand-surface)}.erp-shell{--erp-surface:var(--mrasim-brand-surface)}.brand-mark,.p-brand-mark,.erp-brand-mark{background:var(--mrasim-brand-background);color:var(--mrasim-brand-foreground)}'
+ [IO.File]::WriteAllText("$site\css\organization-brand.css",$brandCss,[Text.UTF8Encoding]::new($false))
+ if(!$html.Contains('</head>')){throw 'Packaged site head missing'}
+ $html=$html.Replace('</head>','<link rel="stylesheet" href="./css/organization-brand.css"><script src="./js/native-files.js"></script></head>')
+ [IO.File]::WriteAllText("$site\index.html",$html,[Text.UTF8Encoding]::new($false))
+ Copy-Item "$work\res\drawable\logo.png" "$site\icons\organization.png"; $mobile=@{name=$identity.name;orgId=$c.orgId;targetId=$TargetId;targetKind=$TargetKind;package=$package;endpoint=$c.endpoint;pin=$c.pin;brandBackground=$branding.background;brandForeground=$branding.foreground;brandSurface=$branding.surface};[IO.File]::WriteAllText("$site\installation.json",($mobile|ConvertTo-Json -Compress),[Text.UTF8Encoding]::new($false))
  $profile=Join-Path (Split-Path $Settings) 'storage\mobile-connection.json'
  if(Test-Path $profile -PathType Leaf){
   if((Get-Item $profile).Length -gt 32768){throw 'Connection profile exceeds limit'}
@@ -78,7 +84,7 @@ try{
  }
  Run "$bt\aapt2.exe" @('compile','--dir',"$work\res",'-o',"$work\compiled.zip")
  Run "$bt\aapt2.exe" @('link','-I',$jar,'--manifest',"$work\AndroidManifest.xml",'-A',"$work\assets",'--java',"$work\gen",'-o',"$work\base.apk","$work\compiled.zip")
- $java=Join-Path $InstallRoot 'deployment\android\src\org\mrasim\app\MainActivity.java';$compatibility=Join-Path $InstallRoot 'deployment\android\src\org\mrasim\app\WebViewCompatibility.java';Run "$jdk\bin\javac.exe" @('-encoding','UTF-8','-source','8','-target','8','-classpath',$jar,'-d',"$work\classes",$java,$compatibility)
+ $java=Join-Path $InstallRoot 'deployment\android\src\org\mrasim\app\MainActivity.java';$compatibility=Join-Path $InstallRoot 'deployment\android\src\org\mrasim\app\WebViewCompatibility.java';$filePolicy=Join-Path $InstallRoot 'deployment\android\src\org\mrasim\app\MobileFilePolicy.java';$fileProvider=Join-Path $InstallRoot 'deployment\android\src\org\mrasim\app\MobileFileProvider.java';Run "$jdk\bin\javac.exe" @('-encoding','UTF-8','-source','8','-target','8','-classpath',$jar,'-d',"$work\classes",$java,$compatibility,$filePolicy,$fileProvider)
  $classes=@(Get-ChildItem "$work\classes" -Recurse -Filter *.class | ForEach-Object FullName);Run "$bt\d8.bat" (@('--min-api','23','--lib',$jar,'--output',"$work\dex")+$classes)
  Add-Type -AssemblyName System.IO.Compression; Add-Type -AssemblyName System.IO.Compression.FileSystem; $zip=[IO.Compression.ZipFile]::Open("$work\base.apk",[IO.Compression.ZipArchiveMode]::Update);try{
   # aapt2 on Windows may write assets/site\...; Android's AssetManager requires '/'.
@@ -94,7 +100,7 @@ try{
    }finally{$mem.Dispose()}
   }
   foreach($dex in (Get-ChildItem "$work\dex" -Filter *.dex)){[IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$dex.FullName,$dex.Name)|Out-Null}
-  foreach($required in @('AndroidManifest.xml','resources.arsc','classes.dex','assets/site/index.html','assets/site/installation.json','assets/site/icons/organization.png','assets/site/assets/cairo-ar.woff2')){
+  foreach($required in @('AndroidManifest.xml','resources.arsc','classes.dex','assets/site/index.html','assets/site/installation.json','assets/site/icons/organization.png','assets/site/css/organization-brand.css','assets/site/js/native-files.js','assets/site/assets/cairo-ar.woff2')){
    if(!$zip.GetEntry($required)){throw "APK missing required entry: $required"}
   }
   if(@($zip.Entries|Where-Object {$_.FullName.Contains('\')}).Count -ne 0){throw 'Invalid APK asset path'}

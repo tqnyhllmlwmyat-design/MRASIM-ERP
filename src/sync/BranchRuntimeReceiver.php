@@ -7,6 +7,7 @@ require_once __DIR__.'/BranchReplicaDispatcher.php';
 require_once __DIR__.'/BranchAttachmentDelivery.php';
 require_once __DIR__.'/BranchCenterLeaseGate.php';
 require_once __DIR__.'/BranchGlobalPolicy.php';
+require_once __DIR__.'/BranchIntentExchange.php';
 
 /** Private runtime HTTP adapter. Only the trusted local bootstrap can inject
  * the already-bound central fence and root-verified local receiver profiles.
@@ -39,6 +40,7 @@ final class BranchRuntimeReceiver
             }
         }
         $this->inbox=new BranchBatchInbox($db,$authority,$center,$secret);
+        if($policyIdentity!==null)try{BranchIntentStore::ensure($db);}catch(Throwable){}
     }
     private function active():bool{
         return $this->db->hasBoundBranchFence($this->boundFence)&&$this->boundFence->isCentralReceiver($this->authority,$this->center);
@@ -92,6 +94,8 @@ final class BranchRuntimeReceiver
         if($action==='policy'){
             try{
                 if($this->policyIdentity===null)return self::fail(503);
+                if(BranchIntentCodec::hint($wire)!==null)
+                    return self::reply(200,BranchIntentExchange::respond($this->db,$this->policyIdentity,$this->authority,$this->boundFence,$this->leaseGate,$wire));
                 return self::reply(200,BranchGlobalPolicy::respond($this->db,$this->policyIdentity,$this->authority,$this->boundFence,$this->leaseGate,$wire));
             }catch(Throwable){return self::fail(403);}
         }
