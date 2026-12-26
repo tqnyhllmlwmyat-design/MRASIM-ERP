@@ -205,7 +205,8 @@ try:
  cfg.write_text('{\n admin off\n auto_https disable_redirects\n}\nhttps://localhost {\n bind 127.0.0.1\n tls "'+cert.as_posix()+'" "'+key.as_posix()+'"\n root * "'+(root/'public').as_posix()+'"\n php_fastcgi 127.0.0.1:43901\n file_server\n}\n')
  service([cgi,'-c',pair.ini,'-b','127.0.0.1:43901'],cloud,'php');waitport(43901)
  service([caddy,'run','--config',cfg,'--adapter','caddyfile'],cloud,'caddy');waitport(443)
- result=quiet(['curl.exe','--noproxy','localhost','--fail','--silent','https://localhost/'],env=env);assert result.returncode==0
+ result=quiet([pathlib.Path(os.environ['SystemRoot'])/'System32'/'curl.exe','--noproxy','localhost','--fail','--silent','https://localhost/'],env=env);assert result.returncode==0
+ native=quiet(['powershell.exe','-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;if((Invoke-WebRequest -UseBasicParsing 'https://localhost/').StatusCode -ne 200){throw 'Native HTTPS failed'}"],env=env);assert native.returncode==0
  report['fixture_preparation']['cloud-https-server']={'status':'PASS'};save()
  report['checks']['private_cloud_prepared']={'status':'PASS','fixture_only':True,'tls_verification':'system trust, no bypass','local_mysql_started':False};save()
  ps(HERE/'wizard.ps1','-Report',out/'cloud-wizard.json',env0=env)
