@@ -65,7 +65,220 @@ def journey_uia(r,p,wait_page,foreground_maximize,load_renewal):
     helper=ROOT/'qa/final-ui/independent-owner-fixture.php';seedfixture=ROOT/'qa/branch-seed-windows-fixture.php';signfixture=ROOT/'qa/staged-branch-signing-fixture.php';verifyfixture=ROOT/'qa/local-acceptance-public-verify.php';leasefixture=ROOT/'qa/final-ui/independent-renewal-owner-fixture.php'
     r.events.append({'kind':'NATIVE_UIA_SETUP_FALLBACK_CDP_UNAVAILABLE','seconds':r.sec()});r.flush()
     with r.case('local:identity') as c:
-        ui.click('install-next');ui.check(name='^خادم فرع مستقل',kind='RadioButton');ui.click(name='^متابعة$')
+        ui.click('install-next');ui.click(name='^خادم فرع مستقل
+        ui.fill(None,org,name='^معرّف المؤسسة');ui.fill(None,branch,name='^معرّف الفرع')
+        ui.click(name='^متابعة$');ui.click(name='^متابعة$');ui.click(name='^إعداد الهوية$',timeout=120)
+        ui.visible('branch-public-identity',kind='Edit',timeout=120);ui.copy_file('branch-public-identity',identity,'visible-public-identity')
+        n=json.loads(identity.read_text(encoding='utf-8'));assert n['org']==org and n['branch']==branch and set(n)=={'org','branch','node','public_key','proof'}
+        assert r.owner(helper,'identity',identity)=='PUBLIC_IDENTITY_VERIFIED'
+        c['visible_result']='Actual native UIA wizard public signed identity copied; no private key export'
+    s=r.owner(seedfixture,'make',identity,seed,badseed,rootkey,expect_json=True);r.public_file(seed,'synthetic-owner-sealed-seed',s['seedSha256'])
+    with r.case('local:seed-preview') as c:
+        ui.picker('seed-choose',seed,'SeedOpen');ui.text(seed.name)
+        ui.fill('seed-root-key',s['rootPublicKey']);ui.fill('seed-root-fingerprint',s['rootFingerprint']);ui.fill('seed-sha256','0'*64)
+        ui.click('seed-verify');ui.text('تعذر التحقق',120);ui.disabled('seed-import')
+        ui.fill('seed-sha256',s['seedSha256']);ui.click('seed-verify');ui.text(s['seedSha256'],120);ui.text(s['rootFingerprint'])
+        c['visible_result']='Native visible wrong digest denial; exact seed and signer fingerprints verified'
+    with r.case('local:seed-import') as c:
+        ui.check('seed-confirm');ui.click('seed-import');ui.text('تم استيراد بيانات الفرع الأولية',180);ui.text(s['seedSha256'])
+        c['visible_result']='Actual native UI seed import and quarantine result visible'
+    with r.case('local:credential-request') as c:
+        ui.fill('staged-root-key',s['rootPublicKey']);ui.click('staged-refresh');ui.text('MySQL UUID',120)
+        staff=ui.select('staged-staff',r'^Synthetic worker.*[a-f0-9]{32}$');user=re.search(r'[a-f0-9]{32}$',staff).group()
+        ui.check(name='Synthetic branch role',kind='CheckBox');ui.fill('staged-username','localqa');ui.click('credential-prepare')
+        ui.visible('credential-request',kind='Edit',timeout=120);ui.copy_file('credential-request',credrequest,'visible-node-signed-credential-request')
+        assert r.owner(helper,'credential',identity,credrequest,s['seedSha256'],user)=='PUBLIC_CREDENTIAL_REQUEST_VERIFIED'
+        c['visible_result']='Selected visible imported staff and grant; exact signed public credential request copied'
+    d=r.owner(signfixture,'credential',rootkey,credrequest,identity,credential);r.public_file(credential,'synthetic-owner-credential-authorization',d)
+    with r.case('local:credential-stage') as c:
+        ui.picker('credential-choose',credential,'StageOpen');ui.text(credential.name,after='^اختيار موافقة إعداد اعتماد الموظف$');ui.fill('credential-sha',d);ui.click('credential-inspect');ui.text(user,120,after='^معاينة التفويض الموقّع$')
+        ui.fill('credential-password',password,password=True);ui.fill('credential-confirm-password',password,password=True);ui.click('credential-stage');ui.text('اعتماد محفوظ دون تفعيل الدخول',120)
+        c['visible_result']='Actual local staff masked password and suspended credential outcome through native UI'
+    with r.case('local:physical-request') as c:
+        ui.click('physical-binding-request');ui.visible('save-binding-request',kind='Button',timeout=120);ui.picker('save-binding-request',physical,'Save');physical_sha=r.public_file(physical,'native-saved-physical-request');ui.text(physical_sha)
+        status=r.owner(helper,'physical',identity,physical,s['rootFingerprint'],s['seedSha256'],physical_sha,expect_json=True)
+        with status_file.open('xb') as f:f.write(json.dumps(status,separators=(',',':')).encode())
+        c['visible_result']='Actual signed physical database request saved by real native dialog and verified exact SHA/signature'
+    bd=r.owner(signfixture,'binding',rootkey,status_file,binding);r.public_file(binding,'synthetic-owner-binding',bd)
+    with r.case('local:binding-stage') as c:
+        ui.picker('binding-choose',binding,'StageOpen');ui.text(binding.name);ui.fill('binding-sha',bd);ui.check('binding-confirm');ui.click('binding-stage');ui.visible('binding-result',kind='Edit',timeout=120)
+        shown=json.loads(ui.copy('binding-result'));ui.picker('save-binding-proof',bindingproof,'Save');bpd=r.public_file(bindingproof,'native-saved-dual-signed-binding-proof');assert shown['proofSha256']==bpd
+        r.owner(verifyfixture,'binding',bindingproof,identity,status_file,bpd,s['rootPublicKey'])
+        c['visible_result']='Actual quarantined binding stored, real native dual-signed proof saved and verified'
+    g=r.owner(signfixture,'grant',rootkey,bindingproof,binding,s['seedSha256'],grant,expect_json=True);r.public_file(grant,'synthetic-owner-grant',g['sha256'])
+    with r.case('local:grant-stage') as c:
+        ui.picker('grant-choose',grant,'StageOpen');ui.text(grant.name);ui.fill('grant-sha',g['sha256']);ui.fill('grant-central-key',g['centralPublicKey']);ui.fill('grant-central-fingerprint',g['centralFingerprint']);ui.check('grant-confirm');ui.click('grant-stage');ui.visible('grant-result',kind='Edit',timeout=120)
+        obj=json.loads(ui.copy('grant-result'));assert obj['state']=='GRANT_STAGED' and obj['write_authority'] is False and obj['replication_enabled'] is False
+        c['visible_result']='Actual signed grant staged visibly without authority or replication'
+    with r.case('local:acceptance') as c:
+        ui.picker('acceptance-choose',credential,'StageOpen');ui.text(credential.name,after='^اختيار موافقة اعتماد الموظف الأصلية$');ui.fill('acceptance-sha',d);ui.check('acceptance-confirm');ui.click('acceptance-stage');ui.visible('save-acceptance',kind='Button',timeout=120)
+        ui.picker('save-acceptance',receipt,'Save');rd=r.public_file(receipt,'native-saved-node-signed-acceptance');ui.text(rd)
+        r.owner(verifyfixture,'receipt',receipt,identity,status_file,rd)
+        c['visible_result']='Actual acceptance receipt saved and verified; no login/write/replication'
+    l=r.owner(leasefixture,'initial',rootkey,binding,receipt,identity,g['centralPublicKey'],r.work,expect_json=True)
+    r.public_file(topology,'synthetic-owner-topology',l['topologySha256']);r.public_file(lease,'synthetic-owner-lease',l['leaseSha256'])
+    with r.case('local:lease-preview') as c:
+        ui.fill('activation-center-key',g['centralPublicKey']);ui.fill('activation-center-fingerprint',g['centralFingerprint'])
+        ui.picker('topology-choose',topology,'StageOpen');ui.text(topology.name);ui.fill('topology-sha',l['topologySha256'])
+        ui.picker('lease-choose',lease,'StageOpen');ui.text(lease.name);ui.fill('lease-sha',l['leaseSha256']);ui.click('activation-preflight');ui.text(l['leaseSha256'],120,after='^التحقق من الملفين قبل تسجيل التفعيل$');ui.text(user,after='^التحقق من الملفين قبل تسجيل التفعيل$')
+        c['visible_result']='Actual native topology and lease file pickers with exact reviewed fingerprint'
+    with r.case('local:activate') as c:
+        ui.check('activation-confirm');ui.click('activation-commit');ui.text('تفعيل محلي مسجل',120)
+        c['visible_result']='Actual local activation explicitly recorded; service remains quarantined as visibly stated'
+    with r.case('local:release') as c:
+        ip=ui.select('release-ip',r'^(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+$',first=True)
+        ui.click('release-preflight');ui.text(ip,120,after='^التحقق من النشر الآمن$');ui.check('release-confirm');ui.click('release-commit');ui.text('https://'+ip+':43790/',240)
+        c['visible_result']='Actual local release and worker service shown at selected private HTTPS endpoint; no actual center connection claim'
+    renewal=load_renewal()
+    with r.case('local:staff-login') as c:
+        ui.click('release-open');time.sleep(2)
+        renewal.record_staff_uia(r,password,'initial')
+        c['visible_result']='Actual installed staff login via visible native UIA; Synthetic worker, branch-specific role and branch selector observed. CDP session IDs not available in this fallback.'
+    renewal.record_renewal(r,p,None,rootkey,receipt,lease,l['leaseSha256'],user,password,wait_page,foreground_maximize)
+    r.flush()
+,kind='Text');ui.click(name='^متابعة
+        ui.fill(None,org,name='^معرّف المؤسسة');ui.fill(None,branch,name='^معرّف الفرع')
+        ui.click(name='^متابعة$');ui.click(name='^متابعة$');ui.click(name='^إعداد الهوية$',timeout=120)
+        ui.visible('branch-public-identity',kind='Edit',timeout=120);ui.copy_file('branch-public-identity',identity,'visible-public-identity')
+        n=json.loads(identity.read_text(encoding='utf-8'));assert n['org']==org and n['branch']==branch and set(n)=={'org','branch','node','public_key','proof'}
+        assert r.owner(helper,'identity',identity)=='PUBLIC_IDENTITY_VERIFIED'
+        c['visible_result']='Actual native UIA wizard public signed identity copied; no private key export'
+    s=r.owner(seedfixture,'make',identity,seed,badseed,rootkey,expect_json=True);r.public_file(seed,'synthetic-owner-sealed-seed',s['seedSha256'])
+    with r.case('local:seed-preview') as c:
+        ui.picker('seed-choose',seed,'SeedOpen');ui.text(seed.name)
+        ui.fill('seed-root-key',s['rootPublicKey']);ui.fill('seed-root-fingerprint',s['rootFingerprint']);ui.fill('seed-sha256','0'*64)
+        ui.click('seed-verify');ui.text('تعذر التحقق',120);ui.disabled('seed-import')
+        ui.fill('seed-sha256',s['seedSha256']);ui.click('seed-verify');ui.text(s['seedSha256'],120);ui.text(s['rootFingerprint'])
+        c['visible_result']='Native visible wrong digest denial; exact seed and signer fingerprints verified'
+    with r.case('local:seed-import') as c:
+        ui.check('seed-confirm');ui.click('seed-import');ui.text('تم استيراد بيانات الفرع الأولية',180);ui.text(s['seedSha256'])
+        c['visible_result']='Actual native UI seed import and quarantine result visible'
+    with r.case('local:credential-request') as c:
+        ui.fill('staged-root-key',s['rootPublicKey']);ui.click('staged-refresh');ui.text('MySQL UUID',120)
+        staff=ui.select('staged-staff',r'^Synthetic worker.*[a-f0-9]{32}$');user=re.search(r'[a-f0-9]{32}$',staff).group()
+        ui.check(name='Synthetic branch role',kind='CheckBox');ui.fill('staged-username','localqa');ui.click('credential-prepare')
+        ui.visible('credential-request',kind='Edit',timeout=120);ui.copy_file('credential-request',credrequest,'visible-node-signed-credential-request')
+        assert r.owner(helper,'credential',identity,credrequest,s['seedSha256'],user)=='PUBLIC_CREDENTIAL_REQUEST_VERIFIED'
+        c['visible_result']='Selected visible imported staff and grant; exact signed public credential request copied'
+    d=r.owner(signfixture,'credential',rootkey,credrequest,identity,credential);r.public_file(credential,'synthetic-owner-credential-authorization',d)
+    with r.case('local:credential-stage') as c:
+        ui.picker('credential-choose',credential,'StageOpen');ui.text(credential.name,after='^اختيار موافقة إعداد اعتماد الموظف$');ui.fill('credential-sha',d);ui.click('credential-inspect');ui.text(user,120,after='^معاينة التفويض الموقّع$')
+        ui.fill('credential-password',password,password=True);ui.fill('credential-confirm-password',password,password=True);ui.click('credential-stage');ui.text('اعتماد محفوظ دون تفعيل الدخول',120)
+        c['visible_result']='Actual local staff masked password and suspended credential outcome through native UI'
+    with r.case('local:physical-request') as c:
+        ui.click('physical-binding-request');ui.visible('save-binding-request',kind='Button',timeout=120);ui.picker('save-binding-request',physical,'Save');physical_sha=r.public_file(physical,'native-saved-physical-request');ui.text(physical_sha)
+        status=r.owner(helper,'physical',identity,physical,s['rootFingerprint'],s['seedSha256'],physical_sha,expect_json=True)
+        with status_file.open('xb') as f:f.write(json.dumps(status,separators=(',',':')).encode())
+        c['visible_result']='Actual signed physical database request saved by real native dialog and verified exact SHA/signature'
+    bd=r.owner(signfixture,'binding',rootkey,status_file,binding);r.public_file(binding,'synthetic-owner-binding',bd)
+    with r.case('local:binding-stage') as c:
+        ui.picker('binding-choose',binding,'StageOpen');ui.text(binding.name);ui.fill('binding-sha',bd);ui.check('binding-confirm');ui.click('binding-stage');ui.visible('binding-result',kind='Edit',timeout=120)
+        shown=json.loads(ui.copy('binding-result'));ui.picker('save-binding-proof',bindingproof,'Save');bpd=r.public_file(bindingproof,'native-saved-dual-signed-binding-proof');assert shown['proofSha256']==bpd
+        r.owner(verifyfixture,'binding',bindingproof,identity,status_file,bpd,s['rootPublicKey'])
+        c['visible_result']='Actual quarantined binding stored, real native dual-signed proof saved and verified'
+    g=r.owner(signfixture,'grant',rootkey,bindingproof,binding,s['seedSha256'],grant,expect_json=True);r.public_file(grant,'synthetic-owner-grant',g['sha256'])
+    with r.case('local:grant-stage') as c:
+        ui.picker('grant-choose',grant,'StageOpen');ui.text(grant.name);ui.fill('grant-sha',g['sha256']);ui.fill('grant-central-key',g['centralPublicKey']);ui.fill('grant-central-fingerprint',g['centralFingerprint']);ui.check('grant-confirm');ui.click('grant-stage');ui.visible('grant-result',kind='Edit',timeout=120)
+        obj=json.loads(ui.copy('grant-result'));assert obj['state']=='GRANT_STAGED' and obj['write_authority'] is False and obj['replication_enabled'] is False
+        c['visible_result']='Actual signed grant staged visibly without authority or replication'
+    with r.case('local:acceptance') as c:
+        ui.picker('acceptance-choose',credential,'StageOpen');ui.text(credential.name,after='^اختيار موافقة اعتماد الموظف الأصلية$');ui.fill('acceptance-sha',d);ui.check('acceptance-confirm');ui.click('acceptance-stage');ui.visible('save-acceptance',kind='Button',timeout=120)
+        ui.picker('save-acceptance',receipt,'Save');rd=r.public_file(receipt,'native-saved-node-signed-acceptance');ui.text(rd)
+        r.owner(verifyfixture,'receipt',receipt,identity,status_file,rd)
+        c['visible_result']='Actual acceptance receipt saved and verified; no login/write/replication'
+    l=r.owner(leasefixture,'initial',rootkey,binding,receipt,identity,g['centralPublicKey'],r.work,expect_json=True)
+    r.public_file(topology,'synthetic-owner-topology',l['topologySha256']);r.public_file(lease,'synthetic-owner-lease',l['leaseSha256'])
+    with r.case('local:lease-preview') as c:
+        ui.fill('activation-center-key',g['centralPublicKey']);ui.fill('activation-center-fingerprint',g['centralFingerprint'])
+        ui.picker('topology-choose',topology,'StageOpen');ui.text(topology.name);ui.fill('topology-sha',l['topologySha256'])
+        ui.picker('lease-choose',lease,'StageOpen');ui.text(lease.name);ui.fill('lease-sha',l['leaseSha256']);ui.click('activation-preflight');ui.text(l['leaseSha256'],120,after='^التحقق من الملفين قبل تسجيل التفعيل$');ui.text(user,after='^التحقق من الملفين قبل تسجيل التفعيل$')
+        c['visible_result']='Actual native topology and lease file pickers with exact reviewed fingerprint'
+    with r.case('local:activate') as c:
+        ui.check('activation-confirm');ui.click('activation-commit');ui.text('تفعيل محلي مسجل',120)
+        c['visible_result']='Actual local activation explicitly recorded; service remains quarantined as visibly stated'
+    with r.case('local:release') as c:
+        ip=ui.select('release-ip',r'^(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+$',first=True)
+        ui.click('release-preflight');ui.text(ip,120,after='^التحقق من النشر الآمن$');ui.check('release-confirm');ui.click('release-commit');ui.text('https://'+ip+':43790/',240)
+        c['visible_result']='Actual local release and worker service shown at selected private HTTPS endpoint; no actual center connection claim'
+    renewal=load_renewal()
+    with r.case('local:staff-login') as c:
+        ui.click('release-open');time.sleep(2)
+        renewal.record_staff_uia(r,password,'initial')
+        c['visible_result']='Actual installed staff login via visible native UIA; Synthetic worker, branch-specific role and branch selector observed. CDP session IDs not available in this fallback.'
+    renewal.record_renewal(r,p,None,rootkey,receipt,lease,l['leaseSha256'],user,password,wait_page,foreground_maximize)
+    r.flush()
+);ui.visible('title',name='^معرّفات الربط
+        ui.fill(None,org,name='^معرّف المؤسسة');ui.fill(None,branch,name='^معرّف الفرع')
+        ui.click(name='^متابعة$');ui.click(name='^متابعة$');ui.click(name='^إعداد الهوية$',timeout=120)
+        ui.visible('branch-public-identity',kind='Edit',timeout=120);ui.copy_file('branch-public-identity',identity,'visible-public-identity')
+        n=json.loads(identity.read_text(encoding='utf-8'));assert n['org']==org and n['branch']==branch and set(n)=={'org','branch','node','public_key','proof'}
+        assert r.owner(helper,'identity',identity)=='PUBLIC_IDENTITY_VERIFIED'
+        c['visible_result']='Actual native UIA wizard public signed identity copied; no private key export'
+    s=r.owner(seedfixture,'make',identity,seed,badseed,rootkey,expect_json=True);r.public_file(seed,'synthetic-owner-sealed-seed',s['seedSha256'])
+    with r.case('local:seed-preview') as c:
+        ui.picker('seed-choose',seed,'SeedOpen');ui.text(seed.name)
+        ui.fill('seed-root-key',s['rootPublicKey']);ui.fill('seed-root-fingerprint',s['rootFingerprint']);ui.fill('seed-sha256','0'*64)
+        ui.click('seed-verify');ui.text('تعذر التحقق',120);ui.disabled('seed-import')
+        ui.fill('seed-sha256',s['seedSha256']);ui.click('seed-verify');ui.text(s['seedSha256'],120);ui.text(s['rootFingerprint'])
+        c['visible_result']='Native visible wrong digest denial; exact seed and signer fingerprints verified'
+    with r.case('local:seed-import') as c:
+        ui.check('seed-confirm');ui.click('seed-import');ui.text('تم استيراد بيانات الفرع الأولية',180);ui.text(s['seedSha256'])
+        c['visible_result']='Actual native UI seed import and quarantine result visible'
+    with r.case('local:credential-request') as c:
+        ui.fill('staged-root-key',s['rootPublicKey']);ui.click('staged-refresh');ui.text('MySQL UUID',120)
+        staff=ui.select('staged-staff',r'^Synthetic worker.*[a-f0-9]{32}$');user=re.search(r'[a-f0-9]{32}$',staff).group()
+        ui.check(name='Synthetic branch role',kind='CheckBox');ui.fill('staged-username','localqa');ui.click('credential-prepare')
+        ui.visible('credential-request',kind='Edit',timeout=120);ui.copy_file('credential-request',credrequest,'visible-node-signed-credential-request')
+        assert r.owner(helper,'credential',identity,credrequest,s['seedSha256'],user)=='PUBLIC_CREDENTIAL_REQUEST_VERIFIED'
+        c['visible_result']='Selected visible imported staff and grant; exact signed public credential request copied'
+    d=r.owner(signfixture,'credential',rootkey,credrequest,identity,credential);r.public_file(credential,'synthetic-owner-credential-authorization',d)
+    with r.case('local:credential-stage') as c:
+        ui.picker('credential-choose',credential,'StageOpen');ui.text(credential.name,after='^اختيار موافقة إعداد اعتماد الموظف$');ui.fill('credential-sha',d);ui.click('credential-inspect');ui.text(user,120,after='^معاينة التفويض الموقّع$')
+        ui.fill('credential-password',password,password=True);ui.fill('credential-confirm-password',password,password=True);ui.click('credential-stage');ui.text('اعتماد محفوظ دون تفعيل الدخول',120)
+        c['visible_result']='Actual local staff masked password and suspended credential outcome through native UI'
+    with r.case('local:physical-request') as c:
+        ui.click('physical-binding-request');ui.visible('save-binding-request',kind='Button',timeout=120);ui.picker('save-binding-request',physical,'Save');physical_sha=r.public_file(physical,'native-saved-physical-request');ui.text(physical_sha)
+        status=r.owner(helper,'physical',identity,physical,s['rootFingerprint'],s['seedSha256'],physical_sha,expect_json=True)
+        with status_file.open('xb') as f:f.write(json.dumps(status,separators=(',',':')).encode())
+        c['visible_result']='Actual signed physical database request saved by real native dialog and verified exact SHA/signature'
+    bd=r.owner(signfixture,'binding',rootkey,status_file,binding);r.public_file(binding,'synthetic-owner-binding',bd)
+    with r.case('local:binding-stage') as c:
+        ui.picker('binding-choose',binding,'StageOpen');ui.text(binding.name);ui.fill('binding-sha',bd);ui.check('binding-confirm');ui.click('binding-stage');ui.visible('binding-result',kind='Edit',timeout=120)
+        shown=json.loads(ui.copy('binding-result'));ui.picker('save-binding-proof',bindingproof,'Save');bpd=r.public_file(bindingproof,'native-saved-dual-signed-binding-proof');assert shown['proofSha256']==bpd
+        r.owner(verifyfixture,'binding',bindingproof,identity,status_file,bpd,s['rootPublicKey'])
+        c['visible_result']='Actual quarantined binding stored, real native dual-signed proof saved and verified'
+    g=r.owner(signfixture,'grant',rootkey,bindingproof,binding,s['seedSha256'],grant,expect_json=True);r.public_file(grant,'synthetic-owner-grant',g['sha256'])
+    with r.case('local:grant-stage') as c:
+        ui.picker('grant-choose',grant,'StageOpen');ui.text(grant.name);ui.fill('grant-sha',g['sha256']);ui.fill('grant-central-key',g['centralPublicKey']);ui.fill('grant-central-fingerprint',g['centralFingerprint']);ui.check('grant-confirm');ui.click('grant-stage');ui.visible('grant-result',kind='Edit',timeout=120)
+        obj=json.loads(ui.copy('grant-result'));assert obj['state']=='GRANT_STAGED' and obj['write_authority'] is False and obj['replication_enabled'] is False
+        c['visible_result']='Actual signed grant staged visibly without authority or replication'
+    with r.case('local:acceptance') as c:
+        ui.picker('acceptance-choose',credential,'StageOpen');ui.text(credential.name,after='^اختيار موافقة اعتماد الموظف الأصلية$');ui.fill('acceptance-sha',d);ui.check('acceptance-confirm');ui.click('acceptance-stage');ui.visible('save-acceptance',kind='Button',timeout=120)
+        ui.picker('save-acceptance',receipt,'Save');rd=r.public_file(receipt,'native-saved-node-signed-acceptance');ui.text(rd)
+        r.owner(verifyfixture,'receipt',receipt,identity,status_file,rd)
+        c['visible_result']='Actual acceptance receipt saved and verified; no login/write/replication'
+    l=r.owner(leasefixture,'initial',rootkey,binding,receipt,identity,g['centralPublicKey'],r.work,expect_json=True)
+    r.public_file(topology,'synthetic-owner-topology',l['topologySha256']);r.public_file(lease,'synthetic-owner-lease',l['leaseSha256'])
+    with r.case('local:lease-preview') as c:
+        ui.fill('activation-center-key',g['centralPublicKey']);ui.fill('activation-center-fingerprint',g['centralFingerprint'])
+        ui.picker('topology-choose',topology,'StageOpen');ui.text(topology.name);ui.fill('topology-sha',l['topologySha256'])
+        ui.picker('lease-choose',lease,'StageOpen');ui.text(lease.name);ui.fill('lease-sha',l['leaseSha256']);ui.click('activation-preflight');ui.text(l['leaseSha256'],120,after='^التحقق من الملفين قبل تسجيل التفعيل$');ui.text(user,after='^التحقق من الملفين قبل تسجيل التفعيل$')
+        c['visible_result']='Actual native topology and lease file pickers with exact reviewed fingerprint'
+    with r.case('local:activate') as c:
+        ui.check('activation-confirm');ui.click('activation-commit');ui.text('تفعيل محلي مسجل',120)
+        c['visible_result']='Actual local activation explicitly recorded; service remains quarantined as visibly stated'
+    with r.case('local:release') as c:
+        ip=ui.select('release-ip',r'^(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+$',first=True)
+        ui.click('release-preflight');ui.text(ip,120,after='^التحقق من النشر الآمن$');ui.check('release-confirm');ui.click('release-commit');ui.text('https://'+ip+':43790/',240)
+        c['visible_result']='Actual local release and worker service shown at selected private HTTPS endpoint; no actual center connection claim'
+    renewal=load_renewal()
+    with r.case('local:staff-login') as c:
+        ui.click('release-open');time.sleep(2)
+        renewal.record_staff_uia(r,password,'initial')
+        c['visible_result']='Actual installed staff login via visible native UIA; Synthetic worker, branch-specific role and branch selector observed. CDP session IDs not available in this fallback.'
+    renewal.record_renewal(r,p,None,rootkey,receipt,lease,l['leaseSha256'],user,password,wait_page,foreground_maximize)
+    r.flush()
+,kind='Text')
         ui.fill(None,org,name='^معرّف المؤسسة');ui.fill(None,branch,name='^معرّف الفرع')
         ui.click(name='^متابعة$');ui.click(name='^متابعة$');ui.click(name='^إعداد الهوية$',timeout=120)
         ui.visible('branch-public-identity',kind='Edit',timeout=120);ui.copy_file('branch-public-identity',identity,'visible-public-identity')
