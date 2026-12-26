@@ -1,0 +1,17 @@
+name: Final release build guard contract (no packaging)
+on:
+  push:
+    branches: [qa/final-release-build-guard]
+    paths: ['qa/final-ui/**','.github/workflows/offline-web-v2-qa.yml','.github/workflows/final-release-build-guard-qa.yml']
+permissions:
+  contents: read
+jobs:
+  contract-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
