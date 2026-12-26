@@ -4,9 +4,9 @@ ROOT=HERE.parents[1]
 class FinalRecorderStatic(unittest.TestCase):
     def test_only_explicit_final_pin_launches_recording(self):
         w=(ROOT/'.github/workflows/final-installed-standard-qa.yml').read_text(encoding='utf-8')
-        self.assertIn("branches: [qa/final-installed-expanded-standard-recovery]",w)
+        self.assertIn("branches: [qa/final-installed-expanded-standard-portal00-recovery]",w)
         self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
-        self.assertIn("lane: [core, '00', '01', '10', '11']",w)
+        self.assertIn("lane: ['00']",w)
         self.assertNotIn('workflow_dispatch',w)
         self.assertNotIn('Build-Installer',w)
         self.assertNotIn('51852676924',w)
@@ -25,6 +25,15 @@ class FinalRecorderStatic(unittest.TestCase):
         self.assertIn("release/mrasim-expanded-final-recovery",f)
         self.assertNotIn("release/mrasim-independent-final",f)
         self.assertNotIn("release/mrasim-corrected-final",f)
+    def test_wizard_null_reacquire_before_single_action(self):
+        w=(HERE/'wizard.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn("[string]::IsNullOrWhiteSpace($name)",w)
+        self.assertNotIn("$c.Name.Trim()",w)
+        b=w.split("function Button(",1)[1].split("function ActivateVisibleLink",1)[0]
+        self.assertIn("$null -ne $invoker",b)
+        self.assertIn("Once Invoke starts, never retry",b)
+        self.assertEqual(b.count("$invoker.Invoke()"),1)
+        self.assertNotIn("GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()",b)
     def test_expanded_catalog_visible_only_and_scope(self):
         s=(HERE/'expanded_catalog.py').read_text(encoding='utf-8')
         self.assertIn("data-p-catalog",s)

@@ -32,7 +32,8 @@ function Find-Control([string]$kind,[string]$pattern){
    foreach($e in $all){
     try{
      $c=$e.Current
-     if($c.ControlType.ProgrammaticName -eq "ControlType.$kind" -and $c.Name.Trim() -match $pattern -and $c.IsEnabled -and !$c.IsOffscreen){return $e}
+     $name=[string]$c.Name
+     if($c.ControlType -and $c.ControlType.ProgrammaticName -eq "ControlType.$kind" -and ![string]::IsNullOrWhiteSpace($name) -and $name.Trim() -match $pattern -and $c.IsEnabled -and !$c.IsOffscreen){return $e}
     }catch [System.Windows.Automation.ElementNotAvailableException]{}
    }
   }catch [System.Windows.Automation.ElementNotAvailableException]{}
@@ -48,14 +49,27 @@ function Later([string]$kind,[string]$pattern,[int]$seconds=40){
  throw "The visible MRASIM window did not expose $kind matching $pattern"
 }
 function Button([string]$name,[int]$seconds=40) {
- $e=Later 'Button' ('^'+[regex]::Escape($name)+'$') $seconds
- $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+ $pattern='^'+[regex]::Escape($name)+'$'
+ $limit=(Get-Date).AddSeconds($seconds)
+ $invoker=$null
+ # Reacquire a real visible enabled button and its pattern before any submit.
+ # Once Invoke starts, never retry this business action on an uncertain outcome.
+ do{
+  try{
+   $e=Find-Control 'Button' $pattern
+   $invoker=$null
+   if($e -and $e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoker) -and $null -ne $invoker){break}
+  }catch [System.Windows.Automation.ElementNotAvailableException]{$invoker=$null}
+  Start-Sleep -Milliseconds 400
+ }while((Get-Date) -lt $limit)
+ if($null -eq $invoker){throw "Visible button invocation pattern unavailable: $name"}
+ $invoker.Invoke()
  Start-Sleep -Milliseconds 700
 }
 function ActivateVisibleLink([string]$pattern,[int]$seconds=15){
  $e=Later 'Hyperlink' $pattern $seconds
  $invoker=$null
- if($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoker)){
+ if($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoker) -and $null -ne $invoker){
   $invoker.Invoke()
  }else{
   $e.SetFocus()
@@ -70,7 +84,7 @@ function TextEntry([string]$name,[string]$value){
    $el.SetFocus()
    Start-Sleep -Milliseconds 250
    $pattern=$null
-   if(!$el.Current.IsPassword -and $el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)){
+   if(!$el.Current.IsPassword -and $el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern) -and $null -ne $pattern){
     $pattern.SetValue($value);Start-Sleep -Milliseconds 350
     if($pattern.Current.Value -ceq $value){return}
    }
@@ -79,7 +93,7 @@ function TextEntry([string]$name,[string]$value){
    finally{[Windows.Forms.Clipboard]::Clear()}
    if($el.Current.IsPassword){return} # login/provision outcome is the verification for a masked field
    $pattern=$null
-   if($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern) -and $pattern.Current.Value -ceq $value){return}
+   if($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern) -and $null -ne $pattern -and $pattern.Current.Value -ceq $value){return}
   }catch [System.Windows.Automation.ElementNotAvailableException]{}
   Start-Sleep -Milliseconds 600
  }
