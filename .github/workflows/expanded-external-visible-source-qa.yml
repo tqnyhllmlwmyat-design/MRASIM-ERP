@@ -1,0 +1,60 @@
+name: Expanded external access real visible source acceptance
+on:
+  push:
+    branches: [qa/expanded-final-external-visible]
+    paths: ['qa/test-external-access-visible.py','.github/workflows/expanded-external-visible-source-qa.yml']
+permissions:
+  contents: read
+jobs:
+  two-real-mysql-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      branch-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+      branch-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, sodium, openssl, mbstring
+      - run: pip install playwright==1.51.0 && python -m playwright install --with-deps chromium
+      - name: Verified independent synthetic authority fixture; all user enrollment/issue/revoke through actual visible browser
+        env:
+          SYNC_QA_PORT_A: ${{ job.services['branch-a'].ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
+          SYNC_QA_PASSWORD: qa-transport-only
+        run: |
+          export QA_EXTERNAL_UI_MANIFEST="$RUNNER_TEMP/external-ui-private-manifest.json"
+          php src/sync/test-branch-external-access-ui-fixture.php
+          python -u qa/test-external-access-visible.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: external-access-real-visible-source-screens
+          path: reports/external-visible/*.png
+          if-no-files-found: ignore

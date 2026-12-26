@@ -459,13 +459,20 @@ function bookingRequireContact(Context $ctx, array $booking): void
     }
 }
 
-function bookingCatalogSelection(Context $ctx, array $unit, mixed $rawId, mixed $quantity, bool $staff, array $kinds): array
+function bookingCatalogSelection(Context $ctx, array $unit, mixed $rawId, mixed $quantity, bool $staff, array $kinds, bool $legacySelection=false): array
 {
     $item = $ctx->record('catalog_items', $rawId);
     if (($item['unit_id'] !== $unit['id'] && $item['unit_id'] !== $ctx->org['id'])
         || $item['state'] !== 'ACTIVE' || !in_array($item['item_kind'], $kinds, true)
         || (!$staff && (!(bool) $item['is_public'] || !$item['published_at']))) {
         throw new Fault(422, 'أحد عناصر الباقة أو الإضافات غير متاح لهذا الحجز.');
+    }
+    $offering=strtoupper(trim((string)(bookingMeta($item,'price_rules')['offering']??'')));
+    $package=in_array($offering,['OFFER','PACKAGE'],true);
+    $service=in_array($offering,['','EXTRA','SERVICE','ADDON'],true);
+    $expectsPackage=$kinds===['SERVICE'];
+    if (!$legacySelection && ($expectsPackage ? !$package : !$service)) {
+        throw new Fault(422,'نوع عنصر الباقة أو الخدمة غير متوافق مع الطلب.');
     }
     return [
         'id' => hex($item['id']), 'name' => $item['name'], 'quantity' => finFormat(finQuantity($quantity), 3),
@@ -477,7 +484,8 @@ function bookingSelections(Context $ctx, array $unit, array $data, array $meta, 
 {
     if (array_key_exists('package_id', $data)) {
         $meta['selected_package'] = $data['package_id']
-            ? bookingCatalogSelection($ctx, $unit, $data['package_id'], 1, $staff, ['SERVICE']) : null;
+            ? bookingCatalogSelection($ctx, $unit, $data['package_id'], 1, $staff, ['SERVICE'],
+                ($meta['selected_package']['id']??null)===hex(requireId($data['package_id']))) : null;
     }
     if (array_key_exists('extras', $data)) {
         if (!is_array($data['extras']) || count($data['extras']) > 30) {
@@ -487,7 +495,14 @@ function bookingSelections(Context $ctx, array $unit, array $data, array $meta, 
         foreach ($data['extras'] as $extra) {
             $id = is_array($extra) ? ($extra['item_id'] ?? $extra['id'] ?? null) : $extra;
             $quantity = is_array($extra) ? ($extra['quantity'] ?? 1) : 1;
-            $item = bookingCatalogSelection($ctx, $unit, $id, $quantity, $staff, ['SERVICE', 'AMENITY']);
+            $legacy=false;
+            foreach(($meta['selected_extras']??[]) as $previous){
+                if(($previous['id']??null)===hex(requireId($id))
+                    && finFormat(finQuantity($previous['quantity']??0),3)===finFormat(finQuantity($quantity),3)){
+                    $legacy=true;break;
+                }
+            }
+            $item = bookingCatalogSelection($ctx, $unit, $id, $quantity, $staff, ['SERVICE', 'AMENITY'],$legacy);
             if (isset($extras[$item['id']])) {
                 throw new Fault(422, 'الإضافة نفسها مكررة في الطلب.');
             }
