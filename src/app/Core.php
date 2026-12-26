@@ -168,6 +168,33 @@ class Database
     public PDO $pdo;
     public bool $mysql;
     private int $depth = 0;
+    private ?BranchWriteFence $branchWriteFence = null;
+    private int $validatedMutationDepth = 0;
+
+    /** Internal opt-in binding after verified private topology bootstrap.
+     * Standalone database connections remain unchanged. */
+    public function bindBranchWriteFence(BranchWriteFence $fence): void
+    {
+        if ($this->branchWriteFence !== null || $this->depth !== 0) {
+            throw new Fault(409, 'لا يمكن استبدال مرجعية الكتابة أو تفعيلها داخل معاملة.');
+        }
+        $this->branchWriteFence = $fence;
+    }
+
+    private function requireGuardedTransaction(string $table): void
+    {
+        if ($this->branchWriteFence !== null && $this->depth === 0 && $table !== 'audit_events') {
+            throw new Fault(409, 'تتطلب الكتابة الموزعة معاملة مؤكدة.');
+        }
+    }
+
+    private function executeValidatedMutation(string $sql, array $params): PDOStatement
+    {
+        $this->validatedMutationDepth++;
+        try { return $this->execute($sql, $params); }
+        finally { $this->validatedMutationDepth--; }
+    }
+
 
     public function __construct(public readonly array $config)
     {
@@ -198,6 +225,10 @@ class Database
 
     public function execute(string $sql, array $params = []): PDOStatement
     {
+        if ($this->branchWriteFence !== null && $this->validatedMutationDepth === 0
+            && (preg_match('/\ASELECT\b/i', ltrim($sql)) !== 1 || preg_match('/\bINTO\s+(?:OUTFILE|DUMPFILE)\b/i', $sql))) {
+            throw new Fault(403, 'رفض مسار كتابة غير مصنف ضمن مرجعية الفرع.');
+        }
         $statement = $this->pdo->prepare($sql);
         $index = 0;
         foreach ($params as $key => $value) {
@@ -247,10 +278,12 @@ class Database
             $data['updated_actor'] = $actor;
             $data['row_version'] = 1;
         }
+        $this->requireGuardedTransaction($table);
+        if ($this->branchWriteFence !== null) $this->branchWriteFence->assertInsert($table, $data);
         $keys = array_keys($data);
         $fields = implode(', ', array_map($this->identifier(...), $keys));
         $placeholders = implode(', ', array_fill(0, count($keys), '?'));
-        $this->execute("INSERT INTO `$table` ($fields) VALUES ($placeholders)", $this->writeValues($data));
+        $this->executeValidatedMutation("INSERT INTO `$table` ($fields) VALUES ($placeholders)", $this->writeValues($data));
         $row = $this->get($table, $data['id']);
         if ($row === null) {
             throw new RuntimeException('Inserted row could not be read.');
@@ -271,11 +304,20 @@ class Database
             unset($values[$immutable]);
         }
         $oldVersion = (int) $old['row_version'];
+        $this->requireGuardedTransaction($table);
+        if ($this->branchWriteFence !== null) {
+            $actual = $this->get($table, $old['id']);
+            if ($actual === null || (int)$actual['row_version'] !== $oldVersion) {
+                throw new Fault(409, 'تغيّر السجل أثناء العمل.');
+            }
+            $this->branchWriteFence->assertUpdate($table, $actual, array_replace($actual, $values));
+            $old = $actual;
+        }
         $values['updated_at'] = utc();
         $values['updated_actor'] = $actor;
         $values['row_version'] = $oldVersion + 1;
         $assignments = implode(', ', array_map(fn(string $key): string => $this->identifier($key) . ' = ?', array_keys($values)));
-        $affected = $this->execute("UPDATE `$table` SET $assignments WHERE id = ? AND row_version = ?",
+        $affected = $this->executeValidatedMutation("UPDATE `$table` SET $assignments WHERE id = ? AND row_version = ?",
             [...$this->writeValues($values), bytes($old['id']), $oldVersion])->rowCount();
         if ($affected !== 1) {
             throw new Fault(409, 'تغيّر السجل أثناء العمل. حدّث الصفحة وحاول مجدداً.');
@@ -286,6 +328,42 @@ class Database
         }
         $this->changeEvent($table, $old, $row, $actor);
         return $row;
+    }
+
+    /** Replace only mutable draft/detail lines, preserving a durable deletion
+     * event in distributed mode. Existing domain validation still applies. */
+    public function deleteEditableLines(string $table, string $org, string $parent, string $actor): void
+    {
+        $definitions = ['document_lines'=>['document_id','documents'], 'work_order_lines'=>['work_order_id','work_orders']];
+        if (!isset($definitions[$table])) throw new Fault(403,'نوع البنود غير مسموح.');
+        [$field,$parentTable] = $definitions[$table];
+        $params = [bytes($org),bytes($parent)];
+        if ($this->branchWriteFence === null) {
+            $this->execute("DELETE FROM $table WHERE org_id=? AND $field=?", $params);
+            return;
+        }
+        $this->requireGuardedTransaction($table);
+        $head = $this->get($parentTable,$parent);
+        if ($head === null || $head['org_id'] !== $org || !in_array($head['state'],$table==='document_lines'?['DRAFT']:['DRAFT','ISSUED'],true)) {
+            throw new Fault(409,'لا تقبل هذه البنود إعادة التحرير.');
+        }
+        $this->branchWriteFence->assertUpdate($parentTable,$head,$head);
+        $rows = $this->all("SELECT * FROM $table WHERE org_id=? AND $field=?", $params);
+        foreach ($rows as $row) {
+            if ($table==='work_order_lines' && ($row['state']!=='OPEN' || $row['checked_at']!==null)) {
+                throw new Fault(409,'بدأ العمل على أحد البنود.');
+            }
+            $this->branchWriteFence->assertDelete($table,$row);
+        }
+        $affected = $this->executeValidatedMutation("DELETE FROM $table WHERE org_id=? AND $field=?", $params)->rowCount();
+        if ($affected !== count($rows)) throw new Fault(409,'تغيرت البنود خلال المعاملة.');
+        foreach ($rows as $row) {
+            audit($this,'PURGE',$org,$head['unit_id'],$actor,['action'=>'editable_line.delete'],[
+                'entity_code'=>MRASIM_ENTITIES[$table],'entity_id'=>$row['id'],'record_version'=>(int)$row['row_version']+1,
+                'snapshot_schema_version'=>'1','before_state'=>safeAuditState($table,$row),'after_state'=>null,
+                'changed_fields'=>['deleted'],
+            ]);
+        }
     }
 
     public function tx(?string $rawOrgId, callable $callable): mixed

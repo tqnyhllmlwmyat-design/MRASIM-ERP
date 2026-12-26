@@ -4,6 +4,9 @@ on:
     branches: [feature/independent-branch-sync]
     paths:
       - 'src/sync/**'
+      - 'src/app/Core.php'
+      - 'src/app/Booking.php'
+      - 'src/app/Operations.php'
       - '.github/workflows/branch-authority-development.yml'
   workflow_dispatch:
 permissions:
@@ -24,5 +27,8 @@ jobs:
           php src/sync/test-branch-ownership.php
           php -l src/sync/test-branch-write-fence.php
           php src/sync/test-branch-write-fence.php
+          php -l src/app/Core.php
+          php -l src/app/Booking.php
+          php -l src/app/Operations.php
           php -l src/sync/test-branch-database-fence.php
           php src/sync/test-branch-database-fence.php

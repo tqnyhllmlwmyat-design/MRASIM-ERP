@@ -208,7 +208,7 @@ function workSave(Context $ctx, array $data, bool $complaint = false, ?array $pr
                     throw new Fault(409, 'بدأ تنفيذ أحد البنود، وتعذّر استبدال قائمة البنود.');
                 }
             }
-            $ctx->db->execute('DELETE FROM work_order_lines WHERE org_id=? AND work_order_id=?', [bytes($order['org_id']), bytes($order['id'])]);
+            $ctx->db->deleteEditableLines('work_order_lines',$order['org_id'],$order['id'],$ctx->actor);
         }
         workNewLines($ctx, $order, $input, $booking);
     }

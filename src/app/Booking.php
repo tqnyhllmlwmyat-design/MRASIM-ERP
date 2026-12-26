@@ -1615,7 +1615,7 @@ function bookingDocStore(Context $ctx, array $booking, string $kind, array $data
     }
     if ($draft) {
         $doc = $ctx->db->update('documents', $draft, $values, $ctx->actor);
-        $ctx->db->execute('DELETE FROM document_lines WHERE org_id=? AND document_id=?', [bytes($ctx->org['id']), bytes($doc['id'])]);
+        $ctx->db->deleteEditableLines('document_lines',$ctx->org['id'],$doc['id'],$ctx->actor);
     } else {
         $doc = $ctx->db->insert('documents', $values + [
             'org_id' => $ctx->org['id'], 'unit_id' => $booking['unit_id'], 'booking_id' => $booking['id'],
