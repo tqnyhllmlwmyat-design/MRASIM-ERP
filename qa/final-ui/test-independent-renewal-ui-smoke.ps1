@@ -9,6 +9,38 @@ public static class RenewalSmokeWindow {
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
 }
 '@
+Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+[ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IRenewalShellLinkW {
+ void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file,int cch,IntPtr data,uint flags);
+ void GetIDList(out IntPtr id); void SetIDList(IntPtr id);
+ void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder text,int cch);
+ void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+ void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder dir,int cch);
+ void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string dir);
+ void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder args,int cch);
+ void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+ void GetHotkey(out short key);void SetHotkey(short key);
+ void GetShowCmd(out int cmd);void SetShowCmd(int cmd);
+ void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder icon,int cch,out int index);
+ void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string icon,int index);
+ void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path,uint reserved);
+ void Resolve(IntPtr owner,uint flags);
+ void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+}
+public static class RenewalSyntheticShortcut {
+ public static void Create(string file,string target,string args,string dir) {
+  object o=Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
+  try{
+   var l=(IRenewalShellLinkW)o;l.SetPath(target);l.SetArguments(args);l.SetWorkingDirectory(dir);((IPersistFile)o).Save(file,true);
+  }finally{Marshal.FinalReleaseComObject(o);}
+ }
+}
+'@
 $root=Join-Path $env:RUNNER_TEMP ('native-renewal-ui-smoke-'+[guid]::NewGuid().ToString('N'))
 $install=Join-Path $root 'synthetic-install';$windows=Join-Path $install 'deployment\windows'
 New-Item -ItemType Directory -Force $windows|Out-Null
@@ -62,7 +94,7 @@ if((Test-Path -LiteralPath $group) -or (Test-Path -LiteralPath $other)){throw 'S
 New-Item -ItemType Directory $group|Out-Null
 $link=Join-Path $group 'تجديد تفويض الفرع المستقل.lnk'
 $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$ws=New-Object -ComObject WScript.Shell;$sc=$ws.CreateShortcut($link);$sc.TargetPath=$ps;$sc.Arguments='-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "'+$script+'"';$sc.WorkingDirectory=$install;$sc.Save()
+[RenewalSyntheticShortcut]::Create($link,$ps,('-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "'+$script+'"'),$install)
 $lease=Join-Path $root 'renewed.mrasimlease';[IO.File]::WriteAllText($lease,'Synthetic UI picker only - not a signed lease',[Text.UTF8Encoding]::new($false))
 $sha=(Get-FileHash $lease -Algorithm SHA256).Hash.ToLowerInvariant()
 $prior=$null
