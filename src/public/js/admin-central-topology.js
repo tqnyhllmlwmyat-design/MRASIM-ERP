@@ -110,17 +110,22 @@ export function openCentralTopologyDialog(){
             const endpoint=String(values.endpoint||'').trim();
             const r=await api('branch-topology-prepare',{body:{org,endpoint,confirm_pending_only:true}});
             const bundles=await verify(r,org,endpoint,expected);
+            const hashes=new Map();for(const [node,bytes] of bundles)hashes.set(node,await sha(bytes));
+            state.centralTopologyCandidate={org,candidate_sha256:r.candidate_sha256};
             const content=form.querySelector('.dialog-content');
             content.innerHTML='<p><strong>تم تجهيز مرجعية موقعة مقترحة.</strong> لا توجد صلاحية كتابة مستقلة أو تفعيل مزامنة.</p>'+
                 '<p>نزّل لكل فرع ملفه العام فقط. يحتاج الفرع واعتماد المؤسسة إلى خطوات إثبات وربط منفصلة قبل التشغيل؛ لا تنقل مفاتيح خاصة أو تتعامل مع هذا الملف كإثبات تفعيل.</p>'+
-                field('topology-manifest-digest','بصمة المرجعية SHA-256',r.manifest_sha256,'manifest')+
+                field('topology-candidate-digest','بصمة الحزمة المقترحة للمركز SHA-256',r.candidate_sha256,'candidate')+
+                field('topology-manifest-digest','بصمة المرجعية الموقعة SHA-256',r.manifest_sha256,'manifest')+
                 field('topology-root-key','مفتاح توقيع المؤسسة العام',r.root_public_key,'root-key')+
                 field('topology-root-fingerprint','بصمة مفتاح توقيع المؤسسة',r.root_key_sha256,'root-fingerprint')+
                 field('topology-center-fingerprint','بصمة مفتاح خادم المؤسسة',r.central_key_sha256,'center-fingerprint')+
-                '<h3>ملفات تهيئة الفروع العامة</h3>'+expected.map(n=>'<p><strong>'+esc(n.branch_name||n.branch)+'</strong><code dir="ltr" style="display:block;overflow-wrap:anywhere">'+esc(n.node)+'</code>'+
-                    '<button class="erp-btn" type="button" data-topology-download="'+esc(n.node)+'">'+icon('download',16)+' تنزيل ملف هذا الفرع (.mrasimtopology)</button></p>').join('')+
+                '<h3>ملفات تهيئة الفروع العامة</h3><p>بصمة كل ملف عام أدناه تخص بايتات ملف هذا الفرع بالضبط. انقلها بشكل مستقل إلى جهاز الفرع؛ ليست بصمة الحزمة المقترحة للمركز.</p>'+expected.map(n=>'<section><strong>'+esc(n.branch_name||n.branch)+'</strong><code dir="ltr" style="display:block;overflow-wrap:anywhere">'+esc(n.node)+'</code>'+
+                    field('topology-file-'+n.node,'بصمة ملف الفرع العام SHA-256',hashes.get(n.node),'file-'+n.node)+
+                    '<button class="erp-btn" type="button" data-topology-download="'+esc(n.node)+'">'+icon('download',16)+' تنزيل ملف هذا الفرع (.mrasimtopology)</button></section>').join('')+
                 '<p role="status" data-topology-message aria-live="polite"></p><div class="form-error" role="alert" hidden></div>';
-            const fields={'manifest':'topology-manifest-digest','root-key':'topology-root-key','root-fingerprint':'topology-root-fingerprint','center-fingerprint':'topology-center-fingerprint'};
+            const fields={'candidate':'topology-candidate-digest','manifest':'topology-manifest-digest','root-key':'topology-root-key','root-fingerprint':'topology-root-fingerprint','center-fingerprint':'topology-center-fingerprint'};
+            for(const n of expected)fields['file-'+n.node]='topology-file-'+n.node;
             const message=content.querySelector('[data-topology-message]');
             for(const b of content.querySelectorAll('[data-topology-copy]'))b.onclick=async()=>{
                 const input=content.querySelector('#'+fields[b.dataset.topologyCopy]);
