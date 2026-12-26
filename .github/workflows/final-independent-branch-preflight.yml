@@ -1,7 +1,7 @@
 name: Final local independent branch recorder source preflight only
 on:
   push:
-    branches: [qa/final-independent-branch-ui-v5]
+    branches: [qa/final-independent-branch-ui-v6]
     paths: ['**','!qa/final-ui/independent-local-candidate-pin.json']
 permissions:
   actions: read
@@ -103,7 +103,7 @@ jobs:
           }
   identity-source-smoke:
     runs-on: windows-2025
-    timeout-minutes: 22
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
         with:
@@ -116,7 +116,7 @@ jobs:
           php-version: '8.4'
           extensions: sodium, pdo_mysql
           coverage: none
-      - name: Actual native source wizard identity, quarantined seed and credential UI (no installer)
+      - name: Actual native source wizard through activation and release preflight (no installer/publish)
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'

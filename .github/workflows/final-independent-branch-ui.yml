@@ -1,14 +1,14 @@
 name: Final exact installer local independent branch UI supplement (no packaging)
 on:
   push:
-    branches: [qa/final-independent-branch-ui-v5]
+    branches: [qa/final-independent-branch-ui-v6]
     paths: ['qa/final-ui/independent-local-candidate-pin.json']
 permissions:
   actions: read
   contents: read
 jobs:
   record-local-supplement:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/final-independent-branch-ui-v5' && github.run_attempt == 1 && !github.event.created && !github.event.forced
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/final-independent-branch-ui-v6' && github.run_attempt == 1 && !github.event.created && !github.event.forced
     runs-on: windows-2025
     timeout-minutes: 50
     steps:

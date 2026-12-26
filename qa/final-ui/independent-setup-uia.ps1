@@ -1,12 +1,12 @@
 ﻿# Actual visible installed WebView2 setup controls via Windows UI Automation.
 # Never uses CDP, ExecuteScript, native bridge, application API or database.
-param([Parameter(Mandatory=$true)][ValidateSet('click','fill','check','copy','select','assert','disabled')][string]$Action,
+param([Parameter(Mandatory=$true)][ValidateSet('click','prepare-click','fill','check','copy','select','assert','disabled')][string]$Action,
  [Parameter(Mandatory=$true)][string]$InstalledHost,[string]$NamePattern='.*',[string]$AutomationId,
  [ValidateSet('Any','Button','Edit','RadioButton','CheckBox','ComboBox','Text','ListItem')][string]$Kind='Any',
  [string]$AfterButton,[string]$OptionPattern,[int]$Timeout=90,[switch]$Password,[switch]$FirstOption)
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false);[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
-Add-Type -AssemblyName System.Windows.Forms,UIAutomationClient,UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms,UIAutomationClient,UIAutomationTypes,WindowsBase
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 public static class SetupVisibleUia {
@@ -67,10 +67,72 @@ function VisibleTarget {
  }
  throw 'Required uniquely visible setup control not found'
 }
+function Point-HitsTarget($target,[System.Windows.Point]$point){
+ try{
+  $root=Foreground;$bounds=$root.Current.BoundingRectangle
+  if($point.X -le $bounds.Left -or $point.X -ge $bounds.Right -or $point.Y -le $bounds.Top -or $point.Y -ge $bounds.Bottom){return $false}
+  $hit=[System.Windows.Automation.AutomationElement]::FromPoint($point)
+  if(!$hit){return $false}
+  $walker=[System.Windows.Automation.TreeWalker]::RawViewWalker
+  $node=$hit
+  for($i=0;$node -and $i -lt 16;$i++){
+   if([System.Windows.Automation.Automation]::Compare($node,$target)){return $true}
+   $node=$walker.GetParent($node)
+  }
+  # A styled radio card exposes its visible label as Text, while native
+  # hit-testing may report its immediate clickable radio ancestor. Accept
+  # only that verified ancestor carrying the same exact visible label.
+  if($target.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text -and $hit.Current.ControlType -in @([System.Windows.Automation.ControlType]::RadioButton,[System.Windows.Automation.ControlType]::Button,[System.Windows.Automation.ControlType]::CheckBox)){
+   $node=$target
+   for($i=0;$node -and $i -lt 6;$i++){
+    if([System.Windows.Automation.Automation]::Compare($node,$hit) -and $hit.Current.Name.StartsWith($target.Current.Name,[StringComparison]::Ordinal)){return $true}
+    $node=$walker.GetParent($node)
+   }
+  }
+ }catch{}
+ return $false
+}
+function Verified-ClickPoint($target){
+ try{
+  $v=$target.Current;$r=$v.BoundingRectangle
+  if($v.IsOffscreen -or !$v.IsEnabled -or $r.Width -lt 3 -or $r.Height -lt 3){return $null}
+  $points=@()
+  $clickable=[System.Windows.Point]::new()
+  try{if($target.TryGetClickablePoint([ref]$clickable)){$points+=@($clickable)}}catch{}
+  foreach($fx in @(0.5,0.25,0.75)){foreach($fy in @(0.5,0.25,0.75)){$points+=@([System.Windows.Point]::new($r.X+$r.Width*$fx,$r.Y+$r.Height*$fy))}}
+  foreach($point in $points){if(Point-HitsTarget $target $point){return @{point=$point;target=$target}}}
+ }catch{}
+ return $null
+}
+function Prepare-VisibleClick {
+ $end=[DateTime]::UtcNow.AddSeconds([Math]::Min($Timeout,30));$cycles=0
+ while([DateTime]::UtcNow -lt $end){
+  $target=$null;try{$target=Locate}catch{}
+  if($target){
+   $verified=Verified-ClickPoint $target
+   if($verified){return $verified}
+   try{
+    $scroll=$null
+    if($target.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView();Start-Sleep -Milliseconds 150}
+    elseif($target.Current.IsKeyboardFocusable){$target.SetFocus();Start-Sleep -Milliseconds 150}
+    $target=Locate
+    if($target){$verified=Verified-ClickPoint $target;if($verified){return $verified}}
+   }catch{}
+  }
+  # Scroll without clicking; requery exact known control and prove actual
+  # pointer hit. A partly clipped bounding rectangle alone never permits click.
+  $root=Foreground;$bounds=$root.Current.BoundingRectangle
+  $delta=if(([math]::Floor($cycles/8)%2) -eq 0){-480}else{480}
+  try{if($target){$rect=$target.Current.BoundingRectangle;if($rect.Y+$rect.Height/2 -gt $bounds.Bottom-120){$delta=-480}elseif($rect.Y+$rect.Height/2 -lt $bounds.Top+100){$delta=480}}}catch{}
+  Wheel $root $delta;$cycles++
+ }
+ throw 'Exact visible target pointer hit not verified'
+}
 function ClickVisible($el){
- $null=Foreground;$v=$el.Current;$r=$v.BoundingRectangle
- if($v.IsOffscreen -or !$v.IsEnabled -or $r.Width -lt 3 -or $r.Height -lt 3){throw 'Setup control not visible/enabled'}
- [void][SetupVisibleUia]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))
+ $verified=Prepare-VisibleClick
+ $point=$verified.point
+ [void][SetupVisibleUia]::SetCursorPos([int]$point.X,[int]$point.Y)
+ if(!(Point-HitsTarget $verified.target ([System.Windows.Point]::new([int]$point.X,[int]$point.Y)))){throw 'Exact target pointer hit changed before click'}
  [SetupVisibleUia]::mouse_event(2,0,0,0,[UIntPtr]::Zero);[SetupVisibleUia]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
  Start-Sleep -Milliseconds 200
 }
@@ -180,6 +242,7 @@ function Confirm-VisibleCheckbox {
 }
 $el=VisibleTarget;$v=$el.Current;$name=$v.Name
 if($Action -eq 'assert'){@{action=$Action;name=$name;visible=$true}|ConvertTo-Json -Compress;exit 0}
+if($Action -eq 'prepare-click'){$null=Prepare-VisibleClick;@{action=$Action;name=$name;visible=$true}|ConvertTo-Json -Compress;exit 0}
 if($Action -eq 'disabled'){if($v.IsEnabled){throw 'Expected visible control is enabled'};@{action=$Action;visible=$true;enabled=$false}|ConvertTo-Json -Compress;exit 0}
 if(!$v.IsEnabled){throw 'Expected visible setup control disabled'}
 switch($Action){

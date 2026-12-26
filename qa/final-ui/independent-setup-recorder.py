@@ -24,14 +24,14 @@ class NativeSetup:
         if result.returncode!=0:
             # Retain exact failed public control/action, not clipboard content
             # or raw exception data (passwords and private paths stay absent).
-            safe_errors=('Expected actual visible Edit keyboard focus not verified','Visible Edit focus changed before clipboard paste','Visible Edit lost keyboard focus after paste','Visible Edit readback unavailable','Visible Edit readback differs from pasted value','Masked Edit lost focus after paste','Required uniquely visible setup control not found','Actual foreground not exact installed wizard','Actual installed setup window not foreground','Expected actual visible select option absent','Exact visible select popup container unavailable','Exact visible select option absent or ambiguous','Exact visible select option index unavailable','Actual visible combo selected option readback mismatch','Actual visible checkbox checked readback mismatch')
+            safe_errors=('Expected actual visible Edit keyboard focus not verified','Visible Edit focus changed before clipboard paste','Visible Edit lost keyboard focus after paste','Visible Edit readback unavailable','Visible Edit readback differs from pasted value','Masked Edit lost focus after paste','Required uniquely visible setup control not found','Actual foreground not exact installed wizard','Actual installed setup window not foreground','Expected actual visible select option absent','Exact visible select popup container unavailable','Exact visible select option absent or ambiguous','Exact visible select option index unavailable','Actual visible combo selected option readback mismatch','Actual visible checkbox checked readback mismatch','Exact visible target pointer hit not verified','Exact target pointer hit changed before click')
             diagnostic=result.stderr.decode('utf-8',errors='replace')+result.stdout.decode('utf-8',errors='replace')
             reason=next((x for x in safe_errors if x in diagnostic),'VISIBLE_UIA_REJECTED')
             if self.r.current is not None:self.r.current['failed_visible_action']={'action':action,'control':id or name or kind,'reason':reason}
             raise RuntimeError('Actual visible setup UIA action rejected: '+action+' '+(id or name or kind)+' '+reason)
         obj=json.loads(result.stdout.decode('utf-8-sig').strip())
         assert obj['action']==action and obj['visible'] is True
-        methods={'click':'uia_click','fill':'uia_type','check':'uia_click','copy':'uia_key','select':'uia_select','assert':'visible_assertion','disabled':'visible_assertion'}
+        methods={'click':'uia_click','prepare-click':'visible_assertion','fill':'uia_type','check':'uia_click','copy':'uia_key','select':'uia_select','assert':'visible_assertion','disabled':'visible_assertion'}
         self.r.action(methods[action],id or name or kind)
         return obj
     def click(self,id=None,name=None,kind='Button',timeout=90):return self.call('click',id,name,kind,timeout=timeout)
@@ -47,13 +47,18 @@ class NativeSetup:
         with path.open('xb') as f:f.write(value.replace('\r\n','\n').encode('utf-8'))
         return self.r.public_file(path,kind)
     def picker(self,id,path,kind):
+        # Prove and position the exact actual picker button before starting
+        # the bounded native dialog watcher; scrolling is not a mutation.
+        self.call('prepare-click',id,kind='Button',timeout=90)
         prefix=self.r.evidence/('native-uia-'+id+'-'+str(len(self.r.files)))
         helper=ROOT/'qa/final-ui/independent-native-picker.ps1'
         proc=subprocess.Popen([str(self.r.ps),'-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',str(helper),'-Kind',kind,'-Path',str(path),'-InstalledHost',str(self.r.host),'-EvidencePrefix',str(prefix)],stdout=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         try:
             self.click(id)
             out,_=proc.communicate(timeout=65)
-            if proc.returncode!=0 or b'ACTUAL_NATIVE_PICKER_CONFIRMED' not in out:raise RuntimeError('Actual visible native file dialog failed')
+            if proc.returncode!=0 or b'ACTUAL_NATIVE_PICKER_CONFIRMED' not in out:
+                if self.r.current is not None:self.r.current['failed_visible_action']={'action':'native_file_dialog','control':id,'reason':'ACTUAL_NATIVE_DIALOG_NOT_CONFIRMED'}
+                raise RuntimeError('Actual visible native file dialog failed')
             self.r.action('uia_file_dialog',kind+' real foreground installed wizard')
             for suffix in ('dialog-before','dialog-typed'):
                 f=Path(str(prefix)+'-'+suffix+'.png')

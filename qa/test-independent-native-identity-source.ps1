@@ -59,6 +59,12 @@ function Test-Wizard([string]$name,[bool]$expected,[bool]$advance,[bool]$identit
   do{$app.Refresh();if($app.HasExited){throw 'Actual source DesktopHost exited'};if($app.MainWindowHandle -ne [IntPtr]::Zero){break};Start-Sleep -Milliseconds 250}while([DateTime]::UtcNow -lt $end)
   if($app.MainWindowHandle -eq [IntPtr]::Zero){throw 'Actual native source window unavailable'}
   [void][LogIsolationForeground]::ShowWindowAsync($app.MainWindowHandle,3);[void][LogIsolationForeground]::SetForegroundWindow($app.MainWindowHandle)
+  if($identityExercise){
+   & python (Join-Path $PSScriptRoot 'test-independent-native-identity.py') $hostFile (Join-Path $runtime 'php\php.exe') $Evidence
+   if($LASTEXITCODE -ne 0){throw 'Actual native source full staged UI exercise failed'}
+   Capture ($name+'-release-preflight')
+   return
+  }
   Invoke-Ui 'click' 'Button' 'install-next' ''
   Invoke-Ui 'assert' 'Text' 'title' '^ابدأ إعداد مراسيم$'
   $window=[System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
@@ -77,11 +83,7 @@ function Test-Wizard([string]$name,[bool]$expected,[bool]$advance,[bool]$identit
    Invoke-Ui 'assert' 'Text' 'title' '^معرّفات الربط$'
    Capture ($name+'-pairing')
    Write-Host 'PASS ACTUAL NATIVE source independent radio visible selection reached pairing step; no identity created'
-   if($identityExercise){
-    & python (Join-Path $PSScriptRoot 'test-independent-native-identity.py') $hostFile (Join-Path $runtime 'php\php.exe') $Evidence
-    if($LASTEXITCODE -ne 0){throw 'Actual native source identity UI exercise failed'}
-    Capture ($name+'-identity')
-   }
+
   }
  }finally{
   $app.Refresh();if(!$app.HasExited){[void]$app.CloseMainWindow();if(!$app.WaitForExit(8000)){$app.Kill();$app.WaitForExit()}};$app.Dispose()
@@ -137,4 +139,4 @@ Test-Wizard 'corrected-fresh-real-identity' $true $true $true
 if(!(Test-Path -LiteralPath $identity -PathType Container) -or !(Test-Path -LiteralPath $root -PathType Container)){throw 'Actual source identity and quarantined MySQL data root missing'}
 if((Get-Content -LiteralPath (Join-Path $root 'branch-seed.pending') -Raw) -cne 'STAGED' -or (Get-Content -LiteralPath (Join-Path $root 'recovery.pending') -Raw) -cne 'BRANCH_SEED_STAGED'){throw 'Source seed quarantine markers changed'}
 if(Test-Path -LiteralPath (Join-Path $root 'installation.json')){throw 'Source UI request unexpectedly published local server'}
-Write-Host 'PASS Actual source UI credential request; exact seed quarantine remains, no published server.'
+Write-Host 'PASS Actual source UI through activation and release preflight; exact quarantine remains, no published server.'
