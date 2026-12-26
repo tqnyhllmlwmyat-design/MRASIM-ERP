@@ -148,7 +148,7 @@ final class BranchOperationsReplica
             'DRAFT'=>['DRAFT','ISSUED','CANCELLED'],
             'ISSUED'=>['ISSUED','ACCEPTED','DECLINED','CANCELLED',...$active,'CLOSED'],
             'ACCEPTED'=>['ACCEPTED','CANCELLED',...$active,'CLOSED'],
-            'DECLINED'=>['CANCELLED'],
+            'DECLINED'=>['DECLINED','CANCELLED'],
             'IN_PROGRESS','SUBMITTED','PART_ACCEPTED','RETURNED'=>[...$active,'CANCELLED','CLOSED'],
             'DELIVERED'=>['DELIVERED','CLOSED',...($r['supplier_id']===null?$active:[])],
             default=>[],
@@ -156,9 +156,9 @@ final class BranchOperationsReplica
         if(!in_array($next,$allowed,true))self::fail();
         if($oldState==='ISSUED'&&$old['supplier_id']!==$r['supplier_id'])self::fail();
         if(!in_array($oldState,['DRAFT','ISSUED'],true))
-            self::unchanged($old,$r,['state','response_code','response_at','response_note','completed_at','closed_at',...self::META]);
+            self::unchanged($old,$r,['state','response_code','response_at','response_note','completed_at','closed_at',...($old['supplier_id']===null?['assignee_user_id']:[]),...self::META]);
         if($next==='CLOSED'){
-            if($r['closed_at']===null||$this->db->one("SELECT id FROM work_order_lines WHERE work_order_id=? AND state<>'CLOSED' LIMIT 1",[bytes($r['id'])]))self::fail();
+            if((!in_array($r['work_kind'],['INTERNAL_TASK','COMPLAINT'],true)&&$oldState!=='DELIVERED')||$oldState==='SUBMITTED'||$r['closed_at']===null||$this->db->one("SELECT id FROM work_order_lines WHERE work_order_id=? AND state<>'CLOSED' LIMIT 1",[bytes($r['id'])]))self::fail();
         }
     }
     private function validateApproval(?array $old,array $r):void{
@@ -232,23 +232,50 @@ final class BranchOperationsReplica
         }
         switch($table){
             case 'suppliers':
-                if($old!==null){self::immutable($old,$r,['managing_unit_id','supplier_code','beneficiary_mask','beneficiary_version','beneficiary_verified_at']);if($old['state']==='ARCHIVED')self::fail();}
+                if($old!==null){self::immutable($old,$r,['managing_unit_id','supplier_code','beneficiary_mask','beneficiary_version','beneficiary_verified_at']);}
                 if($r['beneficiary_version']!==0||$r['beneficiary_mask']!==null||$r['beneficiary_verified_at']!==null)self::fail();
                 break;
             case 'documents':$this->validateDocument($old,$r);break;
             case 'document_lines':
-                if($old!==null)self::fail();$this->editableLine($table,$r,false);
+                if($old!==null)self::fail();$parent=$this->editableLine($table,$r,false);
+                if($r['source_line_id']!==null){
+                    $source=$this->parent('document_lines',$r['source_line_id']);
+                    $sourceDoc=$this->parent('documents',$source['document_id']);
+                    if($sourceDoc['id']!==$parent['related_doc_id']||$sourceDoc['booking_id']!==$parent['booking_id']||$sourceDoc['state']!=='ISSUED')self::fail();
+                }
                 $gross=finProduct(finQuantity($r['quantity']),finMoney($r['unit_price'],true));
                 $discount=finMoney($r['discount_amount'],true);$addition=finMoney($r['additional_amount'],true);
                 if($discount>$gross)self::fail();
                 break;
             case 'work_orders':$this->validateWork($old,$r);break;
             case 'work_order_lines':
-                if($old===null){$this->editableLine($table,$r,false);break;}
+                if($old===null){
+                    $parent=$this->editableLine($table,$r,false);
+                    if($r['source_document_line_id']!==null){
+                        $source=$this->parent('document_lines',$r['source_document_line_id']);
+                        $sourceDoc=$this->parent('documents',$source['document_id']);
+                        if($sourceDoc['booking_id']!==$parent['booking_id']||$sourceDoc['state']!=='ISSUED')self::fail();
+                    }
+                    if($r['due_at']!==null&&$r['due_at']>$parent['due_at'])self::fail();
+                    if(($parent['supplier_id']===null)!==($r['agreed_unit_cost']===null))self::fail();
+                    break;
+                }
                 self::unchanged($old,$r,['state','check_result','checked_at','note',...self::META]);
                 $p=$this->parent('work_orders',$r['work_order_id']);
                 if(in_array($p['state'],['DRAFT','CANCELLED','CLOSED','DECLINED'],true)||$old['state']==='CLOSED'||($p['supplier_id']!==null&&$old['state']==='ACCEPTED'&&$r['state']!=='CLOSED'))self::fail();
-                if($r['state']==='ACCEPTED'&&$p['supplier_id']!==null&&!$this->db->one("SELECT id FROM approvals WHERE target_line_id=? AND state IN ('APPROVED','PARTIAL') AND decision_kind='DELIVERY_ACCEPT' AND is_final_step=1 LIMIT 1",[bytes($r['id'])]))self::fail();
+                if($r['state']==='CLOSED'){
+                    if($old['state']==='SUBMITTED'||(($p['supplier_id']!==null||($p['work_kind']!=='COMPLAINT'&&$r['is_required']))&&$old['state']!=='ACCEPTED'))self::fail();
+                }elseif($p['supplier_id']!==null){
+                    if($p['state']==='ISSUED')self::fail();
+                    if(in_array($r['state'],['ACCEPTED','PART_ACCEPTED','RETURNED'],true)&&$old['state']==='SUBMITTED'){
+                        $decision=$this->db->one("SELECT id FROM approvals WHERE target_line_id=? AND target_version=? AND state IN ('APPROVED','PARTIAL','REJECTED','RETURNED') AND decision_kind='DELIVERY_ACCEPT' AND is_final_step=1 LIMIT 1",[bytes($r['id']),$old['row_version']]);
+                        if(!$decision)self::fail();
+                        $sum=$this->db->one("SELECT COALESCE(SUM(accepted_quantity),0) qty FROM approvals WHERE target_line_id=? AND state IN ('APPROVED','PARTIAL') AND decision_kind='DELIVERY_ACCEPT' AND is_final_step=1",[bytes($r['id'])]);
+                        $accepted=finQuantity($sum['qty'],true);$ordered=finQuantity($r['quantity_ordered']);
+                        $expected=$accepted>=$ordered?'ACCEPTED':($accepted>0?'PART_ACCEPTED':'RETURNED');
+                        if($r['state']!==$expected)self::fail();
+                    }elseif(!in_array($r['state'],[$old['state'],'IN_PROGRESS','SUBMITTED'],true))self::fail();
+                }
                 break;
             case 'approvals':$this->validateApproval($old,$r);break;
         }

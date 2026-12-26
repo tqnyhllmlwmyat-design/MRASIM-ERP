@@ -145,4 +145,18 @@ $new['state']='ISSUED';$new['issuer_year']=2026;$new['number_seq']=99;$new['docu
 $bad2=['table'=>'documents','id'=>$new['id'],'op'=>'UPDATE','before_version'=>1,'after_version'=>2,'row'=>$new];
 rejected(fn()=>$in->accept(forged($v5,$w5,[$bad1,$bad2],$source),$sourcePk,$na,$applier->apply(...)),'empty fabricated issued document and numbering gap rejected atomically');
 check($to->get('documents',requireId($new['id']))===null,'rejected issue rolls back preceding draft insertion');
+$nextWork=newId();$nextLine=newId();
+$w6=$from->tx($org,function()use($from,$out,$org,$a,$booking,$supplier,$nextWork,$nextLine,$reviewer,$actor,$future,$issued){
+ $s0=$from->get('suppliers',$supplier);$s1=$from->update('suppliers',$s0,['state'=>'ARCHIVED'],$actor);$s2=$from->update('suppliers',$s1,['state'=>'ACTIVE'],$actor);
+ $w0=$from->insert('work_orders',['id'=>$nextWork,'org_id'=>$org,'unit_id'=>$a,'booking_id'=>$booking,'order_no'=>'OP-ORDER-QA-2','work_kind'=>'INTERNAL_TASK','title'=>'Reassignable task','specification'=>'Synthetic','state'=>'ISSUED','issued_at'=>$issued,'due_at'=>$future],$actor);
+ $l=$from->insert('work_order_lines',['id'=>$nextLine,'org_id'=>$org,'work_order_id'=>$nextWork,'line_no'=>1,'line_kind'=>'TASK','description'=>'Reassignable task','unit_code'=>'ITEM','quantity_ordered'=>'1.000','state'=>'OPEN'],$actor);
+ $w1=$from->update('work_orders',$w0,['state'=>'IN_PROGRESS'],$actor);$w2=$from->update('work_orders',$w1,['assignee_user_id'=>$reviewer],$actor);
+ return $out->enqueue(hex(newId()),[BranchOperationsReplica::change('suppliers',$s0,$s1),BranchOperationsReplica::change('suppliers',$s1,$s2),BranchOperationsReplica::change('work_orders',null,$w0),BranchOperationsReplica::change('work_order_lines',null,$l),BranchOperationsReplica::change('work_orders',$w0,$w1),BranchOperationsReplica::change('work_orders',$w1,$w2)]);
+});
+$r6=$in->accept($w6,$sourcePk,$na,$applier->apply(...));$out->acknowledge($r6,$receiverPk);
+check($to->get('suppliers',$supplier)['state']==='ACTIVE'&&(int)$to->get('suppliers',$supplier)['row_version']===3,'valid supplier reactivation converges');
+check($to->get('work_orders',$nextWork)['assignee_user_id']===$reviewer&&(int)$to->get('work_orders',$nextWork)['row_version']===3,'valid active internal reassignment converges');
+$v6=BranchChangeBatch::verify($w6,$sourcePk,$m,$central,$na);$badRow=BranchOperationsReplica::publicRow('work_order_lines',$to->get('work_order_lines',$nextLine));$badRow['state']='CLOSED';$badRow['row_version']=2;
+$bad=['table'=>'work_order_lines','id'=>hex($nextLine),'op'=>'UPDATE','before_version'=>1,'after_version'=>2,'row'=>$badRow];
+rejected(fn()=>$in->accept(forged($v6,$w6,[$bad],$source),$sourcePk,$na,$applier->apply(...)),'unfinished required internal line closure refused');
 echo "Actual MySQL operations replica fixture passed; no UI or network activation claim.\n";
