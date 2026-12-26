@@ -408,33 +408,56 @@ final class BranchExternalAccessIssuer
                     $l['manifest_sha256']!==hash('sha256',$id->manifestWire())||$l['profile_sha256']!==($e['wire_sha256']??null)||
                     $l['center_fence_sha256']!==hash('sha256',$fence))self::fail('Branch lease projection scope refused.');
                 $row['lease_sha256']=$m['lease_sha256'];$row['lease_expires_at']=$l['expires_at'];
-                $historyUsers=$db->all('SELECT DISTINCT entity_id FROM audit_events WHERE org_id=? AND unit_id=? AND result_code=? ORDER BY entity_id LIMIT 501',
-                    [bytes(requireId($org)),bytes(requireId($branch)),self::RESULT]);
-                if(count($historyUsers)>500)$truncated=true;
+                $live=$unit['state']==='ACTIVE'&&$l['expires_at']>time();$staffPolicy=false;
+                if($live){
+                    $row['state']='LEASE_PRESENT';
+                    try{
+                        BranchOfflineLeaseIssuer::assertCurrentPolicy($db,$l,$id->rootPublic(),$m['authorization_sha256'],$m['permission_snapshot_sha256']);
+                        $staffPolicy=true;$row['state']='ELIGIBLE';
+                    }catch(Fault){}
+                }
+                $historyUsers=$db->all("SELECT DISTINCT entity_id FROM audit_events WHERE org_id=? AND unit_id=? AND
+                    (result_code IN (?,?) OR JSON_EXTRACT(event_details,'$.authorization_ciphertext') IS NOT NULL
+                    OR JSON_EXTRACT(event_details,'$.recovery_proof_ciphertext') IS NOT NULL) ORDER BY entity_id LIMIT 501",
+                    [bytes(requireId($org)),bytes(requireId($branch)),self::RESULT,self::RECOVERED]);
+                $historyTruncated=count($historyUsers)>500;if($historyTruncated)$truncated=true;
                 $already=[];
                 foreach(array_slice($historyUsers,0,500) as $hu){
                     $u=hex($hu['entity_id']);$h=self::history($db,$org,$branch,$node,$u,$id->rootPublic(),$p->peerKey(),$leases);
                     if(!$h)self::fail('External authorization history missing.');
                     $last=end($h);$b=$last['body'];$already[$u]=true;
+                    $terminal=!empty($last['reconciled_empty']);$revoked=$b['action']==='REVOKE';
+                    $room=($last['journal_count']??self::MAX_HISTORY)<self::MAX_HISTORY;
+                    $subject=false;$cap=0;
+                    if($live&&$staffPolicy&&!$revoked&&!$terminal&&$flags[$b['audience']==='CUSTOMER'?'customers':'suppliers']){
+                        try{
+                            [$map,$cap]=self::externalIdentity($db,$org,$branch,$u,$b['audience'],$l['expires_at']);
+                            $subject=array_intersect_key($b,$map)===$map&&$cap>time();
+                        }catch(Fault){}
+                    }
+                    // These are current owner action prerequisites, never
+                    // proof that the independent branch accepted an invite.
+                    // Recovery still requires a fresh exact node proof, and
+                    // the full lost suffix must be unredeemable at that time.
+                    $liveNow=$live&&$l['expires_at']>time();
                     $row['issued'][]=['user'=>$u,'username'=>$b['username'],'audience'=>$b['audience'],'sha256'=>$last['sha256'],
-                        'sequence'=>$b['sequence'],'expires_at'=>$b['expires_at'],'redeem_by'=>$b['redeem_by'],
-                        'state'=>!empty($last['reconciled_empty'])?'REVOKE_RECONCILED_EMPTY':($b['action']==='REVOKE'?'REVOKE_ISSUED':($b['expires_at']<=time()?'EXPIRED':'ISSUED'))];
+                        'lease_sha256'=>$b['lease_sha256'],'sequence'=>$b['sequence'],'expires_at'=>$b['expires_at'],'redeem_by'=>$b['redeem_by'],
+                        'state'=>$terminal?'REVOKE_RECONCILED_EMPTY':($revoked?'REVOKE_ISSUED':($b['expires_at']<=time()?'EXPIRED':'ISSUED')),
+                        'can_renew'=>$liveNow&&$room&&!$terminal&&!$revoked&&$subject,
+                        'can_revoke'=>$liveNow&&$room&&!$terminal&&!$revoked,
+                        'can_reexport'=>$liveNow&&!$terminal&&$b['lease_sha256']===$m['lease_sha256']&&$b['redeem_by']>time()&&($revoked||($subject&&$cap>=$b['expires_at'])),
+                        'can_recover'=>$liveNow&&$room&&!$terminal&&($revoked||$subject)];
                 }
-                if($unit['state']==='ACTIVE'&&$l['expires_at']>time()){
-                    $row['state']='LEASE_PRESENT';
-                    try{
-                        BranchOfflineLeaseIssuer::assertCurrentPolicy($db,$l,$id->rootPublic(),$m['authorization_sha256'],$m['permission_snapshot_sha256']);
-                        $row['state']='ELIGIBLE';
-                    }catch(Fault){}
-                    if($row['state']==='ELIGIBLE'){
-                        foreach($users as $u){
-                            $uid=hex($u['id']);if($uid===$l['user']||isset($already[$uid]))continue;
-                            foreach(['CUSTOMER','SUPPLIER'] as $audience){
-                                if(!$flags[$audience==='CUSTOMER'?'customers':'suppliers'])continue;
-                                try{[, $cap]=self::externalIdentity($db,$org,$branch,$uid,$audience,$l['expires_at']);}
-                                catch(Fault){continue;}
-                                if($cap>time())$row['eligible'][]=['user'=>$uid,'display_name'=>$u['display_name'],'audience'=>$audience];
-                            }
+                // If the bounded issued-history listing is incomplete, don't
+                // present potentially already allocated users as new enrollments.
+                if($staffPolicy&&!$historyTruncated&&$l['expires_at']>time()){
+                    foreach($users as $u){
+                        $uid=hex($u['id']);if($uid===$l['user']||isset($already[$uid]))continue;
+                        foreach(['CUSTOMER','SUPPLIER'] as $audience){
+                            if(!$flags[$audience==='CUSTOMER'?'customers':'suppliers'])continue;
+                            try{[, $cap]=self::externalIdentity($db,$org,$branch,$uid,$audience,$l['expires_at']);}
+                            catch(Fault){continue;}
+                            if($cap>time())$row['eligible'][]=['user'=>$uid,'display_name'=>$u['display_name'],'audience'=>$audience];
                         }
                     }
                 }
