@@ -252,7 +252,7 @@ final class BranchLocalRuntimeActivation
             // no additional grants or role changes, no permission widening.
             foreach($selected as $table=>$rows){
                 $actualTable=$table==='units'?'org_units':$table;
-                foreach($rows as $row)$this->db->update($actualTable,$row,['state'=>'ACTIVE'],self::ACTOR);
+                foreach($rows as $row)$this->db->update($actualTable,$row,['state'=>'ACTIVE'],'sync-local-runtime-transition:v1');
             }
             $at=time();
             if($at>=$l['expires_at'])throw new Fault(409,'Offline lease expired before commit.');
