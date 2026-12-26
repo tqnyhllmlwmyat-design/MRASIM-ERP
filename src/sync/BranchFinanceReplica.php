@@ -181,7 +181,10 @@ final class BranchFinanceReplica
     /** Internal dispatcher entry point; must call finishBatch before receipt. */
     public function applyRow(array $batch,array $change):void
     {
-        $this->requireBatch($batch);$table=$change['table']??'';
+        $this->requireBatch($batch);
+        if(!is_array($batch['changes']??null)||!in_array($change,$batch['changes'],true))
+            throw new Fault(403,'Finance replica change absent from verified packet.');
+        $table=$change['table']??'';
         if(!is_string($table)||!self::supports($table)||!in_array($change['op']??null,['INSERT','UPDATE'],true)||!is_array($change['row']??null))
             throw new Fault(409,'Unsupported finance replica change.');
         $row=self::decode($table,$change['row']);$old=$this->db->get($table,$row['id']);
