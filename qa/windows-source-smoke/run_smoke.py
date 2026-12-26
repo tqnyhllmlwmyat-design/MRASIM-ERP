@@ -29,9 +29,6 @@ def ports(want):
     raise RuntimeError('Managed listener state timeout')
 def no_worker():
     # Passive process count only; never export command lines or credentials.
-    code="$p=@(Get-CimInstance Win32_Process|Where-Object {$_.CommandLine -match 'branch-sync-worker\\.php' -or ($_.CommandLine -match 'Branch-Sync-Worker\\.ps1' -and $_.CommandLine -match '-Mode\\s+(Loop|Run)') }); $p.Count"
-    # Exclude the inspector itself (its command line contains the pattern).
-    code="$self=$PID;"+code.replace("Where-Object {","Where-Object {$_.ProcessId -ne $self -and (").replace("}); $p.Count",")}); $p.Count").replace("') });","') });")
     # Use a separate fixed script to avoid counting our own command string.
     value=subprocess.check_output(['powershell.exe','-NoProfile','-NonInteractive','-File',str(HERE/'worker-count.ps1')],text=True,timeout=20)
     count=int(value.strip().splitlines()[-1]);assert count==0,'standalone worker unexpectedly active';return {'worker_process_count':count}
