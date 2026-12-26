@@ -1,0 +1,37 @@
+name: Final installed renewal recorder source preflight
+on:
+  push:
+    branches: [qa/final-installed-renewal-recorder]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-ui-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sodium, openssl
+          coverage: none
+      - name: Parse visible recorder source and external disposable signer
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m py_compile qa/final-ui/independent-renewal-recorder.py
+          if($LASTEXITCODE -ne 0){throw 'Python syntax failed'}
+          php -l qa/final-ui/independent-renewal-owner-fixture.php
+          if($LASTEXITCODE -ne 0){throw 'PHP signer syntax failed'}
+          foreach($f in @('qa/final-ui/independent-renewal-native.ps1','qa/final-ui/independent-renewal-staff-uia.ps1','qa/final-ui/test-independent-renewal-ui-smoke.ps1')){
+            $t=$null;$e=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f).Path,[ref]$t,[ref]$e)
+            if($e.Count){throw ($f+': '+(($e|ForEach-Object Message)-join '; '))}
+          }
+      - name: Actual visible synthetic WinForms controls and native shortcut picker smoke (not product)
+        shell: powershell
+        run: .\qa\final-ui\test-independent-renewal-ui-smoke.ps1
