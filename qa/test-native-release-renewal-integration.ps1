@@ -77,7 +77,9 @@ try{
  Check ($preview.exit -eq 0 -and $preview.body.data.state -eq 'LEASE_VERIFIED_FOR_ACTIVATION' -and (PortsFree)) 'actual native activation preview'
  $activation.confirmed=$true;$activeResult=CallBridge activation-commit $activation;$active=$activeResult.body.data
  Check ($activeResult.exit -eq 0 -and $active.state -eq 'LOCAL_ACTIVE' -and $active.bootstrap_verified -eq $true -and !$active.session_created -and (PortsFree)) 'actual native initial local activation and guarded sender preflight'
- $ip=@($status.body.data.branchReleaseAddresses)[0]
+ $releaseStatus=CallBridge status
+ Check ($releaseStatus.exit -eq 0) 'actual native release-address status'
+ $ip=@($releaseStatus.body.data.branchReleaseAddresses)[0]
  if(!$ip){throw 'No actual private LAN IPv4 available for release'}
  $release=$pins.Clone();$release.localIp=$ip
  $reviewRelease=CallBridge release-preflight $release
