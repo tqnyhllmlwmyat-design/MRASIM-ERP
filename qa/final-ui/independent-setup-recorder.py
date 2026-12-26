@@ -21,7 +21,14 @@ class NativeSetup:
         # Password or other text enters actual visible input via stdin and
         # clipboard; no raw password in argv, console or upload.
         result=subprocess.run(args,input=value.encode('utf-8') if value is not None else b'',capture_output=True,timeout=timeout+25,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-        if result.returncode!=0:raise RuntimeError('Actual visible setup UIA action rejected: '+action+' '+(id or name or kind))
+        if result.returncode!=0:
+            # Retain exact failed public control/action, not clipboard content
+            # or raw exception data (passwords and private paths stay absent).
+            safe_errors=('Expected actual visible Edit keyboard focus not verified','Visible Edit focus changed before clipboard paste','Visible Edit lost keyboard focus after paste','Visible Edit readback unavailable','Visible Edit readback differs from pasted value','Masked Edit lost focus after paste','Required uniquely visible setup control not found')
+            diagnostic=result.stderr.decode('utf-8',errors='replace')+result.stdout.decode('utf-8',errors='replace')
+            reason=next((x for x in safe_errors if x in diagnostic),'VISIBLE_UIA_REJECTED')
+            if self.r.current is not None:self.r.current['failed_visible_action']={'action':action,'control':id or name or kind,'reason':reason}
+            raise RuntimeError('Actual visible setup UIA action rejected: '+action+' '+(id or name or kind)+' '+reason)
         obj=json.loads(result.stdout.decode('utf-8-sig').strip())
         assert obj['action']==action and obj['visible'] is True
         methods={'click':'uia_click','fill':'uia_type','check':'uia_click','copy':'uia_key','select':'uia_select','assert':'visible_assertion','disabled':'visible_assertion'}

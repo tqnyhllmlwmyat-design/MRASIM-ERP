@@ -74,6 +74,42 @@ function ClickVisible($el){
  [SetupVisibleUia]::mouse_event(2,0,0,0,[UIntPtr]::Zero);[SetupVisibleUia]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
  Start-Sleep -Milliseconds 200
 }
+# A partially clipped WebView2 Edit may report IsOffscreen=false while a
+# mouse click lands on the document. Verify real keyboard focus before any
+# Ctrl+A / paste; no UIA SetValue or application bridge is used.
+function Is-FocusedEdit($target){
+ $null=Foreground
+ try{
+  $focused=[System.Windows.Automation.AutomationElement]::FocusedElement
+  if(!$focused){return $false}
+  $focus=$focused.Current;$wanted=$target.Current
+  if($focus.ControlType -ne [System.Windows.Automation.ControlType]::Edit -or !$focus.HasKeyboardFocus -or $focus.IsOffscreen){return $false}
+  if($AutomationId){return ($focus.AutomationId -ceq $AutomationId -and $wanted.AutomationId -ceq $AutomationId)}
+  return [System.Windows.Automation.Automation]::Compare($focused,$target)
+ }catch{return $false}
+}
+function Focus-VisibleEdit {
+ $target=VisibleTarget
+ if($target.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit -or !$target.Current.IsEnabled){throw 'Expected actual visible Edit unavailable'}
+ # Mouse-click is attempted first; accessibility SetFocus is equivalent to
+ # keyboard focusing that same known visible Edit, not changing its value.
+ ClickVisible $target
+ if(!(Is-FocusedEdit $target)){
+  $target=VisibleTarget
+  $target.SetFocus();Start-Sleep -Milliseconds 250
+ }
+ if(!(Is-FocusedEdit $target)){throw 'Expected actual visible Edit keyboard focus not verified'}
+ return $target
+}
+function Confirm-TypedVisibleEdit([string]$expected){
+ $target=VisibleTarget
+ if(!(Is-FocusedEdit $target)){throw 'Visible Edit lost keyboard focus after paste'}
+ $pattern=$null
+ if(!$target.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)){throw 'Visible Edit readback unavailable'}
+ # Read-only UIA value verification. The value is never output or logged,
+ # and this is never called for a masked password.
+ if($pattern.Current.Value -cne $expected){throw 'Visible Edit readback differs from pasted value'}
+}
 $el=VisibleTarget;$v=$el.Current;$name=$v.Name
 if($Action -eq 'assert'){@{action=$Action;name=$name;visible=$true}|ConvertTo-Json -Compress;exit 0}
 if($Action -eq 'disabled'){if($v.IsEnabled){throw 'Expected visible control is enabled'};@{action=$Action;visible=$true;enabled=$false}|ConvertTo-Json -Compress;exit 0}
@@ -90,14 +126,20 @@ switch($Action){
  'fill'{
   $value=[Console]::In.ReadToEnd()
   if($Password -and !$v.IsPassword){throw 'Expected masked input unavailable'}
-  ClickVisible $el;$null=Foreground
+  $target=Focus-VisibleEdit
+  if($Password -and !$target.Current.IsPassword){throw 'Expected actual focused masked input unavailable'}
   [Windows.Forms.Clipboard]::SetText($value)
-  try{[Windows.Forms.SendKeys]::SendWait('^a');[Windows.Forms.SendKeys]::SendWait('^v');Start-Sleep -Milliseconds 300}
-  finally{[Windows.Forms.Clipboard]::Clear();$value=$null}
+  try{
+   if(!(Is-FocusedEdit $target)){throw 'Visible Edit focus changed before clipboard paste'}
+   [Windows.Forms.SendKeys]::SendWait('^a');[Windows.Forms.SendKeys]::SendWait('^v');Start-Sleep -Milliseconds 300
+   if(!$Password){Confirm-TypedVisibleEdit $value}
+   elseif(!(Is-FocusedEdit $target)){throw 'Masked Edit lost focus after paste'}
+  }finally{[Windows.Forms.Clipboard]::Clear();$value=$null}
  }
  'copy'{
   if($v.IsPassword){throw 'Private password copy forbidden'}
-  ClickVisible $el;$null=Foreground
+  $target=Focus-VisibleEdit
+  if(!(Is-FocusedEdit $target) -or $target.Current.IsPassword){throw 'Expected actual visible public Edit focus unavailable'}
   [Windows.Forms.Clipboard]::Clear()
   try{[Windows.Forms.SendKeys]::SendWait('^a');[Windows.Forms.SendKeys]::SendWait('^c');Start-Sleep -Milliseconds 300;$value=[Windows.Forms.Clipboard]::GetText();if(!$value){throw 'Visible public copy failed'};@{action=$Action;value=$value;visible=$true}|ConvertTo-Json -Compress;exit 0}
   finally{[Windows.Forms.Clipboard]::Clear()}

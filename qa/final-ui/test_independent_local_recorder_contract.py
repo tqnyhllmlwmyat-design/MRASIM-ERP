@@ -34,6 +34,12 @@ class IndependentRecorderContract(unittest.TestCase):
         recorder=(ROOT/'qa/final-ui/record-independent-branch.ps1').read_text(encoding='utf-8-sig')
         self.assertIn('capture-ready.json',recorder);self.assertIn('Get-FileHash $exe.FullName',recorder)
         self.assertIn('runner temp',recorder);self.assertIn('Synthetic external owner files must stay outside evidence',recorder)
+    def test_visible_edit_focus_and_readback_without_direct_mutation(self):
+        helper=(ROOT/'qa/final-ui/independent-setup-uia.ps1').read_text(encoding='utf-8-sig')
+        for x in ('Focus-VisibleEdit','Is-FocusedEdit','Confirm-TypedVisibleEdit','HasKeyboardFocus','ValuePattern','pattern.Current.Value'):
+            self.assertIn(x,helper)
+        self.assertNotIn('.SetValue(',helper)
+        self.assertIn("if(!$Password){Confirm-TypedVisibleEdit $value}",helper)
     def test_recording_is_first_exact_pin_push_only(self):
         wf=(ROOT/'.github/workflows/final-independent-branch-ui.yml').read_text(encoding='utf-8')
         for x in ("github.event_name == 'push'",'independent-local-candidate-pin.json','independent_pin_push_guard.py','persist-credentials: false'):

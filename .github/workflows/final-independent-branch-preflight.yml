@@ -1,7 +1,7 @@
 name: Final local independent branch recorder source preflight only
 on:
   push:
-    branches: [qa/final-independent-branch-ui-v3]
+    branches: [qa/final-independent-branch-ui-v4]
     paths: ['**','!qa/final-ui/independent-local-candidate-pin.json']
 permissions:
   actions: read

@@ -78,7 +78,7 @@ function Test-Wizard([string]$name,[bool]$expected,[bool]$advance,[bool]$identit
    Capture ($name+'-pairing')
    Write-Host 'PASS ACTUAL NATIVE source independent radio visible selection reached pairing step; no identity created'
    if($identityExercise){
-    & python (Join-Path $PSScriptRoot 'test-independent-native-identity.py') $hostFile (Join-Path $runtime 'php\php.exe')
+    & python (Join-Path $PSScriptRoot 'test-independent-native-identity.py') $hostFile (Join-Path $runtime 'php\php.exe') $Evidence
     if($LASTEXITCODE -ne 0){throw 'Actual native source identity UI exercise failed'}
     Capture ($name+'-identity')
    }

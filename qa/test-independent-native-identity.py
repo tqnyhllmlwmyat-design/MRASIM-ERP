@@ -6,8 +6,8 @@ ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location("native_setup",ROOT/"qa/final-ui/independent-setup-recorder.py")
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
 class Fixture:
-    def __init__(self,host,work):
-        self.host=host;self.work=work
+    def __init__(self,host,work,evidence):
+        self.host=host;self.work=work;self.evidence=evidence
         self.ps=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
         self.actions=[];self.files=[];self.current={}
     def action(self,method,control):
@@ -15,9 +15,9 @@ class Fixture:
     def public_file(self,path,kind):
         self.files.append((kind,path.name));return __import__("hashlib").sha256(path.read_bytes()).hexdigest()
 def run():
-    host=Path(sys.argv[1]).resolve();php=Path(sys.argv[2]).resolve()
+    host=Path(sys.argv[1]).resolve();php=Path(sys.argv[2]).resolve();evidence=Path(sys.argv[3]).resolve()
     with tempfile.TemporaryDirectory(prefix="public-source-identity-") as d:
-        r=Fixture(host,Path(d));ui=module.NativeSetup(r,lambda *_:None)
+        r=Fixture(host,Path(d),evidence);ui=module.NativeSetup(r,lambda *_:None)
         org="a"*32;branch="b"*32
         ui.visible("title",name="^معرّفات الربط$",kind="Text")
         ui.fill(None,org,name="^معرّف المؤسسة");ui.fill(None,branch,name="^معرّف الفرع")
@@ -31,4 +31,15 @@ def run():
         result=subprocess.run([str(php),str(ROOT/"qa/final-ui/independent-owner-fixture.php"),"identity",str(public)],check=True,capture_output=True,text=True,timeout=20)
         assert result.stdout.strip()=="PUBLIC_IDENTITY_VERIFIED"
         print("PASS actual visible source wizard identity public signature and exact pairing verified; no private read, no DB/install",flush=True)
+        # External synthetic owner prepares an encrypted public test package.
+        # Local stage remains actual visible first-run UI plus real native chooser.
+        seed=r.work/"branch.mrasimseed";wrong=r.work/"wrong.mrasimseed"
+        fixture=subprocess.run([str(php),str(ROOT/"qa/branch-seed-windows-fixture.php"),"make",str(public),str(seed),str(wrong)],check=True,capture_output=True,text=True,timeout=30)
+        s=json.loads(fixture.stdout)
+        ui.picker("seed-choose",seed,"SeedOpen");ui.text(seed.name)
+        ui.fill("seed-root-key",s["rootPublicKey"]);ui.fill("seed-root-fingerprint",s["rootFingerprint"]);ui.fill("seed-sha256","0"*64)
+        ui.click("seed-verify");ui.text("تعذر التحقق",120);ui.disabled("seed-import")
+        print("PASS actual native source seed wrong SHA entered/read back and visible denial; Import remains disabled",flush=True)
+        ui.fill("seed-sha256",s["seedSha256"]);ui.click("seed-verify");ui.text(s["seedSha256"],120);ui.text(s["rootFingerprint"])
+        print("PASS actual native source seed correct SHA and signer preview; no import or DB",flush=True)
 if __name__=="__main__":run()
