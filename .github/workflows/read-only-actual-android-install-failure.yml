@@ -1,0 +1,22 @@
+name: Read-only actual Android install failure evidence
+on:
+  push:
+    branches: [qa/read-only-build41-android-failure]
+    paths: ['qa/final-installed-standard/inspect_actual_android_install_failure.py','.github/workflows/read-only-actual-android-install-failure.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr
+      - name: Read only exact actual Android failure JSON and safe OS screenshot labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location --silent --show-error -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/tqnyhllmlwmyat-design/MRASIM-ERP/actions/artifacts/17894988085/zip" -o "$RUNNER_TEMP/android.zip"
+          python qa/final-installed-standard/inspect_actual_android_install_failure.py "$RUNNER_TEMP/android.zip"
