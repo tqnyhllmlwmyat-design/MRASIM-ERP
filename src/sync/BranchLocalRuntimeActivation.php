@@ -224,7 +224,7 @@ final class BranchLocalRuntimeActivation
             return;
         }
         $fence=new BranchWriteFence($this->runtime->authority(),new BranchOwnership($this->rawOrg,fn($table,$id)=>$this->db->get($table,$id)),
-                                    $this->rawOrg,$this->node,$p['epoch'],$p['revision']);
+                                    $this->rawOrg,$this->node,$p['epoch'],$p['revision'],$p['expires_at']);
         $this->db->bindBranchWriteFence($fence);$this->bound=$fence;
     }
     public function boundFence():BranchWriteFence{

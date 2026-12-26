@@ -159,14 +159,28 @@ $local->pdo->prepare("DELETE FROM catalog_items WHERE id=UNHEX(?)")->execute([he
 deny(fn()=>$runtime->activate($leaseWire),'historical business audit before activation denied');
 $local->pdo->prepare("DELETE FROM audit_events WHERE entity_code='T08' AND entity_id=UNHEX(?)")->execute([hex($business['id'])]);
 ck(!$local->one("SELECT id FROM audit_events WHERE result_code='BRANCH_LOCAL_RUNTIME_ACTIVE_V1'")&&$local->get('org_units',$org)['state']==='RESTRICTED'&&$local->get('users',$user)['state']==='SUSPENDED','rejected attempts leave local authority and users restricted');
-$lease['issued_at']=time();$lease['expires_at']=$lease['issued_at']+8;$leaseWire=sig($lease,$root);
+// Fixture fault injection: one real unique key collision forces rollback
+// after selected states have been updated but before marker commit.
+$collision=audit($local,'ACCESS_DENIED',$org,$branch,'qa',['test'=>'activation marker collision'],[
+ 'dedupe_key'=>hash('sha256',packJson(['MRASIM:branch-local-runtime-active:v1',$o]),true)]);
+try{$runtime->activate($leaseWire);throw new RuntimeException('Expected duplicate key failure');}
+catch(PDOException $e){ck((int)($e->errorInfo[1]??0)===1062,'activation marker persistence failure rolls back');}
+$local->pdo->prepare("DELETE FROM audit_events WHERE id=UNHEX(?)")->execute([hex($collision['id'])]);
+ck($local->get('org_units',$org)['state']==='RESTRICTED'&&$local->get('users',$user)['state']==='SUSPENDED'&&
+   $local->get('roles',$role)['state']==='DISABLED'&&$local->get('role_grants',$grantId)['state']==='PENDING'&&
+   !$local->one("SELECT id FROM audit_events WHERE result_code='BRANCH_LOCAL_RUNTIME_ACTIVE_V1'"),'failed runtime transition rolled back every selected state');
+$local->pdo->prepare("UPDATE users SET state='ACTIVE' WHERE id=UNHEX(?)")->execute([hex($otherUser)]);
+deny(fn()=>$runtime->activate($leaseWire),'pre-existing unauthorized active user rejected');
+$local->pdo->prepare("UPDATE users SET state='SUSPENDED' WHERE id=UNHEX(?)")->execute([hex($otherUser)]);
+$lease['issued_at']=time();$lease['expires_at']=$lease['issued_at']+10;$leaseWire=sig($lease,$root);
 $out=$runtime->activate($leaseWire);
 ck($out['state']==='LOCAL_ACTIVE'&&$out['write_authority']===true&&$out['replication_enabled']===false&&!$out['session_created'],'only local writer activated; sync worker and session remain separate');
 ck($local->get('org_units',$org)['state']==='ACTIVE'&&$local->get('org_units',$branch)['state']==='ACTIVE'&&$local->get('users',$user)['state']==='ACTIVE'&&$local->get('roles',$role)['state']==='ACTIVE'&&$local->get('role_grants',$grantId)['state']==='ACTIVE','exact selected unit and identity states activated');
 ck($local->get('users',$otherUser)['state']==='SUSPENDED'&&$local->get('roles',$otherRole)['state']==='DISABLED'&&$local->get('role_grants',$otherGrant)['state']==='PENDING','unselected staff remain restricted');
 ck(!$local->one("SELECT id FROM auth_records WHERE credential_kind='SESSION'"),'activation creates no session');
 ck(file_get_contents($pending)==='STAGED'&&file_get_contents($recovery)==='BRANCH_SEED_STAGED','native quarantine markers retained');
-ck($local->hasBoundBranchFence($runtime->boundFence()),'same verified branch write fence actually bound');
+$exactFence=$runtime->boundFence();
+ck($local->hasBoundBranchFence($exactFence)&&$exactFence->isBranchSender($identity->authority(),$bn,$br,1),'same verified branch write fence actually bound and source identity current');
 ck($runtime->activate($leaseWire)===$out,'exact active marker replay idempotent');
 deny(fn()=>$runtime->activate(sig(array_replace($lease,['lease_id'=>hex(newId())]),$root)),'different lease cannot replace immutable activation marker');
 $local->tx($org,fn()=>$local->insert('catalog_items',['org_id'=>$org,'unit_id'=>$branch,'item_kind'=>'HALL','item_code'=>'OWN','name'=>'local branch','state'=>'ACTIVE'],'staff'));
@@ -183,7 +197,13 @@ ck(!str_contains($ev['event_details'],base64_encode($node))&&!str_contains($ev['
 $old=$ev['event_details'];$local->pdo->prepare("UPDATE audit_events SET event_details=? WHERE id=UNHEX(?)")->execute([packJson(['tampered'=>true]),hex($ev['id'])]);
 deny(fn()=>(new BranchLocalRuntimeActivation(db((string)getenv('SYNC_QA_PORT_B')),$restored,$seed))->loadAndBind(),'tampered runtime activation marker rejected');
 $local->pdo->prepare("UPDATE audit_events SET event_details=? WHERE id=UNHEX(?)")->execute([$old,hex($ev['id'])]);
-$wait=$lease['expires_at']-time()+1;if($wait>0)sleep($wait);
+deny(fn()=>$local->tx($org,function()use($local,$org,$branch,$lease){
+ $local->insert('catalog_items',['org_id'=>$org,'unit_id'=>$branch,'item_kind'=>'HALL','item_code'=>'CROSS_LEASE','name'=>'should roll back','state'=>'ACTIVE'],'staff');
+ $wait=$lease['expires_at']-time()+1;if($wait>0)sleep($wait);
+}),'operation crossing lease expiry rolls back at transaction commit');
+ck($local->one("SELECT id FROM catalog_items WHERE item_code='CROSS_LEASE'")===null,'no post-expiry business row committed');
+deny(fn()=>$local->tx($org,fn()=>$local->insert('catalog_items',['org_id'=>$org,'unit_id'=>$branch,'item_kind'=>'HALL','item_code'=>'EXPIRED','name'=>'denied','state'=>'ACTIVE'],'staff')),'already-bound connection rejects new mutation after expiry');
+ck(!$exactFence->isBranchSender($identity->authority(),$bn,$br,1)&&!$local->hasBoundBranchFence($exactFence),'expired fence cannot authorize sender or runtime binding');
 deny(fn()=>(new BranchLocalRuntimeActivation(db((string)getenv('SYNC_QA_PORT_B')),$restored,$seed))->loadAndBind(),'expired offline lease denies runtime reopen');
 ck($local->one("SELECT id FROM audit_events WHERE result_code='BRANCH_LOCAL_RUNTIME_ACTIVE_V1'")!==null,'expired marker retained for safe audit; no clock-only renewal');
 echo "Local runtime activation and bounded offline lease engineering contract passed; no remote sync worker or UI activation claimed.\n";
