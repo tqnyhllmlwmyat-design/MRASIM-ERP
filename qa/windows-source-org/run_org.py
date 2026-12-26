@@ -9,7 +9,7 @@ data=pathlib.Path(os.environ['LOCALAPPDATA'])/'MRASIM';host=stage/'deployment/wi
 assert not data.exists(),'Runner not isolated'
 env=dict(os.environ,PYTHONUTF8='1',PYTHONIOENCODING='utf-8',QA_TEMP_PASSWORD='QaT!'+secrets.token_hex(18),QA_OWNER_PASSWORD='QaN!'+secrets.token_hex(18),MRASIM_PORTAL_MATRIX='11',MRASIM_QA_ORG_NAME=('مؤسسة الهوية الحمراء التجريبية' if os.environ['ORG_FIXTURE']=='A' else 'مؤسسة الهوية الزرقاء التجريبية'))
 env.pop('GITHUB_TOKEN',None);env.pop('GH_TOKEN',None)
-report={'source_scope':'ENGINEERING_SOURCE','source_commit':'1c23e22d77853d263d6628ea5a7b0bd1754e69be','source_tree':'56db77785880d76d096ff9096aeca686dc6a175c','installer_constructed':False,'installer_executed':False,'checks':{}}
+report={'source_scope':'ENGINEERING_SOURCE','source_commit':'298d60bdd3523fe6408e8bd55e34783a70ce21fd','source_tree':'c5b3b0dc9ed772df36901e7a0149c8d4ee547866','installer_constructed':False,'installer_executed':False,'checks':{}}
 def save(): (out/'source-smoke.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
 def step(name,fn):
     try:r=fn();report['checks'][name]={'status':'PASS','detail':r}

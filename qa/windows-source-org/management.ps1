@@ -10,6 +10,8 @@ public static class UiWin {
  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int n);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint data,UIntPtr info);
 }
 '@
 $checks=[ordered]@{}
@@ -169,6 +171,33 @@ function ReadVisibleTarget($e) {
  }catch{}
  return @($values | Select-Object -Unique)
 }
+# Adapt the actual proven native Windows picker helper; file controls may
+# be Win32 Pane rather than UIA Edit/Button. Verify exact dialog and host.
+function ConfirmLogoDialog([IntPtr]$handle){
+ if([UiWin]::GetForegroundWindow() -ne $handle){throw 'Visible logo chooser foreground changed'}
+ $el=[System.Windows.Automation.AutomationElement]::FromHandle($handle)
+ if(!$el -or $el.Current.Name -notmatch '^(Open|Choose File|فتح|اختيار ملف)' -or $el.Current.ClassName -ne '#32770' -or $el.Current.IsOffscreen){throw 'Unexpected actual native logo dialog'}
+ $pidValue=[int]$el.Current.ProcessId;$owned=$false
+ for($i=0;$i -lt 10 -and $pidValue -gt 0;$i++){
+  if($pidValue -eq $script:managementPid){$owned=$true;break}
+  $process=Get-CimInstance Win32_Process -Filter "ProcessId=$pidValue"
+  if(!$process){break};$pidValue=[int]$process.ParentProcessId
+ }
+ if(!$owned){throw 'Actual logo picker is not owned by maintenance host/WebView descendant'}
+ return $el
+}
+function LogoDialogNodes([IntPtr]$handle){
+ $end=(Get-Date).AddSeconds(8)
+ do{try{$current=ConfirmLogoDialog $handle;return @(foreach($item in $current.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)){$item})}
+ catch{if($_.Exception -isnot [System.Windows.Automation.ElementNotAvailableException] -and $_.Exception.InnerException -isnot [System.Windows.Automation.ElementNotAvailableException] -and $_.FullyQualifiedErrorId -notmatch 'ElementNotAvailableException'){throw};Start-Sleep -Milliseconds 200}}while((Get-Date) -lt $end)
+ throw 'Actual native logo dialog accessibility remained stale'
+}
+function ClickLogoDialog([IntPtr]$handle,$control){
+ $null=ConfirmLogoDialog $handle;$b=$control.Current.BoundingRectangle
+ if($control.Current.IsOffscreen -or !$control.Current.IsEnabled -or $b.Width -lt 5 -or $b.Height -lt 5){throw 'Native logo picker control not visible'}
+ [void][UiWin]::SetCursorPos([int]($b.X+$b.Width/2),[int]($b.Y+$b.Height/2))
+ [UiWin]::mouse_event(2,0,0,0,[UIntPtr]::Zero);[UiWin]::mouse_event(4,0,0,0,[UIntPtr]::Zero);Start-Sleep -Milliseconds 250
+}
 function UploadVisibleLogo([string]$path) {
  $logoControl=Later 'Button' '(?i)(Choose File|Choose a file|Browse|اختيار ملف|استعراض|شعار التطبيق)' 40 -AllowOffscreen
  Reveal $logoControl
@@ -185,34 +214,42 @@ function UploadVisibleLogo([string]$path) {
  }while((Get-Date) -lt $deadline)
  if(!$dialog){throw 'Visible file chooser did not open'}
  CaptureScreen ('logo-file-chooser-'+$Label+'.png')
- # Actual Open dialog exists before its Windows controls finish painting.
- # Wait for the real file name control, then enter only the fixture path.
- $dialogH=[UiWin]::GetForegroundWindow();$deadline=(Get-Date).AddSeconds(45);$edit=$null
+ $dialogH=[UiWin]::GetForegroundWindow();$null=ConfirmLogoDialog $dialogH
+ $deadline=(Get-Date).AddSeconds(20);$edit=@();$all=@()
  do{
-  if([UiWin]::GetForegroundWindow() -ne $dialogH){throw 'Visible file chooser lost foreground'}
-  $dialog=[System.Windows.Automation.AutomationElement]::FromHandle($dialogH)
-  $nodes=$dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
-  foreach($e in $nodes){
-   try{$cur=$e.Current
-    if($cur.ControlType.ProgrammaticName -eq 'ControlType.Edit' -and ($cur.AutomationId -eq '1148' -or $cur.Name -match 'File name|اسم الملف') -and $cur.IsEnabled -and !$cur.IsOffscreen){$edit=$e;break}
-   }catch{}
-  }
-  if(!$edit){Start-Sleep -Milliseconds 500}
- }while(!$edit -and (Get-Date) -lt $deadline)
- if(!$edit){throw 'Visible file chooser name control unavailable after repaint wait'}
- CaptureScreen ('logo-file-chooser-ready-'+$Label+'.png')
- $edit.SetFocus();$edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($path)
- $deadline=(Get-Date).AddSeconds(20);$open=$null
- do{
-  if([UiWin]::GetForegroundWindow() -ne $dialogH){throw 'Visible file chooser lost foreground before Open'}
-  $dialog=[System.Windows.Automation.AutomationElement]::FromHandle($dialogH)
-  $nodes=$dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
-  foreach($e in $nodes){try{$cur=$e.Current;if($cur.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $cur.Name -match '^(Open|فتح)$' -and $cur.IsEnabled -and !$cur.IsOffscreen){$open=$e;break}}catch{}}
-  if(!$open){Start-Sleep -Milliseconds 500}
- }while(!$open -and (Get-Date) -lt $deadline)
- if(!$open){throw 'Visible file chooser Open control unavailable after entering path'}
- CaptureScreen ('logo-file-chooser-path-'+$Label+'.png')
- $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  $all=@(LogoDialogNodes $dialogH)
+  $edit=@($all|Where-Object {try{$v=$_.Current;!$v.IsOffscreen -and $v.IsEnabled -and $v.AutomationId -eq '1148' -and $v.ClassName -eq 'Edit' -and $v.ControlType -in @([System.Windows.Automation.ControlType]::Pane,[System.Windows.Automation.ControlType]::Edit)}catch{$false}})
+  if(!$edit.Count){$edit=@($all|Where-Object {try{$v=$_.Current;!$v.IsOffscreen -and $v.IsEnabled -and $v.AutomationId -eq 'FileNameControlHost' -and $v.ControlType -in @([System.Windows.Automation.ControlType]::Pane,[System.Windows.Automation.ControlType]::Edit)}catch{$false}})}
+  if($edit.Count -ne 1){Start-Sleep -Milliseconds 400}
+ }while($edit.Count -ne 1 -and (Get-Date) -lt $deadline)
+ # In the exact prior evidence the fully painted common dialog was
+ # already focused in File name, but UIA did not expose an Edit control.
+ # Prefer the proven native Pane locator. If unavailable, use only the
+ # ordinary visible file-name mnemonic and exact foreground keyboard.
+ if($edit.Count -ne 1){
+  $diag=@(foreach($el in $all){try{$v=$el.Current;$b=$v.BoundingRectangle;@{id=$v.AutomationId;type=$v.ControlType.ProgrammaticName;class=$v.ClassName;name=$v.Name;offscreen=$v.IsOffscreen;enabled=$v.IsEnabled;bounds=@($b.X,$b.Y,$b.Width,$b.Height)}}catch{}})
+  $diag|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 (Join-Path $Evidence ('synthetic-logo-dialog-controls-'+$Label+'.json'))
+  $null=ConfirmLogoDialog $dialogH;CaptureScreen ('logo-file-chooser-visible-keyboard-'+$Label+'.png')
+  [Windows.Forms.SendKeys]::SendWait('%n');Start-Sleep -Milliseconds 350
+ }else{
+  CaptureScreen ('logo-file-chooser-ready-'+$Label+'.png')
+  ClickLogoDialog $dialogH $edit[0]
+ }
+ $null=ConfirmLogoDialog $dialogH
+ $full=[IO.Path]::GetFullPath($path);if(!(Test-Path -LiteralPath $full -PathType Leaf)){throw 'Synthetic logo fixture missing'}
+ [Windows.Forms.Clipboard]::SetText($full)
+ try{[Windows.Forms.SendKeys]::SendWait('^a');[Windows.Forms.SendKeys]::SendWait('^v');Start-Sleep -Milliseconds 500;CaptureScreen ('logo-file-chooser-path-'+$Label+'.png')}finally{[Windows.Forms.Clipboard]::Clear()}
+ $null=ConfirmLogoDialog $dialogH;$all=@(LogoDialogNodes $dialogH)
+ $buttons=@($all|Where-Object {try{$v=$_.Current;$v.AutomationId -eq '1' -and $v.Name.Trim() -match '^&?(Open|فتح)$' -and !$v.IsOffscreen -and $v.IsEnabled}catch{$false}})
+ if($buttons.Count -eq 1){ClickLogoDialog $dialogH $buttons[0]}
+ else{
+  # Enter is the ordinary visible Open dialog confirmation only, not
+  # a programmatic picker result. The actual preview and APK pixels
+  # must independently match the exact synthetic image.
+  $null=ConfirmLogoDialog $dialogH;[Windows.Forms.SendKeys]::SendWait('{ENTER}')
+ }
+ $deadline=(Get-Date).AddSeconds(20);while([UiWin]::GetForegroundWindow() -eq $dialogH -and (Get-Date) -lt $deadline){Start-Sleep -Milliseconds 250}
+ if([UiWin]::GetForegroundWindow() -eq $dialogH){throw 'Native logo dialog did not close after actual Open'}
  Start-Sleep -Seconds 2;FocusCenter
  $preview=Later 'Image' '^معاينة الشعار$' 30 -AllowOffscreen
  $scroll=$null;if($preview.Current.IsOffscreen -and $preview.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView()}

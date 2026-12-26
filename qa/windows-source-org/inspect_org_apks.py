@@ -39,6 +39,8 @@ def inspect(root,out,data,dirs,expected_name):
             insist(all(re.fullmatch(r'#[0-9A-F]{6}',x) and x.encode() in css for x in palette),'Actual palette CSS/config mismatch')
             image=Image.open(BytesIO(logo)).convert('RGBA')
             insist(image.size==(512,512) and image.getpixel((0,0))[3]==0,'Actual packaged logo transparency/size mismatch')
+            red,green,blue,alpha=image.getpixel((256,256))
+            insist(alpha>230 and ((red>blue+80 and red>green+80) if d.name.startswith('org-a') else (blue>red+80 and blue>green+80)),'Actual APK pixels do not match selected synthetic red/blue logo')
             icon_hashes={}
             for density,size,fg in [('mdpi',48,108),('hdpi',72,162),('xhdpi',96,216),('xxhdpi',144,324),('xxxhdpi',192,432)]:
                 for kind,dim in [('ic_launcher',size),('ic_foreground',fg)]:
