@@ -46,7 +46,7 @@ function renewPublished(string $root,string $storage,BranchRuntimeIdentity $id):
  if(!$leaf||!hash_equals(base64_encode(openssl_x509_fingerprint($leaf,'sha256',true)),$p['pin']))renewReject();
  return $p;
 }
-$q=null;$config=null;$secret=null;$password=null;$lock=null;$result=null;$code=1;
+$q=null;$config=null;$secret=null;$password=null;$lock=null;$result=null;$code=1;$phase='ENTRY';
 try{
  if($argc!==2||!in_array($argv[1],['renewal-status','renewal-inspect','renewal-commit','repair-inspect','repair-commit'],true))renewReject();
  $action=$argv[1];$q=renewJson(stream_get_contents(STDIN,65537));
@@ -61,35 +61,35 @@ try{
  if(!$root||!$default||strcasecmp($root,$default)!==0||is_link($q['dataRoot']))renewReject();
  $storage=realpath($root.'/storage');
  if(!$storage||is_link($root.'/storage'))renewReject();
- $lockPath=$storage.'/.maintenance.lock';
+ $phase='LOCK';$lockPath=$storage.'/.maintenance.lock';
  if(is_link($lockPath)||(file_exists($lockPath)&&!is_file($lockPath)))renewReject();
  $lock=fopen($lockPath,'c+b');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))renewReject();
- $password=getenv('MRASIM_DB_PASSWORD');
+ $phase='LOCAL_KEY';$password=getenv('MRASIM_DB_PASSWORD');
  if(!is_string($password)||!preg_match('/\A[a-f0-9]{64}\z/D',$password)||getenv('MRASIM_APP_KEY')!==false)renewReject();
  $secret=renewFile($storage.'/app.key',64);renewDigest($secret);
- $prep=renewJson(renewFile($storage.'/branch-activation-preparation.json',8192),true);
+ $phase='PREPARATION';$prep=renewJson(renewFile($storage.'/branch-activation-preparation.json',8192),true);
  renewFields($prep,['v','org','branch','node','seed_sha256','root_key_sha256','central_key_sha256','topology_sha256','lease_sha256','app_key_sha256']);
  if($prep['v']!==1||!hash_equals(hash('sha256',$secret),renewDigest($prep['app_key_sha256'])))renewReject();
  foreach(['seed_sha256','root_key_sha256','central_key_sha256','topology_sha256','lease_sha256'] as $k)renewDigest($prep[$k]);
  $config=['db_dsn'=>'mysql:host=127.0.0.1;port=43306;dbname=mrasim;charset=utf8mb4','db_user'=>'mrasim_app','db_password'=>$password,'storage'=>$storage,'secret'=>$secret];
- $identity=BranchRuntimeIdentity::load($config);
+ $phase='IDENTITY';$identity=BranchRuntimeIdentity::load($config);
  if(!$identity||$identity->partition()===$identity->organization()||$identity->organization()!==$prep['org']||
     $identity->partition()!==$prep['branch']||$identity->node()!==$prep['node']||
     !hash_equals(hash('sha256',$identity->rootPublic()),$prep['root_key_sha256']))renewReject();
  $peer=$identity->peers()[$identity->node()]??null;
  if(!$peer||!hash_equals(hash('sha256',$peer['profile']->peerKey()),$prep['central_key_sha256']))renewReject();
- renewPublished($root,$storage,$identity);
- $db=new Database($config);$actual=$db->one('SELECT @@datadir AS root,@@server_uuid AS server_uuid,DATABASE() AS database_name');
+ $phase='PUBLICATION';renewPublished($root,$storage,$identity);
+ $phase='PHYSICAL_DB';$db=new Database($config);$actual=$db->one('SELECT @@datadir AS root,@@server_uuid AS server_uuid,DATABASE() AS database_name');
  if(!$actual||!($dbRoot=realpath($actual['root']))||!($expectedRoot=realpath($root.'/mysql-data'))||
     strcasecmp($dbRoot,$expectedRoot)!==0||$actual['database_name']!=='mrasim')renewReject();
  migrationAssertNotRetired($db);
- $seed=BranchImportedSeedEvidence::verify($db,$identity->organization(),$identity->node(),$identity->rootPublic(),$identity->nodePublic(),$prep['seed_sha256']);
+ $phase='SEED';$seed=BranchImportedSeedEvidence::verify($db,$identity->organization(),$identity->node(),$identity->rootPublic(),$identity->nodePublic(),$prep['seed_sha256']);
  if($seed['branch']!==$identity->partition())renewReject();
- $row=$db->one("SELECT event_details FROM audit_events WHERE org_id=? AND result_code='BRANCH_LOCAL_RUNTIME_ACTIVE_V1' AND created_actor='sync-local-runtime-activation:v1'",
+ $phase='INITIAL_MARKER';$row=$db->one("SELECT event_details FROM audit_events WHERE org_id=? AND result_code='BRANCH_LOCAL_RUNTIME_ACTIVE_V1' AND created_actor='sync-local-runtime-activation:v1'",
      [bytes(requireId($identity->organization()))]);
  $e=$row?unpackJson($row['event_details']):[];
  if(!is_string($e['lease_wire']??null)||!hash_equals(hash('sha256',$e['lease_wire']),$prep['lease_sha256']))renewReject();
- $engine=new BranchLocalRuntimeActivation($db,$identity,$prep['seed_sha256']);
+ $phase='LEASE_VERIFICATION';$engine=new BranchLocalRuntimeActivation($db,$identity,$prep['seed_sha256']);
  if($action==='renewal-status')$result=$engine->renewalStatus();
  elseif($action==='repair-inspect')$result=$engine->inspectLatestAnchorRepair();
  elseif($action==='repair-commit'){
@@ -101,10 +101,10 @@ try{
   $review=$engine->inspectRenewal($wire);renewCertWindow($identity,$review['expires_at']);
   if($action==='renewal-inspect')$result=$review;
   else{
-   $result=$engine->renew($wire);
+   $phase='RENEWAL_COMMIT';$result=$engine->renew($wire);
    // Reopen on a wholly new verified physical connection; the expired
    // previous guard is never rebound. No session or web server started here.
-   $fresh=new Database($config);$verified=(new BranchLocalRuntimeActivation($fresh,$identity,$prep['seed_sha256']))->renewalStatus();
+   $phase='FRESH_BOOTSTRAP';$fresh=new Database($config);$verified=(new BranchLocalRuntimeActivation($fresh,$identity,$prep['seed_sha256']))->renewalStatus();
    if(!$verified['lease_live']||$verified['lease_sha256']!==$result['lease_sha256']||$verified['expires_at']!==$result['expires_at'])renewReject();
    $runtime=BranchRuntimeBootstrap::open($fresh);
    if(!$runtime||$runtime->mode()!=='BRANCH_ACTIVE'||$runtime->leaseExpiry()!==$result['expires_at']||
@@ -116,7 +116,7 @@ try{
  renewPublished($root,$storage,$identity);
  echo packJson($result+['server_uuid'=>$actual['server_uuid'],'database_name'=>$actual['database_name'],'service_started'=>false]).PHP_EOL;
  $code=0;
-}catch(Throwable $e){fwrite(STDERR,"Native branch renewal or anchor verification rejected; data preserved.".PHP_EOL);}
+}catch(Throwable $e){fwrite(STDERR,"Native branch renewal or anchor verification rejected; phase=".$phase."; data preserved.".PHP_EOL);}
 finally{
  if(is_resource($lock)){flock($lock,LOCK_UN);fclose($lock);}
  if(is_string($secret))sodium_memzero($secret);

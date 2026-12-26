@@ -1,5 +1,6 @@
 ﻿param([ValidateSet('renewal-status','renewal-inspect','renewal-commit','repair-inspect','repair-commit')][string]$Action='renewal-status',[switch]$Library)
 $ErrorActionPreference='Stop'
+$script:RenewalPhase='ENTRY'
 $script:RenewalRoot=(Resolve-Path "$PSScriptRoot\..\..").Path
 $script:RenewalData=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'MRASIM'))
 $script:RenewalWindows=Join-Path $script:RenewalRoot 'deployment\windows'
@@ -19,18 +20,22 @@ function Assert-RenewPrivate([string]$path,[bool]$directory,[bool]$protected=$fa
 }
 function Confirm-RenewalStore {
  $data=$script:RenewalData;$root=$script:RenewalRoot
+ $script:RenewalPhase='STORE_ROOT_ACL'
  Assert-RenewPrivate $data $true $true
  Assert-RenewPrivate "$data\storage" $true
  Assert-RenewPrivate "$data\mysql-data" $true
+ $script:RenewalPhase='STORE_FILES_ACL'
  foreach($name in @('installation.json','database.dpapi','root.dpapi','mysql.ini','server.crt','server.key','storage\app.key','storage\branch-runtime.json','storage\branch-activation-preparation.json')){
   Assert-RenewPrivate (Join-Path $data $name) $false
  }
+ $script:RenewalPhase='STORE_MARKERS'
  foreach($name in @('branch-seed.pending','recovery.pending','installation.json.pending','server-cert.pending','connected-workstation.json','storage\.migration-quarantine')){
   if(Test-RenewPath (Join-Path $data $name)){throw 'Profile not fully released; keep quarantine and use original setup recovery'}
  }
  foreach($name in @('.branch-sync-stop','storage\.maintenance.lock')){
   $p=Join-Path $data $name;if(Test-RenewPath $p){Assert-RenewPrivate $p $false}
  }
+ $script:RenewalPhase='STORE_ANCHORS'
  $anchor=Join-Path $data 'storage\branch-lease-renewals-v1'
  if(Test-RenewPath $anchor){
   Assert-RenewPrivate $anchor $true
@@ -39,9 +44,11 @@ function Confirm-RenewalStore {
    Assert-RenewPrivate $item.FullName $false
   }
  }
+ $script:RenewalPhase='STORE_MYSQL_CONFIG'
  $base=("$root\runtime\mysql").Replace('\','/');$db=("$data\mysql-data").Replace('\','/')
  $expected=(@('[mysqld]',"basedir=$base","datadir=$db",'bind-address=127.0.0.1','port=43306','mysqlx=0','character-set-server=utf8mb4','collation-server=utf8mb4_0900_ai_ci','local-infile=0','') -join [char]10)
  if([IO.File]::ReadAllText("$data\mysql.ini") -cne $expected){throw 'Unexpected local MySQL configuration'}
+ $script:RenewalPhase='STORE_PUBLICATION'
  $settings=Get-Content -LiteralPath "$data\installation.json" -Raw -Encoding UTF8|ConvertFrom-Json
  if($settings.independentBranch -isnot [bool] -or !$settings.independentBranch -or $settings.activeMode -cne 'LOCAL' -or $settings.requestedMode -cne 'LOCAL' -or
     $settings.orgId -cnotmatch '\A[a-f0-9]{32}\z' -or $settings.branchId -cnotmatch '\A[a-f0-9]{32}\z'){throw 'Only released local independent branch accepted'}
@@ -81,7 +88,10 @@ function Invoke-RenewalPhp([string]$action,[hashtable]$payload){
   $bytes=[Text.UTF8Encoding]::new($false).GetBytes(($payload|ConvertTo-Json -Compress -Depth 8))
   $worker.StandardInput.BaseStream.Write($bytes,0,$bytes.Length);$worker.StandardInput.BaseStream.Close()
   if(!$worker.WaitForExit(120000)){$worker.Kill();throw 'Maintenance verification timeout; data retained'}
-  if($worker.ExitCode -ne 0 -or $out.Result.Length -gt 65536){throw 'Renewal or anchor verification denied; data retained'}
+  if($worker.ExitCode -ne 0 -or $out.Result.Length -gt 65536){
+   if($err.Result -match 'phase=([A-Z_]+)'){$script:RenewalPhase='PHP_'+$Matches[1]}
+   throw 'Renewal or anchor verification denied; data retained'
+  }
   return ($out.Result|ConvertFrom-Json)
  }finally{if($bytes){[Array]::Clear($bytes,0,$bytes.Length)};$worker.Dispose()}
 }
@@ -112,12 +122,15 @@ function Invoke-BranchRenewalAction([string]$action,$request){
   try{$held=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$held=$true}
   if(!$held){throw 'Another native maintenance operation is running'}
   Confirm-RenewalStore
+  $script:RenewalPhase='STOP_MANAGED'
   & "$script:RenewalWindows\Stop-ManagedServer.ps1" -InstallRoot $root -DataRoot $data *> $null
   $managed=$true
-  Assert-RenewalPorts $false
+  $script:RenewalPhase='PORTS_STOPPED';Assert-RenewalPorts $false
+  $script:RenewalPhase='DATABASE_START'
   & "$script:RenewalWindows\Server.ps1" -InstallRoot $root -DataRoot $data -DatabaseOnly *> $null
   # Managed lifecycle excludes other starts/stops while the private PHP
   # maintenance helper holds the existing exclusive cooperative lock.
+  $script:RenewalPhase='LIFECYCLE_LOCK'
   $lifecycle=Open-BranchSyncLifecycle $data
   Assert-RenewalPorts $true
   $workerLease=Open-BranchSyncFileLock $data '.branch-sync-worker.lock'
@@ -125,6 +138,7 @@ function Invoke-BranchRenewalAction([string]$action,$request){
   $workerLease.Dispose()
   if(!(Get-BranchSyncSafeItem "$data\.branch-sync-stop")){throw 'Managed worker stop evidence missing'}
   Remove-Item Env:MRASIM_APP_KEY -ErrorAction SilentlyContinue
+  $script:RenewalPhase='PHP_VERIFICATION'
   $result=Invoke-RenewalPhp $action $payload
   $workerStarted=$false
   if($action -eq 'renewal-commit'){
@@ -132,6 +146,7 @@ function Invoke-BranchRenewalAction([string]$action,$request){
       $result.lease_live -ne $true -or $result.session_created -ne $false -or $result.write_authority -ne $false -or
       $result.replication_enabled -ne $false -or $result.lease_sha256 -cne $payload.leaseSha256){throw 'Verified successor restart gate unavailable'}
    Remove-Item Env:MRASIM_DB_PASSWORD -ErrorAction SilentlyContinue
+   $script:RenewalPhase='WORKER_START'
    & "$script:RenewalWindows\Branch-Sync-Worker.ps1" -InstallRoot $root -DataRoot $data -Mode Start *> $null
    for($i=0;$i -lt 40;$i++){
     $lease=Open-BranchSyncFileLock $data '.branch-sync-worker.lock'
@@ -163,5 +178,5 @@ if(!$Library){
   $request=$raw|ConvertFrom-Json
   $result=Invoke-BranchRenewalAction $Action $request
   [Console]::WriteLine((@{ok=$true;data=$result}|ConvertTo-Json -Depth 10 -Compress));exit 0
- }catch{[Console]::WriteLine('{"ok":false,"message":"تعذر التحقق من التفويض المحلي؛ البيانات محفوظة والخدمات لم تُفعّل."}');exit 1}
+ }catch{[Console]::WriteLine((@{ok=$false;phase=$script:RenewalPhase;message='تعذر التحقق من التفويض المحلي؛ البيانات محفوظة والخدمات لم تُفعّل.'}|ConvertTo-Json -Compress));exit 1}
 }

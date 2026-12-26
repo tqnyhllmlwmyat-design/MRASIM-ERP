@@ -151,6 +151,7 @@ try{
   }finally{$p.Dispose()}
  }
  $status=CallRenew renewal-status
+ if($status.exit -ne 0){Write-Host ("Native predecessor diagnostic phase="+$status.body.phase+" exit="+$status.exit)}
  Check ($status.exit -eq 0 -and $status.body.data.lease_sequence -eq 1 -and $status.body.data.current_predecessor_sha256 -eq $fActivation.leaseSha256 -and !$status.body.data.write_authority -and (PortsFree)) 'read-only native predecessor status; no service started'
  $expire=[DateTimeOffset]::FromUnixTimeSeconds($active.expires_at)
  while([DateTimeOffset]::UtcNow -lt $expire.AddSeconds(1)){Start-Sleep -Milliseconds 400}
@@ -171,6 +172,7 @@ try{
  Check ((CallRenew renewal-commit $commit).exit -ne 0 -and (PortsFree)) 'renewal without explicit confirmation denied'
  $commit.confirmed=$true
  $result=CallRenew renewal-commit $commit
+ if($result.exit -ne 0){Write-Host ("Native renewal diagnostic phase="+$result.body.phase+" exit="+$result.exit)}
  Check ($result.exit -eq 0 -and $result.body.data.state -eq 'LEASE_RENEWED' -and $result.body.data.lease_sequence -eq 2 -and $result.body.data.bootstrap_verified -eq $true -and $result.body.data.sender_bound -eq $true -and $result.body.data.worker_started -eq $true -and !$result.body.data.session_created) 'root-signed renewal committed and actual guarded managed worker restarted'
  Check ((Get-NetTCPConnection -LocalPort 43306 -State Listen -ErrorAction SilentlyContinue) -and !(@(43900,43789,43790)|Where-Object {Get-NetTCPConnection -LocalPort $_ -State Listen -ErrorAction SilentlyContinue}) -and !(Test-Path "$data\.branch-sync-stop")) 'DB-only worker running; no web service started'
  $localKey=Get-Content -LiteralPath "$data\storage\app.key" -Raw;$nodePrivate=(Get-Content "$identity\branch-node.json" -Raw|ConvertFrom-Json).secret
