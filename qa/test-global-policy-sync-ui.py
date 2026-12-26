@@ -93,6 +93,7 @@ def sync(page,key,expected,delivered,pending):
             trace=routes()[before:]
             if len(trace)>=len(expected_routes):break
             time.sleep(.05)
+        print('TRACE '+key+' '+json.dumps({'routes':[{'path':x['path'],'status':x['status']} for x in trace],'intent_status':(v.get('intent') or {}).get('status'),'expected':expected_routes}),flush=True)
         check([x['path'] for x in trace]==expected_routes and all(x['status']==200 for x in trace),f'{key} pinned HTTPS policy-first then exact FIFO receipt')
     for _ in range(30):
         s=status(page)
