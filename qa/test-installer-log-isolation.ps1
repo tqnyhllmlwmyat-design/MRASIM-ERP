@@ -72,44 +72,7 @@ function Test-Wizard([string]$name,[bool]$expected,[bool]$advance){
   Capture $name
   Write-Host "PASS ACTUAL NATIVE visible step1 independent card expected=$expected case=$name"
   if($advance){
-   Invoke-Ui 'click' 'Text' '' '^خادم فرع مستقل
-   Invoke-Ui 'click' 'Button' '' '^متابعة$'
-   Invoke-Ui 'assert' 'Text' 'title' '^معرّفات الربط$'
-   Capture ($name+'-pairing')
-   Write-Host 'PASS ACTUAL NATIVE source independent radio visible selection reached pairing step; no identity created'
-  }
- }finally{
-  $app.Refresh();if(!$app.HasExited){[void]$app.CloseMainWindow();if(!$app.WaitForExit(8000)){$app.Kill();$app.WaitForExit()}};$app.Dispose()
- }
-}
-# Reproduce the exact Build41 old path without invoking package construction.
-New-Item -ItemType Directory $legacy -Force|Out-Null
-$oldLog=Join-Path $legacy 'setup-fixture.log'
-[IO.File]::WriteAllText($oldLog,'legacy log fixture',[Text.UTF8Encoding]::new($false))
-$oldHash=(Get-FileHash -LiteralPath $oldLog -Algorithm SHA256).Hash
-Test-Wizard 'old-installer-path-ineligible' $false $false
-# Invoke actual compiled corrected InstallerHost method. Existing legacy data
-# must stay untouched; no automatic migration or deletion is permitted.
-$actual=[string]$method.Invoke($null,@())
-if($actual -ine $sibling -or !(Test-Path -LiteralPath $sibling -PathType Container) -or (Get-FileHash -LiteralPath $oldLog -Algorithm SHA256).Hash -cne $oldHash){throw 'Installer diagnostics path or legacy log preservation failed'}
-Write-Host 'PASS ACTUAL compiled InstallerHost method logs in sibling; legacy log preserved byte-for-byte'
-# Remove ONLY this test's own known synthetic fixture; no recursive delete.
-[IO.File]::Delete($oldLog);[IO.Directory]::Delete($legacy,$false);[IO.Directory]::Delete($root,$false)
-if(Test-Path -LiteralPath $root){throw 'Synthetic legacy cleanup not empty'}
-$actual=[string]$method.Invoke($null,@())
-if($actual -ine $sibling -or (Test-Path -LiteralPath $root)){throw 'Corrected installer log path created operational DataRoot'}
-$log=Join-Path $actual 'setup-sibling-fixture.log';[IO.File]::WriteAllText($log,'new installer log fixture',[Text.UTF8Encoding]::new($false))
-if((Get-Content -LiteralPath $log -Raw) -cne 'new installer log fixture'){throw 'Installer sibling log not writable/readable'}
-Test-Wizard 'corrected-installer-path-eligible' $true $true
-if((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $identity)){throw 'Visible pairing-only test created operational data or identity'}
-# Unknown operational data must remain ineligible; do not weaken FreshEligible.
-New-Item -ItemType Directory $root|Out-Null
-$unknown=Join-Path $root 'unknown.fixture';[IO.File]::WriteAllText($unknown,'must preserve',[Text.UTF8Encoding]::new($false))
-Test-Wizard 'unknown-existing-root-ineligible' $false $false
-if((Get-Content -LiteralPath $unknown -Raw) -cne 'must preserve'){throw 'Unknown data changed'}
-[IO.File]::Delete($unknown);[IO.Directory]::Delete($root,$false)
-Write-Host 'PASS Existing unknown DataRoot remains blocked and untouched; corrected fresh source shows independent pairing; no install or database.'
-
+   Invoke-Ui 'click' 'Text' '' '^خادم فرع مستقل$'
    Invoke-Ui 'click' 'Button' '' '^متابعة$'
    Invoke-Ui 'assert' 'Text' 'title' '^معرّفات الربط$'
    Capture ($name+'-pairing')
