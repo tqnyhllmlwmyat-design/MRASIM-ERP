@@ -16,6 +16,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - run: python -m pip install playwright imageio-ffmpeg==0.6.0
       - name: Compile recorder and generic fixture
         run: python -m py_compile qa/final-installed-standard/android_final_ui.py qa/final-installed-standard/generic_android_controls_preflight.py
