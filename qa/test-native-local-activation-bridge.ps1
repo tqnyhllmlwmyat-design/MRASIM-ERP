@@ -130,6 +130,7 @@ try{
  $bad=$activation.Clone();$bad.leasePath=Join-Path $scope 'expired.mrasimlease';$bad.leaseSha256=$fActivation.expiredLeaseSha256
  Check ((CallBridge activation-preflight $bad).exit -ne 0 -and (NoNativePreparation) -and (PortsFree)) 'expired lease refused without runtime key'
  $review=CallBridge activation-preflight $activation
+ if($review.exit -ne 0 -or $review.body.data.state -ne 'LEASE_VERIFIED_FOR_ACTIVATION'){Write-Host ('Preview result exit='+$review.exit+' state='+$review.body.data.state+' diagnostic='+$review.body.diagnostic+' noPreparation='+(NoNativePreparation)+' portsFree='+(PortsFree))}
  Check ($review.exit -eq 0 -and $review.body.data.state -eq 'LEASE_VERIFIED_FOR_ACTIVATION' -and !$review.body.data.write_authority -and !$review.body.data.login_enabled -and (NoNativePreparation) -and (PortsFree)) 'pure verified lease/certificate preview no local runtime persistence'
  $commit=$activation.Clone();$commit.confirmed=$false
  Check ((CallBridge activation-commit $commit).exit -ne 0 -and (NoNativePreparation) -and (PortsFree)) 'activation denied without explicit confirmation'
@@ -138,6 +139,7 @@ try{
  Check ((CallBridge activation-commit $commit).exit -ne 0 -and (Get-Content -LiteralPath $keyPath -Raw) -ceq 'untrusted-synthetic-key' -and !(Test-Path $runtimePath) -and (PortsFree)) 'orphan preexisting local key denied without overwrite'
  Remove-Item -LiteralPath $keyPath -Force # only this synthetic fixture key
  $active=CallBridge activation-commit $commit
+ if($active.exit -ne 0 -or $active.body.data.state -ne 'LOCAL_ACTIVE'){Write-Host ('Activation result exit='+$active.exit+' state='+$active.body.data.state+' diagnostic='+$active.body.diagnostic+' portsFree='+(PortsFree))}
  Check ($active.exit -eq 0 -and $active.body.data.state -eq 'LOCAL_ACTIVE' -and $active.body.data.write_authority -eq $true -and $active.body.data.replication_enabled -eq $false -and $active.body.data.session_created -eq $false -and $active.body.data.quarantine_retained -eq $true -and $active.body.data.service_started -eq $false -and $active.body.data.bootstrap_verified -eq $true -and $active.body.data.sender_bound -eq $true -and (PortsFree)) 'exact selected local activation and fresh connection verified sender bound, no web/worker launch'
  Check ((Test-Path "$data\branch-seed.pending") -and (Test-Path "$data\recovery.pending") -and !(Test-Path "$data\installation.json") -and (Test-Path $keyPath) -and (Test-Path $runtimePath) -and (Test-Path $journalPath)) 'both original markers retained and activation preparation durable'
  $localKey=Get-Content -LiteralPath $keyPath -Raw;$nodePrivate=(Get-Content "$identity\branch-node.json" -Raw|ConvertFrom-Json).secret

@@ -90,7 +90,7 @@ function verifiedBoundResult(array $config,BranchRuntimeIdentity $expected,array
     return $summary+['topology_sha256'=>$journal['topology_sha256'],'quarantine_retained'=>true,'service_started'=>false,'bootstrap_verified'=>true,'sender_bound'=>true];
 }
 
-$q=null;$nodeSecret=null;$prepared=null;$lock=null;$code=1;
+$q=null;$nodeSecret=null;$prepared=null;$lock=null;$code=1;$phase='request';
 try{
     if($argc!==2||!in_array($argv[1],['activation-preflight','activation-commit','activation-status'],true))localReject();
     $action=$argv[1];$q=json_decode(stream_get_contents(STDIN,65537),true,12,JSON_THROW_ON_ERROR);
@@ -98,7 +98,7 @@ try{
     $fields=['rootPublicKey','centralPublicKey','centralFingerprint','org','branch','node','nodePublicKey','seedSha256','dataRoot'];
     if($action!=='activation-status')$fields=array_merge($fields,['topologyPath','topologySha256','leasePath','leaseSha256']);
     localFields($q,$fields);foreach($q as $v)if(!is_string($v))localReject();
-    $root=realpath($q['dataRoot']);$default=realpath(getenv('LOCALAPPDATA').'/MRASIM');
+    $phase='quarantine';$root=realpath($q['dataRoot']);$default=realpath(getenv('LOCALAPPDATA').'/MRASIM');
     if(!$root||!$default||strcasecmp($root,$default)!==0||localFile($root.'/branch-seed.pending',32)!=='STAGED'||
        localFile($root.'/recovery.pending',64)!=='BRANCH_SEED_STAGED'||file_exists($root.'/installation.json')||file_exists($root.'/connected-workstation.json')||
        file_exists($root.'/installation.json.pending'))localReject();
@@ -106,7 +106,7 @@ try{
     if(!$storage||is_link($root.'/storage')||file_exists($storage.'/.migration-quarantine')||is_link($storage.'/.migration-quarantine'))localReject();
     $lockPath=$storage.'/.maintenance.lock';if(is_link($lockPath))localReject();
     $lock=fopen($lockPath,'c+b');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))localReject();
-    $rootPublic=localKey($q['rootPublicKey'],32);$centerPublic=localKey($q['centralPublicKey'],32);$nodePublic=localKey($q['nodePublicKey'],32);
+    $phase='keys';$rootPublic=localKey($q['rootPublicKey'],32);$centerPublic=localKey($q['centralPublicKey'],32);$nodePublic=localKey($q['nodePublicKey'],32);
     if(!hash_equals(hash('sha256',$centerPublic),localDigest($q['centralFingerprint'])))localReject();
     $private=json_decode(localFile(getenv('LOCALAPPDATA').'/MRASIM-BranchIdentity/branch-node.json',4096),true,8,JSON_THROW_ON_ERROR);
     localFields($private,['org','branch','node','public_key','secret','state','write_authority']);
@@ -118,17 +118,17 @@ try{
     $context=['v'=>1,'org'=>$q['org'],'branch'=>$q['branch'],'node'=>$q['node'],'seed_sha256'=>localDigest($q['seedSha256']),
         'root_key_sha256'=>hash('sha256',$rootPublic),'central_key_sha256'=>hash('sha256',$centerPublic)];
     $files=$action==='activation-status'?null:['topology_sha256'=>localDigest($q['topologySha256']),'lease_sha256'=>localDigest($q['leaseSha256'])];
-    $prepared=preparationJournal($storage,$context,$files);
+    $phase='journal';$prepared=preparationJournal($storage,$context,$files);
     $config=localConfig($storage,$prepared['secret']??'',$password);
-    $db=new Database($config);
+    $phase='database';$db=new Database($config);
     $actual=$db->one('SELECT @@datadir AS root,@@server_uuid AS server_uuid,DATABASE() AS database_name');
     if(!$actual||!($dbRoot=realpath($actual['root']))||!($expectedRoot=realpath($root.'/mysql-data'))||strcasecmp($dbRoot,$expectedRoot)!==0||$actual['database_name']!=='mrasim')localReject();
     migrationAssertNotRetired($db);
     $active=BranchLocalRuntimeActivation::markerPresent($db);
     if($active&&$prepared===null)localReject();
-    $seed=BranchImportedSeedEvidence::verify($db,$context['org'],$context['node'],$rootPublic,$nodePublic,$context['seed_sha256'],!$active);
+    $phase='seed-marker';$seed=BranchImportedSeedEvidence::verify($db,$context['org'],$context['node'],$rootPublic,$nodePublic,$context['seed_sha256'],!$active);
     if($seed['branch']!==$context['branch'])localReject();
-    $proof=new BranchLocalActivationProof($db,$context['org'],$rootPublic,$context['node'],$nodePublic,$nodeSecret,$centerPublic,$context['seed_sha256']);
+    $phase='receipt';$proof=new BranchLocalActivationProof($db,$context['org'],$rootPublic,$context['node'],$nodePublic,$nodeSecret,$centerPublic,$context['seed_sha256']);
     if($proof->current()===null)localReject();
     if($action==='activation-status'){
         if(!$prepared)$result=['state'=>'NOT_PREPARED'];
@@ -145,11 +145,11 @@ try{
                !hash_equals($stored->rootPublic(),$rootPublic)||!hash_equals($stored->nodeSecret(),$nodeSecret)||
                !hash_equals($stored->peers()[$context['node']]['profile']->peerKey(),$centerPublic))localReject();
             $summary=(new BranchLocalRuntimeActivation($db,$stored,$context['seed_sha256']))->loadAndBind();
-            $result=verifiedBoundResult($config,$stored,$summary,$prepared['journal']);
+            $phase='sender-preflight';$result=verifiedBoundResult($config,$stored,$summary,$prepared['journal']);
         }
     }else{
-        $topology=validateTopology(exactFile($q['topologyPath'],4194304,$files['topology_sha256']),$context,$rootPublic,$nodeSecret,$centerPublic);
-        $leaseWire=exactFile($q['leasePath'],32768,$files['lease_sha256']);
+        $phase='topology';$topology=validateTopology(exactFile($q['topologyPath'],4194304,$files['topology_sha256']),$context,$rootPublic,$nodeSecret,$centerPublic);
+        $phase='lease';$leaseWire=exactFile($q['leasePath'],32768,$files['lease_sha256']);
         $identity=$topology['identity'];
         if($prepared!==null&&BranchRuntimeIdentity::exists($config)){
             $priorRuntime=BranchRuntimeIdentity::load($config);if(!$priorRuntime)localReject();
@@ -159,7 +159,7 @@ try{
         if(!$active){
             // Pure shared cryptographic and exact principal verification. No app key
             // or runtime file is created until explicit native activation commit.
-            $review=$engine->inspectLease($leaseWire);certWindow($identity,$review['expires_at']);
+            $review=$engine->inspectLease($leaseWire);$phase='certificate';certWindow($identity,$review['expires_at']);
         }elseif($action==='activation-preflight')localReject(); // verify via status/replay instead
         if($action==='activation-preflight'){
             $peer=$identity->peers()[$context['node']]['profile'];
@@ -169,7 +169,7 @@ try{
         }else{
             if(!$prepared){
                 if($active)localReject();
-                $secret=bin2hex(random_bytes(32));
+                $phase='key-preparation';$secret=bin2hex(random_bytes(32));
                 // Record exact input hashes and key hash before key creation. If
                 // interrupted between files, preserve evidence and fail closed.
                 $j=$context+$files+['app_key_sha256'=>hash('sha256',$secret)];
@@ -179,7 +179,7 @@ try{
                 if($prepared===null)localReject();
                 sodium_memzero($secret);
             }
-            $config=localConfig($storage,$prepared['secret'],$password);
+            $phase='runtime-identity';$config=localConfig($storage,$prepared['secret'],$password);
             if(BranchRuntimeIdentity::exists($config)){
                 $stored=BranchRuntimeIdentity::load($config);if(!$stored)localReject();
                 exactRuntime($identity,$stored);
@@ -188,17 +188,22 @@ try{
                 $stored=BranchRuntimeIdentity::stage($config,$topology['value']);
                 exactRuntime($identity,$stored);
             }
-            $commitDb=new Database($config);
+            $phase='activation-commit';$commitDb=new Database($config);
             $summary=(new BranchLocalRuntimeActivation($commitDb,$stored,$context['seed_sha256']))->activate($leaseWire);
             certWindow($stored,$summary['expires_at']);
-            $result=verifiedBoundResult($config,$stored,$summary,$prepared['journal']);
+            $phase='sender-preflight';$result=verifiedBoundResult($config,$stored,$summary,$prepared['journal']);
         }
     }
     // Never clear isolation or publish ordinary installation from this helper.
     if(localFile($root.'/branch-seed.pending',32)!=='STAGED'||localFile($root.'/recovery.pending',64)!=='BRANCH_SEED_STAGED'||
        file_exists($root.'/installation.json')||file_exists($root.'/connected-workstation.json'))localReject();
     echo packJson($result).PHP_EOL;$code=0;
-}catch(Throwable $e){fwrite(STDERR,"Local quarantined activation rejected or incomplete.".PHP_EOL);}
+}catch(Throwable $e){
+    // Fixed phase and code location only: no exception message, SQL, key, path or signed body.
+    $trace=$e->getTrace();$site=$e->getFile();$line=$e->getLine();
+    if($e instanceof InvalidArgumentException&&$trace&&($trace[0]['function']??null)==='localReject'){$site=$trace[0]['file']??$site;$line=$trace[0]['line']??$line;}
+    fwrite(STDERR,'ACTIVATION_REJECTED '.$phase.' '.basename($site).':'.$line.' '.get_class($e).PHP_EOL);
+}
 finally{
     if(is_resource($lock)){flock($lock,LOCK_UN);fclose($lock);}
     if(is_string($nodeSecret))sodium_memzero($nodeSecret);

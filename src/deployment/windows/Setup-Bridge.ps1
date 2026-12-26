@@ -127,7 +127,11 @@ try {
  }
  if($Action -in @('activation-preflight','activation-commit','activation-status')){
   try{$safe=Invoke-LocalActivationAction $Action $p;Send-Bridge @{kind='result';data=$safe}}
-  catch{Send-Bridge @{kind='error';message='تعذر إتمام تحقق أو تسجيل التفعيل المحلي. ما زال الخادم محجوزًا؛ لا تستبدل الهوية أو الملفات المحفوظة.'};exit 1}
+  catch{
+   $diagnostic='ACTIVATION_STAGE '+$script:activationStep
+   if($_.Exception.Message -match '\AACTIVATION_REJECTED [a-z-]+ [A-Za-z0-9_.-]+:[0-9]+ [A-Za-z_]+\z'){$diagnostic=$_.Exception.Message}
+   Send-Bridge @{kind='error';message='تعذر إتمام تحقق أو تسجيل التفعيل المحلي. ما زال الخادم محجوزًا؛ لا تستبدل الهوية أو الملفات المحفوظة.';diagnostic=$diagnostic};exit 1
+  }
   exit 0
  }
  if((IdentityExists) -or (Test-Path "$data\branch-seed.pending")){throw 'هوية فرع محفوظة. لا يمكن تهيئة مؤسسة أخرى على هذا الجهاز.'}
