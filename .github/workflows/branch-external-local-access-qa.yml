@@ -69,4 +69,4 @@ jobs:
         run: |
           php -r 'exit(extension_loaded("pdo_mysql") && extension_loaded("sodium") ? 0 : 1);'
           php -l src/sync/test-branch-${{ matrix.test }}.php
-          php src/sync/test-branch-${{ matrix.test }}.php
+          php -d display_errors=1 -d log_errors=0 src/sync/test-branch-${{ matrix.test }}.php

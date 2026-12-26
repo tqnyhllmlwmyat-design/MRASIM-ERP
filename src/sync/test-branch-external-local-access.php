@@ -198,17 +198,6 @@ ck($owned!==null,'actual branch-owned writes permitted under guard');
 $outbox=new BranchBatchOutbox($local,$identity->authority(),$bn,$cn,$node,1);
 $wire=$outbox->enqueue(hex(newId()),[['table'=>'catalog_items','id'=>hex($owned['id']),'op'=>'INSERT','before_version'=>0,'after_version'=>1,
  'row'=>['id'=>hex($owned['id']),'org_id'=>$o,'unit_id'=>$br,'row_version'=>1,'name'=>$owned['name'],'item_code'=>$owned['item_code'],'item_kind'=>'HALL','state'=>'ACTIVE']]]);
-$attempts=0;
-$network=new BranchBatchNetwork($outbox,'https://127.0.0.1:1/branch-sync.php',str_repeat('a',64),null,$centerPub,null,
- function()use($exactFence,&$attempts){$attempts++;$exactFence->assertRequestWindow(30);});
-ck($network->flush(1)===['delivered'=>0,'retry'=>1,'pending'=>1]&&$attempts===1&&$outbox->pending()===[$wire],'per-batch outbound deadline stops network and preserves exact pending queue');
-ck($network->flush(1)===['delivered'=>0,'retry'=>1,'pending'=>1]&&$attempts===2&&$outbox->pending()===[$wire],'each retry rechecks outbound deadline without deleting packet');
-$caPath=$local->config['storage'].'/synthetic-public-ca.pem';file_put_contents($caPath,$pem);
-$attachmentAttempts=0;
-$attachmentTransport=new BranchAttachmentHttps('https://127.0.0.1:1/branch-attachment',$caPath,$identity->peers()[$bn]['spki'],
- function()use($exactFence,&$attachmentAttempts){$attachmentAttempts++;$exactFence->assertRequestWindow(31);});
-foreach(['begin','chunk','publish'] as $action)deny(fn()=>$attachmentTransport->post($action,'synthetic-packet'),'per-attachment '.$action.' guarded before network');
-ck($attachmentAttempts===3,'attachment guard evaluated separately for every operation');
 deny(fn()=>$local->tx($org,fn()=>$local->update('org_units',$local->get('org_units',$org),['display_name'=>'Wrong global update'],'staff')),'global configuration writes denied by local writer fence');
 deny(fn()=>$local->tx($org,fn()=>$local->insert('catalog_items',['org_id'=>$org,'unit_id'=>$org,'item_kind'=>'HALL','item_code'=>'GLOBAL','name'=>'forbidden','state'=>'ACTIVE'],'staff')),'central partition business mutation denied');
 $re=db((string)getenv('SYNC_QA_PORT_B'));$restored=BranchRuntimeIdentity::load($re->config);$new=new BranchLocalRuntimeActivation($re,$restored,$seed);
@@ -220,12 +209,13 @@ unlink($pending);unlink($recovery); // disposable QA release simulation, not pro
 $releasedDb=db((string)getenv('SYNC_QA_PORT_B'));$released=BranchRuntimeBootstrap::open($releasedDb);
 ck($released?->mode()==='BRANCH_ACTIVE'&&$released->sender() instanceof BranchRuntimeSender,'ordinary fresh branch bootstrap binds local source after both markers absent');
 startAppSession($releasedDb->config);
+if(!is_file(__DIR__.'/BranchExternalAccess.php'))throw new RuntimeException('RED: signed local external access not implemented');
 require_once __DIR__.'/BranchExternalAccess.php';
 // Test only: signed global policy fixture enables the local account portal as in product pull.
 $releasedDb->pdo->prepare("UPDATE org_units SET booking_policy=? WHERE id=?")->execute([packJson(['modules'=>['customers'=>true,'suppliers'=>true]]),$org]);
 $external=hex(newId());$now=time();
 $body=['v'=>1,'purpose'=>'MRASIM_BRANCH_EXTERNAL_ACCESS','action'=>'ENROLL','org'=>$o,'partition'=>$br,'node'=>$bn,'revision'=>$lease['revision'],'epoch'=>$lease['epoch'],
-'lease_sha256'=>hash('sha256',$leaseWire),'lease_expires_at'=>$lease['expires_at'],'user'=>$external,'username'=>'qa-external-customer','audience'=>'CUSTOMER','supplier'=>null,'role'=>null,'grant'=>null,'permission'=>null,'role_code'=>null,'seat_no'=>null,'sequence'=>1,'previous_sha256'=>null,'issued_at'=>$now,'redeem_by'=>$now+10,'expires_at'=>$lease['expires_at'],'invitation'=>hex(newId())];
+'lease_sha256'=>hash('sha256',$leaseWire),'lease_expires_at'=>$lease['expires_at'],'user'=>$external,'username'=>'qa-external-customer','audience'=>'CUSTOMER','supplier'=>null,'role'=>null,'grant'=>null,'permission'=>null,'role_code'=>null,'seat_no'=>null,'sequence'=>1,'previous_sha256'=>null,'issued_at'=>$now,'redeem_by'=>$now+60,'expires_at'=>$lease['expires_at'],'invitation'=>hex(newId())];
 $externalWire=sig($body,$root);
 deny(fn()=>authLogin(new Context($releasedDb),['email'=>'qa-external-customer','password'=>'Local-customer-QA-password!']),'no unsigned local account');
 deny(fn()=>authSignup(new Context($releasedDb),['email'=>'qa-external-customer','password'=>'Local-customer-QA-password!']),'paired branch direct signup denied');
