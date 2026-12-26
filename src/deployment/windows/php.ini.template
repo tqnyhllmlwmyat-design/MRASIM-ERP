@@ -1,6 +1,7 @@
 extension_dir="ext"
 extension=pdo_mysql
 extension=openssl
+extension=curl
 extension=mbstring
 extension=fileinfo
 extension=sodium

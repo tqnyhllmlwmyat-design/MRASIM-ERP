@@ -1,0 +1,31 @@
+name: MRASIM Windows runtime crypto and pinned HTTPS QA (no packaging)
+on:
+  push:
+    branches: [feature/independent-branch-sync]
+    paths:
+      - 'src/deployment/windows/php.ini.template'
+      - 'src/deployment/windows/Check-Offline.php'
+      - '.github/workflows/branch-windows-runtime-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  php-runtime:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify required extensions against the exact pinned production PHP 8.4.28 ZIP
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $file=Join-Path $env:RUNNER_TEMP 'mrasim-php.zip'
+          curl.exe --fail --location --retry 3 --output "$file" 'https://downloads.php.net/~windows/releases/archives/php-8.4.28-nts-Win32-vs17-x64.zip'
+          if($LASTEXITCODE -ne 0){throw 'Pinned PHP download failed'}
+          if((Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant() -ne 'c1f9280588b7b6ad7b518969022f0b0175f106fab9d0639ad0e4ce7cd47ac1ed'){throw 'PHP digest mismatch'}
+          $php=Join-Path $env:RUNNER_TEMP 'mrasim-php'
+          Expand-Archive $file $php
+          $ini=[IO.File]::ReadAllText((Resolve-Path 'src/deployment/windows/php.ini.template')).Replace('extension_dir="ext"','extension_dir="'+("$php\ext").Replace('\','/')+'"')
+          [IO.File]::WriteAllText("$php\php.ini",$ini,[Text.UTF8Encoding]::new($false))
+          & "$php\php.exe" -c "$php\php.ini" src/deployment/windows/Check-Offline.php
+          if($LASTEXITCODE -ne 0){throw 'Required PHP extensions unavailable'}

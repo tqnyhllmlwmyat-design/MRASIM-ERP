@@ -30,4 +30,13 @@ $t=$v;$t['endpoint']='http://central.example.invalid/branch-sync.php';reject(fn(
 $t=$v;$t['endpoint']='https://user:password@central.example.invalid/branch-sync.php';reject(fn()=>BranchPeerProfile::verify(signWire($t,$root),$manifestWire,$rootPk,$org,$node,$spk),'endpoint credentials refused');
 $t=$v;$t['endpoint']='https://central.example.invalid/other.php';reject(fn()=>BranchPeerProfile::verify(signWire($t,$root),$manifestWire,$rootPk,$org,$node,$spk),'unexpected endpoint refused');
 $t=$v;$t['certificate_sha256']='not-a-sha';reject(fn()=>BranchPeerProfile::verify(signWire($t,$root),$manifestWire,$rootPk,$org,$node,$spk),'invalid certificate pin refused');
+$priv=openssl_pkey_new(['private_key_bits'=>2048,'private_key_type'=>OPENSSL_KEYTYPE_RSA]);
+$csr=openssl_csr_new(['commonName'=>'central.example.invalid'],$priv,['digest_alg'=>'sha256']);
+$certificate=openssl_csr_sign($csr,null,$priv,1,['digest_alg'=>'sha256']);
+$pem='';openssl_x509_export($certificate,$pem);
+$profile=$v;$profile['certificate_sha256']=openssl_x509_fingerprint($pem,'sha256');$profile['ca_sha256']=hash('sha256',$pem);
+$native=BranchPeerProfile::verify(signWire($profile,$root),$manifestWire,$rootPk,$org,$node,$spk);
+$native->verifyCa($pem);
+check(str_starts_with($native->attachmentSpkiPin($pem),'sha256//')&&$native->attachmentEndpoint()==='https://central.example.invalid:43790/branch-attachment','verified leaf derives attachment SPKI and fixed endpoint');
+reject(fn()=>$p->attachmentSpkiPin($pem),'unmatched leaf cannot supply attachment pin');
 echo "Signed peer profile contract passed; no activation.\n";
