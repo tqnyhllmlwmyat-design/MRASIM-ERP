@@ -96,7 +96,8 @@ function Invoke-RenewalPhp([string]$action,[hashtable]$payload){
  }finally{if($bytes){[Array]::Clear($bytes,0,$bytes.Length)};$worker.Dispose()}
 }
 function Invoke-BranchRenewalAction([string]$action,$request){
- $fields=switch($action){
+ $script:RenewalPhase='REQUEST_FIELDS'
+ [string]$fields=switch($action){
   'renewal-status'{''}
   'renewal-inspect'{'leasePath,leaseSha256'}
   'renewal-commit'{'confirmed,leasePath,leaseSha256'}
@@ -104,7 +105,8 @@ function Invoke-BranchRenewalAction([string]$action,$request){
   'repair-commit'{'confirmed,receiptSha256,sequence'}
   default{throw 'Unsupported branch maintenance operation'}
  }
- if((@($request.PSObject.Properties.Name|Sort-Object) -join ',') -cne $fields){throw 'Invalid native maintenance request'}
+ $actual=@();if($null -ne $request){$actual=@($request.PSObject.Properties|ForEach-Object {$_.Name}|Sort-Object)}
+ if(($actual -join ',') -cne $fields){throw 'Invalid native maintenance request'}
  if($action.EndsWith('-commit') -and ($request.confirmed -isnot [bool] -or !$request.confirmed)){throw 'Explicit maintenance confirmation required'}
  $root=$script:RenewalRoot;$data=$script:RenewalData;$payload=@{dataRoot=$data}
  if($action -in @('renewal-inspect','renewal-commit')){
@@ -116,9 +118,11 @@ function Invoke-BranchRenewalAction([string]$action,$request){
   $payload.sequence=[int]$request.sequence;$payload.receiptSha256=$request.receiptSha256
  }
  if($action.EndsWith('-commit')){$payload.confirmed=$true}
+ $script:RenewalPhase='MUTEX_CREATE'
  $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
  $mutex=[Threading.Mutex]::new($false,('Global\MRASIM-FirstRun-'+$sid));$held=$false;$lifecycle=$null;$managed=$false;$keep=$false
  try{
+  $script:RenewalPhase='MUTEX_ACQUIRE'
   try{$held=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$held=$true}
   if(!$held){throw 'Another native maintenance operation is running'}
   Confirm-RenewalStore
@@ -174,7 +178,7 @@ function Invoke-BranchRenewalAction([string]$action,$request){
 if(!$Library){
  [Console]::InputEncoding=[Text.UTF8Encoding]::new($false);[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
  try{
-  $raw=[Console]::In.ReadToEnd();if([Text.Encoding]::UTF8.GetByteCount($raw) -gt 65536){throw 'Request too large'}
+  $raw=[Console]::In.ReadToEnd();if([Text.Encoding]::UTF8.GetByteCount($raw) -gt 65536 -or $raw.TrimStart() -notmatch '^\{'){throw 'Invalid request object'}
   $request=$raw|ConvertFrom-Json
   $result=Invoke-BranchRenewalAction $Action $request
   [Console]::WriteLine((@{ok=$true;data=$result}|ConvertTo-Json -Depth 10 -Compress));exit 0
