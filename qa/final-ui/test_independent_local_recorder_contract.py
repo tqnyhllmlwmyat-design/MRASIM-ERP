@@ -47,7 +47,7 @@ class IndependentRecorderContract(unittest.TestCase):
         self.assertNotIn('ClickVisible $chosen',helper)
     def test_actual_click_pointer_hit_before_click_and_native_picker(self):
         helper=(ROOT/'qa/final-ui/independent-setup-uia.ps1').read_text(encoding='utf-8-sig')
-        for x in ('Point-HitsTarget','FromPoint','Verified-ClickPoint','Prepare-VisibleClick','Exact target pointer hit changed before click','prepare-click'):
+        for x in ('Point-HitsTarget','FromPoint','Verified-ClickPoint','Prepare-VisibleClick','Exact target pointer hit changed before click','prepare-click','Verified-KeyboardTarget','Confirm-KeyboardTarget','Exact visible keyboard target focus changed before activation'):
             self.assertIn(x,helper)
         recorder=(ROOT/'qa/final-ui/independent-setup-recorder.py').read_text(encoding='utf-8')
         self.assertIn("self.call('prepare-click',id,kind='Button'",recorder)

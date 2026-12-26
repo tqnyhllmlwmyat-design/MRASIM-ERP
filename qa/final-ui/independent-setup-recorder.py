@@ -24,7 +24,7 @@ class NativeSetup:
         if result.returncode!=0:
             # Retain exact failed public control/action, not clipboard content
             # or raw exception data (passwords and private paths stay absent).
-            safe_errors=('Expected actual visible Edit keyboard focus not verified','Visible Edit focus changed before clipboard paste','Visible Edit lost keyboard focus after paste','Visible Edit readback unavailable','Visible Edit readback differs from pasted value','Masked Edit lost focus after paste','Required uniquely visible setup control not found','Actual foreground not exact installed wizard','Actual installed setup window not foreground','Expected actual visible select option absent','Exact visible select popup container unavailable','Exact visible select option absent or ambiguous','Exact visible select option index unavailable','Actual visible combo selected option readback mismatch','Actual visible checkbox checked readback mismatch','Exact visible target pointer hit not verified','Exact target pointer hit changed before click')
+            safe_errors=('Expected actual visible Edit keyboard focus not verified','Visible Edit focus changed before clipboard paste','Visible Edit lost keyboard focus after paste','Visible Edit readback unavailable','Visible Edit readback differs from pasted value','Masked Edit lost focus after paste','Required uniquely visible setup control not found','Actual foreground not exact installed wizard','Actual installed setup window not foreground','Expected actual visible select option absent','Exact visible select popup container unavailable','Exact visible select option absent or ambiguous','Exact visible select option index unavailable','Actual visible combo selected option readback mismatch','Actual visible checkbox checked readback mismatch','Exact visible target pointer hit or keyboard focus not verified','Exact visible keyboard target focus changed before activation','Exact target pointer hit changed before click')
             diagnostic=result.stderr.decode('utf-8',errors='replace')+result.stdout.decode('utf-8',errors='replace')
             reason=next((x for x in safe_errors if x in diagnostic),'VISIBLE_UIA_REJECTED')
             if self.r.current is not None:self.r.current['failed_visible_action']={'action':action,'control':id or name or kind,'reason':reason}
@@ -32,7 +32,7 @@ class NativeSetup:
         obj=json.loads(result.stdout.decode('utf-8-sig').strip())
         assert obj['action']==action and obj['visible'] is True
         methods={'click':'uia_click','prepare-click':'visible_assertion','fill':'uia_type','check':'uia_click','copy':'uia_key','select':'uia_select','assert':'visible_assertion','disabled':'visible_assertion'}
-        self.r.action(methods[action],id or name or kind)
+        self.r.action('uia_key' if action=='click' and obj.get('interaction')=='keyboard' else methods[action],id or name or kind)
         return obj
     def click(self,id=None,name=None,kind='Button',timeout=90):return self.call('click',id,name,kind,timeout=timeout)
     def fill(self,id,value,name=None,password=False):return self.call('fill',id,name,'Edit',value=value,password=password)

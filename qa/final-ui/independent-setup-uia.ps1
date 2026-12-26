@@ -104,36 +104,83 @@ function Verified-ClickPoint($target){
  }catch{}
  return $null
 }
+function Keyboard-Target($visible){
+ try{
+  $kind=$visible.Current.ControlType
+  if($kind -in @([System.Windows.Automation.ControlType]::Button,[System.Windows.Automation.ControlType]::RadioButton,[System.Windows.Automation.ControlType]::CheckBox,[System.Windows.Automation.ControlType]::ComboBox,[System.Windows.Automation.ControlType]::Edit)){return $visible}
+  if($kind -ne [System.Windows.Automation.ControlType]::Text){return $null}
+  # The native radio input is styled as a visible text card. Resolve the
+  # unique actual accessible actionable control with that exact card title.
+  $caption=$visible.Current.Name;$root=Foreground
+  $options=@(Descendants $root|Where-Object {try{$q=$_.Current;$q.IsEnabled -and $q.ControlType -in @([System.Windows.Automation.ControlType]::RadioButton,[System.Windows.Automation.ControlType]::Button,[System.Windows.Automation.ControlType]::CheckBox) -and ($q.Name -ceq $caption -or $q.Name.StartsWith($caption+' ',[StringComparison]::Ordinal))}catch{$false}})
+  if($options.Count -eq 1){return $options[0]}
+ }catch{}
+ return $null
+}
+function Confirm-KeyboardTarget($target,$visible){
+ $root=Foreground
+ try{
+  $focus=[System.Windows.Automation.AutomationElement]::FocusedElement
+  if(!$focus -or !$focus.Current.HasKeyboardFocus -or ![System.Windows.Automation.Automation]::Compare($focus,$target)){return $false}
+  $q=$visible.Current;$r=$q.BoundingRectangle;$b=$root.Current.BoundingRectangle
+  # A visible label may represent a styled radio, but the focused actionable
+  # accessibility control must be the exact unique label-associated one.
+  return (!$q.IsOffscreen -and $q.IsEnabled -and $r.Width -gt 2 -and $r.Height -gt 2 -and $r.Bottom -gt $b.Top+35 -and $r.Top -lt $b.Bottom-35)
+ }catch{return $false}
+}
+function Verified-KeyboardTarget($visible){
+ try{
+  $target=Keyboard-Target $visible
+  if(!$target -or !$target.Current.IsEnabled -or !$target.Current.IsKeyboardFocusable){return $null}
+  $target.SetFocus();Start-Sleep -Milliseconds 250
+  $fresh=Locate;if(!$fresh){return $null}
+  $target=Keyboard-Target $fresh
+  if($target -and (Confirm-KeyboardTarget $target $fresh)){return @{mode='keyboard';target=$target;visible=$fresh}}
+ }catch{}
+ return $null
+}
 function Prepare-VisibleClick {
  $end=[DateTime]::UtcNow.AddSeconds([Math]::Min($Timeout,30));$cycles=0
  while([DateTime]::UtcNow -lt $end){
   $target=$null;try{$target=Locate}catch{}
   if($target){
    $verified=Verified-ClickPoint $target
-   if($verified){return $verified}
+   if($verified){$verified.mode='pointer';return $verified}
    try{
     $scroll=$null
     if($target.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView();Start-Sleep -Milliseconds 150}
-    elseif($target.Current.IsKeyboardFocusable){$target.SetFocus();Start-Sleep -Milliseconds 150}
     $target=Locate
-    if($target){$verified=Verified-ClickPoint $target;if($verified){return $verified}}
+    if($target){$verified=Verified-ClickPoint $target;if($verified){$verified.mode='pointer';return $verified}}
    }catch{}
+   # WebView2 providers sometimes return the outer Pane from FromPoint even
+   # for a clearly visible control. No coordinates in that case: use only
+   # verified actual keyboard focus and user-equivalent activation.
+   if($target){$keyboard=Verified-KeyboardTarget $target;if($keyboard){return $keyboard}}
   }
-  # Scroll without clicking; requery exact known control and prove actual
-  # pointer hit. A partly clipped bounding rectangle alone never permits click.
   $root=Foreground;$bounds=$root.Current.BoundingRectangle
   $delta=if(([math]::Floor($cycles/8)%2) -eq 0){-480}else{480}
   try{if($target){$rect=$target.Current.BoundingRectangle;if($rect.Y+$rect.Height/2 -gt $bounds.Bottom-120){$delta=-480}elseif($rect.Y+$rect.Height/2 -lt $bounds.Top+100){$delta=480}}}catch{}
   Wheel $root $delta;$cycles++
  }
- throw 'Exact visible target pointer hit not verified'
+ throw 'Exact visible target pointer hit or keyboard focus not verified'
 }
 function ClickVisible($el){
  $verified=Prepare-VisibleClick
- $point=$verified.point
- [void][SetupVisibleUia]::SetCursorPos([int]$point.X,[int]$point.Y)
- if(!(Point-HitsTarget $verified.target ([System.Windows.Point]::new([int]$point.X,[int]$point.Y)))){throw 'Exact target pointer hit changed before click'}
- [SetupVisibleUia]::mouse_event(2,0,0,0,[UIntPtr]::Zero);[SetupVisibleUia]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+ if($verified.mode -eq 'pointer'){
+  $point=$verified.point
+  [void][SetupVisibleUia]::SetCursorPos([int]$point.X,[int]$point.Y)
+  if(!(Point-HitsTarget $verified.target ([System.Windows.Point]::new([int]$point.X,[int]$point.Y)))){throw 'Exact target pointer hit changed before click'}
+  [SetupVisibleUia]::mouse_event(2,0,0,0,[UIntPtr]::Zero);[SetupVisibleUia]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+  $script:lastClickInteraction='pointer'
+ }else{
+  if(!(Confirm-KeyboardTarget $verified.target $verified.visible)){throw 'Exact visible keyboard target focus changed before activation'}
+  $kind=$verified.target.Current.ControlType
+  if($kind -eq [System.Windows.Automation.ControlType]::Button){[Windows.Forms.SendKeys]::SendWait('{ENTER}')}
+  elseif($kind -eq [System.Windows.Automation.ControlType]::RadioButton -or $kind -eq [System.Windows.Automation.ControlType]::CheckBox){[Windows.Forms.SendKeys]::SendWait(' ')}
+  elseif($kind -eq [System.Windows.Automation.ControlType]::ComboBox){[Windows.Forms.SendKeys]::SendWait('%{DOWN}')}
+  elseif($kind -ne [System.Windows.Automation.ControlType]::Edit){throw 'Visible keyboard target has no permitted activation'}
+  $script:lastClickInteraction='keyboard'
+ }
  Start-Sleep -Milliseconds 200
 }
 # A partially clipped WebView2 Edit may report IsOffscreen=false while a
@@ -240,6 +287,7 @@ function Confirm-VisibleCheckbox {
  $el=VisibleTarget;$pattern=$null
  if(!$el.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern,[ref]$pattern) -or $pattern.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On){throw 'Actual visible checkbox checked readback mismatch'}
 }
+$script:lastClickInteraction='none'
 $el=VisibleTarget;$v=$el.Current;$name=$v.Name
 if($Action -eq 'assert'){@{action=$Action;name=$name;visible=$true}|ConvertTo-Json -Compress;exit 0}
 if($Action -eq 'prepare-click'){$null=Prepare-VisibleClick;@{action=$Action;name=$name;visible=$true}|ConvertTo-Json -Compress;exit 0}
@@ -281,4 +329,4 @@ switch($Action){
   @{action=$Action;value=$option;visible=$true}|ConvertTo-Json -Compress;exit 0
  }
 }
-@{action=$Action;name=$name;visible=$true}|ConvertTo-Json -Compress
+@{action=$Action;name=$name;visible=$true;interaction=$script:lastClickInteraction}|ConvertTo-Json -Compress
