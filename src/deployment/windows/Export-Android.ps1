@@ -76,7 +76,7 @@ try{
  }
  Run "$bt\aapt2.exe" @('compile','--dir',"$work\res",'-o',"$work\compiled.zip")
  Run "$bt\aapt2.exe" @('link','-I',$jar,'--manifest',"$work\AndroidManifest.xml",'-A',"$work\assets",'--java',"$work\gen",'-o',"$work\base.apk","$work\compiled.zip")
- $java=Join-Path $InstallRoot 'deployment\android\src\org\mrasim\app\MainActivity.java';Run "$jdk\bin\javac.exe" @('-encoding','UTF-8','-source','8','-target','8','-classpath',$jar,'-d',"$work\classes",$java)
+ $java=Join-Path $InstallRoot 'deployment\android\src\org\mrasim\app\MainActivity.java';$compatibility=Join-Path $InstallRoot 'deployment\android\src\org\mrasim\app\WebViewCompatibility.java';Run "$jdk\bin\javac.exe" @('-encoding','UTF-8','-source','8','-target','8','-classpath',$jar,'-d',"$work\classes",$java,$compatibility)
  $classes=@(Get-ChildItem "$work\classes" -Recurse -Filter *.class | ForEach-Object FullName);Run "$bt\d8.bat" (@('--min-api','23','--lib',$jar,'--output',"$work\dex")+$classes)
  Add-Type -AssemblyName System.IO.Compression; Add-Type -AssemblyName System.IO.Compression.FileSystem; $zip=[IO.Compression.ZipFile]::Open("$work\base.apk",[IO.Compression.ZipArchiveMode]::Update);try{
   # aapt2 on Windows may write assets/site\...; Android's AssetManager requires '/'.
