@@ -14,7 +14,7 @@ assert source['verified'] and source['scope']=='FINAL_INSTALLER_UI'
 with exe.open('rb') as f:assert hashlib.file_digest(f,'sha256').hexdigest()==source['candidate']['exe_sha256']
 assert exe.stat().st_size==source['candidate']['exe_bytes'] and not data.exists() and not root.exists(),'Isolated final runner required'
 shutil.copyfile(candidate/'source-identity.json',out/'source-identity.json');shutil.copyfile(candidate/'official-delivery-receipt.json',out/'official-delivery-receipt.json')
-env=dict(os.environ,PYTHONUTF8='1',PYTHONIOENCODING='utf-8',QA_TEMP_PASSWORD='QaT!'+secrets.token_hex(18),QA_OWNER_PASSWORD='QaN!'+secrets.token_hex(18),MRASIM_PORTAL_MATRIX='10' if lane=='core' else lane,MRASIM_FINAL_PORTAL_SESSION='1' if lane=='core' else '0',MRASIM_MATRIX_ONLY='0' if lane=='core' else '1',B35_EVIDENCE=str(out),MRASIM_QA_INSTALL=str(root),MRASIM_QA_DATA=str(data))
+env=dict(os.environ,PYTHONUTF8='1',PYTHONIOENCODING='utf-8',QA_TEMP_PASSWORD='QaT!'+secrets.token_hex(18),QA_OWNER_PASSWORD='QaN!'+secrets.token_hex(18),MRASIM_PORTAL_MATRIX='10' if lane=='core' else lane,MRASIM_FINAL_PORTAL_SESSION='1' if lane=='core' else '0',MRASIM_MATRIX_ONLY='0' if lane=='core' else '1',MRASIM_REQUIRE_NON_LOOPBACK='1' if lane=='core' else '0',B35_EVIDENCE=str(out),MRASIM_QA_INSTALL=str(root),MRASIM_QA_DATA=str(data))
 for key in ('GITHUB_TOKEN','GH_TOKEN','MRASIM_ARTIFACT_TOKEN'):env.pop(key,None)
 report={'scope':'FINAL_INSTALLER_UI','pin_id':source['pin_id'],'lane':lane,'checks':{},'fixtureBypassUi':False}
 def utc():return datetime.now(timezone.utc).isoformat()

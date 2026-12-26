@@ -125,25 +125,32 @@ Button 'متابعة'
 $null=Later 'Text' '^اتصال الخادم$'
 Start-Sleep -Seconds 2
 $address=Later 'ComboBox' '^عنوان هذا الجهاز' 30
-function IsPrivateAddress([string]$value){return $value -match '^(127\.0\.0\.1|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2[0-9]|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)$'}
-$selected=$null;$selection=$null
-if($address.TryGetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern,[ref]$selection)){
- $item=@($selection.Current.GetSelection())|Select-Object -First 1
- if($item){$selected=$item.Current.Name}
-}
-if(!(IsPrivateAddress $selected)){
+$privatePattern=if($env:MRASIM_REQUIRE_NON_LOOPBACK -eq '1'){'^(10\.\d+\.\d+\.\d+|172\.(1[6-9]|2[0-9]|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)$'}else{'^(127\.0\.0\.1|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2[0-9]|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)$'}
+function IsPrivateAddress([string]$value){return $value -match $privatePattern}
+function SelectedAddress($e){
+ $selection=$null
+ if($e.TryGetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern,[ref]$selection)){
+  $item=@($selection.Current.GetSelection())|Select-Object -First 1
+  if($item -and (IsPrivateAddress $item.Current.Name)){return $item.Current.Name}
+ }
  $value=$null
- if($address.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$value)){$selected=$value.Current.Value}
+ if($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$value) -and (IsPrivateAddress $value.Current.Value)){return $value.Current.Value}
+ return $null
 }
+$selected=SelectedAddress $address
 if(!(IsPrivateAddress $selected)){
- $expand=$address.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
- $expand.Expand();Start-Sleep -Milliseconds 500
- $item=Later 'ListItem' '^(127\.0\.0\.1|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2[0-9]|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)$' 15
- $selected=$item.Current.Name
- $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
- Start-Sleep -Milliseconds 500
+ $address.SetFocus();Start-Sleep -Milliseconds 250
+ if(!$address.Current.HasKeyboardFocus){throw 'Visible endpoint picker keyboard focus missing'}
+ [Windows.Forms.SendKeys]::SendWait('{HOME}');Start-Sleep -Milliseconds 350
+ for($i=0;$i -lt 24;$i++){
+  $address=Later 'ComboBox' '^عنوان هذا الجهاز' 8
+  $selected=SelectedAddress $address
+  if(IsPrivateAddress $selected){break}
+  if(!$address.Current.HasKeyboardFocus){$address.SetFocus()}
+  [Windows.Forms.SendKeys]::SendWait('{DOWN}');Start-Sleep -Milliseconds 300
+ }
 }
-if(!(IsPrivateAddress $selected)){throw 'Visible setup did not select a private/loopback address'}
+if(!(IsPrivateAddress $selected)){throw 'Visible setup did not select required private endpoint'}
 Stage 'visible local private endpoint selected'
 Button 'متابعة'
 TextEntry 'اسم المنشأة' 'مؤسسة مراسيم التجريبية'
