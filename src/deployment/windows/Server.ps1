@@ -17,6 +17,9 @@ function AssertPortOwner([int]$port,[string]$expected){
 }
 function WaitPort([int]$port,$process){for($i=0;$i -lt 100;$i++){if($process.HasExited){throw "Server process exited on port $port"};if(PortOpen $port){return};Start-Sleep -Milliseconds 300};throw "Port $port not ready"}
 New-Item -ItemType Directory -Force $DataRoot,"$DataRoot\storage"|Out-Null
+. "$PSScriptRoot\Branch-Sync-Lifecycle.ps1"
+$branchLifecycle=Open-BranchSyncLifecycle $DataRoot
+try {
 $secretFile="$DataRoot\database.dpapi";$ini="$DataRoot\mysql.ini";$db="$DataRoot\mysql-data"
 if($Initialize){
  if((Test-Path $secretFile) -or (Test-Path $db)){throw 'Existing database; refusing to overwrite'}
@@ -79,3 +82,17 @@ AssertPortOwner 43900 "$rt\php\php-cgi.exe"
 if(!(PortOpen 43789)){$caddy=Start-Process "$rt\caddy\caddy.exe" -ArgumentList @('run','--config',"`"$cfg`"",'--adapter','caddyfile') -WindowStyle Hidden -PassThru -RedirectStandardError "$DataRoot\caddy.log" -RedirectStandardOutput "$DataRoot\caddy-output.log";WaitPort 43789 $caddy}
 
 AssertPortOwner 43789 "$rt\caddy\caddy.exe"
+
+# Background peer delivery works only after an active branch bootstrap probe.
+# The child supervisor must not inherit the already-unlocked MySQL password;
+# preserve the caller's environment for setup/backup workflows.
+$branchSavedPassword=$env:MRASIM_DB_PASSWORD
+try{
+ Remove-Item Env:MRASIM_DB_PASSWORD -ErrorAction SilentlyContinue
+ & "$PSHOME\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$PSScriptRoot\Branch-Sync-Worker.ps1" -InstallRoot $InstallRoot -DataRoot $DataRoot -Mode Start *> $null
+ if($LASTEXITCODE -ne 0){Write-Warning 'Automatic branch synchronization could not start; the local outbox remains durable.'}
+}finally{
+ if($null -ne $branchSavedPassword){$env:MRASIM_DB_PASSWORD=$branchSavedPassword}
+ $branchSavedPassword=$null
+}
+}finally{$branchLifecycle.Dispose()}

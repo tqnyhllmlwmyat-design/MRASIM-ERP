@@ -1,6 +1,12 @@
 ﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[Parameter(Mandatory=$true)][string]$DataRoot)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path $InstallRoot).Path.TrimEnd('\')
+. "$PSScriptRoot\Branch-Sync-Lifecycle.ps1"
+$branchLifecycle=Open-BranchSyncLifecycle $DataRoot
+try {
+# Stop new outgoing batches and wait for cooperative worker release before
+# shutting down HTTP or draining the application's shared maintenance lock.
+& "$PSScriptRoot\Branch-Sync-Worker.ps1" -InstallRoot $InstallRoot -DataRoot $DataRoot -Mode Stop
 function ManagedProcesses([string]$name){
  @(Get-CimInstance Win32_Process -Filter "Name='$name'" -ErrorAction Stop | Where-Object {$_.ExecutablePath -and $_.ExecutablePath.StartsWith($root+'\runtime\',[StringComparison]::OrdinalIgnoreCase)})
 }
@@ -25,3 +31,5 @@ if($running.Count){
 }
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object {$_.CommandLine -and $_.CommandLine.Contains($root+'\deployment\windows\Discovery.ps1') -and $_.CommandLine.Contains('-Listen')} | ForEach-Object {Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue}
 if(@(ManagedProcesses 'caddy.exe').Count -or @(ManagedProcesses 'php-cgi.exe').Count){throw 'ما زالت خدمات مراسيم تعمل.'}
+
+}finally{$branchLifecycle.Dispose()}

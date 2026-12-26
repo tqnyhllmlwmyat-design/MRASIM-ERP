@@ -18,6 +18,10 @@ with tempfile.TemporaryDirectory(prefix='MRASIM worker QA ') as tmp:
     shutil.copy2(repo/'src/bin/branch-sync-worker.php',cli)
     shutil.copy2(repo/'src/sync/BranchSyncRunLock.php',install/'sync')
     for name in ['Branch-Sync-Worker.ps1','Branch-Sync-Lifecycle.ps1']: shutil.copy2(repo/'src/deployment/windows'/name,install/'deployment/windows')
+    # Model the protected DataRoot DACL established by managed setup.
+    acl_env=os.environ.copy();acl_env['MRASIM_FIXTURE_DATA']=str(data)
+    setup_acl="$p=$env:MRASIM_FIXTURE_DATA;$a=Get-Acl -LiteralPath $p;$a.SetAccessRuleProtection($true,$false);foreach($r in $a.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){$a.RemoveAccessRuleSpecific($r)};$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;foreach($v in @($sid,'S-1-5-18','S-1-5-32-544')){$s=[Security.Principal.SecurityIdentifier]::new($v);$r=[Security.AccessControl.FileSystemAccessRule]::new($s,'FullControl','ContainerInherit,ObjectInherit','None','Allow');$a.AddAccessRule($r)};Set-Acl -LiteralPath $p -AclObject $a"
+    run([ps,'-NoProfile','-Command',setup_acl],env=acl_env,check=True)
     (data/'installation.json').write_text('{}')
     (store/'app.key').write_text('f'*64)
     state=data/'test-mode';state.write_text('BRANCH_ACTIVE')
@@ -73,7 +77,7 @@ class BranchRuntimeBootstrap {
         q=run([ps,'-NoProfile','-File',str(ctrl),'-InstallRoot',str(install),'-DataRoot',str(data),'-Mode',mode])
         if q.returncode: raise RuntimeError('Control '+mode+' failed: '+q.stdout+q.stderr)
     def worker_count():
-        return int(run([ps,'-NoProfile','-Command',f"@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object {{$_.CommandLine -and $_.CommandLine.Contains('{ctrl}') -and $_.CommandLine.Contains('-Mode Run')}}).Count"],check=True).stdout.strip())
+        return int(run([ps,'-NoProfile','-Command',f"@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object {{$_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains('{ctrl}') -and $_.CommandLine.Contains('-Mode Run')}}).Count"],check=True).stdout.strip())
     try:
         check(wait_for(lambda: (r:=run([ps,'-NoProfile','-Command',"(Get-NetTCPConnection -LocalPort 43306 -State Listen -ErrorAction SilentlyContinue | Measure-Object).Count"])).stdout.strip()=='1',20),'isolated fixture listener ready')
         state.write_text('STANDALONE');before=ticks();control('Start');time.sleep(2);check(worker_count()==0 and ticks()==before,'standalone server does not start a worker process')
@@ -93,4 +97,9 @@ class BranchRuntimeBootstrap {
         try: control('Stop')
         except Exception: pass
         listener.terminate();listener.wait(timeout=10)
+for name in ('Server.ps1','Stop-ManagedServer.ps1','Branch-Sync-Worker.ps1','Branch-Sync-Lifecycle.ps1'):
+    path=repo/'src/deployment/windows'/name
+    e=os.environ.copy();e['MRASIM_PARSE_FILE']=str(path)
+    q=run([ps,'-NoProfile','-Command',"$t=$null;$e=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($env:MRASIM_PARSE_FILE,[ref]$t,[ref]$e);if($e.Count){$e|Out-String|Write-Error;exit 1}"],env=e)
+    check(q.returncode==0,'PowerShell parser accepted actual managed lifecycle '+name)
 print('Windows local branch scheduler contract verified; fixture not a production DB or peer.')
