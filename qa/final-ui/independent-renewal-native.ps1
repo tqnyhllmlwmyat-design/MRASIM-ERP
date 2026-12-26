@@ -1,7 +1,7 @@
 ﻿# Visible installed renewal maintenance automation only; no native bridge calls.
 param([Parameter(Mandatory=$true)][ValidateSet('open','status','preview','commit','app')][string]$Action,
  [Parameter(Mandatory=$true)][string]$Install,[Parameter(Mandatory=$true)][string]$EvidencePrefix,
- [string]$LeasePath,[string]$ExpectedSha)
+ [string]$LeasePath,[string]$ExpectedSha,[switch]$DiagnosticFixture)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -11,6 +11,25 @@ public static class RenewalRecorderInput {
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint data,UIntPtr info);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("shell32.dll",SetLastError=true)] static extern IntPtr CommandLineToArgvW([MarshalAs(UnmanagedType.LPWStr)] string command,out int count);
+ [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
+ public static bool ExactFileArgument(string command,string expected) {
+  int n;IntPtr p=CommandLineToArgvW(command,out n);if(p==IntPtr.Zero)return false;
+  try{
+   int hits=0;
+   for(int i=0;i<n;i++){
+    string v=Marshal.PtrToStringUni(Marshal.ReadIntPtr(p,i*IntPtr.Size));
+    if(String.Equals(v,"-File",StringComparison.OrdinalIgnoreCase)){
+     if(i+1!=n-1)return false;
+     string file=Marshal.PtrToStringUni(Marshal.ReadIntPtr(p,(i+1)*IntPtr.Size));
+     if(!String.Equals(System.IO.Path.GetFullPath(file),System.IO.Path.GetFullPath(expected),StringComparison.OrdinalIgnoreCase))return false;
+     hits++;
+    }
+   }
+   return hits==1;
+  }finally{LocalFree(p);}
+ }
 }
 '@
 Add-Type -TypeDefinition @'
@@ -72,7 +91,7 @@ function Foreground{
 function Owner($e,[string]$expected,[string]$script=''){
  $p=Get-CimInstance Win32_Process -Filter "ProcessId=$($e.Current.ProcessId)"
  if(!$p.ExecutablePath -or [IO.Path]::GetFullPath($p.ExecutablePath) -ine [IO.Path]::GetFullPath($expected)){throw 'Unexpected actual foreground process owner'}
- if($script -and (!$p.CommandLine -or $p.CommandLine.IndexOf(('"' + $script + '"'),[StringComparison]::OrdinalIgnoreCase) -lt 0)){throw 'Foreground script not exact installed renewal tool'}
+ if($script -and (!$p.CommandLine -or ![RenewalRecorderInput]::ExactFileArgument($p.CommandLine,$script))){throw 'Foreground script not exact installed renewal tool'}
 }
 function CurrentWindow([string]$title,[string]$class=''){
  $w=Foreground
@@ -82,7 +101,24 @@ function CurrentWindow([string]$title,[string]$class=''){
 }
 function WaitWindow([string]$title,[string]$class='',[int]$seconds=60){
  $end=[DateTime]::UtcNow.AddSeconds($seconds)
- while([DateTime]::UtcNow -lt $end){try{return (CurrentWindow $title $class)}catch{Start-Sleep -Milliseconds 250}}
+ while([DateTime]::UtcNow -lt $end){
+  try{return (CurrentWindow $title $class)}catch{}
+  # An actually visible exact owned window may be behind Explorer. Select
+  # only that verified top-level window, then repeat foreground validation.
+  try{
+   $root=[System.Windows.Automation.AutomationElement]::RootElement
+   $windows=@(foreach($e in $root.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition)){
+    if($e.Current.Name -ceq $title -and (!$class -or $e.Current.ClassName -ceq $class) -and !$e.Current.IsOffscreen){try{Owner $e $ps $installedScript;$e}catch{}}
+   })
+   if($windows.Count -eq 1){[void][RenewalRecorderInput]::SetForegroundWindow([IntPtr]$windows[0].Current.NativeWindowHandle)}
+  }catch{}
+  Start-Sleep -Milliseconds 250
+ }
+ if($DiagnosticFixture){
+  try{$q=Foreground;[Console]::Error.WriteLine('Synthetic foreground title='+$q.element.Current.Name+' class='+$q.element.Current.ClassName)}catch{}
+  $count=@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'"|Where-Object {$_.CommandLine -and [RenewalRecorderInput]::ExactFileArgument($_.CommandLine,$installedScript)}).Count
+  [Console]::Error.WriteLine('Synthetic exact script processes='+$count)
+ }
  throw ('Actual native window did not appear: '+$title)
 }
 function Descendants($w){
@@ -185,7 +221,10 @@ function OpenInstalledShortcut{
   Start-Sleep -Milliseconds 250
  }
  if(!$item){throw 'Actual installed renewal shortcut not visibly found in Explorer'}
- Click $w $item;Shot 'shortcut-selected';Click $w $item $true
+ Click $w $item
+ $selection=$null
+ if(!$item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$selection) -or !$selection.Current.IsSelected){throw 'Exact visible shortcut was not selected in Explorer'}
+ Shot 'shortcut-selected';[Windows.Forms.SendKeys]::SendWait('{ENTER}')
  $null=WaitWindow $mainTitle;Shot 'renewal-open'
 }
 $result=@{action=$Action}
