@@ -1,5 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$InstallRoot)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 . "$PSScriptRoot\Runtime-FileSha256.ps1"
 . "$PSScriptRoot\Runtime-Authenticode.ps1"
 Add-Type -AssemblyName System.Windows.Forms

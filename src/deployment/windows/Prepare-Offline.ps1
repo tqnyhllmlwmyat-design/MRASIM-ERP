@@ -1,5 +1,6 @@
 ﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[ValidatePattern('^[a-f0-9]{32}$')][string]$AttemptId=([Guid]::NewGuid().ToString('N')))
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 . "$PSScriptRoot\Runtime-FileSha256.ps1"
 . "$PSScriptRoot\Runtime-Authenticode.ps1"
 $log=Join-Path $InstallRoot 'offline-setup.log'

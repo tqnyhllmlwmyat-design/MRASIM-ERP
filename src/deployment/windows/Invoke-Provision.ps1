@@ -1,5 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$InstallRoot,[Parameter(Mandatory=$true)][string]$Payload)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 $psi=New-Object Diagnostics.ProcessStartInfo
 $psi.FileName="$InstallRoot\runtime\php\php.exe"
 $psi.Arguments='"'+$InstallRoot+'\bin\windows-provision.php"'

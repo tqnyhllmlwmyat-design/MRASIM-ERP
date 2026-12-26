@@ -1,5 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$Php,[Parameter(Mandatory=$true)][string]$DataRoot,[Parameter(Mandatory=$true)][string]$CertificateScript)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 # Complete-Setup already protects DataRoot with its restrictive Windows ACL.
 # Reject junctions/reparse points so a certificate cannot be redirected.
 $root=Get-Item -LiteralPath $DataRoot -Force

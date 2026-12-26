@@ -14,10 +14,10 @@ if($Mode -eq 'Original'){
   Write-Host ('REPRODUCED original native DPAPI module failure: '+$_.Exception.Message);exit 71
  }
 }
-if(!(Test-Path -LiteralPath $Helper -PathType Leaf)){throw 'RED production native module bootstrap missing'}
+if(![IO.File]::Exists($Helper)){throw 'RED production native module bootstrap missing'}
 if($Mode -eq 'Preloaded'){
- $fake=Join-Path $Fixture 'Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psm1'
- Import-Module -Name $fake -Force -ErrorAction Stop
+ $fake=[IO.Path]::Combine($Fixture,'Microsoft.PowerShell.Security','Microsoft.PowerShell.Security.psm1')
+ Microsoft.PowerShell.Core\Import-Module -Name $fake -Force -ErrorAction Stop
  $refused=$false;try{. $Helper}catch{$refused=$true}
  if(!$refused){throw 'Preloaded untrusted Security module accepted'}
  Write-Host 'PASS preloaded untrusted Security module rejected';exit 0

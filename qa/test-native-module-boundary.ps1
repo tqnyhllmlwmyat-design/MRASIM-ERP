@@ -38,4 +38,19 @@ try{
  if((Invoke-NativeChild 'Preloaded' $env:PSModulePath) -ne 0){throw 'Native source preloaded module test failed'}
  if($env:PSModulePath -cne ($ps7+';'+$fixture+';'+$nativeModules)){throw 'Child mutated parent module path'}
  Write-Host 'PASS native child normalization did not mutate parent environment'
+ $unsupported=$false;try{. $helper}catch{$unsupported=$true}
+ if(!$unsupported -or $env:PSModulePath -cne ($ps7+';'+$fixture+';'+$nativeModules)){throw 'Unsupported non-native PowerShell not rejected without environment mutation'}
+ Write-Host 'PASS non-native PowerShell host refused before environment mutation'
+ $inventory=Get-Content -LiteralPath (Join-Path $src 'Installer-Source-Inventory.json') -Raw -Encoding UTF8|ConvertFrom-Json
+ if('deployment/windows/Runtime-NativePowerShell.ps1' -cnotin @($inventory.common)){throw 'Native entry bootstrap not in both package inventories'}
+ $entryScripts=@('Setup-Bridge.ps1','Launch.ps1','Management-Bridge.ps1','Renew-BranchLease.ps1','Branch-Sync-Worker.ps1','Scheduled-Backup.ps1','Stop-ManagedServer.ps1','Server.ps1','Prepare-Offline.ps1','Provision-Runtime.ps1','Discovery.ps1','Export-Android.ps1','Complete-Setup.ps1','Invoke-Provision.ps1','Ensure-LocalCertificate.ps1','Local-Backup.ps1','Restore-NewServer.ps1','First-Run.ps1','Startup-Splash.ps1','Branch-Renewal-Actions.ps1')
+ foreach($name in $entryScripts){
+  $tokens=$null;$parseErrors=$null
+  $ast=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $src $name),[ref]$tokens,[ref]$parseErrors)
+  if($parseErrors.Count){throw "Native executable source parse failed: $name"}
+  $commands=@($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.CommandAst]},$true)|Sort-Object {$_.Extent.StartOffset})
+  $first=$commands[0]
+  if(!$first -or $first.InvocationOperator -ne [System.Management.Automation.Language.TokenKind]::Dot -or $first.Extent.Text -notmatch 'Runtime-NativePowerShell\.ps1'){throw "Native entrypoint not normalized before first cmdlet: $name"}
+ }
+ Write-Host 'PASS actual source 20 executable native entrypoints bootstrap before first cmdlet and both package inventories include helper'
 }finally{$env:PSModulePath=$old;[IO.Directory]::Delete($fixture,$true)}

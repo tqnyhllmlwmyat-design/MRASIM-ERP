@@ -1,6 +1,7 @@
 ﻿param([string]$CloseEvent, [switch]$SelfTest)
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
 $imagePath = Join-Path $PSScriptRoot '..\..\public\assets\mrasim-startup.png'

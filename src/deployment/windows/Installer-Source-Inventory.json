@@ -80,6 +80,7 @@
     "deployment/windows/Renew-BranchLease.ps1",
     "deployment/windows/Runtime-Authenticode.ps1",
     "deployment/windows/Runtime-FileSha256.ps1",
+    "deployment/windows/Runtime-NativePowerShell.ps1",
     "deployment/windows/Restore-NewServer.ps1",
     "deployment/windows/Scheduled-Backup.ps1",
     "deployment/windows/Server.ps1",

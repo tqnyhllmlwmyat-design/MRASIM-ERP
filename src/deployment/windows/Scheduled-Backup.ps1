@@ -7,6 +7,7 @@ param(
  [Security.SecureString]$Passphrase
 )
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 $root=[IO.Path]::GetFullPath($DataRoot)
 $install=[IO.Path]::GetFullPath($InstallRoot)
 if(!(Test-Path "$root\installation.json") -or (Test-Path "$root\recovery.pending")){throw 'A validated MRASIM installation is required'}

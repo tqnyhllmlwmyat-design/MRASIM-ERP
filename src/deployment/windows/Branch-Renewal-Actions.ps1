@@ -1,5 +1,6 @@
 ﻿param([ValidateSet('renewal-status','renewal-inspect','renewal-commit','repair-inspect','repair-commit')][string]$Action='renewal-status',[switch]$Library)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 . "$PSScriptRoot\Runtime-FileSha256.ps1"
 $script:RenewalPhase='ENTRY'
 $script:RenewalRoot=(Resolve-Path "$PSScriptRoot\..\..").Path

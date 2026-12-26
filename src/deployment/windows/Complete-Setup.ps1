@@ -5,6 +5,7 @@
     [string]$OutputDirectory
 )
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 . "$PSScriptRoot\First-Run.ps1"
 $root=$InstallRoot
 $data=$DataRoot

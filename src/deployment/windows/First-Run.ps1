@@ -1,5 +1,6 @@
 ﻿param([switch]$SelfTest)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 function Write-SetupState([string]$Path,$Value){

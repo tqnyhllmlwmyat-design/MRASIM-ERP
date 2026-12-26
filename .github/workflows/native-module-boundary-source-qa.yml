@@ -13,6 +13,9 @@ jobs:
       - name: Reproduce original and validate actual Windows PowerShell child commands
         shell: pwsh
         run: .\qa\test-native-module-boundary.ps1
+      - name: Native source BOM and parse regression
+        shell: powershell
+        run: .\qa\test-windows-script-encoding.ps1
   actual-native-host-child:
     runs-on: windows-2025
     timeout-minutes: 8

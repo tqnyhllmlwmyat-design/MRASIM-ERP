@@ -1,5 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$Settings,[switch]$Listen)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 if(!(Test-Path $Settings)){throw 'Installation settings missing'}
 if(!$Listen){
  $existing=@(Get-NetUDPEndpoint -LocalPort 43791 -ErrorAction SilentlyContinue)

@@ -1,5 +1,6 @@
 ﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[Parameter(Mandatory=$true)][string]$Settings,[Parameter(Mandatory=$true)][string]$Destination,[ValidateSet("ORG","BRANCH","HALL")][string]$TargetKind="ORG",[string]$TargetId,[string]$TargetName,[string]$Logo)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 . "$PSScriptRoot\Runtime-FileSha256.ps1"
 Add-Type -AssemblyName System.Drawing
 function Run([string]$exe,[string[]]$argv){ & $exe @argv; if($LASTEXITCODE -ne 0){throw "Build failed: $exe ($LASTEXITCODE)"} }

@@ -7,6 +7,7 @@
  [Security.SecureString]$Passphrase
 )
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 if(!$Passphrase){$Passphrase=Read-Host 'Recovery passphrase (at least 16 characters; keep it safely)' -AsSecureString}
 $pass=[Net.NetworkCredential]::new('',$Passphrase).Password
 $target=$null;$success=$false
