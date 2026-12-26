@@ -180,6 +180,28 @@ $shortRequest=['org'=>$o,'node'=>$bn,'user'=>hex($otherCustomer),'sha256'=>$shor
 ck($short['redeem_by']<=time()+4&&BranchSeedExport::reexportExternalAccess($cc,$shortRequest,$csrf)===$short,'short supplier grant bounds redemption and exact re-export');
 sleep(max(0,$short['redeem_by']-time()+1));
 deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$shortRequest,$csrf),'expired short-grant invitation cannot re-export');
+
+ck(method_exists(BranchSeedExport::class,'recoverExternalAccess'),'explicit signed recovery implemented');
+$proof=['v'=>1,'purpose'=>'MRASIM_BRANCH_EXTERNAL_RECOVERY_PROOF','org'=>$o,'partition'=>$br,'node'=>$bn,'revision'=>$lease['revision'],
+ 'epoch'=>$lease['epoch'],'lease_sha256'=>$result['sha256'],'lease_expires_at'=>$lease['expires_at'],'user'=>hex($otherCustomer),
+ 'accepted_sequence'=>0,'accepted_sha256'=>null,'prior_issue_sha256'=>$short['sha256'],'issued_at'=>time(),'expires_at'=>min(time()+120,$lease['expires_at']),'challenge'=>hex(newId())];
+$recovery=fn(string $wire)=>BranchSeedExport::recoverExternalAccess($cc,['org'=>$o,'proof_wire'=>$wire,'confirm_recovery'=>true],$csrf);
+deny(fn()=>$recovery(sig($proof,$node)),'recovery cannot restore expired supplier grant');
+$centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$shortGrant),['valid_to'=>utc(time()+1800)],$centerCtx->actor));
+deny(fn()=>$recovery(sig($proof,$wrong)),'wrong branch node recovery signature refused');
+deny(fn()=>$recovery(sig(array_replace($proof,['issued_at'=>$short['redeem_by']-1,'expires_at'=>time()+120]),$node)),'recovery proof issued before prior redemption deadline refused');
+deny(fn()=>$recovery(sig(array_replace($proof,['prior_issue_sha256'=>str_repeat('b',64)]),$node)),'wrong latest issued wire recovery refused');
+deny(fn()=>$recovery(sig(array_replace($proof,['accepted_sequence'=>1,'accepted_sha256'=>$short['sha256']]),$node)),'already accepted latest issue cannot recover');
+deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,['org'=>$o,'proof_wire'=>sig($proof,$node),'confirm_recovery'=>false],$csrf),'recovery explicit owner confirmation required');
+$replacement=$recovery(sig($proof,$node));$replacementBody=unpackJson(base64_decode(unpackJson($replacement['wire'])['body']));
+ck($replacementBody['sequence']===1&&$replacementBody['previous_sha256']===null&&$replacementBody['action']==='ENROLL'&&$replacement['sha256']!==$short['sha256']&&$replacementBody['user']===hex($otherCustomer),'expired never-redeemed initial enrollment safely replaced at local frontier');
+deny(fn()=>$recovery(sig($proof,$node)),'replayed recovery proof refused');
+deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$shortRequest,$csrf),'old superseded enrollment remains unavailable');
+ck(BranchSeedExport::reexportExternalAccess($cc,array_replace($shortRequest,['sha256'=>$replacement['sha256']]),$csrf)===$replacement,'recovered exact replacement re-export available');
+$replacementRenewal=$invoke(array_replace($si,['user'=>hex($otherCustomer),'username'=>'short-supplier','action'=>'RENEW','previous_sha256'=>$replacement['sha256']]));
+$replacementRenewalBody=unpackJson(base64_decode(unpackJson($replacementRenewal['wire'])['body']));
+ck($replacementRenewalBody['sequence']===2&&$replacementRenewalBody['previous_sha256']===$replacement['sha256'],'normal successor follows recovered logical chain');
+
 $sa=$invoke($si);$sb=unpackJson(base64_decode(unpackJson($sa['wire'])['body']));
 ck($sb['supplier']===hex($supplierId)&&$sb['role']===hex($supplierRole)&&$sb['grant']===hex($supplierGrant)&&$sb['permission']===hex($supplierPermission)&&$sb['role_code']==='LOCAL_SUPPLIER'&&$sb['seat_no']===null&&$sb['expires_at']<=time()+1800,'exact supplier, role, grant, portal permission and bounded grant expiry');
 $centerDb->tx($org,fn()=>$centerDb->update('role_permissions',$centerDb->get('role_permissions',$supplierPermission),['state'=>'REVOKED'],'fixture'));
