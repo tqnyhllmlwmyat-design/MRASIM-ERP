@@ -42,7 +42,17 @@ class BranchRuntimeBootstrap {
     env.pop('MRASIM_APP_KEY',None)
     def call(mode,code): 
         r=run([php,'-d','display_errors=0','-d','log_errors=0',str(cli),mode],env=env)
-        check(r.returncode==code and not r.stdout.strip() and not r.stderr.strip(),f'actual CLI {mode} returns only safe status {code}, no raw output')
+        if r.returncode!=code:
+            import re
+            idx=iter(range(31,80))
+            diagnostic=install/'bin/fixture-diagnostic.php'
+            src=cli.read_text().replace("catch(Throwable $e){return 10;}","catch(Throwable $e){fwrite(STDERR,get_class($e).' @ '.basename($e->getFile()).':'.$e->getLine());return 89;}")
+            src=re.sub(r'return 10;',lambda m:'return '+str(next(idx))+';',src)
+            diagnostic.write_text(src)
+            d=run([php,str(diagnostic),mode],env=env)
+            diagnostic.unlink()
+            print('fixture-only guard diagnostic',r.returncode,d.returncode,d.stderr,flush=True)
+        check(r.returncode==code and not r.stdout.strip() and not r.stderr.strip(),f'actual CLI {mode} expected safe status {code}, got {r.returncode}')
     def ticks(): return len(events.read_text().splitlines())
     call('probe',0);check(ticks()==0,'verified probe never flushes')
     call('once',0);check(ticks()==1,'active CLI flush exactly one batch')
