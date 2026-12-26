@@ -39,7 +39,7 @@ def find(label,seconds=25,exact=False,scroll=False):
             matches=[n for n in nodes if n.get('enabled')=='true' and bounds(n)[2]>bounds(n)[0] and (desc(n)==label if exact else label in desc(n))]
             if matches:
                 # Prefer actual actionable control, then the smallest labelled visible node.
-                matches.sort(key=lambda n:(n.get('clickable')!='true',(bounds(n)[2]-bounds(n)[0])*(bounds(n)[3]-bounds(n)[1])))
+                matches.sort(key=lambda n:(n.get('class')!='android.widget.Button',n.get('clickable')!='true',(bounds(n)[2]-bounds(n)[0])*(bounds(n)[3]-bounds(n)[1])))
                 return matches[0]
             if scroll:
                 adb('shell','input','swipe','500','1450','500','750','450')
