@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/BranchRuntimeIdentity.php';
 require_once __DIR__.'/BranchLocalActivationProof.php';
 require_once __DIR__.'/BranchWriteFence.php';
+require_once __DIR__.'/BranchExternalAccess.php';
 
 /**
  * Internal local maintenance transition, never an HTTP endpoint. Root-signed
@@ -159,12 +160,15 @@ final class BranchLocalRuntimeActivation
         if(!$root||!$branch||$root['state']!==$unitState||$branch['state']!==$unitState)
             throw new Fault(409,'Local activated/quarantined unit state mismatch.');
         $users=[];$roles=[];$grants=[];
+        $external=$initial?['users'=>[],'roles'=>[],'grants'=>[]]:BranchExternalAccess::stored($this->db,$this->runtime);
         foreach($this->db->all('SELECT id,state FROM users') as $u){
+            if(isset($external['users'][hex($u['id'])])){if(hex($u['id'])===$receipt['user'])throw new Fault(409,'External/staff identity collision.');continue;}
             $selected=hex($u['id'])===$receipt['user'];
             if($u['state']!==($selected&&!$initial?'ACTIVE':'SUSPENDED'))throw new Fault(409,'Unexpected user activation state.');
             if($selected)$users[]=$this->db->get('users',$u['id']);
         }
         foreach($this->db->all('SELECT id,state,org_id,role_code,audience,scope_allowed,unit_kind_allowed FROM roles') as $r){
+            if(isset($external['roles'][hex($r['id'])])){if(in_array(hex($r['id']),$receipt['role_ids'],true))throw new Fault(409,'External/staff role collision.');continue;}
             $selected=in_array(hex($r['id']),$receipt['role_ids'],true);
             if($r['state']!==($selected&&!$initial?'ACTIVE':'DISABLED'))throw new Fault(409,'Unexpected role activation state.');
             if($selected){
@@ -176,6 +180,7 @@ final class BranchLocalRuntimeActivation
             }
         }
         foreach($this->db->all('SELECT id,state,org_id,unit_id,user_id,role_id,audience,scope_mode,supplier_id,parent_grant_id,valid_from,valid_to FROM role_grants') as $g){
+            if(isset($external['grants'][hex($g['id'])])){if(in_array(hex($g['id']),$receipt['grant_ids'],true))throw new Fault(409,'External/staff grant collision.');continue;}
             $selected=in_array(hex($g['id']),$receipt['grant_ids'],true);
             if($g['state']!==($selected&&!$initial?'ACTIVE':'PENDING'))throw new Fault(409,'Unexpected grant activation state.');
             if($selected){

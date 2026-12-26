@@ -34,6 +34,23 @@ try {
         catch (InvalidArgumentException) {throw new Fault(409,'تعذر التحقق من سياق التفويض أو مصدر بيانات الفرع.');}
         outJson(['ok'=>true,'data'=>$result]);
     }
+    // Owner-only exact branch external access authorization; no local password
+    // accepted by this central endpoint. Separate exclusive verified signer.
+    if (in_array($route,['branch-external-authorize','branch-external-options'],true)) {
+        ensureMethod('POST');
+        if(!str_starts_with((string)($_SERVER['CONTENT_TYPE']??''),'application/json'))throw new Fault(415,'نوع المحتوى غير مدعوم.');
+        $max=4096;$raw=file_get_contents('php://input',false,null,0,$max+1);
+        if(!is_string($raw)||strlen($raw)>$max)throw new Fault(413,'حجم طلب التفويض يتجاوز الحد المسموح.');
+        $data=json_decode($raw,true,12,JSON_THROW_ON_ERROR);
+        if(!is_array($data))throw new Fault(422,'أرسل بيانات طلب صحيحة.');
+        require_once __DIR__.'/../app/BranchSeedExport.php';
+        $csrf=(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'');
+        if($route==='branch-external-options'){
+            if(array_keys($data)!==['org']||!is_string($data['org']))throw new Fault(422,'حدد المنشأة.');
+            $result=BranchSeedExport::externalAccessOptions($config,$data['org'],$csrf);
+        }else $result=BranchSeedExport::authorizeExternalAccess($config,$data,$csrf);
+        outJson(['ok'=>true,'data'=>$result]);
+    }
     if ($route==='branch-topology-prepare') {
         ensureMethod('POST');
         if ((int)($_SERVER['CONTENT_LENGTH']??0)>4096) throw new Fault(413,'حجم طلب المرجعية يتجاوز الحد المسموح.');

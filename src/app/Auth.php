@@ -94,6 +94,7 @@ final class Context
             authClearSession();
             return;
         }
+        if(class_exists('BranchExternalAccess')&&!BranchExternalAccess::permitted($this->db,$user)){authClearSession();return;}
         $this->user = $user;
         $this->sessionRecord = $row;
         $this->actor = 'user:' . hex($user['id']);
@@ -258,6 +259,8 @@ final class Context
         return [
             'user' => $user, 'org' => $this->safeUnit($this->org), 'staff' => $staff, 'supplier' => $supplier,
             'modules'=>moduleFlags($this->org),
+            'branchExternalEnrollment'=>class_exists('BranchRuntimeBootstrap')&&BranchRuntimeBootstrap::verifiedFor($this->db)?->mode()==='BRANCH_ACTIVE',
+            'branchExternalLocal'=>$this->user!==null&&class_exists('BranchExternalAccess')&&$this->user['created_actor']===BranchExternalAccess::ACTOR,
             'roles' => array_keys($roles), 'roleLabels' => array_values($roles), 'supplierIds' => array_keys($supplierIds),
             'permissions' => array_keys($permissions), 'units' => array_keys($units), 'csrf' => $_SESSION['csrf'],
             'sessionId' => hex($this->sessionRecord['id'] ?? null), 'totpEnabled' => $totp !== null,
@@ -548,6 +551,7 @@ function authLogin(Context $ctx, array $data): array
         if ($fresh === null || $fresh['state'] !== 'ACTIVE' || $fresh['auth_epoch'] !== $user['auth_epoch']) {
             return new Fault(401, 'تغيرت حالة الحساب. سجّل الدخول مجدداً.');
         }
+        if(class_exists('BranchExternalAccess')&&!BranchExternalAccess::permitted($ctx->db,$fresh))return new Fault(403,'تفويض الحساب المحلي منتهي أو غير متاح.');
         // Re-evaluate the persisted policy while holding the same organization
         // transaction lock as org.update; reject before creating an active session.
         $org=$ctx->db->get('org_units',$ctx->org['id']);
@@ -587,6 +591,7 @@ function authLogin(Context $ctx, array $data): array
 
 function authSignup(Context $ctx, array $data): array
 {
+    if(class_exists('BranchRuntimeBootstrap')&&BranchRuntimeBootstrap::verifiedFor($ctx->db)?->mode()==='BRANCH_ACTIVE')throw new Fault(403,'يلزم تفويض حساب محلي موقّع من الإدارة المركزية.');
     requireModule($ctx,'customers');
     if ($ctx->user !== null) {
         throw new Fault(409, 'سجّل الخروج أولاً لإنشاء حساب عميل جديد.');
@@ -1177,6 +1182,7 @@ function authAction(Context $ctx, string $name, array $data): array
     return match ($name) {
         'login', 'totpVerify' => authLogin($ctx, $data),
         'signup' => authSignup($ctx, $data),
+        'branchExternalRedeem' => BranchExternalAccess::redeem($ctx,$data),
         'logout' => authLogout($ctx),
         'invite' => authInvite($ctx, $data),
         'password' => authPasswordChange($ctx, $data),

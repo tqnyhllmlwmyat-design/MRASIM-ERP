@@ -234,4 +234,33 @@ $body['action']='REVOKE';$body['sequence']=2;$body['previous_sha256']=hash('sha2
 $revoked=BranchExternalAccess::redeem(new Context($reopen),['wire'=>sig($body,$root)]);
 ck($revoked['state']==='REVOKED'&&(new Context($reopen))->user===null,'signed revoke invalidates existing session');
 deny(fn()=>authLogin(new Context($reopen),['email'=>'qa-external-customer','password'=>'Local-customer-QA-password!']),'revoked signed account unavailable');
+$sup=newId();$supUser=hex(newId());$supRole=hex(newId());$supGrant=hex(newId());$supPerm=hex(newId());
+$reopen->tx($org,fn()=>$reopen->insert('suppliers',['id'=>$sup,'org_id'=>$org,'managing_unit_id'=>$branch,'supplier_code'=>'SUP-EXT','supplier_name'=>'Synthetic Supplier','service_tags'=>['FOOD'],'state'=>'ACTIVE'],'fixture'));
+$body['action']='ENROLL';$body['sequence']=1;$body['previous_sha256']=null;$body['invitation']=hex(newId());
+$body['user']=$supUser;$body['username']='qa-local-supplier';$body['audience']='SUPPLIER';$body['supplier']=hex($sup);$body['role']=$supRole;$body['grant']=$supGrant;$body['permission']=$supPerm;$body['role_code']='BRANCH_SUPPLIER';$body['issued_at']=time();
+$bad=$body;$bad['supplier']=hex(newId());deny(fn()=>BranchExternalAccess::redeem(new Context($reopen),['wire'=>sig($bad,$root),'password'=>'Supplier-local-password!']),'wrong local supplier denied');
+$bad=$body;$bad['seat_no']=1;deny(fn()=>BranchExternalAccess::redeem(new Context($reopen),['wire'=>sig($bad,$root),'password'=>'Supplier-local-password!']),'unrepresentable seat refused');
+$bad=$body;$bad['role_code']='OWNER';deny(fn()=>BranchExternalAccess::redeem(new Context($reopen),['wire'=>sig($bad,$root),'password'=>'Supplier-local-password!']),'owner role forbidden');
+$wireSupplier=sig($body,$root);deny(fn()=>BranchExternalAccess::redeem(new Context($reopen),['wire'=>sig($body,$wrong),'password'=>'Supplier-local-password!']),'wrong root signer denied');
+// Fixture-only policy flip (product uses root-signed global policy import).
+$reopen->pdo->prepare("UPDATE org_units SET booking_policy=? WHERE id=?")->execute([packJson(['modules'=>['customers'=>true,'suppliers'=>false]]),$org]);
+deny(fn()=>BranchExternalAccess::redeem(new Context($reopen),['wire'=>$wireSupplier,'password'=>'Supplier-local-password!']),'disabled supplier module denies enrollment');
+$reopen->pdo->prepare("UPDATE org_units SET booking_policy=? WHERE id=?")->execute([packJson(['modules'=>['customers'=>true,'suppliers'=>true]]),$org]);
+ck(BranchExternalAccess::redeem(new Context($reopen),['wire'=>$wireSupplier,'password'=>'Supplier-local-password!'])['state']==='ENROLLED','signed branch supplier enrolled');
+$reopen=db((string)getenv('SYNC_QA_PORT_B'));ck(BranchRuntimeBootstrap::open($reopen)?->mode()==='BRANCH_ACTIVE','supplier extra identity verified on fresh runtime');
+authLogin(new Context($reopen),['email'=>'qa-local-supplier','password'=>'Supplier-local-password!']);
+$c=new Context($reopen);ck(hex($c->user['id'])===$supUser&&$c->can('portal',$branch,$sup)&&!$c->can('bookings',$branch)&&!$c->can('portal',$branch,newId()),'supplier actual session restricted to exact branch/supplier portal');
+$body['action']='RENEW';$body['sequence']=2;$body['previous_sha256']=hash('sha256',$wireSupplier);$body['invitation']=hex(newId());$body['issued_at']=time();
+$renewWire=sig($body,$root);
+deny(fn()=>BranchExternalAccess::redeem(new Context($reopen),['wire'=>$renewWire,'password'=>'Replacement-password!']),'renew cannot overwrite local password');
+ck(BranchExternalAccess::redeem(new Context($reopen),['wire'=>$renewWire])['state']==='RENEWED','signed successor preserves credential and scope');
+$body['action']='REVOKE';$body['sequence']=3;$body['previous_sha256']=hash('sha256',$renewWire);$body['invitation']=hex(newId());$body['issued_at']=time();
+$revokeWire=sig($body,$root);
+$reopen->pdo->prepare("UPDATE org_units SET booking_policy=? WHERE id=?")->execute([packJson(['modules'=>['customers'=>true,'suppliers'=>false]]),$org]);
+ck(BranchExternalAccess::redeem(new Context($reopen),['wire'=>$revokeWire])['state']==='REVOKED'&&(new Context($reopen))->user===null,'revocation accepted even module disabled; active session denied');
+$reopen=db((string)getenv('SYNC_QA_PORT_B'));ck(BranchRuntimeBootstrap::open($reopen)?->mode()==='BRANCH_ACTIVE','revoked history verified on reopen');
+ck($reopen->get('role_grants',requireId($supGrant))['state']==='REVOKED','exact supplier grant revoked');
+foreach($reopen->all("SELECT * FROM audit_events WHERE result_code='BRANCH_EXTERNAL_ACCESS_ACCEPTED_V1'") as $event){
+    ck(!str_contains($event['event_details'],'Supplier-local-password!')&&!str_contains(packJson(safeRow('audit_events',$event)),'wire'),'audit has no password or public wire');
+}
 echo "Branch external local access engineering passed.\n";
