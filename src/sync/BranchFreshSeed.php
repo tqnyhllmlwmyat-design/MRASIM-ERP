@@ -227,12 +227,20 @@ final class BranchFreshSeed
         $counts=[];foreach(self::TABLES as $table)$counts[$table]=count($v['rows'][$table]);
         return self::context($org,$branch,$recipientNode)+['expires_at'=>$v['meta']['expires_at'],'sha256'=>$expectedDigest,'counts'=>$counts];
     }
+    /** Bind provenance to the actual local MySQL store; never disclose its identity. */
+    public static function storeDigest(Database $db):string{
+        if(!$db->mysql)self::fail('Seed provenance requires MySQL.');
+        $r=$db->one('SELECT @@server_uuid AS u,DATABASE() AS n');
+        $u=$r['u']??null;$n=$r['n']??null;
+        if(!is_string($u)||!preg_match('/\A[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\z/D',$u)||!is_string($n)||!preg_match('/\A[a-zA-Z0-9_]{1,64}\z/D',$n))self::fail('Seed store identity unavailable.');
+        return hash('sha256',packJson([$u,$n]));
+    }
     public static function import(Database $db,string $wire,string $expectedDigest,string $org,string $branch,string $recipientNode,string $recipientSecret,string $rootPublic):void{
         // Preflight cannot authorize a later import: repeat all verification.
         $v=self::verified($wire,$expectedDigest,$org,$branch,$recipientNode,$recipientSecret,$rootPublic);
         $rows=$v['rows'];$meta=$v['meta'];
         self::schema($db);$db->execute('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
-        $db->tx(null,function()use($db,$rows,$meta){
+        $db->tx(null,function()use($db,$rows,$meta,$expectedDigest,$rootPublic){
             if($meta['expires_at']<=time())self::fail('Seed expired before commit.');
             // Lock every empty primary index range before any mutation. InnoDB
             // concurrent insertion either waits or deadlocks; no overwrite.
@@ -251,6 +259,15 @@ final class BranchFreshSeed
                 };
                 $db->insert($table,$row,'system:fresh-seed');
             }
+            if($meta['expires_at']<=time())self::fail('Seed expired before commit.');
+            $c=$meta['context'];
+            $evidence=['v'=>1,'org'=>$c['org'],'branch'=>$c['branch'],'node'=>$c['recipient_node'],
+                'seed_sha256'=>$expectedDigest,'root_key_sha256'=>hash('sha256',$rootPublic),
+                'node_key_sha256'=>$meta['recipient_key_sha256'],'store_sha256'=>self::storeDigest($db),
+                'state'=>'IMPORTED_RESTRICTED'];
+            audit($db,'MIGRATION_EVENT',requireId($c['org']),requireId($c['branch']),'system:fresh-seed',$evidence,
+                ['entity_id'=>requireId($c['recipient_node']),'result_code'=>'BRANCH_FRESH_SEED_IMPORTED_V1',
+                'dedupe_key'=>hash('sha256',packJson(['MRASIM:branch-fresh-seed-import:v1',$c['org'],$c['branch'],$c['recipient_node']]),true)]);
             if($meta['expires_at']<=time())self::fail('Seed expired before commit.');
         });
     }
