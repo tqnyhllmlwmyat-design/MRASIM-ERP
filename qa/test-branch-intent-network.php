@@ -205,6 +205,13 @@ $localBook=$localDb->get('bookings',requireId($accepted['booking_id']));ck($loca
 $details=unpackJson($localBook['policy_snapshot']);ck($details['selected_package']['id']===hex($offerId)&&$details['selected_extras'][0]['id']===hex($extraId)&&$details['selected_extras'][0]['quantity']==='2.000'&&$details['requirements']===$data['requirements']&&$localBook['note']===$data['note'],'authoritative booking retains exact published package, quantity, requirements and note');
 $again=$call($localDb,$localStaff,'intent.decide',['decision'=>'ACCEPT','expected_digest'=>$bi['expected_digest']],$intentId);ck($again['booking_id']===$accepted['booking_id'],'staff retry cannot create another booking');
 $pull();$listed=$readList($centerDb,$customer);ck($listed['items'][0]['state']==='UNDER_REVIEW'&&$listed['items'][0]['booking_id']===$accepted['booking_id'],'central signed receipt reflects actual branch-local under-review booking');
+$bigData=array_replace($data,['requirements'=>implode("\n",array_fill(0,6,str_repeat('ح',499))),'note'=>str_repeat('🎊',4000)]);
+$large=$call($centerDb,$customer,'intent.create',$bigData);
+ck(strlen($centerStore->get($centerScope,$large['id'])['wire'])>32768,'valid multilingual intent stored above old wire cap');
+$pull();$pull();$largeItems=$readList($localDb,$localStaff)['items'];$largeRow=array_values(array_filter($largeItems,fn($x)=>$x['id']===$large['id']))[0];
+ck($largeRow['state']==='RECEIVED_UNCONFIRMED'&&$largeRow['request_detail']['requirements']===$bigData['requirements']&&$largeRow['request_detail']['note']===$bigData['note'],'actual pinned TLS large signed nested response and scoped review retain exact Unicode text');
+$call($localDb,$localStaff,'intent.decide',['decision'=>'REJECT','expected_digest'=>$largeRow['expected_digest']],$large['id']);$pull();
+ck($centerStore->get($centerScope,$large['id'])['state']==='REJECTED','large typed request actual staff decision reconciles');
 $call($centerDb,$ownerSession,'branch.remoteBookingMode',['unit_id'=>$br,'mode'=>'STOP_WHEN_UNVERIFIED']);$pull();
 ck($proj($centerDb,$customer,$br)['freshness']==='CURRENT'&&$proj($centerDb,$customer,$br)['can_submit_intent']===true,'fresh authenticated heartbeat enables contacting STOP, not confirmed availability');
 $live=$call($centerDb,$customer,'intent.create',$data);ck($live['state']==='CONTACTING'&&$live['booking_id']===null,'STOP short live request initially unconfirmed');

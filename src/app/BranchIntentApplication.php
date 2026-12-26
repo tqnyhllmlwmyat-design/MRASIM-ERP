@@ -109,9 +109,11 @@ final class BranchIntentApplication
         $mode=BranchIntentExchange::modeInfo($ctx->db,$s);$projection=self::projection($ctx,$unit);
         if(!$projection||!$projection['can_submit_intent'])throw new Fault(409,'تعذر التحقق من اتصال الفرع؛ لم يُقبل الطلب.');
         $now=time();$peer=$rt->identity()->peers()[$s['node']]['profile'];
-        $wire=BranchIntentCodec::makeIntent($s,$id,$mode['mode'],$mode['version'],$now,
-            $now+($mode['mode']===BranchIntentCodec::MODE_STOP?BranchIntentCodec::LIVE_TTL:BranchIntentCodec::PENDING_TTL),
-            $request,$rt->identity()->nodeSecret(),$peer->peerKey());
+        try{
+            $wire=BranchIntentCodec::makeIntent($s,$id,$mode['mode'],$mode['version'],$now,
+                $now+($mode['mode']===BranchIntentCodec::MODE_STOP?BranchIntentCodec::LIVE_TTL:BranchIntentCodec::PENDING_TTL),
+                $request,$rt->identity()->nodeSecret(),$peer->peerKey());
+        }catch(InvalidArgumentException){throw new Fault(422,'بيانات الطلب أطول من الحد الآمن؛ اختصر الملاحظات والمتطلبات.');}
         $v=BranchIntentCodec::intent($wire,$s,$rt->identity()->nodePublic());
         $row=$store->create($s,$v,$wire,hex($user['id']),$digest);return self::result($row,$store);
     }
@@ -166,6 +168,24 @@ final class BranchIntentApplication
         return self::result($saved,$store);
     }
     private static function iso(mixed $n):?string{return $n===null?null:gmdate('Y-m-d\TH:i:s\Z',(int)$n);}
+    private static function reviewerDetail(Context $ctx,BranchRuntimeBootstrap $rt,array $scope,array $r,string $centerPub):array{
+        // Private sealed content is disclosed only to the actual verified local
+        // booking reviewer, never to public state or center-wide staff.
+        if($rt->mode()!=='BRANCH_ACTIVE'||$rt->identity()->node()!==$scope['node']||$r['owner_id']!==null||
+           !$ctx->user||!$ctx->can('bookings',requireId($scope['partition'])))throw new Fault(403,'لا يمكن مراجعة تفاصيل هذا الطلب.');
+        $q=BranchIntentCodec::openIntent($r['wire'],$scope,$centerPub,$rt->identity()->nodeSecret());
+        $named=function(string $id)use($ctx,$scope):array{
+            $row=$ctx->db->get('catalog_items',requireId($id));
+            $name=$row&&hex($row['org_id'])===$scope['org']&&in_array(hex($row['unit_id']),[$scope['partition'],$scope['org']],true)
+                ?$row['name']:'عنصر غير متاح محليًا';
+            return ['id'=>$id,'name'=>$name];
+        };
+        return ['event_type'=>$q['event_type'],'expected_guests'=>$q['expected_guests'],
+            'resources'=>array_map($named,$q['resource_ids']),
+            'package'=>$q['package_id']===null?null:$named($q['package_id']),
+            'extras'=>array_map(fn($x)=>$named($x['item_id'])+['quantity'=>$x['quantity']],$q['extras']),
+            'requirements'=>$q['requirements'],'note'=>$q['note'],'customer_name'=>$q['customer_name'],'phone'=>$q['phone'],'email'=>$q['email']];
+    }
     private static function item(Context $ctx,BranchRuntimeBootstrap $rt,array $scope,array $r,BranchIntentStore $store,bool $staff):array {
         $identity=$rt->identity();$peer=$identity->peers()[$scope['node']]['profile'];
         $centerPub=$identity->node()===$scope['center']?$identity->nodePublic():$peer->peerKey();
@@ -176,6 +196,8 @@ final class BranchIntentApplication
             'branch_name'=>$ctx->units[$scope['partition']]['display_name']??'الفرع',
             'resource_name'=>$hall&&hex($hall['unit_id'])===$scope['partition']?$hall['name']:'المورد',
             'start'=>$s['start'],'end'=>$s['end'],'state'=>$state,'message'=>self::message($state),'booking_id'=>$r['booking_id'],
+            'event_type'=>$s['event_type'],'expected_guests'=>$s['expected_guests'],
+            'request_detail'=>$staff&&$state==='RECEIVED_UNCONFIRMED'?self::reviewerDetail($ctx,$rt,$scope,$r,$centerPub):null,
             'expected_digest'=>$staff?$r['wire_sha256']:null,'can_decide'=>$decide,
             'can_accept'=>$decide&&self::currentProof($ctx,$rt,$scope,$r,$store),'received_at'=>$r['review_expires_at']===null?null:self::iso($r['updated_at']),
             'updated_at'=>self::iso($r['updated_at']),'expires_at'=>self::iso($r['review_expires_at']??$r['submit_expires_at']),

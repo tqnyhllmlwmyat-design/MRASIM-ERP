@@ -112,9 +112,9 @@ final class BranchRuntimeSender
             'timeout'=>8,'ignore_errors'=>true,'follow_location'=>0,'max_redirects'=>0]]);
         $f=@fopen($this->profile->policyEndpoint(),'rb',false,$ctx);
         if(!$f)throw new RuntimeException('Verified intent endpoint unavailable.');
-        try{$meta=stream_get_meta_data($f);$body=stream_get_contents($f,BranchIntentCodec::MAX_WIRE+1);}finally{fclose($f);}
+        try{$meta=stream_get_meta_data($f);$body=stream_get_contents($f,BranchIntentCodec::MAX_REPLY+1);}finally{fclose($f);}
         $status=$meta['wrapper_data'][0]??'';
-        if(!is_string($status)||!preg_match('~^HTTP/\d(?:\.\d)? 200(?: |$)~',$status)||!is_string($body)||$body===''||strlen($body)>BranchIntentCodec::MAX_WIRE)
+        if(!is_string($status)||!preg_match('~^HTTP/\d(?:\.\d)? 200(?: |$)~',$status)||!is_string($body)||$body===''||strlen($body)>BranchIntentCodec::MAX_REPLY)
             throw new RuntimeException('Verified intent exchange unavailable.');
         $this->fence->assertLeaseCurrent();
         return BranchIntentExchange::applyReply($this->db,$this->identity,$this->fence,$this->journal,$request,$body);

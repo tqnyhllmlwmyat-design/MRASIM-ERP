@@ -47,4 +47,9 @@ $maxWire=BranchIntentCodec::makeIntent($scope,hex(newId()),'PENDING_REQUEST',3,$
 $maxReply=BranchIntentCodec::makeReply($scope,$pr['nonce'],hash('sha256',$pull),$now,'PENDING_REQUEST',3,[$maxWire],[hash('sha256',$ack)],$center);
 $maxRead=BranchIntentCodec::reply($maxReply,$scope,pub($center),$pr['nonce'],hash('sha256',$pull),$now);
 ck(BranchIntentCodec::openIntent($maxRead['intents'][0],$scope,pub($center),$branch)===$maxRequest,'full valid multilingual requirements/note, 30 extras and 16 resources survive nested signed reply without truncation');
+ck(strlen($maxWire)>32768&&strlen($maxWire)<=65536&&strlen($maxReply)<=131072&&BranchIntentCodec::MAX_WIRE===32768,'large typed reply only bounded separately from existing policy ingress');
+deny(fn()=>BranchIntentCodec::makePull($scope,hex(newId()),$now,[$maxWire],$branch),'large intent cannot enlarge pull/receipt ingress');
+deny(fn()=>BranchIntentCodec::reply(str_repeat('x',131073),$scope,pub($center),$pr['nonce'],hash('sha256',$pull),$now),'typed reply beyond dedicated bound rejected');
+deny(fn()=>BranchIntentCodec::intent(str_repeat('x',65537),$scope,pub($center)),'typed inner intent beyond dedicated bound rejected');
+
 echo "Typed intent codec engineering contract only; no booking write or deployment.\n";

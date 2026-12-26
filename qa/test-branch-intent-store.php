@@ -32,6 +32,14 @@ $a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 DROP INDEX forged_idx,DROP 
 ck(!BranchIntentStore::installed($a),'missing declared queue index rejected');
 $a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 ADD KEY intent_queue(org_id,unit_id,node_id,state,submit_expires_at)');
 ck(BranchIntentStore::installed($a),'exact queue index restored');
+$a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 ADD CONSTRAINT qa_wrong_check CHECK (mode_version>0)');
+ck(!BranchIntentStore::installed($a),'undeclared check constraint rejected');
+$a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 DROP CHECK qa_wrong_check');
+$a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 MODIFY review_expires_at BIGINT UNSIGNED GENERATED ALWAYS AS (issued_at+1) STORED');
+ck(!BranchIntentStore::installed($a),'undeclared generated column rejected despite same declared type');
+$a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 MODIFY review_expires_at BIGINT UNSIGNED NULL');
+ck(BranchIntentStore::installed($a),'exact non-generated constraint shape restored');
+
 
 $b->pdo->exec('DROP TABLE mrasim_booking_peer_heartbeat_v1'); // empty disposable table, simulate interrupted additive migration
 ck(BranchIntentStore::existingShapeValid($b)&&!BranchIntentStore::installed($b),'known valid partial technical schema detected');
