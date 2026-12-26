@@ -176,7 +176,7 @@ deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,array_replace($exportInp
 $centerDb->tx($org,fn()=>$centerDb->update('org_units',$centerDb->get('org_units',$org),['booking_policy'=>['modules'=>['customers'=>false,'suppliers'=>true]]],'fixture'));
 deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$exportInput,$csrf),'disabled portal refuses bearer re-export');
 $capability=$issuedFor(hex($customer));
-ck($capability['can_renew']===false&&$capability['can_revoke']===true&&$capability['can_reexport']===false&&$capability['can_recover']===false,'disabled portal only permits owner revoke capability');
+ck($capability['can_renew']===false&&$capability['can_revoke']===true&&$capability['can_reexport']===false&&$capability['can_recover']===true,'disabled portal permits revoke and status proof preparation but not new authority');
 $acceptedProof=['v'=>1,'purpose'=>'MRASIM_BRANCH_EXTERNAL_RECOVERY_PROOF','org'=>$o,'partition'=>$br,'node'=>$bn,'revision'=>$lease['revision'],
  'epoch'=>$lease['epoch'],'lease_sha256'=>$result['sha256'],'lease_expires_at'=>$lease['expires_at'],'user'=>hex($customer),
  'accepted_sequence'=>1,'accepted_sha256'=>$enroll['sha256'],'prior_issue_sha256'=>$enroll['sha256'],
@@ -251,7 +251,7 @@ ck($sb['supplier']===hex($supplierId)&&$sb['role']===hex($supplierRole)&&$sb['gr
 $centerDb->tx($org,fn()=>$centerDb->update('role_permissions',$centerDb->get('role_permissions',$supplierPermission),['state'=>'REVOKED'],'fixture'));
 deny(fn()=>$invoke(array_replace($si,['action'=>'RENEW','previous_sha256'=>$sa['sha256']])),'revoked supplier portal permission cannot renew');
 $capability=$issuedFor(hex($supplierUser));
-ck($capability['can_renew']===false&&$capability['can_revoke']===true&&$capability['can_reexport']===false&&$capability['can_recover']===false,'supplier permission drift only permits revoke capability');
+ck($capability['can_renew']===false&&$capability['can_revoke']===true&&$capability['can_reexport']===false&&$capability['can_recover']===true,'supplier permission drift permits revoke and status proof preparation but not new authority');
 $centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$supplierGrant),['state'=>'REVOKED'],'fixture'));
 $sr=$invoke(array_replace($si,['action'=>'REVOKE','previous_sha256'=>$sa['sha256']]));
 ck($sr['action']==='REVOKE','revocation remains possible after current role/grant revoked');
@@ -268,7 +268,8 @@ $revokedProof=array_replace($acceptedProof,['accepted_sequence'=>3,'accepted_sha
 $revokedInput=array_replace($acceptedInput,['proof_wire'=>sig($revokedProof,$node),'expected_prior_issue_sha256'=>$revoke['sha256']]);
 $revokedConfirmed=BranchSeedExport::recoverExternalAccess($cc,$revokedInput,$csrf);
 ck($revokedConfirmed['state']==='ALREADY_ACCEPTED'&&$revokedConfirmed['sequence']===3&&!isset($revokedConfirmed['wire']),'already accepted revoked frontier confirms without reauthorizing');
-deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,$acceptedInput,$csrf),'stale confirmed frontier cannot replace newer revocation');
+$staleProof=array_replace($acceptedProof,['issued_at'=>time(),'expires_at'=>min(time()+120,$lease['expires_at']),'challenge'=>hex(newId())]);
+deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,array_replace($acceptedInput,['proof_wire'=>sig($staleProof,$node)]),$csrf),'fresh proof of stale confirmed frontier cannot replace newer revocation');
 
 ck(BranchSeedExport::reexportExternalAccess($cc,array_replace($exportInput,['sha256'=>$revoke['sha256']]),$csrf)===$revoke,'latest revocation exact re-export');
 deny(fn()=>$invoke(array_replace($input,['action'=>'RENEW','previous_sha256'=>$revoke['sha256']])),'revoked invitation cannot renew');
@@ -293,6 +294,20 @@ ck($renewed['state']==='LEASE_RENEWED'&&$renewed['lease_sha256']===$successor['s
 $rollbackProof=array_replace($revokedProof,['lease_sha256'=>$successor['sha256'],'lease_expires_at'=>$successorBody['expires_at'],
     'accepted_sequence'=>0,'accepted_sha256'=>null,'issued_at'=>time(),'expires_at'=>time()+120,'challenge'=>hex(newId())]);
 deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,array_replace($revokedInput,['proof_wire'=>sig($rollbackProof,$node)]),$csrf),'signed obsolete-lease zero frontier cannot regress prior confirmed acceptance');
+$currentAccepted=array_replace($rollbackProof,['accepted_sequence'=>3,'accepted_sha256'=>$revoke['sha256'],'challenge'=>hex(newId())]);
+$currentAcceptedInput=array_replace($revokedInput,['proof_wire'=>sig($currentAccepted,$node)]);
+$statusMarkerId=hex($confirmedRow['id']);$statusAlter=$centerDb->pdo->prepare("UPDATE audit_events SET result_code=? WHERE id=UNHEX(?)");
+$statusAlter->execute(['ALTERED_EXTERNAL_ACCEPTANCE',$statusMarkerId]);
+try{deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,$currentAcceptedInput,$csrf),'altered acceptance confirmation result cannot hide accepted floor');}
+finally{$statusAlter->execute(['BRANCH_EXTERNAL_ACCESS_ACCEPTANCE_CONFIRMED_V1',$statusMarkerId]);}
+$statusDetails=$centerDb->pdo->prepare("UPDATE audit_events SET event_details=? WHERE id=UNHEX(?)");
+$statusWrong=$confirmedPrivate;$statusWrong['acceptance_proof_ciphertext']='AAAA';
+$statusDetails->execute([packJson($statusWrong),$statusMarkerId]);
+try{deny(fn()=>BranchSeedExport::recoverExternalAccess($cc,$currentAcceptedInput,$csrf),'tampered acceptance proof ciphertext refuses recovery');}
+finally{$statusDetails->execute([$confirmedRow['event_details'],$statusMarkerId]);}
+$currentConfirmed=BranchSeedExport::recoverExternalAccess($cc,$currentAcceptedInput,$csrf);
+ck($currentConfirmed['state']==='ALREADY_ACCEPTED'&&$currentConfirmed['accepted_sha256']===$revoke['sha256']&&!isset($currentConfirmed['wire']),'fresh current-lease proof confirms previously accepted old-lease revocation without authority');
+
 
 $terminalProof=array_replace($proof,['user'=>hex($terminalUser),'lease_sha256'=>$successor['sha256'],'lease_expires_at'=>$successorBody['expires_at'],
     'prior_issue_sha256'=>$tr['sha256'],'issued_at'=>time(),'expires_at'=>time()+120,'challenge'=>hex(newId())]);
