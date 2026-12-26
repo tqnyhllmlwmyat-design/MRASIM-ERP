@@ -36,7 +36,7 @@ class BranchRuntimeBootstrap {
  private static function state():string{return trim(file_get_contents(dirname(getenv('MRASIM_STORAGE')).'/test-mode'));}
  function mode():string{return in_array(self::state(),['RETRY','MORE'],true)?'BRANCH_ACTIVE':self::state();}
  function sender():self{return $this;}
- function flush(int $n):array {if($n!==1)throw new RuntimeException('unbounded flush');file_put_contents(dirname(getenv('MRASIM_STORAGE')).'/test-events',"tick\\n",FILE_APPEND|LOCK_EX);return ['delivered'=>self::state()==='MORE'?1:0,'retry'=>self::state()==='RETRY'?1:0,'pending'=>self::state()==='MORE'||self::state()==='RETRY'?1:0];}
+ function synchronize(int $n):array {if($n!==1)throw new RuntimeException('unbounded flush');file_put_contents(dirname(getenv('MRASIM_STORAGE')).'/test-events',"tick\\n",FILE_APPEND|LOCK_EX);return ['policy'=>['status'=>self::state()==='RETRY'?'RETRY':'UNCHANGED'],'delivered'=>self::state()==='MORE'?1:0,'retry'=>self::state()==='RETRY'?1:0,'pending'=>self::state()==='MORE'||self::state()==='RETRY'?1:0];}
 }
 """)
     env=os.environ.copy();env.update(MRASIM_STORAGE=str(store),MRASIM_DB_DSN='mysql:host=127.0.0.1;port=43306;dbname=mrasim;charset=utf8mb4',MRASIM_DB_USER='mrasim_app',MRASIM_DB_PASSWORD='engineering-fixture-dpapi-secret-X')

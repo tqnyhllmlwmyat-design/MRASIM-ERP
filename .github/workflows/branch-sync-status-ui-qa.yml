@@ -1,7 +1,7 @@
 name: MRASIM branch status read-only UI QA (no installer)
 on:
   push:
-    branches: [feature/branch-sync-status-ui-qa, feature/independent-branch-sync]
+    branches: [feature/branch-sync-status-ui-qa, feature/independent-branch-sync, feature/branch-global-policy-network-qa]
   workflow_dispatch:
 permissions:
   contents: read

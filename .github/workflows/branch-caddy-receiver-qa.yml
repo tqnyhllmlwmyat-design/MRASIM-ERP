@@ -1,7 +1,7 @@
 name: MRASIM Windows Caddy receiver routing QA (no packaging)
 on:
   push:
-    branches: [feature/branch-caddy-receiver-qa, feature/independent-branch-sync]
+    branches: [feature/branch-caddy-receiver-qa, feature/independent-branch-sync, feature/branch-global-policy-network-qa]
     paths: ['src/deployment/windows/Server.ps1','src/public/branch-sync.php','qa/test-branch-caddy-receiver.*','.github/workflows/branch-caddy-receiver-qa.yml']
   workflow_dispatch:
 permissions:

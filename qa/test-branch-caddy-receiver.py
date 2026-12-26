@@ -7,7 +7,7 @@ ctx = ssl.create_default_context(cafile=str(ca) if ca.is_file() else cert)
 # self-signed leaf but not an exact explicitly trusted leaf. Do not disable
 # certificate verification or hostname checking.
 expected = hashlib.sha256(ssl.PEM_cert_to_DER_cert(open(cert).read())).hexdigest()
-routes = ['/branch-sync.php','/branch-attachment/begin','/branch-attachment/chunk','/branch-attachment/publish']
+routes = ['/branch-sync.php','/branch-policy.php','/branch-attachment/begin','/branch-attachment/chunk','/branch-attachment/publish']
 spoof = {'MRASIM_BRANCH_TLS':'1','MRASIM_BRANCH_PATH':'/branch-sync.php','HTTPS':'on','X-Forwarded-Proto':'https'}
 def req(path, tls=True, headers=None, method='POST'):
     con = http.client.HTTPSConnection('localhost',43790,context=ctx,timeout=10) if tls else http.client.HTTPConnection('127.0.0.1',43789,timeout=10)
@@ -32,12 +32,12 @@ if phase=='product':
     gate('/branch-sync.php',403,False,spoof)
     for path in routes: gate(path+'?unexpected=1',404)
     for tls in [False,True]:
-        for path in ['/branch-attachment','/branch-attachment/unknown','/branch-attachment/publish/extra','/branch-sync.php/extra']:
+        for path in ['/branch-attachment','/branch-attachment/unknown','/branch-attachment/publish/extra','/branch-sync.php/extra','/branch-policy','/branch-policy/extra','/branch-policy.php/extra']:
             code,_,_=req(path,tls,spoof)
             check(code==404,f'unknown reserved branch route blocked {path} TLS={tls} (observed {code})')
     for path in routes[1:]:
         code,_,_=req(path,False,spoof)
-        check(code==404,f'HTTP attachment route blocked {path} despite spoof headers')
+        check(code==404,f'HTTP reserved route blocked {path} despite spoof headers')
     for tls in [False,True]:
         code,body,_=req('/qa-caddy-static.txt',tls,method='GET')
         check(code==200 and body==b'static-route-unchanged',f'normal static route on TLS={tls}')

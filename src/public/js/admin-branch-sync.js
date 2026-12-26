@@ -10,11 +10,15 @@ export function branchSyncPanel(status) {
     const stamped=value=>value?displayDate(value,true):'—';
     const identifier=value=>'<code dir="ltr">'+esc(value)+'</code>';
     const controls=active&&status.manual_sync_allowed===true?action('gov-branch-sync','مزامنة خوادم الفروع الآن','','sync','erp-primary'):'';
-    const counts=status.outbox||{}, inbox=status.inbox||{};
+    const counts=status.outbox||{}, inbox=status.inbox||{}, policy=status.global_policy||{};
+    const policyLabel=policy.status==='APPLIED'?'سياسة مركزية موثقة ومطبقة محليًا':policy.status==='UNVERIFIED'?'تعذر إثبات آخر سياسة محلية':'بانتظار سياسة مركزية موثقة';
     const body='<div data-branch-sync-status aria-live="polite">'
       +'<p><strong>'+esc(active?(status.mode==='CENTRAL_FENCED'?'خادم الاستقبال المركزي مؤكد المرجعية':'المزامنة بين الخوادم مفعّلة'):'المزامنة المستقلة بين الخوادم غير مفعّلة')+'</strong></p>'
       +'<p>'+esc(active?(status.mode==='CENTRAL_FENCED'?'تم تقييد كتابة المركز، والاستقبال متاح للمرسلين الموثّقين. هذا لا يثبت تفعيل أو اتصال أي فرع بعيد.':'القيم أدناه مأخوذة من سجل هذا الخادم المحلي فقط.'):'مرحلة تجهيز الهوية والصلاحية فقط. تسجيل الهوية أو إعداد الربط لا يعني تفعيل المزامنة أو إثبات اتصال فرع بعيد.')+'</p>'
       +(status.mode==='BRANCH_ACTIVE'?'<p>التفويض المحلي موثّق حتى: '+esc(stamped(status.lease_expires_at))+'؛ المزامنة تثبت فقط بإقرار المركز.</p>':'')
+      +(status.mode==='BRANCH_ACTIVE'?'<p><strong>سياسة البوابات العالمية: '+esc(policyLabel)+'</strong>'
+        +(policy.status==='APPLIED'?'، إصدار الجذر '+count(policy.root_version)+'، إصدار الفرع '+count(policy.branch_version)+'، وقت التطبيق '+esc(stamped(policy.applied_at)):'')
+        +'؛ هذا سجل محلي ولا يثبت اتصال المركز أو حداثة السياسة الآن.</p>':'')
       +'<h3>هويات خوادم الفروع المسجلة</h3>'
       +table(['الفرع','معرّف الخادم','الحالة','وقت التسجيل'],nodes.map(n=>[esc(n.branch_name||n.branch),identifier(n.node),esc(n.state==='STAGED'?'مجهّز فقط':'غير معروف'),stamped(n.recorded_at)]),{empty:'لا توجد هويات خوادم فروع مسجلة'})
       +'<h3>سجل تجهيز صلاحية الخادم المحلي</h3>'

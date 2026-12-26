@@ -46,10 +46,10 @@ function syncWorkerTick(string $mode):int{
         if(!$runtime||$runtime->mode()!=='BRANCH_ACTIVE')return 10;
         if($mode==='probe')return 0;
         if(syncTickBlocked($root,$storage,true))return 10;
-        $r=$runtime->sender()->flush(1);
-        if(!is_array($r)||!is_int($r['delivered']??null)||!is_int($r['retry']??null)||!is_int($r['pending']??null)||
+        $r=$runtime->sender()->synchronize(1);
+        if(!is_array($r)||!is_array($r['policy']??null)||!in_array($r['policy']['status']??null,['APPLIED','UNCHANGED','RETRY'],true)||!is_int($r['delivered']??null)||!is_int($r['retry']??null)||!is_int($r['pending']??null)||
             $r['delivered']<0||$r['delivered']>1||$r['retry']<0||$r['retry']>1||$r['pending']<0)return 10;
-        if($r['retry']>0)return 21;
+        if($r['policy']['status']==='RETRY'||$r['retry']>0)return 21;
         return $r['pending']>0?20:0;
     }catch(Throwable $e){return 10;}finally{
         if(is_resource($flush))BranchSyncRunLock::release($flush);

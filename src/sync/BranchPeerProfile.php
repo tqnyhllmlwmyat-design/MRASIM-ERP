@@ -79,6 +79,8 @@ final class BranchPeerProfile
     public function partition():string{return $this->body['partition'];}
     public function epoch():int{return $this->body['epoch'];}
     public function peerKey():string{return self::base64($this->body[$this->local===$this->sender()?'recipient_public_key':'sender_public_key']);}
+    /** Fixed sibling of the signed batch endpoint, never supplied by request. */
+    public function policyEndpoint():string{return substr($this->endpoint(),0,-strlen('/branch-sync.php')).'/branch-policy.php';}
     public function attachmentEndpoint():string{
         return substr($this->endpoint(),0,-strlen('/branch-sync.php')).'/branch-attachment';
     }

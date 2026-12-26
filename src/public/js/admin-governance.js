@@ -215,8 +215,10 @@ export const governanceActions={
     'gov-channels':()=>{const p=org().approval_policy?.notification_preferences||{};transaction('settings.channels',null,'حفظ إعدادات الإشعارات',check('email','إرسال البريد عند تهيئة البريد',p.email)+field('email_sender','عنوان المرسل',p.email_sender||'','email'));},
     'gov-branch-sync':async()=>{
         const result=await api('branch-sync-now',{body:{org:session().org?.id}});
-        const text='تم تأكيد '+count(result.delivered)+' دفعة؛ '+count(result.pending)+' بانتظار الإقرار'+(result.retry?'، تعذر الاتصال وأُبقيت البيانات':'');
-        notify(text,result.retry||result.pending?'info':'success');
+        const policy=result.policy?.status;
+        const policyText=policy==='APPLIED'?'تم التحقق وتطبيق سياسة المركز. ':policy==='UNCHANGED'?'تم التحقق من سياسة المركز؛ لا تغييرات. ':'لم يتم التحقق من سياسة المركز؛ المزامنة قيد إعادة المحاولة. ';
+        const text=policyText+'تم تأكيد '+count(result.delivered)+' دفعة؛ '+count(result.pending)+' بانتظار الإقرار'+(result.retry?'، أُبقيت البيانات لإعادة المحاولة':'');
+        notify(text,result.retry||result.pending||policy==='RETRY'?'info':'success');
         try{await updateData();}catch(error){console.info('Unable to refresh branch synchronization status',error.message);}
     },
     'gov-sync':async()=>{

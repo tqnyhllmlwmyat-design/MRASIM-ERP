@@ -18,6 +18,9 @@ function branchSyncManual(Context $ctx,array $data,string $csrf):array
     if(file_exists($stop)||is_link($stop))throw new Fault(503,'خدمات الخادم في مرحلة الإيقاف.');
     $lock=BranchSyncRunLock::acquire($storage);
     if(!$lock)throw new Fault(503,'المزامنة تعمل الآن، أعد المحاولة بعد قليل.');
-    try{return $runtime->sender()->flush(1);}
+    try{
+        if(file_exists($stop)||is_link($stop))throw new Fault(503,'خدمات الخادم في مرحلة الإيقاف.');
+        return $runtime->sender()->synchronize(1);
+    }
     finally{BranchSyncRunLock::release($lock);}
 }

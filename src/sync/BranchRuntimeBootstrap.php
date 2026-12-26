@@ -54,7 +54,7 @@ final class BranchRuntimeBootstrap
             if(!hash_equals($manifest->wireSha256(),hash('sha256',$id->manifestWire())))
                 throw new InvalidArgumentException('Private topology differs from durable center marker');
             $leaseGate=new BranchCenterLeaseGate($db,$id,$manifest,$fenceWire);
-            $receiver=new BranchRuntimeReceiver($db,$manifest,$id->node(),$id->nodeSecret(),$bound,array_column($id->peers(),'profile'),$leaseGate);
+            $receiver=new BranchRuntimeReceiver($db,$manifest,$id->node(),$id->nodeSecret(),$bound,array_column($id->peers(),'profile'),$leaseGate,$id);
             $marker=$db->one("SELECT event_details FROM audit_events WHERE result_code='BRANCH_CENTER_FENCED_V1' AND created_actor='sync-center-fence:v1'");
             $details=unpackJson($marker['event_details']??null);$bindingWire=$details['binding_wire']??null;
             if(!is_string($bindingWire)||($details['proof_wire']??null)!==$fenceWire)throw new InvalidArgumentException('Durable center binding unavailable');

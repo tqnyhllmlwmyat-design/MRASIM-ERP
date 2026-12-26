@@ -55,7 +55,7 @@ WriteUtf8 $cfg @"
 http://127.0.0.1:43789 {
   bind 127.0.0.1
   root * "$public"
-  @branchHttpBlocked path /branch-attachment /branch-attachment/* /branch-sync.php/*
+  @branchHttpBlocked path /branch-attachment /branch-attachment/* /branch-sync.php/* /branch-policy /branch-policy/* /branch-policy.php /branch-policy.php/*
   respond @branchHttpBlocked 404
   php_fastcgi 127.0.0.1:43900
   file_server
@@ -63,7 +63,7 @@ http://127.0.0.1:43789 {
 https://:43790 {
   tls "$cert" "$key"
   root * "$public"
-  @branchTransfer path /branch-sync.php /branch-attachment/begin /branch-attachment/chunk /branch-attachment/publish
+  @branchTransfer path /branch-sync.php /branch-policy.php /branch-attachment/begin /branch-attachment/chunk /branch-attachment/publish
   handle @branchTransfer {
     rewrite * /branch-sync.php
     php_fastcgi 127.0.0.1:43900 {
@@ -71,7 +71,7 @@ https://:43790 {
       env MRASIM_BRANCH_PATH {http.request.orig_uri}
     }
   }
-  @branchUnknown path /branch-attachment /branch-attachment/* /branch-sync.php/*
+  @branchUnknown path /branch-attachment /branch-attachment/* /branch-sync.php/* /branch-policy /branch-policy/* /branch-policy.php/*
   handle @branchUnknown {
     respond 404
   }
