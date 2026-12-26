@@ -143,6 +143,23 @@ $normal=$event['event_details'];$tampered=unpackJson($normal);$tampered['lease_s
 $edit=$centerDb->pdo->prepare('UPDATE audit_events SET event_details=? WHERE id=?');$edit->bindValue(1,packJson($tampered));$edit->bindValue(2,$event['id'],PDO::PARAM_LOB);$edit->execute();
 ck($call('POST','application/json','/branch-sync.php',$wire)['status']===403,'tampered durable lease marker denied');
 $edit->bindValue(1,$normal);$edit->execute();
+// Test-only direct corruption of signed marker/row, recomputing the audit
+// digest so exact runtime-context validation (not only hash failure) is tested.
+function fixtureLeaseMarker(Database $db,array $row,array $details):void{
+ $d=['id'=>$row['id'],'org_id'=>$row['org_id'],'unit_id'=>$row['unit_id'],'event_kind'=>$row['event_kind'],'event_details'=>$details,
+     'trace_id'=>$row['trace_id'],'occurred_at'=>$row['occurred_at'],'result_code'=>$row['result_code'],'entity_id'=>$row['entity_id'],'dedupe_key'=>$row['dedupe_key']];
+ foreach($d as $k=>$v)if(is_string($v)&&binaryField($k))$d[$k]=hex($v);ksort($d);
+ $h=hash('sha256',packJson([$row['created_actor'],$d]),true);
+ $q=$db->pdo->prepare('UPDATE audit_events SET event_details=?,event_digest=? WHERE id=?');$q->bindValue(1,packJson($details));$q->bindValue(2,$h,PDO::PARAM_LOB);$q->bindValue(3,$row['id'],PDO::PARAM_LOB);$q->execute();
+}
+$originalMarker=BranchOfflineLeaseIssuer::verifiedLeaseChain($centerDb,$o,$br,$bn,$rootPub)[0]['marker'];
+foreach(['profile_sha256','grant_sha256','receipt_sha256'] as $wrongField){
+ $badLease=$lease;$badLease[$wrongField]=str_repeat('b',64);$badMarker=$originalMarker;
+ $badMarker['lease_wire']=sig($badLease,$root);$badMarker['lease_sha256']=hash('sha256',$badMarker['lease_wire']);
+ fixtureLeaseMarker($centerDb,$event,$badMarker);
+ ck($call('POST','application/json','/branch-sync.php',$wire)['status']===403,'root-signed mismatched lease '.$wrongField.' refused');
+}
+fixtureLeaseMarker($centerDb,$event,$originalMarker);
 $centerDb->tx($org,fn()=>$centerDb->update('role_permissions',$centerDb->get('role_permissions',$perm),['state'=>'REVOKED'],'fixture'));
 ck($call('POST','application/json','/branch-sync.php',$wire)['status']===403,'current central permission revocation denies lease packet');
 $centerDb->tx($org,fn()=>$centerDb->update('role_permissions',$centerDb->get('role_permissions',$perm),['state'=>'ENABLED'],'fixture'));
@@ -158,6 +175,13 @@ $flushed=$net->flush(2);
 ck($flushed===['delivered'=>2,'retry'=>0,'pending'=>0],'actual TLS receiver verifies lease and applies exact two MySQL batches including attachment');
 ck($centerDb->get('catalog_items',$hallId)['name']==='Lease gate hall'&&$centerDb->get('attachments',$att['id'])['sha256_digest']===$att['sha256_digest'],'exact central catalog and attachment committed');
 ck($call('POST','application/json','/branch-sync.php',$wire)['status']===200,'idempotent replay accepted during live lease');
+$lastAck=$centerDb->one("SELECT * FROM audit_events WHERE result_code='BRANCH_BATCH_APPLIED_V1' ORDER BY occurred_at DESC,id DESC LIMIT 1");
+$ackOriginal=$lastAck['event_details'];$ackBad=unpackJson($ackOriginal);$ackBody=unpackJson(base64_decode(unpackJson($ackBad['receipt'])['body']));
+$ackBad['receipt']=sig($ackBody,$wrong);
+$edit->bindValue(1,packJson($ackBad));$edit->bindValue(2,$lastAck['id'],PDO::PARAM_LOB);$edit->execute();
+deny(fn()=>BranchRuntimeBootstrap::open(new Database($cc)),'fresh center bootstrap refuses tampered latest applied receipt');
+ck($call('POST','application/json','/branch-sync.php',$awire)['status']===409,'exact replay independently refuses tampered stored receipt');
+$edit->bindValue(1,$ackOriginal);$edit->execute();
 $next=$b->tx($org,fn()=>$b->insert('catalog_items',['org_id'=>$org,'unit_id'=>$branch,'item_kind'=>'HALL','item_code'=>'LEASE-NEXT','name'=>'Expiry gate hall','state'=>'ACTIVE'],'fixture'));
 $nextWire=$outbox->enqueue(hex(newId()),[BranchCatalogReplica::change(null,$next)]);
 $gate=new BranchCenterLeaseGate($centerDb,$runtime->identity(),$runtime->identity()->authority(),$runtime->centralEvidence()['fenceWire']);
@@ -191,4 +215,20 @@ deny(fn()=>new BranchRuntimeReceiver($b,$localId->authority(),$cn,$center,$branc
 $direct=new BranchRuntimeReceiver($a,$boundManifest,$cn,$center,$boundFence,$profiles,$gateOriginal);
 $a->bindBranchMutationJournal(new BranchMutationJournal($outbox,fn()=>throw new RuntimeException('fixture unexpected mutation')));
 ck($direct->handle('POST','application/json','/branch-sync.php',$wire,true)['status']===503,'receiver refuses after source journal bound');
+// Synthetic receipt-history scale fixture only: create cryptographically
+// valid scoped receipt journal markers, not business rows or fake UI proof.
+// They demonstrate that valid ongoing stream is not counted in authority cap.
+$centerDb->tx($org,function()use($centerDb,$org,$branch,$o,$br,$bn,$cn,$center){
+ for($seq=4;$seq<=4103;$seq++){
+  $id=hex(newId());$hash=hash('sha256','fixture-receipt-history-'.$seq);
+  $receipt=sig(['v'=>1,'purpose'=>'MRASIM_BRANCH_CHANGE_RECEIPT','org'=>$o,'sender'=>$cn,'recipient'=>$bn,'partition'=>$br,'epoch'=>1,
+      'seq'=>$seq,'batch_id'=>$id,'wire_sha256'=>$hash,'status'=>'APPLIED'],$center);
+  audit($centerDb,'MIGRATION_EVENT',$org,$branch,'sync-inbox:'.$cn,['sender'=>$bn,'recipient'=>$cn,'partition'=>$br,'epoch'=>1,
+      'seq'=>$seq,'batch_id'=>$id,'wire_sha256'=>$hash,'receipt'=>$receipt],
+      ['entity_id'=>requireId($id),'result_code'=>'BRANCH_BATCH_APPLIED_V1','dedupe_key'=>hash('sha256',packJson(['MRASIM:branch:inbox:v1',$o,$bn,$cn,$br,1,$seq]),true)]);
+ }
+});
+ck((int)$centerDb->one("SELECT COUNT(*) n FROM audit_events WHERE result_code='BRANCH_BATCH_APPLIED_V1'")['n']>4096&&BranchRuntimeBootstrap::open(new Database($cc))->mode()==='CENTRAL_FENCED','fresh center bootstrap accepts >4096 exact scoped signed inbox history markers without authority cap false failure');
+$centerDb->tx($org,fn()=>audit($centerDb,'MIGRATION_EVENT',$org,$branch,'fixture:unknown',['synthetic'=>true],['result_code'=>'UNKNOWN_MIGRATION_FIXTURE']));
+deny(fn()=>BranchRuntimeBootstrap::open(new Database($cc)),'unknown migration remains refused despite large known inbox history');
 echo "CENTRAL LEASE RECEIVER CONTRACT PASSED\n";
