@@ -14,7 +14,7 @@ with sync_playwright() as pw:
  def mark(label):
   page.evaluate("""label=>{let e=document.getElementById('qa-source-watermark');if(!e){e=document.createElement('div');e.id='qa-source-watermark';Object.assign(e.style,{position:'fixed',bottom:'0',left:'0',right:'0',background:'#1d2939',color:'#fff',font:'bold 13px sans-serif',padding:'5px',textAlign:'center',zIndex:'2147483647',pointerEvents:'none'});document.body.appendChild(e)}e.textContent=label}""",label)
  def shot(case,phase):
-  fn=f'screenshots/{case}-{phase}.png'; page.screenshot(path=str(R/fn),mask=[page.locator(secret)],animations='disabled');return {'path':fn,'sha256':sha((R/fn).read_bytes())}
+  fn=f'screenshots/{case}-{phase}.png'; page.screenshot(path=str(R/fn),mask=[page.locator(secret)],mask_color='#334155',animations='disabled');return {'path':fn,'sha256':sha((R/fn).read_bytes())}
  def run_case(id,title,action,method='VISIBLE_UI'):
   mark(note if method=='VISIBLE_UI' else 'ENGINEERING FIXTURE — '+title+' — not a native or visible UI test'); page.wait_for_timeout(350)
   c={'id':id,'screen_label':title,'method':method,'status':'FAIL','video_start_s':round(time.monotonic()-t,3),'before':shot(id,'before')};manifest['cases'].append(c)
@@ -115,7 +115,10 @@ with sync_playwright() as pw:
     d=open_action('gov-branch-lease-renew');d.locator('input[name=renewal_receipt]').set_input_files(str(F/f'accept-{i}.mrasimaccept'));d.locator('input[name=previous_lease_file]').set_input_files(str(F/f'lease-{i}.mrasimlease'));d.locator('[data-renewal-preview]').get_by_text(reg['node'],exact=True).wait_for();assert d.locator('input[name=previous_lease_sha256]').input_value()==a['sha256'];check(d,'confirm_renewal');r=response(d,'branch-lease-renew');d.locator('#renew-output-digest').wait_for();assert r['sequence']==2 and r['previous_lease_sha256']==a['sha256'] and not r['remote_activated'];download(d,'[data-renew-download]',F/f'renew-{i}.mrasimlease',r,'.mrasimlease')
    run_case('C17-'+tag,'Renew only the exact preceding lease',renew);close(page.locator('#dialog'));run_case('F08-'+tag,'Verify both signatures and branch remains restricted',lambda:fixture('verify-lease',i),'ENGINEERING_FIXTURE')
   def deny():
-   go('resource-edit?kind=HALL','[data-erp-do="catalog-save"]');d=open_action('catalog-save');fill(d,'name','QA center denied hall');select(d,'item_kind','HALL');select(d,'unit_id',descriptors[0][0]);fill(d,'item_code','QA-DENIED-CENTER');fill(d,'capacity','50') if d.locator('[name=capacity]').count() else None;d.locator('button[type=submit]').click();d.locator('.form-error').wait_for(state='visible');assert d.locator('.form-error').inner_text().strip()
+   go('resource-edit?kind=HALL','[data-erp-do="catalog-save"]');d=open_action('catalog-save');fill(d,'name','QA center denied hall');select(d,'item_kind','HALL');select(d,'unit_id',descriptors[0][0]);fill(d,'item_code','QA-DENIED-CENTER');fill(d,'capacity','50') if d.locator('[name=capacity]').count() else None;
+   with page.expect_response(lambda r:'r=action' in r.url and r.request.method=='POST') as denied:d.locator('button[type=submit]').click()
+   assert denied.value.status==403,'Expected authority refusal HTTP status'
+   err=d.locator('.form-error');err.wait_for(state='visible');assert 'مرجعية كتابة' in err.inner_text();err.scroll_into_view_if_needed();page.wait_for_timeout(1000)
   run_case('C18','Central UI refuses branch-owned catalog write',deny);close(page.locator('#dialog'));run_case('F09','Read-only independent corroboration of center guard and no denied row',lambda:fixture('verify-center'),'ENGINEERING_FIXTURE')
  except Exception as e:
   failed=True;manifest['failure_type']=type(e).__name__;print('FAIL',manifest['cases'][-1]['id'] if manifest['cases'] else 'startup',type(e).__name__,flush=True)
