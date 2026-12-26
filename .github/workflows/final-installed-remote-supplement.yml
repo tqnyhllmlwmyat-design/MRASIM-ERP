@@ -1,7 +1,7 @@
-name: Exact installed attachment and global policy visible sync (no packaging)
+name: Exact installed global policy targeted visible sync (no packaging)
 on:
   push:
-    branches: [qa/final-installed-attachment-policy-sync]
+    branches: [qa/final-installed-attachment-policy-targeted]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
@@ -15,7 +15,7 @@ jobs:
       matrix:
         include:
           - lane: intent
-            video: MRASIM_Build46_Attachment_Global_Policy.mp4
+            video: MRASIM_Build46_Global_Policy_Targeted.mp4
     env:
       PYTHONUTF8: '1'
       PYTHONIOENCODING: utf-8
@@ -49,7 +49,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MRASIM-Build46-Attachment-Global-Policy-SameHostFixtures
+          name: MRASIM-Build46-Global-Policy-Targeted-SameHostFixtures
           path: |
             remote-review/source-identity.json
             remote-review/official-delivery-receipt.json
