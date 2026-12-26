@@ -65,14 +65,14 @@ def fill(parent,name,value):
 def enabled_option(parent,name,value):
     loc=parent.locator(f'input[name="{name}"][value="{value}"]').first
     if loc.count(): loc.check(timeout=5000)
-def submit(f=None):
+def submit(f=None, timeout=9):
     global write_attempted
     write_attempted=True
     f=f or wait_dialog()
     f.locator('button[type=submit]').first.click(timeout=6000)
     invalid=f.locator(':invalid').evaluate_all("(els)=>els.filter(e=>e.name).map(e=>e.name)")
     if invalid: raise AssertionError("حقول النموذج غير الصالحة: "+', '.join(invalid))
-    deadline=time.monotonic()+9
+    deadline=time.monotonic()+timeout
     while time.monotonic()<deadline:
         error=selector('#dialog[open] .form-error:not([hidden])')
         if error.count() and error.is_visible(): raise RuntimeError(error.inner_text()[:180])

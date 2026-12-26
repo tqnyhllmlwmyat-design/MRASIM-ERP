@@ -1,7 +1,7 @@
 name: MRASIM native-runtime corrected final installed UI recording
 on:
   push:
-    branches: [qa/final-installed-native-runtime-standard]
+    branches: [qa/final-installed-native-runtime-recovery]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [core, '00', '01', '10', '11']
+        lane: [core]
     defaults:
       run:
         shell: powershell

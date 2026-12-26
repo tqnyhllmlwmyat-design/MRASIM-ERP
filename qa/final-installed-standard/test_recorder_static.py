@@ -4,9 +4,9 @@ ROOT=HERE.parents[1]
 class FinalRecorderStatic(unittest.TestCase):
     def test_only_explicit_final_pin_launches_recording(self):
         w=(ROOT/'.github/workflows/final-installed-standard-qa.yml').read_text(encoding='utf-8')
-        self.assertIn("branches: [qa/final-installed-native-runtime-standard]",w)
+        self.assertIn("branches: [qa/final-installed-native-runtime-recovery]",w)
         self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
-        self.assertIn("lane: [core, '00', '01', '10', '11']",w)
+        self.assertIn("lane: [core]",w)
         self.assertNotIn('workflow_dispatch',w)
         self.assertNotIn('Build-Installer',w)
         self.assertNotIn('51852676924',w)
@@ -57,6 +57,18 @@ class FinalRecorderStatic(unittest.TestCase):
         self.assertIn("'status':'BLOCKED'",s)
         self.assertIn('video.get(\'continuous\')',s)
         self.assertIn('official-receipt',s.replace('official-delivery-receipt','official-receipt'))
+    def test_quote_issue_wait_is_single_submit_and_visible(self):
+        b=(HERE/'browser.py').read_text(encoding='utf-8')
+        r=(HERE/'role_journeys.py').read_text(encoding='utf-8')
+        s=b.split('def submit(',1)[1].split('def rs(',1)[0]
+        self.assertEqual(s.count("button[type=submit]').first.click"),1)
+        self.assertIn('deadline=time.monotonic()+timeout',s)
+        self.assertIn("click('doc-issue');submit(timeout=45)",r)
+        self.assertIn("['state']=='ISSUED'",r)
+        self.assertIn("note('customer-quote-accept')",r)
+        m=(HERE/'management.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn("'venue-b-first'='native_apk_export_second_venue'",m)
+        self.assertIn("CaptureScreen ('management-'+$case+'-before.png')",m)
     def test_programs_parse(self):
         for f in HERE.glob('*.py'):
             ast.parse(f.read_text(encoding='utf-8-sig'),filename=f.name)

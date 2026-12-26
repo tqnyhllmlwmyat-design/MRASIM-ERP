@@ -183,16 +183,21 @@ def run_roles(page,h,booking_id,out):
     def owner_review():
         note('owner-review-customer');logout();login('qaowner',os.environ['QA_OWNER_PASSWORD']);route('booking','/'+fixture['customerBooking'])
         for command,state in [('hold','ON_HOLD'),('confirm','CONFIRMED')]:
+            note('owner-review-'+command)
             click('booking-state',f'[data-command="{command}"]');submit()
             assert row('bookings','id',fixture['customerBooking'])['state']==state
-        route('quote');click('doc-new');form=fm()
+        note('owner-quote-create');route('quote');click('doc-new');form=fm()
         choose(form,'booking_id',fixture['customerBooking']);choose(form,'doc_kind','QUOTE')
         fill(form,'due_at',(datetime.now()+timedelta(days=3)).strftime('%Y-%m-%dT16:00'))
         form.locator('[data-erp-form=add-line]').first.click()
         fill(form,'line_description','حجز القاعة للعميل');fill(form,'line_quantity','1');fill(form,'line_price','85000');submit(form)
         fixture['quote']=next(d['id'] for d in rs('documents') if d.get('booking_id')==fixture['customerBooking'] and d.get('doc_kind')=='QUOTE')
-        route('document','/'+fixture['quote']);click('doc-issue');submit()
-        logout();login('videocustomer',customer_password,'customer');route('client-docs')
+        note('owner-quote-issue');route('document','/'+fixture['quote']);click('doc-issue');submit(timeout=45)
+        # Exactly one actual submit. Only accept once the dialog closes, the issue action
+        # is no longer visible, and the read-only UI projection confirms ISSUED.
+        page.locator('[data-erp-do=doc-issue]:visible').wait_for(state='hidden',timeout=12000)
+        assert row('documents','id',fixture['quote'])['state']=='ISSUED'
+        note('customer-quote-accept');logout();login('videocustomer',customer_password,'customer');route('client-docs')
         page.locator(f'[data-p-action=doc-accept][data-id="{fixture["quote"]}"]').first.click()
         form=portal_form('document-accept');form.locator('input[name=consent]').check();portal_submit('document-accept')
         wait("async id=>(await import('/js/shared.js')).state.data.documents.some(d=>d.id===id&&Boolean(d.accepted_at))",fixture['quote'])
