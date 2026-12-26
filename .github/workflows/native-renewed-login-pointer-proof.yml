@@ -1,0 +1,36 @@
+name: Native renewed login pointer mechanical proof (synthetic only)
+on:
+  push:
+    branches: [qa/native-renewed-login-pointer-proof]
+    paths: ['qa/final-ui/test-staff-login-pointer-native.ps1','.github/workflows/native-renewed-login-pointer-proof.yml']
+permissions:
+  contents: read
+jobs:
+  pointer-native:
+    runs-on: windows-2025
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exact original vs explicit WindowsBase native pointer behavior
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $script=(Resolve-Path 'qa/final-ui/test-staff-login-pointer-native.ps1').Path
+          $ps=Join-Path $PSHOME 'powershell.exe'
+          foreach($mode in @('old','fixed')){
+            $result=Join-Path $env:RUNNER_TEMP ("staff-pointer-"+$mode+".json")
+            & $ps -NoProfile -STA -ExecutionPolicy Bypass -File $script -Mode $mode -Result $result
+            if($LASTEXITCODE -ne 0 -or !(Test-Path $result)){throw 'Synthetic pointer mechanical probe did not return evidence'}
+            $value=Get-Content -LiteralPath $result -Raw -Encoding UTF8|ConvertFrom-Json
+            Write-Host ($value|ConvertTo-Json -Depth 5 -Compress)
+            if($mode -ceq 'old'){
+              if($value.state -eq 'TYPE_ERROR' -and $value.stage -eq 'point-type-resolution' -and !$value.clickReached){Write-Host 'RED old helper WindowsBase Point type missing at actual visible UI control'}
+              elseif($value.state -eq 'ACTUAL_VISIBLE_CLICK'){Write-Host 'Old helper can hit synthetic pointer; missing WindowsBase not reproduced'}
+              else{Write-Host ('Old helper mechanical failure: '+$value.stage+' '+$value.errorId)}
+            }else{
+              if($value.state -cne 'ACTUAL_VISIBLE_CLICK' -or !$value.typeAvailable -or !$value.clickReached){throw 'Fixed exact helper did not reach actual verified UI mouse click'}
+              Write-Host 'GREEN actual visible synthetic button clicked once via exact production-free recorder helper'
+            }
+          }
