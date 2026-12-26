@@ -116,7 +116,7 @@ class Android:
     def __init__(self,sdk,temp,e):
         self.sdk=sdk;self.temp=temp;self.e=e;self.adb_path=sdk_tool(sdk,'adb.exe')
         self.emu=sdk/'emulator'/'emulator.exe';self.proc=None;self.log=None
-        self.frame_thread=None;self.stop_frames=threading.Event();self.frames=[]
+        self.frame_thread=None;self.stop_frames=threading.Event();self.ui_dumping=threading.Event();self.frames=[]
     def adb(self,*args,timeout=35,ok=True,binary=False):return run([self.adb_path,'-s',SERIAL,*args],timeout=timeout,ok=ok,binary=binary)
     def start(self,host):
         require(self.emu.is_file(),'Official emulator missing')
@@ -167,12 +167,14 @@ class Android:
         d=self.temp/'frames';d.mkdir()
         while not self.stop_frames.is_set():
             started=time.monotonic()
+            if self.ui_dumping.is_set():
+                self.stop_frames.wait(.3);continue
             try:
                 raw=self.adb('exec-out','screencap','-p',timeout=12,binary=True)
                 if raw.startswith(b'\x89PNG\r\n\x1a\n'):
                     p=d/f'{len(self.frames):06d}.png';p.write_bytes(raw);self.frames.append((started,p))
             except Exception:pass
-            self.stop_frames.wait(max(0.1,0.8-(time.monotonic()-started)))
+            self.stop_frames.wait(max(0.1,1.2-(time.monotonic()-started)))
     def finish_frames(self):
         self.stop_frames.set()
         if self.frame_thread:self.frame_thread.join(20)
@@ -227,6 +229,7 @@ class Android:
     def choose_downloads(self):
         # The actual official Files app often starts directly in Downloads.
         # Its non-clickable toolbar/header is state evidence, not a button.
+        time.sleep(2)
         nodes=self.nodes()
         if any(self.visible(n) and 'Files in Downloads' in self.desc(n) for n in nodes):return
         for nav in ('Show roots','Open navigation drawer','Menu','Navigation drawer'):
@@ -282,10 +285,25 @@ class Android:
         nums=[int(x) for x in re.findall(r'\d+',n.get('bounds',''))]
         return nums if len(nums)==4 else [0,0,0,0]
     def nodes(self):
-        self.adb('shell','rm','-f','/sdcard/mrasim-final-ui.xml')
-        self.adb('shell','uiautomator','dump','/sdcard/mrasim-final-ui.xml')
-        xml=self.adb('shell','cat','/sdcard/mrasim-final-ui.xml')
-        return list(ET.fromstring(xml).iter('node'))
+        self.ui_dumping.set()
+        try:
+            for attempt in range(4):
+                try:
+                    self.adb('shell','rm','-f','/sdcard/mrasim-final-ui.xml')
+                    args=['shell','uiautomator','dump']
+                    if attempt>=2:args.append('--compressed')
+                    result=self.adb(*args,'/sdcard/mrasim-final-ui.xml',ok=False)
+                    if 'dumped to' not in result.lower():
+                        time.sleep(1.5);continue
+                    xml=self.adb('shell','cat','/sdcard/mrasim-final-ui.xml',ok=False)
+                    if not xml.lstrip().startswith('<?xml'):
+                        time.sleep(1.5);continue
+                    nodes=list(ET.fromstring(xml).iter('node'))
+                    if nodes:return nodes
+                except (RuntimeError,ET.ParseError):pass
+                time.sleep(1.5)
+            raise RuntimeError('Fresh actual Android accessibility UI dump unavailable after bounded retry')
+        finally:self.ui_dumping.clear()
     def visible(self,n):
         x,y,a,b=self.bounds(n);return n.get('enabled')=='true' and a>x and b>y
     def point(self,n):
