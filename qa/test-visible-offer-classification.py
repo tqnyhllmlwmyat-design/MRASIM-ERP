@@ -6,18 +6,22 @@ f=json.loads(Path(os.environ['QA_CATALOG_FIXTURE']).read_text());out=Path('repor
 base='http://127.0.0.1:43190'
 def snap(p,n):p.screenshot(path=str(out/(os.environ['QA_DB_LABEL']+'-'+n+'.png')),full_page=True,mask=[p.locator('input[type=password]')])
 def click(p,s):p.locator(s).first.wait_for(state='visible',timeout=25000);p.locator(s).first.click()
+def services(p):
+ if '#/services' in p.url:return
+ if not p.locator('a[href="#/services"]:visible').count():click(p,'a[href="#/resources"]:visible')
+ click(p,'a[href="#/services"]:visible')
 def new_offer(p,name,code,unit,classification):
- click(p,'a[href="#/services"]:visible');click(p,'a[href*="#/resource-edit"][href*="kind=SERVICE"]:visible')
+ services(p);click(p,'a[href*="#/resource-edit"][href*="kind=SERVICE"]:visible')
  p.get_by_role('button',name='إضافة البيانات',exact=True).click()
  d=p.locator('#dialog[open]');d.locator('[name=name]').fill(name);d.locator('[name=item_code]').fill(code);d.locator('[name=unit_id]').select_option(unit);d.locator('[name=base_price]').fill('100');d.locator('[name=is_public]').check()
- d.locator('[name=offering]').select_option(classification);snap(p,code+'-visible-form')
+ snap(p,code+'-visible-form');d.locator('[name=offering]').select_option(classification)
  d.locator('button[type=submit]').click();expect(d).to_have_count(0,timeout=25000)
- click(p,'a[href="#/services"]:visible')
+ services(p)
  tr=p.locator('tr').filter(has_text=name);expect(tr).to_be_visible(timeout=20000)
  href=tr.locator('a[href^="#/resource-edit/"]').first.get_attribute('href');assert href
  return href.split('/')[-1]
 def edit(p,id,classification=None):
- click(p,'a[href="#/services"]:visible');click(p,'a[href="#/resource-edit/'+id+'"]:visible');click(p,'[data-erp-do=catalog-save]:visible')
+ services(p);click(p,'a[href="#/resource-edit/'+id+'"]:visible');click(p,'[data-erp-do=catalog-save]:visible')
  d=p.locator('#dialog[open]');expect(d.locator('[name=offering]')).to_be_visible()
  if classification is not None:d.locator('[name=offering]').select_option(classification)
  return d
