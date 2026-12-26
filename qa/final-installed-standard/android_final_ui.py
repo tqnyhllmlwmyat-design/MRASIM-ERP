@@ -239,18 +239,110 @@ class Android:
                 if any(pkg+'/' in line for line in window.splitlines() if 'mCurrentFocus' in line):return
                 time.sleep(1)
             raise AssertionError('Visible launcher did not open exact installed activity')
+    def visible_exact(self,nodes,label):
+        return [n for n in nodes if self.visible(n) and label in
+                (self.desc(n),n.get('text','').strip(),n.get('content-desc','').strip())]
+    def files_drawer_open(self,nodes):
+        # DocumentsUI can expose dimmed underlying grid controls while the
+        # navigation drawer covers them. A Downloads header alone is not proof.
+        recent=self.visible_exact(nodes,'Recent')
+        downloads=self.visible_exact(nodes,'Downloads')
+        roots=[n for n in nodes if self.visible(n) and
+               n.get('resource-id','').split('/')[-1] in ('roots_list','roots_fragment')]
+        return bool((recent and downloads) or (roots and downloads) or
+                    self.visible_exact(nodes,'Open from'))
+    def files_downloads_ready(self,nodes):
+        return not self.files_drawer_open(nodes) and any(
+            self.visible(n) and 'Files in Downloads' in self.desc(n) for n in nodes)
+    def exact_download_apk_row(self,nodes,filename):
+        if not self.files_downloads_ready(nodes):return None
+        labels=self.visible_exact(nodes,filename)
+        for n in labels:
+            if n.get('clickable')=='true':return n
+        # XML is flattened by nodes(); descendants remain in the Element
+        # objects. Only an actual clickable ancestor of the exact filename.
+        parents=[n for n in nodes if self.visible(n) and n.get('clickable')=='true'
+                 and any(x is label for x in n.iter('node') for label in labels)]
+        parents.sort(key=lambda n:(self.bounds(n)[2]-self.bounds(n)[0])*
+                     (self.bounds(n)[3]-self.bounds(n)[1]))
+        return parents[0] if parents else None
     def choose_downloads(self):
-        # The actual official Files app often starts directly in Downloads.
-        # Its non-clickable toolbar/header is state evidence, not a button.
-        time.sleep(8)
-        nodes=self.nodes()
-        if any(self.visible(n) and 'Files in Downloads' in self.desc(n) for n in nodes):return
-        for nav in ('Show roots','Open navigation drawer','Menu','Navigation drawer'):
-            try:self.tap(nav,seconds=12);break
-            except AssertionError:continue
-        else:raise AssertionError('Visible Files navigation drawer unavailable')
-        self.tap('Downloads',exact=True,seconds=20)
-        self.find('Files in Downloads',seconds=20)
+        time.sleep(5)
+        for attempt in range(4):
+            nodes=self.nodes()
+            if self.files_downloads_ready(nodes):return
+            if not self.files_drawer_open(nodes):
+                for nav in ('Show roots','Open navigation drawer','Menu','Navigation drawer'):
+                    controls=self.visible_exact(nodes,nav)
+                    if controls:
+                        self.tap_node(controls[0]);break
+                else:raise AssertionError('Visible Files navigation drawer unavailable')
+                time.sleep(2);nodes=self.nodes()
+            if self.files_drawer_open(nodes):
+                roots=[n for n in self.visible_exact(nodes,'Downloads') if
+                       n.get('resource-id','').split('/')[-1] not in ('toolbar','directory_header')]
+                require(bool(roots),'Visible Downloads drawer entry unavailable')
+                # Prefer the actual drawer root label (DocumentsUI title).
+                roots.sort(key=lambda n:(n.get('resource-id','').split('/')[-1]!='title',
+                                          n.get('clickable')!='true',self.bounds(n)[0]))
+                self.tap_node(roots[0]);time.sleep(3);nodes=self.nodes()
+                if self.files_drawer_open(nodes):
+                    self.adb('shell','input','keyevent','4');time.sleep(3)
+                    nodes=self.nodes()
+                if self.files_downloads_ready(nodes):return
+        raise AssertionError('Visible Files Downloads drawer did not close')
+    def installer_state(self,nodes):
+        # Only actual Android system installer/permission surfaces qualify.
+        trusted=('com.google.android.packageinstaller','com.android.packageinstaller',
+                 'com.google.android.permissioncontroller','com.android.permissioncontroller',
+                 'com.android.settings')
+        system=[n for n in nodes if self.visible(n) and n.get('package') in trusted]
+        labels=[self.desc(n) for n in system]
+        for message in ('App not installed','There was a problem parsing the package',
+                        'Blocked by Play Protect',"This app isn't compatible",
+                        'This app is not compatible'):
+            if any(message.lower() in x.lower() for x in labels):
+                raise AssertionError('Actual Android package installer: '+message)
+        if self.visible_exact(system,'App installed'):return 'installed'
+        if self.visible_exact(system,'Install unknown apps') and any('Allow from this source' in x for x in labels):return 'permission'
+        if self.visible_exact(system,'Settings') and any(
+            'unknown' in x.lower() or 'for your security' in x.lower() or
+            'not allowed to install' in x.lower() for x in labels):return 'source_prompt'
+        if self.visible_exact(system,'Update'):return 'update'
+        if self.visible_exact(system,'Install'):return 'install'
+        return None
+    def wait_installer(self,seconds=45):
+        end=time.monotonic()+seconds
+        while time.monotonic()<end:
+            nodes=self.nodes();state=self.installer_state(nodes)
+            if state:return state
+            time.sleep(2)
+        return None
+    def open_exact_apk(self,item):
+        filename=item['apk'].name;stem=item['apk'].stem
+        for attempt in range(3):
+            self.choose_downloads()
+            end=time.monotonic()+45;row=None
+            while time.monotonic()<end:
+                nodes=self.nodes()
+                if not self.files_downloads_ready(nodes):break
+                row=self.exact_download_apk_row(nodes,filename)
+                if row is not None:break
+                self.adb('shell','input','swipe','500','1500','500','750','450')
+                time.sleep(2)
+            if row is None:continue
+            self.snap('installer-'+stem+'-file-row-'+str(attempt+1))
+            self.tap_node(row)
+            state=self.wait_installer()
+            if state:
+                self.snap('installer-'+stem+'-opened')
+                return state
+            # A retry is safe only while we can prove we are still in Files,
+            # not when an unknown dialog or a pending install is in front.
+            nodes=self.nodes()
+            if not (self.files_drawer_open(nodes) or self.files_downloads_ready(nodes)):
+                raise AssertionError('Unknown screen after visible exact APK file tap; no retry')
+        raise AssertionError('Visible exact APK file did not open the Android system installer')
     def launch(self,item,update=False):
         pkg=item['metadata']['package'];name=item['metadata']['name']
         guest='/sdcard/Download/'+item['apk'].name
@@ -260,24 +352,26 @@ class Android:
         check=self.adb('shell','toybox','sha256sum',guest)
         require(check.split()[0].lower()==item['sha256'],'Transferred APK differs from actual UI export')
         self.launcher_open('Files')
-        started=utc();self.choose_downloads()
-        self.tap(item['apk'].stem,seconds=70,scroll=True)
-        self.snap('installer-'+item['apk'].stem+'-opened')
-        try:
-            self.tap('Settings',exact=True,seconds=25)
-            self.find('Install unknown apps',seconds=15)
+        started=utc();state=self.open_exact_apk(item)
+        if state=='source_prompt':
+            self.tap('Settings',exact=True,seconds=15)
+            state=self.wait_installer()
+            require(state=='permission','Visible Android unknown source permission unavailable')
+        if state=='permission':
             n=self.find('Allow from this source',seconds=15)
-            self.tap_node(n)
+            toggles=[x for x in self.nodes() if self.visible(x) and x.get('checkable')=='true'
+                     and (x.get('class','').endswith('Switch') or
+                          'Allow from this source' in self.desc(x))]
+            if not (n.get('checked')=='true' or (len(toggles)==1 and toggles[0].get('checked')=='true')):
+                self.tap_node(n)
             self.snap('installer-'+item['apk'].stem+'-source-permission')
             self.adb('shell','input','keyevent','4')
-        except AssertionError:pass
-        # System confirmation is always required. An already-installed package
-        # may say Update or Install depending on Android Package Installer UI.
-        labels=('Update','Install') if update else ('Install',)
-        for label in labels:
-            try:self.tap(label,exact=True,seconds=35);break
-            except AssertionError:continue
-        else:raise AssertionError('Visible Android system install/update confirmation unavailable')
+            state=self.wait_installer()
+        # Do not accept a Files row tap, a hidden dialog, or a preexisting
+        # installation as the actual install/update confirmation.
+        require(state in (('update','install') if update else ('install',)),
+                'Visible Android system install/update confirmation unavailable')
+        self.tap('Update' if state=='update' else 'Install',exact=True,seconds=20)
         self.find('App installed',seconds=90)
         self.snap('installer-'+item['apk'].stem+'-installed')
         self.tap('Done',exact=True,seconds=30)

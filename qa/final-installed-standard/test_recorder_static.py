@@ -4,7 +4,7 @@ ROOT=HERE.parents[1]
 class FinalRecorderStatic(unittest.TestCase):
     def test_only_explicit_final_pin_launches_recording(self):
         w=(ROOT/'.github/workflows/final-installed-standard-qa.yml').read_text(encoding='utf-8')
-        self.assertIn("branches: [qa/final-installed-standard-android-only]",w)
+        self.assertIn("branches: [qa/final-installed-standard-android-only-v2]",w)
         self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
         self.assertIn("lane: [android]",w)
         self.assertNotIn('workflow_dispatch',w)

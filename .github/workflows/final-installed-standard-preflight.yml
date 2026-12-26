@@ -1,7 +1,7 @@
 name: Final installed recorder static preflight (no candidate or installer)
 on:
   push:
-    branches: [qa/final-installed-standard-android-only]
+    branches: [qa/final-installed-standard-android-only-v2]
     paths: ['qa/final-installed-standard/**','.github/workflows/final-installed-standard-qa.yml','.github/workflows/final-installed-standard-preflight.yml','qa/final-ui/acceptance-plan.json']
 permissions:
   contents: read
@@ -33,6 +33,8 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Exact raw committed plan proof failed'}
           python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
           if($LASTEXITCODE -ne 0){throw 'Contract failed'}
+          python -m pip install --disable-pip-version-check playwright==1.51.0
+          if($LASTEXITCODE -ne 0){throw 'Recorder test dependency install failed'}
           python -m unittest discover -s qa/final-installed-standard -p 'test_*.py' -v
           if($LASTEXITCODE -ne 0){throw 'Recorder static test failed'}
           & qa/final-installed-standard/test-native-readiness.ps1

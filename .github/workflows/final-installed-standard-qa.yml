@@ -1,7 +1,7 @@
 name: MRASIM targeted actual Android-only acceptance (same Build41)
 on:
   push:
-    branches: [qa/final-installed-standard-android-only]
+    branches: [qa/final-installed-standard-android-only-v2]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
