@@ -193,6 +193,11 @@ $pull();$incoming=$branchStore->get($branchScope,$intentId);ck($incoming&&$incom
 ck($centerStore->get($centerScope,$intentId)['state']==='PENDING','before receipt return center remains pending');
 $pull();$listed=$readList($centerDb,$customer);ck(count($listed['items'])===1&&$listed['items'][0]['state']==='RECEIVED_UNCONFIRMED'&&$listed['items'][0]['booking_id']===null,'signed ACK returned, center received-unconfirmed, no booking yet');
 $branchList=$readList($localDb,$localStaff);$bi=$branchList['items'][0];ck($bi['id']===$intentId&&$bi['can_decide']===true,'local authorized staff sees exact acknowledged review request');
+$detail=$bi['request_detail']??null;
+ck(is_array($detail)&&$detail['package']['id']===hex($offerId)&&$detail['package']['name']==='Local Offer'&&$detail['extras']===[['id'=>hex($extraId),'name'=>'Local Extra','quantity'=>'2.000']]&&$detail['requirements']===$data['requirements']&&$detail['note']===$data['note']&&$detail['customer_name']===$data['customer_name']&&$detail['phone']===$data['phone']&&$detail['email']===$data['email'],'branch authorized reviewer sees exact sealed request details before decision');
+$centerOwn=$readList($centerDb,$customer)['items'][0];ck(array_key_exists('request_detail',$centerOwn)&&$centerOwn['request_detail']===null&&!str_contains(packJson($centerOwn),'Synthetic central guest')&&!str_contains(packJson($centerOwn),'synthetic private requirements'),'center customer owns summary only, no branch-decrypted private projection');
+ck($readList($centerDb,$ownerSession)['scope']==='NONE'&&$readList($centerDb,$otherCustomer)['items']===[],'unrelated central owner/customer cannot see private request review details');
+
 deny(fn()=>$call($centerDb,$ownerSession,'intent.decide',['decision'=>'ACCEPT','expected_digest'=>$bi['expected_digest']],$intentId),'central owner cannot decide branch-owned intent');
 $accepted=$call($localDb,$localStaff,'intent.decide',['decision'=>'ACCEPT','expected_digest'=>$bi['expected_digest']],$intentId);
 ck($accepted['state']==='UNDER_REVIEW'&&is_string($accepted['booking_id'])&&$localDb->get('bookings',requireId($accepted['booking_id']))['state']==='UNDER_REVIEW','real authorized local staff creates UNDER_REVIEW booking, not confirmed');
