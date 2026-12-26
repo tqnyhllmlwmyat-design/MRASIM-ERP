@@ -225,4 +225,5 @@ $offline=$sender->synchronize(1);
 ck($offline['policy']['status']==='RETRY'&&$offline['delivered']===0&&$offline['pending']===1&&$centerDb->get('catalog_items',$offlineHall['id'])===null,
    'actual offline center retains encrypted queue and does not claim current policy');
 ck($sender->policyStatus()['status']==='APPLIED','last verified applied policy remains local evidence independent of connectivity');
+require __DIR__.'/test-android-target-authority.php';
 echo "Global policy HTTPS actual dual MySQL contract passed.\n";
