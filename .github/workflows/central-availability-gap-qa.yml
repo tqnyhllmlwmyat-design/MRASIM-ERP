@@ -34,6 +34,8 @@ jobs:
           --health-interval=5s --health-timeout=5s --health-retries=24
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
@@ -45,7 +47,8 @@ jobs:
           SYNC_QA_PORT_B: ${{ job.services.center.ports[3306] }}
         run: |
           set -euo pipefail
-          test -z "$(git diff ce4f8bda4f89194c6bc09a29a1af34e6c16daef5 HEAD --name-only -- src/)"
+          git cat-file -e 'ce4f8bda4f89194c6bc09a29a1af34e6c16daef5^{commit}'
+          git diff --exit-code ce4f8bda4f89194c6bc09a29a1af34e6c16daef5 HEAD -- src/
           php -l qa/test-central-availability-gap.php
           php qa/test-central-availability-gap.php | tee availability-gap-engineering.txt
       - uses: actions/upload-artifact@v4

@@ -20,7 +20,7 @@ $org=newId();$unit=newId();$hall=newId();$customer=newId();$booking=newId();$blo
 $center=hex(newId());$branch=hex(newId());$rk=keypair();$bk=keypair();$ckey=keypair();
 foreach([$branchDb,$centralDb] as $db){
  $db->install();$db->tx(null,function()use($db,$org,$unit,$hall){
-  $db->insert('org_units',['id'=>$org,'org_id'=>$org,'unit_kind'=>'ORG','unit_code'=>'GAPQA','display_name'=>'Synthetic organization','state'=>'ACTIVE','public_slug'=>'availability-gap-qa','public_listing'=>1,'timezone_name'=>'UTC','default_currency'=>'USD','booking_policy'=>['modules'=>['customers'=>true,'suppliers'=>true]]],'fixture');
+  $db->insert('org_units',['id'=>$org,'org_id'=>$org,'unit_kind'=>'ORG','unit_code'=>'GAPQA','display_name'=>'Synthetic organization','state'=>'ACTIVE','public_slug'=>'availability-gap-qa','public_listing'=>1,'timezone_name'=>'UTC','default_currency'=>'USD','hold_minutes'=>30,'booking_policy'=>['modules'=>['customers'=>true,'suppliers'=>true]]],'fixture');
   $db->insert('org_units',['id'=>$unit,'org_id'=>$org,'parent_id'=>$org,'unit_kind'=>'BRANCH','unit_code'=>'A','display_name'=>'Synthetic branch A','state'=>'ACTIVE','public_listing'=>1],'fixture');
   $db->insert('catalog_items',['id'=>$hall,'org_id'=>$org,'unit_id'=>$unit,'item_kind'=>'HALL','item_code'=>'HALL-QA','name'=>'Synthetic published hall','state'=>'ACTIVE','is_public'=>1,'published_at'=>utc(),'capacity'=>100],'fixture');
  });
