@@ -449,4 +449,17 @@ final class BranchSeedExport
             return BranchExternalAccessIssuer::options($ctx,$runtime);
         },true);
     }
+
+    /** Explicit exact existing wire download only; never issues a successor. */
+    public static function reexportExternalAccess(array $config,array $input,string $csrf):array{
+        self::fields($input,['org','confirm_reexport','node','user','sha256']);$org=self::id($input['org']);
+        if($input['confirm_reexport']!==true)throw new Fault(422,'Explicit existing invitation re-export confirmation required.');
+        unset($input['org'],$input['confirm_reexport']);
+        require_once __DIR__.'/../sync/BranchExternalAccessIssuer.php';
+        return self::maintenance($config,$org,$csrf,function(Context $ctx,string $dir)use($input){
+            $runtime=BranchRuntimeBootstrap::verifiedFor($ctx->db);
+            if(!$runtime)throw new Fault(409,'Verified center runtime required.');
+            return BranchExternalAccessIssuer::reexport($ctx,$runtime,$input);
+        },true);
+    }
 }

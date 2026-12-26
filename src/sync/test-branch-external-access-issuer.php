@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+ob_start(); // CLI fixture prints evidence while switching synthetic authenticated sessions.
 require_once __DIR__.'/../app/BranchSeedExport.php';
 require_once __DIR__.'/BranchRuntimeBootstrap.php';
 require_once __DIR__.'/BranchLocalCredential.php';
@@ -143,6 +144,7 @@ $invoke=fn(array $candidate)=>BranchExternalAccessIssuer::issue($centerCtx,$root
 deny(fn()=>$invoke(array_replace($input,['user'=>hex($staff)])),'staff cannot obtain external invitation');
 deny(fn()=>$invoke(array_replace($input,['node'=>$cn])),'central node not an external branch');
 deny(fn()=>$invoke(array_replace($input,['username'=>'admin@invalid'])),'malformed local alias refused');
+deny(fn()=>$invoke(array_replace($input,['username'=>'local..alias'])),'alias invalid under actual local PHP email normalization refused');
 $centerDb->tx($org,fn()=>$centerDb->update('org_units',$centerDb->get('org_units',$org),['booking_policy'=>['modules'=>['customers'=>false,'suppliers'=>true]]],'fixture'));
 deny(fn()=>$invoke($input),'disabled customer portal cannot issue invitation');
 $centerDb->tx($org,fn()=>$centerDb->update('org_units',$centerDb->get('org_units',$org),['booking_policy'=>['modules'=>['customers'=>true,'suppliers'=>true]]],'fixture'));
@@ -163,9 +165,21 @@ ck($again===$enroll&&(int)$centerDb->one("SELECT COUNT(*) n FROM audit_events WH
 deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,array_replace($exportInput,['sha256'=>str_repeat('b',64)]),$csrf),'wrong re-export fingerprint refused');
 deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$exportInput,'invalid-csrf'),'re-export requires owner CSRF');
 deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,array_replace($exportInput,['confirm_reexport'=>false]),$csrf),'re-export requires explicit owner confirmation');
+$centerDb->tx($org,fn()=>$centerDb->update('org_units',$centerDb->get('org_units',$org),['booking_policy'=>['modules'=>['customers'=>false,'suppliers'=>true]]],'fixture'));
+deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$exportInput,$csrf),'disabled portal refuses bearer re-export');
+$centerDb->tx($org,fn()=>$centerDb->update('org_units',$centerDb->get('org_units',$org),['booking_policy'=>['modules'=>['customers'=>true,'suppliers'=>true]]],'fixture'));
+authActivateSession($staffSession);deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$exportInput,$_SESSION['csrf']),'staff cannot re-export bearer invitation');
+authActivateSession($ownerSession);$csrf=$_SESSION['csrf'];
 deny(fn()=>$invoke(array_replace($input,['user'=>hex($otherCustomer)])),'same local alias for other user refused');
 deny(fn()=>$invoke(array_replace($input,['user'=>hex($supplierUser),'username'=>'local-supplier'])),'supplier grant history cannot become customer');
 $si=array_replace($input,['user'=>hex($supplierUser),'username'=>'local-supplier','audience'=>'SUPPLIER']);
+$shortGrant=newId();
+$centerDb->tx($org,fn()=>$centerDb->insert('role_grants',['id'=>$shortGrant,'org_id'=>$org,'unit_id'=>$branch,'user_id'=>$otherCustomer,'role_id'=>$supplierRole,'audience'=>'SUPPLIER','supplier_id'=>$supplierId,'scope_mode'=>'UNIT','valid_from'=>utc(),'valid_to'=>utc(time()+4),'state'=>'ACTIVE'],$centerCtx->actor));
+$short=$invoke(array_replace($si,['user'=>hex($otherCustomer),'username'=>'short-supplier']));
+$shortRequest=['org'=>$o,'node'=>$bn,'user'=>hex($otherCustomer),'sha256'=>$short['sha256'],'confirm_reexport'=>true];
+ck($short['redeem_by']<=time()+4&&BranchSeedExport::reexportExternalAccess($cc,$shortRequest,$csrf)===$short,'short supplier grant bounds redemption and exact re-export');
+sleep(max(0,$short['redeem_by']-time()+1));
+deny(fn()=>BranchSeedExport::reexportExternalAccess($cc,$shortRequest,$csrf),'expired short-grant invitation cannot re-export');
 $sa=$invoke($si);$sb=unpackJson(base64_decode(unpackJson($sa['wire'])['body']));
 ck($sb['supplier']===hex($supplierId)&&$sb['role']===hex($supplierRole)&&$sb['grant']===hex($supplierGrant)&&$sb['permission']===hex($supplierPermission)&&$sb['role_code']==='LOCAL_SUPPLIER'&&$sb['seat_no']===null&&$sb['expires_at']<=time()+1800,'exact supplier, role, grant, portal permission and bounded grant expiry');
 $centerDb->tx($org,fn()=>$centerDb->update('role_permissions',$centerDb->get('role_permissions',$supplierPermission),['state'=>'REVOKED'],'fixture'));
@@ -192,3 +206,4 @@ $private=unpackJson($marker['event_details']);
 ck(!isset($private['authorization_wire'])&&!isset($private['username'])&&is_string($private['authorization_ciphertext']??null)&&decryptLocal($cc,base64_decode($private['authorization_ciphertext']))===$enroll['wire'],'bearer invitation encrypted at rest, exact authorized wire recoverable only with center local key');
 ck(!isset(safeRow('audit_events',$marker)['event_details']['authorization_ciphertext']),'audit projection excludes bearer ciphertext');
 echo "EXTERNAL ISSUER CONTRACT PASSED\n";
+ob_end_flush();

@@ -12,7 +12,7 @@ final class BranchExternalAccessIssuer
     public const RESULT='BRANCH_EXTERNAL_ACCESS_AUTHORIZED_V1';
     public const PURPOSE='MRASIM_BRANCH_EXTERNAL_ACCESS';
     public const REDEEM_SECONDS=600;
-    private const MAX_HISTORY=4096;
+    private const MAX_HISTORY=1024;
     private const BODY=['v','purpose','action','org','partition','node','revision','epoch','lease_sha256','lease_expires_at',
         'user','username','audience','supplier','role','grant','permission','role_code','seat_no','sequence','previous_sha256',
         'issued_at','redeem_by','expires_at','invitation'];
@@ -28,11 +28,11 @@ final class BranchExternalAccessIssuer
         return $v;
     }
     private static function alias(mixed $v):string{
-        if(!is_string($v)||!preg_match('/\A[a-z0-9][a-z0-9_.-]{2,63}\z/D',$v))self::fail('Invalid branch external local alias.');
+        if(!is_string($v)||!preg_match('/\A[a-z0-9][a-z0-9_.-]{2,63}\z/D',$v)||authNormalizedEmail($v)!==$v.'@local.mrasim.invalid')self::fail('Invalid branch external local alias.');
         return $v;
     }
     private static function roleCode(mixed $v):string{
-        if(!is_string($v)||!preg_match('/\A[A-Z][A-Z0-9_-]{0,47}\z/D',$v))self::fail('Unsupported external supplier role code.');
+        if(!is_string($v)||$v==='OWNER'||!preg_match('/\A[A-Z][A-Z0-9_-]{0,47}\z/D',$v))self::fail('Unsupported external supplier role code.');
         return $v;
     }
     private static function fields(array $v,array $f):void{
@@ -132,7 +132,7 @@ final class BranchExternalAccessIssuer
                 $b['issued_at']<$lease['issued_at'])
                 self::fail('External authorization history scope refused.');
             $expected=self::details($b,$wire,$ciphertext);self::auditIntegrity($row,$expected,$b);
-            $out[$b['sequence']]=['body'=>$b,'sha256'=>$expected['authorization_sha256']];$invitations[$b['invitation']]=true;
+            $out[$b['sequence']]=['body'=>$b,'sha256'=>$expected['authorization_sha256'],'wire'=>$wire];$invitations[$b['invitation']]=true;
         }
         ksort($out,SORT_NUMERIC);$n=1;$prior=null;
         foreach($out as $seq=>$e){
@@ -238,9 +238,7 @@ final class BranchExternalAccessIssuer
             audit($db,'DOMAIN_ACTION',requireId($org),requireId($branch),$ctx->actor,$details,
                 ['entity_id'=>requireId($user),'result_code'=>self::RESULT,'dedupe_key'=>self::key($org,$node,$user,$seq)]);
             if(time()>=$body['redeem_by'])self::fail('External authorization expired before publication.');
-            return ['state'=>'EXTERNAL_ACCESS_AUTHORIZED','action'=>$action,'org'=>$org,'branch'=>$branch,'node'=>$node,'user'=>$user,
-                'username'=>$username,'audience'=>$audience,'sequence'=>$seq,'redeem_by'=>$body['redeem_by'],'expires_at'=>$body['expires_at'],
-                'sha256'=>$details['authorization_sha256'],'filename'=>'mrasim-external-'.$user.'-'.$seq.'.mrasimaccess','wire'=>$wire];
+            return self::response($body,$wire);
         });
     }
 
@@ -310,6 +308,54 @@ final class BranchExternalAccessIssuer
                 $branches[]=$row;
             }
             return ['state'=>'CENTER_EXTERNAL_ACCESS_OPTIONS','org'=>$org,'branches'=>$branches,'truncated'=>$truncated];
+        });
+    }
+
+    private static function response(array $body,string $wire):array{
+        return ['state'=>'EXTERNAL_ACCESS_AUTHORIZED','action'=>$body['action'],'org'=>$body['org'],'branch'=>$body['partition'],
+            'node'=>$body['node'],'user'=>$body['user'],'username'=>$body['username'],'audience'=>$body['audience'],'sequence'=>$body['sequence'],
+            'redeem_by'=>$body['redeem_by'],'expires_at'=>$body['expires_at'],'sha256'=>hash('sha256',$wire),
+            'filename'=>'mrasim-external-'.$body['user'].'-'.$body['sequence'].'.mrasimaccess','wire'=>$wire];
+    }
+    /** Re-download only the exact latest existing invitation within its
+     * redemption window. No new signature, sequence, journal, or authority. */
+    public static function reexport(Context $ctx,BranchRuntimeBootstrap $runtime,array $input):array{
+        deploymentOwner($ctx);$db=$ctx->db;
+        if($runtime!==BranchRuntimeBootstrap::verifiedFor($db)||$runtime->mode()!=='CENTRAL_FENCED'||$db->inManagedTransaction()||$db->pdo->inTransaction())
+            self::fail('Verified independent center runtime required.');
+        self::fields($input,['node','user','sha256']);
+        $node=self::id($input['node']);$user=self::id($input['user']);$sha=self::sha($input['sha256']);
+        $id=$runtime->identity();$org=$id->organization();
+        if($id->partition()!==$org||hex($ctx->org['id'])!==$org||$node===$id->node())
+            self::fail('Center organization scope refused.');
+        $e=$id->peers()[$node]??null;$p=$e['profile']??null;$fence=$runtime->centralEvidence()['fenceWire']??null;
+        if(!($p instanceof BranchPeerProfile)||$p->sender()!==$node||$p->recipient()!==$id->node()||
+            !$id->authority()->permits($node,$p->partition(),$p->epoch())||!is_string($fence))
+            self::fail('Verified independent branch peer required.');
+        $branch=$p->partition();
+        return $db->tx(requireId($org),function()use($db,$id,$org,$branch,$node,$user,$sha,$e,$p,$fence){
+            $unit=$db->get('org_units',requireId($branch));$orgRow=$db->get('org_units',requireId($org));
+            if(!$unit||$unit['state']!=='ACTIVE'||$unit['org_id']!==requireId($org)||$unit['unit_kind']!=='BRANCH'||
+                !$orgRow||$orgRow['state']!=='ACTIVE')self::fail('Current active branch organization required.');
+            $chain=BranchOfflineLeaseIssuer::verifiedLeaseChain($db,$org,$branch,$node,$id->rootPublic());
+            $latest=$chain[count($chain)-1];$lease=$latest['lease'];$m=$latest['marker'];$now=time();
+            if($lease['expires_at']<=$now||$lease['revision']!==$id->authority()->revision()||$lease['epoch']!==$p->epoch()||
+                $lease['manifest_sha256']!==hash('sha256',$id->manifestWire())||$lease['profile_sha256']!==($e['wire_sha256']??null)||
+                $lease['center_fence_sha256']!==hash('sha256',$fence)||$lease['user']===$user)
+                self::fail('Current signed branch lease scope/validity refused.');
+            $history=self::history($db,$org,$branch,$node,$user,$id->rootPublic(),$chain);
+            $last=$history?end($history):null;
+            if(!$last||!hash_equals($last['sha256'],$sha))self::fail('Exact latest external authorization required.');
+            $b=$last['body'];
+            if($b['lease_sha256']!==$m['lease_sha256']||$b['redeem_by']<=$now)self::fail('External authorization is expired or bound to a superseded lease.');
+            if($b['action']!=='REVOKE'){
+                BranchOfflineLeaseIssuer::assertCurrentPolicy($db,$lease,$id->rootPublic(),$m['authorization_sha256'],$m['permission_snapshot_sha256']);
+                if(!moduleFlags($orgRow)[$b['audience']==='CUSTOMER'?'customers':'suppliers'])self::fail('External portal module disabled.');
+                [$map,$cap]=self::externalIdentity($db,$org,$branch,$user,$b['audience'],$lease['expires_at']);
+                if(array_intersect_key($b,$map)!==$map||$b['expires_at']>$cap)self::fail('Current external actor binding/validity changed.');
+            }
+            if(time()>=$b['redeem_by'])self::fail('External authorization expired before publication.');
+            return self::response($b,$last['wire']);
         });
     }
 }
