@@ -2,7 +2,7 @@
 name: Branch local runtime activation QA (no packaging)
 on:
   push:
-    branches: [feature/branch-local-runtime-activation-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight]
+    branches: [feature/branch-local-runtime-activation-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths:
       - 'src/app/Core.php'
       - 'src/app/Auth.php'

@@ -2,7 +2,7 @@
 name: MRASIM Distributed Global Policy Manual Sync UI QA (no packaging)
 on:
   push:
-    branches: [feature/global-policy-sync-ui-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight]
+    branches: [feature/global-policy-sync-ui-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths: ['src/sync/BranchFreshSeed.php', 'src/sync/test-branch-fresh-seed.php', 'src/sync/BranchGlobalPolicy.php', 'src/sync/BranchRuntimeSender.php', 'src/sync/BranchRuntimeReceiver.php', 'src/sync/BranchRuntimeBootstrap.php', 'src/app/BranchSyncManual.php', 'src/app/BranchSyncStatus.php', 'src/app/Modules.php', 'src/app/Auth.php', 'src/app/Manage.php', 'src/public/api.php', 'src/public/js/admin-governance.js', 'src/public/js/admin-branch-sync.js', 'src/public/js/admin-screens.js', 'qa/global-policy-sync-*.py', 'qa/global-policy-sync-*.php', 'qa/test-global-policy-sync-ui.py', 'src/sync/test-branch-runtime-receiver-worker.php', '.github/workflows/global-policy-sync-ui-qa.yml']
   workflow_dispatch:
 permissions:

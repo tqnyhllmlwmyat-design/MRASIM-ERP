@@ -2,7 +2,7 @@
 name: Branch runtime legacy barrier QA (no packaging)
 on:
   push:
-    branches: [feature/independent-branch-sync, qa/installer-corrected-final-preflight]
+    branches: [feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths: ['src/app/MigrationControl.php','src/sync/BranchRuntimeBarrier.php','src/sync/test-branch-runtime-barrier.php','.github/workflows/branch-runtime-barrier-qa.yml']
   workflow_dispatch:
 permissions:

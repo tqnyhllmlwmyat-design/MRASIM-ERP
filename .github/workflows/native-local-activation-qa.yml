@@ -2,7 +2,7 @@
 name: Native local activation lease wizard QA
 on:
   push:
-    branches: [feature/native-local-activation-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight]
+    branches: [feature/native-local-activation-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths: ['src/deployment/windows/Branch-*.ps1','src/deployment/windows/Setup-Bridge.ps1','src/deployment/windows/DesktopHost.cs','src/deployment/windows/Server.ps1','src/deployment/windows/Stop-ManagedServer.ps1','src/bin/windows-*.php','src/public/js/windows-first-run.js','src/sync/BranchLocalRuntimeActivation.php','src/sync/BranchRuntimeBootstrap.php','src/sync/BranchRuntimeSender.php','src/app/Auth.php','qa/test-native-local-activation-bridge.ps1','qa/test-native-local-activation-ui.py','qa/local-activation-*.php','.github/workflows/native-local-activation-qa.yml']
   workflow_dispatch:
 permissions:

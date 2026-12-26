@@ -2,7 +2,7 @@
 name: MRASIM Dialog Feedback Geometry QA (no packaging)
 on:
   push:
-    branches: [feature/dialog-feedback-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight]
+    branches: [feature/dialog-feedback-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths: ['src/public/js/shared.js', 'src/public/css/base.css', 'qa/test-dialog-feedback-ui.py', '.github/workflows/dialog-feedback-ui-qa.yml']
   workflow_dispatch:
 permissions:

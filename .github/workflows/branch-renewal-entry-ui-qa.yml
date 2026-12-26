@@ -2,7 +2,7 @@
 name: MRASIM Native Renewal Entry UI (no packaging)
 on:
   push:
-    branches: [feature/independent-branch-sync, qa/installer-combined-source-correction, qa/installer-corrected-final-preflight]
+    branches: [feature/independent-branch-sync, qa/installer-combined-source-correction, qa/installer-corrected-final-preflight-v2]
     paths:
       - 'src/public/setup/control.html'
       - 'src/public/js/desktop-control.js'

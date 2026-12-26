@@ -2,7 +2,7 @@
 name: MRASIM Portal Session Revocation Regression
 on:
   push:
-    branches: [fix/portal-session-revocation, feature/independent-branch-sync, qa/installer-corrected-final-preflight]
+    branches: [fix/portal-session-revocation, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths:
       - 'src/app/Auth.php'
       - 'src/app/Core.php'

@@ -2,7 +2,7 @@
 name: Native staged public export writer QA
 on:
   push:
-    branches: [feature/local-acceptance-wizard-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight]
+    branches: [feature/local-acceptance-wizard-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths:
       - 'src/deployment/windows/DesktopHost.cs'
       - 'qa/test-staged-public-save.ps1'

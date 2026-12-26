@@ -2,7 +2,7 @@
 name: MRASIM Lease Renewal UI QA (no packaging)
 on:
   push:
-    branches: [feature/branch-lease-renewal-ui-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight]
+    branches: [feature/branch-lease-renewal-ui-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths: ['src/public/js/admin-branch-lease-renewal.js', 'src/public/js/admin-branch-offline-lease.js', 'src/public/js/admin-governance.js', 'src/public/sw.js', 'src/public/api.php', 'src/app/BranchSeedExport.php', 'src/sync/BranchOfflineLeaseIssuer.php', 'qa/*renewal-ui*', 'qa/*branch-lease-renewal*', '.github/workflows/branch-lease-renewal-ui-qa.yml']
   workflow_dispatch:
 permissions:

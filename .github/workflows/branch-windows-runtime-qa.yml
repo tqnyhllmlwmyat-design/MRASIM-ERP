@@ -2,7 +2,7 @@
 name: MRASIM Windows runtime crypto and pinned HTTPS QA (no packaging)
 on:
   push:
-    branches: [feature/independent-branch-sync, qa/installer-corrected-final-preflight]
+    branches: [feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2]
     paths:
       - 'src/deployment/windows/php.ini.template'
       - 'src/deployment/windows/Check-Offline.php'

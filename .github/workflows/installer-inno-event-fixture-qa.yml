@@ -1,7 +1,7 @@
 name: Exact Inno event code tiny synthetic regression (no MRASIM package)
 on:
   push:
-    branches: [qa/installer-combined-source-correction, qa/installer-corrected-final-preflight]
+    branches: [qa/installer-combined-source-correction, qa/installer-corrected-final-preflight-v2]
     paths: ['src/deployment/windows/setup.iss', 'qa/test-inno-current-attempt-fixture.ps1', '.github/workflows/installer-inno-event-fixture-qa.yml']
 permissions:
   contents: read

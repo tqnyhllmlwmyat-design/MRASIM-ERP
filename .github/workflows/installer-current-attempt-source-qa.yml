@@ -1,7 +1,7 @@
 name: Installer current-attempt readiness source QA
 on:
   push:
-    branches: [qa/installer-current-attempt-source, qa/installer-combined-source-correction, qa/installer-corrected-final-preflight]
+    branches: [qa/installer-current-attempt-source, qa/installer-combined-source-correction, qa/installer-corrected-final-preflight-v2]
     paths: ['src/deployment/windows/**', 'src/public/js/windows-install.js', 'qa/test-installer-current-attempt.cs', 'qa/test-installer-error-state.py', 'qa/test-offline-module-free-hash.ps1', 'qa/test-native-authenticode-module.ps1', '.github/workflows/installer-current-attempt-source-qa.yml']
 permissions:
   contents: read

@@ -1,7 +1,7 @@
 name: MRASIM Offline Web V2 QA
 on:
   push:
-    branches: [development/offline-web-v2, development/unified-installer, fix/windows-installer-webview-cs1985, fix/windows-installer-ux-progress, fix/installer-admin-acceptance, feature/per-venue-android, fix/per-venue-android-atomic-identity, fix/ui-only-acceptance-b36, release/mrasim-independent-final, release/mrasim-corrected-final]
+    branches: [development/offline-web-v2, development/unified-installer, fix/windows-installer-webview-cs1985, fix/windows-installer-ux-progress, fix/installer-admin-acceptance, feature/per-venue-android, fix/per-venue-android-atomic-identity, fix/ui-only-acceptance-b36, release/mrasim-corrected-final, release/mrasim-independent-final]
     # Adding recording-only files must not start a build or QA rerun.
     paths-ignore:
       - '.github/workflows/record-existing-windows-installer.yml'
