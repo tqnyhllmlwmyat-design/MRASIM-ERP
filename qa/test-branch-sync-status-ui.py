@@ -18,9 +18,9 @@ with sync_playwright() as pw:
     page.route('**/*',serve);page.goto('http://127.0.0.1:43184/')
     render="""async value=>{
         const {state}=await import('/js/shared.js');
-        const {governanceScreens}=await import('/js/admin-governance.js');
+        const {adminScreens}=await import('/js/admin-screens.js');
         state.data.branch_sync=value;
-        document.querySelector('#app').innerHTML=governanceScreens.sync[2]({name:'sync'});
+        document.querySelector('#app').innerHTML=adminScreens.sync[2]({name:'sync'});
     }"""
     page.evaluate(render,fixtures['owner'])
     panel=page.locator('[data-branch-sync-status]')
