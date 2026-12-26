@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix='MRASIM worker QA ') as tmp:
     cli=install/'bin/branch-sync-worker.php'
     shutil.copy2(repo/'src/bin/branch-sync-worker.php',cli)
     shutil.copy2(repo/'src/sync/BranchSyncRunLock.php',install/'sync')
-    for name in ['Branch-Sync-Worker.ps1','Branch-Sync-Lifecycle.ps1']: shutil.copy2(repo/'src/deployment/windows'/name,install/'deployment/windows')
+    for name in ['Branch-Sync-Worker.ps1','Branch-Sync-Lifecycle.ps1','Runtime-NativePowerShell.ps1']: shutil.copy2(repo/'src/deployment/windows'/name,install/'deployment/windows')
     # Model the protected DataRoot DACL established by managed setup.
     acl_env=os.environ.copy();acl_env['MRASIM_FIXTURE_DATA']=str(data)
     setup_acl="$p=$env:MRASIM_FIXTURE_DATA;$a=Get-Acl -LiteralPath $p;$a.SetAccessRuleProtection($true,$false);foreach($r in $a.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){$a.RemoveAccessRuleSpecific($r)};$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;foreach($v in @($sid,'S-1-5-18','S-1-5-32-544')){$s=[Security.Principal.SecurityIdentifier]::new($v);$r=[Security.AccessControl.FileSystemAccessRule]::new($s,'FullControl','ContainerInherit,ObjectInherit','None','Allow');$a.AddAccessRule($r)};Set-Acl -LiteralPath $p -AclObject $a"
