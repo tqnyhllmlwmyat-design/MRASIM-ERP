@@ -1,7 +1,7 @@
 name: MRASIM source-only actual native SAF APK export (no installer)
 on:
   push:
-    branches: [feature/org-mobile-saf-build44, qa/installer-expanded-final-preflight]
+    branches: [feature/org-mobile-saf-build44, qa/installer-expanded-final-preflight, qa/installer-expanded-final-preflight-v2]
     paths: ['qa/windows-source-mobile-saf/**','.github/workflows/windows-source-mobile-saf-qa.yml']
   workflow_dispatch:
 permissions:
@@ -30,15 +30,27 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
-          if($env:GITHUB_REF -eq 'refs/heads/qa/installer-expanded-final-preflight'){
+          if($env:GITHUB_REF -in @('refs/heads/qa/installer-expanded-final-preflight','refs/heads/qa/installer-expanded-final-preflight-v2')){
             python -c "import sys; sys.path.insert(0,'qa/final-ui'); from expanded_final_release_guard import validate_source,source_from_git; validate_source(*source_from_git())"
             if($LASTEXITCODE -ne 0){throw 'Exact reviewed integrated source graph differs'}
+            $sourceGuard='REVIEWED_INTEGRATED_GRAPH'
           }else{
             $base='01403cb192f8674a2ba7881971a261c4ecb153a6'
             if((git rev-parse "$base^{tree}").Trim() -ne 'd1b55715ba7a89d674c0b9efaea7bbc44e34f1bc'){throw 'Source tree pin mismatch'}
             git diff --exit-code $base HEAD -- src
             if($LASTEXITCODE -ne 0){throw 'Source-only QA changed product source'}
+            $sourceGuard='ISOLATED_SOURCE_TREE_MATCH'
           }
+          # Record the exact validated checkout, not the historical comparison
+          # baseline. Refuse a mismatched or locally modified product tree.
+          $head=(git rev-parse HEAD).Trim();if($LASTEXITCODE -ne 0){throw 'Missing actual source HEAD'}
+          $tree=(git rev-parse 'HEAD^{tree}').Trim();if($LASTEXITCODE -ne 0){throw 'Missing actual source tree'}
+          if($head -cne $env:GITHUB_SHA -or $head -cnotmatch '^[a-f0-9]{40}$' -or $tree -cnotmatch '^[a-f0-9]{40}$'){throw 'Actual checked-out source identity differs'}
+          if(@(git status --porcelain --untracked-files=all -- src).Count){throw 'Source checkout changed after verification'}
+          if($LASTEXITCODE -ne 0){throw 'Source status verification failed'}
+          "MRASIM_QA_SOURCE_COMMIT=$head" >> $env:GITHUB_ENV
+          "MRASIM_QA_SOURCE_TREE=$tree" >> $env:GITHUB_ENV
+          "MRASIM_QA_SOURCE_GUARD=$sourceGuard" >> $env:GITHUB_ENV
           python -m pip install --disable-pip-version-check imageio-ffmpeg==0.6.0 pillow==11.1.0
           if($LASTEXITCODE -ne 0){throw 'QA tool install failed'}
           Get-ChildItem qa\windows-source-mobile-saf -Filter *.ps1|ForEach-Object{

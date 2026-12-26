@@ -9,7 +9,19 @@ data=pathlib.Path(os.environ['LOCALAPPDATA'])/'MRASIM';host=stage/'deployment/wi
 assert not data.exists(),'Runner not isolated'
 env=dict(os.environ,PYTHONUTF8='1',PYTHONIOENCODING='utf-8',QA_TEMP_PASSWORD='QaT!'+secrets.token_hex(18),QA_OWNER_PASSWORD='QaN!'+secrets.token_hex(18),MRASIM_PORTAL_MATRIX='11',MRASIM_QA_ORG_NAME=('مؤسسة الهوية الحمراء التجريبية' if os.environ['ORG_FIXTURE']=='A' else 'مؤسسة الهوية الزرقاء التجريبية'))
 env.pop('GITHUB_TOKEN',None);env.pop('GH_TOKEN',None)
-report={'source_scope':'ENGINEERING_SOURCE','source_commit':'01403cb192f8674a2ba7881971a261c4ecb153a6','source_tree':'d1b55715ba7a89d674c0b9efaea7bbc44e34f1bc','installer_constructed':False,'installer_executed':False,'checks':{}}
+# The workflow validated this actual checkout using either the isolated
+# baseline match or the exact integrated reviewed source graph. Independently
+# compare the recorded provenance before launching any staged native UI.
+repo=HERE.parents[1]
+def git_text(*args):
+    return subprocess.check_output(['git',*args],cwd=repo,text=True,timeout=20).strip()
+head=git_text('rev-parse','HEAD')
+tree=git_text('rev-parse','HEAD^{tree}')
+guard=os.environ.get('MRASIM_QA_SOURCE_GUARD','')
+assert len(head)==len(tree)==40 and all(c in '0123456789abcdef' for c in head+tree),'Actual checkout fingerprint invalid'
+assert head==os.environ.get('GITHUB_SHA')==os.environ.get('MRASIM_QA_SOURCE_COMMIT') and tree==os.environ.get('MRASIM_QA_SOURCE_TREE'),'Validated actual checkout provenance mismatch'
+assert guard in ('REVIEWED_INTEGRATED_GRAPH','ISOLATED_SOURCE_TREE_MATCH') and not git_text('status','--porcelain','--untracked-files=all','--','src'),'Source checkout is not verified and clean'
+report={'source_scope':'ENGINEERING_SOURCE','source_commit':head,'source_tree':tree,'source_guard':guard,'installer_constructed':False,'installer_executed':False,'checks':{}}
 def save(): (out/'source-smoke.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
 def step(name,fn):
     try:r=fn();report['checks'][name]={'status':'PASS','detail':r}
