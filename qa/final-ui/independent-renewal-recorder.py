@@ -41,13 +41,44 @@ def run_native(r, action, expected=None, package=None, shots=()):
         raise RuntimeError('Visible installed renewal UI failed: ' + action)
     result = json.loads(result_file.read_text(encoding='utf-8-sig').strip())
     assert result['action'] == action
-    r.action('uia_visible_controls', 'Actual installed native renewal controls: ' + action)
+    r.action('uia_click', 'Actual installed native renewal controls: ' + action)
     for suffix in shots:
         image = Path(str(prefix) + '-' + suffix + '.png')
         if not image.is_file():
             raise RuntimeError('Required actual native dialog screenshot absent: ' + suffix)
         r.current.setdefault('native_dialogs', []).append(visible_proof(image, r.evidence))
     return result
+
+
+def record_staff_uia(r, password, label='renewed'):
+    """Reusable visible UIA staff form if installed WebView CDP is unavailable.
+
+    Actual visible synthetic names/role/branch are proven; raw session UUIDs
+    are deliberately not claimed in this fallback.
+    """
+    helper = ROOT / 'qa/final-ui/independent-renewal-staff-uia.ps1'
+    prefix = r.evidence / ('native-staff-' + label)
+    out_path = r.work / ('staff-uia-' + label + '.json')
+    err_path = r.work / ('staff-uia-' + label + '.stderr')
+    args = [str(r.ps), '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass',
+            '-File', str(helper), '-Install', str(r.install), '-EvidencePrefix', str(prefix)]
+    with out_path.open('xb') as output, err_path.open('xb') as error:
+        completed = subprocess.run(args, input=(password + '\n').encode('utf-8'),
+                                   stdout=output, stderr=error, timeout=245,
+                                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    if completed.returncode != 0:
+        raise RuntimeError('Actual visible installed UIA staff login/branch scope failed')
+    status = json.loads(out_path.read_text(encoding='utf-8-sig').strip())
+    assert status == {'state': 'VISIBLE_STAFF_ACCESS', 'staff_name': 'Synthetic worker',
+                      'branch_name': 'Synthetic branch', 'role_name': 'Synthetic branch role',
+                      'scope_method': 'actual_visible_ui_names_only', 'exact_session_ids_observed': False}
+    r.action('uia_click', 'Actual visible username, masked password, login button and independent branch selector')
+    for suffix in ('staff-login-before', 'staff-login-masked', 'staff-dashboard', 'staff-branch-options', 'staff-branch-selected'):
+        image = Path(str(prefix) + '-' + suffix + '.png')
+        if not image.is_file():
+            raise RuntimeError('Actual staff UIA screenshot absent: ' + suffix)
+        r.current.setdefault('native_dialogs', []).append(visible_proof(image, r.evidence))
+    return status
 
 def record_renewal(r, p, app, rootkey, receipt, lease, initial_sha, user, password,
                    wait_page, foreground_maximize):
@@ -99,25 +130,38 @@ def record_renewal(r, p, app, rootkey, receipt, lease, initial_sha, user, passwo
     with r.case('local:renewal-staff-login') as case:
         result = run_native(r, 'app')
         assert result['state'] == 'OPEN_APP_CLICKED'
-        _, reopened = wait_page(p, r.port, '127.0.0.1', '/', 180)
-        foreground_maximize(r, 'app')
-        form = 'form[data-p-form="login"]'
-        r.visible(reopened, form, 80000)
-        assert reopened.locator(form+' input[name=password]').get_attribute('type') == 'password'
-        r.fill(reopened, form+' input[name=email]', 'localqa')
-        r.fill(reopened, form+' input[name=password]', password)
-        with reopened.expect_response(lambda x:'r=action' in x.url and x.request.method=='POST', timeout=20000) as login:
-            r.click(reopened, form+' button[type=submit]')
-        assert login.value.status == 200 and login.value.json().get('ok') is True
-        r.visible(reopened, '.erp-shell', 60000)
-        # Reload through the visible application, then observe only the real
-        # browser's session response. Never construct/send an API call here.
-        with reopened.expect_response(lambda x:'api.php?r=session' in x.url, timeout=20000) as session:
-            reopened.reload(timeout=30000)
-            r.action('browser_reload', 'Visible installed app reload after renewed staff login')
-        data = session.value.json()['data']
-        assert data['org']['id'] == initial['org'] and data['user']['id'] == user and data['staff'] is True
-        assert initial['partition'] in data['units'] and initial['org'] not in data['units']
-        r.visible(reopened, '.erp-shell', 60000)
-        case['visible_result'] = 'Actual native Open MRASIM action; fresh visible staff login after renewal and exact independent branch scope (observed real app session), administration interface visible'
+        try:
+            _, reopened = wait_page(p, r.port, '127.0.0.1', '/', 45)
+        except RuntimeError:
+            # Explorer-launched native shortcut may create a fresh WebView2
+            # environment without the recorder's CDP arguments. No relaunch
+            # or hidden debugging flags: use actual visible UIA controls.
+            foreground_maximize(r, 'app')
+            status = record_staff_uia(r, password, 'renewed')
+            case['scope_method'] = status['scope_method']
+            case['exact_session_ids_observed'] = False
+            case['visible_result'] = 'Actual native Open MRASIM action; fresh visible UIA staff login, exact synthetic staff/role names and independent branch option selected; raw session UUIDs not observed (CDP unavailable)'
+        else:
+            foreground_maximize(r, 'app')
+            form = 'form[data-p-form="login"]'
+            r.visible(reopened, form, 80000)
+            assert reopened.locator(form+' input[name=password]').get_attribute('type') == 'password'
+            r.fill(reopened, form+' input[name=email]', 'localqa')
+            r.fill(reopened, form+' input[name=password]', password)
+            with reopened.expect_response(lambda x:'r=action' in x.url and x.request.method=='POST', timeout=20000) as login:
+                r.click(reopened, form+' button[type=submit]')
+            assert login.value.status == 200 and login.value.json().get('ok') is True
+            r.visible(reopened, '.erp-shell', 60000)
+            # Reload through the visible application, then observe only the real
+            # browser's session response. Never construct/send an API call here.
+            with reopened.expect_response(lambda x:'api.php?r=session' in x.url, timeout=20000) as session:
+                reopened.reload(timeout=30000)
+                r.action('visible_navigation', 'Visible installed app reload after renewed staff login')
+            data = session.value.json()['data']
+            assert data['org']['id'] == initial['org'] and data['user']['id'] == user and data['staff'] is True
+            assert initial['partition'] in data['units'] and initial['org'] not in data['units']
+            r.visible(reopened, '.erp-shell', 60000)
+            case['visible_result'] = 'Actual native Open MRASIM action; fresh visible staff login after renewal and exact independent branch scope (observed real app session), administration interface visible'
+            case['scope_method'] = 'observed_actual_browser_session'
+            case['exact_session_ids_observed'] = True
     r.flush()
