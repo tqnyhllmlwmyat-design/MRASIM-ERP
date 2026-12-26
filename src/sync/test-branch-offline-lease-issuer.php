@@ -67,7 +67,7 @@ $centerDb=new Database($cc);$runtime=BranchRuntimeBootstrap::open($centerDb);
 ck($runtime!==null&&$runtime->mode()==='CENTRAL_FENCED','actual center runtime verifies durable fence and peer profile');
 authActivateSession($ownerSession);$centerCtx=new Context($centerDb);
 $grant=['v'=>1,'purpose'=>'MRASIM_BRANCH_ACTIVATION_GRANT','org'=>$o,'revision'=>1,'node'=>$bn,'partition'=>$br,'epoch'=>1]+physical($b)+[
- 'staged_summary_sha256'=>hash('sha256',packJson($staged)),'seed_sha256'=>$seed,'center_fence_sha256'=>hash('sha256',$actualFence),'expires_at'=>time()+300,'grant_id'=>hex(newId()),'state'=>'GRANT_STAGED','write_authority'=>false,'replication_enabled'=>false];
+ 'staged_summary_sha256'=>hash('sha256',packJson($staged)),'seed_sha256'=>$seed,'center_fence_sha256'=>hash('sha256',$actualFence),'expires_at'=>time()+8,'grant_id'=>hex(newId()),'state'=>'GRANT_STAGED','write_authority'=>false,'replication_enabled'=>false];
 $grantWire=sig($grant,$root);
 // Actual root-signed grant and exact coordinator marker contract, synthetic owner fixture.
 $centerDb->tx($org,fn()=>audit($centerDb,'DOMAIN_ACTION',$org,$branch,$centerCtx->actor,['org'=>$o,'branch'=>$br,'node'=>$bn,'seed_sha256'=>$seed,'grant_wire'=>$grantWire,'grant_sha256'=>hash('sha256',$grantWire),'expires_at'=>$grant['expires_at']],
@@ -76,6 +76,8 @@ $centerDb->tx($org,fn()=>audit($centerDb,'DOMAIN_ACTION',$org,$branch,$centerCtx
 $accept=new BranchLocalActivationProof($b,$o,$rootPub,$bn,pub($node),$node,pub($center),$seed);
 $r=$accept->accept($auth['wire']);$receiptWire=$accept->receiptWire();
 ck($r['state']==='ACTIVATION_RECORDED'&&$r['login_enabled']===false,'actual durable node-signed receipt before activation');
+sleep(max(0,$grant['expires_at']-time()+1));
+ck(time()>=$grant['expires_at']&&$r['accepted_at']<$grant['expires_at'],'historical signed grant expired only after durable acceptance');
 $issue=fn(string $wire,int $ttl=86400)=>BranchOfflineLeaseIssuer::issue($centerCtx,$root,$runtime,$wire,$ttl);
 deny(fn()=>BranchOfflineLeaseIssuer::issue(new Context($a),$root,$runtime,$receiptWire),'unverified runtime object/DB binding refused');
 deny(fn()=>BranchOfflineLeaseIssuer::issue($centerCtx,$wrong,$runtime,$receiptWire),'wrong root secret refused');
@@ -96,9 +98,14 @@ $frame=unpackJson($result['wire']);$raw=base64_decode($frame['body']);$lease=unp
 ck(sodium_crypto_sign_verify_detached(base64_decode($frame['sig']),$raw,$rootPub)&&$lease['receipt_sha256']===hash('sha256',$receiptWire)&&$lease['profile_sha256']===hash('sha256',$profile),'exact root signature, receipt and profile digest');
 ck($lease['expires_at']-$lease['issued_at']<=7200&&$lease['expires_at']>$lease['issued_at'],'lease bounded by current earlier staff grant validity');
 ck($issue($receiptWire,60)===$result&&(int)$centerDb->one("SELECT COUNT(*) n FROM audit_events WHERE result_code='BRANCH_OFFLINE_LEASE_ISSUED_V1'")['n']===1,'initial lease replay immutable and deterministic');
+ck(BranchOfflineLeaseIssuer::assertCurrentPolicy($centerDb,$lease,$rootPub,$r['credential_authorization_sha256'],$r['permission_snapshot_sha256'])>time(),'receiver current policy helper accepts signed lease');
+$centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$staffGrant),['state'=>'REVOKED'],'fixture'));
+deny(fn()=>BranchOfflineLeaseIssuer::assertCurrentPolicy($centerDb,$lease,$rootPub,$r['credential_authorization_sha256'],$r['permission_snapshot_sha256']),'receiver current policy immediately refuses revoked grant despite unexpired lease');
+$centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$staffGrant),['state'=>'ACTIVE'],'fixture'));
 deny(fn()=>$issue(sig(array_replace($r,['alias_sha256'=>str_repeat('b',64)]),$node)),'changed node receipt after initial lease refused');
-$event=$centerDb->one("SELECT event_details FROM audit_events WHERE result_code='BRANCH_OFFLINE_LEASE_ISSUED_V1'");
-ck(!str_contains($event['event_details'],$receiptWire)&&!str_contains($event['event_details'],$result['wire'])&&!str_contains($event['event_details'],$r['alias_sha256'])&&!str_contains($event['event_details'],$r['credential_id']),'lease audit omits wire and credential/alias evidence');
+$event=$centerDb->one("SELECT * FROM audit_events WHERE result_code='BRANCH_OFFLINE_LEASE_ISSUED_V1'");
+ck(unpackJson($event['event_details'])['lease_wire']===$result['wire']&&!str_contains($event['event_details'],$receiptWire)&&!str_contains($event['event_details'],$r['alias_sha256'])&&!str_contains($event['event_details'],$r['credential_id']),'lease audit keeps root-signed lease wire only, omits receipt and credential/alias evidence');
+$visible=safeRow('audit_events',$event);ck(!isset($visible['event_details']['lease_wire'])&&$visible['event_details']['lease_sha256']===$result['sha256'],'direct audit serialization excludes server-only signed lease wire');
 $rootDir=dirname($lc['storage']);file_put_contents($rootDir.'/branch-seed.pending','STAGED');file_put_contents($rootDir.'/recovery.pending','BRANCH_SEED_STAGED');
 $activation=new BranchLocalRuntimeActivation($b,$localId,$seed);$activated=$activation->activate($result['wire']);
 ck($activated['state']==='LOCAL_ACTIVE'&&$b->get('users',$staff)['state']==='ACTIVE','actual isolated local runtime verifier accepts exact root-issued lease');
