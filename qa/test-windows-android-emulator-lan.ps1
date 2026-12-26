@@ -75,8 +75,50 @@ try{
    $local=Invoke-WebRequest -UseBasicParsing -Uri "http://$($ip):$port/probe.txt" -TimeoutSec 5
    if($local.StatusCode -ne 200 -or $local.Content -ne $nonce){throw 'Host disposable endpoint unavailable'}
    Write-Host "PASS Windows actual selected private-interface HTTP test endpoint"
-   $response=(& $adb -s emulator-5554 shell "printf 'GET /probe.txt HTTP/1.0\r\nHost: $ip\r\n\r\n' | toybox nc -w 5 $ip $port" 2>&1 | Out-String)
-   if($response -notmatch 'HTTP/1\.[01] 200' -or !$response.Contains($nonce)){throw 'Actual Android -> Windows private-IP HTTP test did not reach endpoint'}
+   function guest([string]$command){
+       $old=$ErrorActionPreference;$ErrorActionPreference='Continue'
+       try{$r=& $adb -s emulator-5554 shell $command 2>&1 | Out-String;return $r.Trim()}
+       finally{$ErrorActionPreference=$old}
+   }
+   # Normal synthetic Android network association. No route injection, ADB
+   # forward/reverse, certificate or private key is used.
+   Write-Host ('Prior airplane mode: '+(guest 'settings get global airplane_mode_on'))
+   Write-Host (guest 'cmd connectivity airplane-mode disable')
+   Write-Host (guest 'svc wifi enable')
+   Write-Host (guest 'svc data enable')
+   Write-Host (guest 'cmd wifi status')
+   Write-Host (guest 'cmd wifi connect-network AndroidWifi open')
+   $networkDeadline=[DateTime]::UtcNow.AddSeconds(90)
+   $ok=$false
+   while([DateTime]::UtcNow -lt $networkDeadline){
+       $route=guest "ip route get $ip"
+       $response=guest "printf 'GET /probe.txt HTTP/1.0\r\nHost: $ip\r\n\r\n' | toybox nc -w 5 $ip $port"
+       if($response -match 'HTTP/1\.[01] 200' -and $response.Contains($nonce)){
+           Write-Host "Guest actual route: $route";$ok=$true;break
+       }
+       Write-Host "Private-IP attempt: route=$route result=$($response.Substring(0,[Math]::Min(250,$response.Length)))"
+       Start-Sleep -Seconds 8
+   }
+   Write-Host (guest 'cmd wifi status')
+   Write-Host (guest 'ip addr show')
+   Write-Host (guest 'ip route show table all')
+   $connectivity=guest 'dumpsys connectivity'
+   $connectivity.Split([Environment]::NewLine) | Where-Object {$_ -match 'NetworkAgentInfo|NetworkCapabilities|LinkProperties|Default network'} | Select-Object -First 12 | Write-Host
+   # Diagnostic only: independent loopback endpoint + emulator's official
+   # host alias. It is not accepted as the required private LAN IP result.
+   $aliasPort=43882
+   $aliasServer=$null
+   try{
+       if(!(Get-NetTCPConnection -LocalPort $aliasPort -ErrorAction SilentlyContinue)){
+           $aliasServer=Start-Process $python -WorkingDirectory $dir -ArgumentList @('-m','http.server',"$aliasPort",'--bind','127.0.0.1') -PassThru -RedirectStandardOutput (Join-Path $dir 'alias-stdout.log') -RedirectStandardError (Join-Path $dir 'alias-stderr.log')
+           Start-Sleep -Seconds 2
+           $aliasLocal=Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$aliasPort/probe.txt" -TimeoutSec 5
+           $aliasResponse=guest "printf 'GET /probe.txt HTTP/1.0\r\nHost: 10.0.2.2\r\n\r\n' | toybox nc -w 5 10.0.2.2 $aliasPort"
+           if($aliasLocal.Content -eq $nonce -and $aliasResponse -match 'HTTP/1\.[01] 200' -and $aliasResponse.Contains($nonce)){Write-Host 'DIAGNOSTIC only: emulator host alias 10.0.2.2 reachable'}
+           else{Write-Host "DIAGNOSTIC only: emulator host alias unreachable: $aliasResponse"}
+       }
+   }finally{if($aliasServer -and !$aliasServer.HasExited){Stop-Process -Id $aliasServer.Id -Force -ErrorAction SilentlyContinue}}
+   if(!$ok){throw 'Actual Android -> Windows private-IP HTTP test did not reach endpoint after WiFi association and bounded retry'}
    Write-Host "PASS actual Android -> actual assigned Windows private IPv4 ($ip) HTTP response, synthetic nonce verified"
    Write-Host 'PREFLIGHT ONLY: no MRASIM APK, TLS or user acceptance tested.'
 }finally{
