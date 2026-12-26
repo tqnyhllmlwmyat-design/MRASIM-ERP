@@ -41,7 +41,27 @@ public final class MainActivity extends Activity {
             byte[] buf=new byte[8192]; int n; while((n=in.read(buf))!=-1){if(out.size()+n>limit)throw new IOException("response limit");out.write(buf,0,n);} return out.toByteArray();
         }
     }
+    private int brandColor(String name,int fallback){
+        int id=getResources().getIdentifier(name,"color",getPackageName());
+        return id==0?fallback:getResources().getColor(id,getTheme());
+    }
+    private void applyBrandChrome(){
+        int background=brandColor("brand_background",android.graphics.Color.WHITE);
+        int foreground=brandColor("brand_foreground",android.graphics.Color.BLACK);
+        getWindow().setStatusBarColor(background);
+        getWindow().setNavigationBarColor(background);
+        int flags=getWindow().getDecorView().getSystemUiVisibility();
+        boolean lightIcons=android.graphics.Color.red(foreground)>127;
+        if(lightIcons)flags&=~android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        else flags|=android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if(android.os.Build.VERSION.SDK_INT>=26){
+            if(lightIcons)flags&=~android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            else flags|=android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+    }
     @Override public void onCreate(Bundle b){super.onCreate(b);try{
+        applyBrandChrome();
         config=new JSONObject(new String(read(getAssets().open("site/installation.json"),65536),StandardCharsets.UTF_8));
         endpoint=config.getString("endpoint"); localEndpoint=endpoint; URL u=new URL(endpoint);
         if(!"https".equals(u.getProtocol())||u.getUserInfo()!=null||u.getQuery()!=null||u.getRef()!=null||!endpoint.endsWith("/"))throw new Exception("invalid endpoint");
@@ -66,13 +86,13 @@ public final class MainActivity extends Activity {
             String saved=new Bridge().get("verified-connection-profile");if(!saved.isEmpty())applyProfile(saved,false);
             try{applyProfile(new String(read(getAssets().open("site/connection-profile.json"),32768),StandardCharsets.UTF_8),true);}catch(Exception ignored){}
         }catch(Exception ignored){}
-        android.widget.FrameLayout frame=new android.widget.FrameLayout(this);frame.addView(web);
-        splash=new android.widget.LinearLayout(this);splash.setOrientation(1);splash.setGravity(android.view.Gravity.CENTER);splash.setBackgroundColor(android.graphics.Color.WHITE);
+        android.widget.FrameLayout frame=new android.widget.FrameLayout(this);frame.setBackgroundColor(brandColor("brand_surface",android.graphics.Color.WHITE));web.setBackgroundColor(brandColor("brand_surface",android.graphics.Color.WHITE));frame.addView(web);
+        splash=new android.widget.LinearLayout(this);splash.setOrientation(1);splash.setGravity(android.view.Gravity.CENTER);splash.setBackgroundColor(brandColor("brand_background",android.graphics.Color.WHITE));
         android.widget.ImageView logo=new android.widget.ImageView(this);logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         logo.setImageResource(getResources().getIdentifier("logo","drawable",getPackageName()));
         int size=(int)(200*getResources().getDisplayMetrics().density);splash.addView(logo,new android.widget.LinearLayout.LayoutParams(size,size));
-        android.widget.TextView title=new android.widget.TextView(this);title.setText(config.getString("name"));title.setTextSize(24);title.setGravity(android.view.Gravity.CENTER);splash.addView(title);
-        android.widget.TextView loading=new android.widget.TextView(this);loading.setText("جارٍ التحميل…");loading.setGravity(android.view.Gravity.CENTER);splash.addView(loading);
+        android.widget.TextView title=new android.widget.TextView(this);title.setText(config.getString("name"));title.setTextSize(24);title.setTextColor(brandColor("brand_foreground",android.graphics.Color.BLACK));title.setGravity(android.view.Gravity.CENTER);splash.addView(title);
+        android.widget.TextView loading=new android.widget.TextView(this);loading.setText("جارٍ التحميل…");loading.setTextColor(brandColor("brand_foreground",android.graphics.Color.BLACK));loading.setGravity(android.view.Gravity.CENTER);splash.addView(loading);
         frame.addView(splash,new android.widget.FrameLayout.LayoutParams(-1,-1));setContentView(frame);setTitle(config.getString("name"));
         WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.addJavascriptInterface(new Bridge(),"MrasimNative");

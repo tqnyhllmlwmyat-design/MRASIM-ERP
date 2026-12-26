@@ -2,7 +2,7 @@ name: Organization mobile branding source QA (no installer)
 on:
   push:
     branches: [feature/org-mobile-branding-build44]
-    paths: ['qa/test-organization-android-branding.ps1','.github/workflows/organization-android-branding-qa.yml']
+    paths: ['qa/test-organization-android-branding.ps1','.github/workflows/organization-android-branding-qa.yml','src/deployment/windows/Android-Branding.ps1','src/deployment/windows/Export-Android.ps1','src/deployment/android/**','src/public/setup/control.html','src/public/js/desktop-control.js']
 permissions:
   contents: read
 jobs:
