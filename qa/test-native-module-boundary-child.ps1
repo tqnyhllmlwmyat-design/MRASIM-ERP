@@ -22,6 +22,14 @@ if($Mode -eq 'Preloaded'){
  if(!$refused){throw 'Preloaded untrusted Security module accepted'}
  Write-Host 'PASS preloaded untrusted Security module rejected';exit 0
 }
+# Read-only diagnostic: distinguish legitimate native binary modules preloaded
+# by the Windows PowerShell engine from non-native/user module paths.
+$windowsRoot=[IO.Directory]::GetParent([Environment]::SystemDirectory).FullName
+foreach($m in @(Microsoft.PowerShell.Core\Get-Module -Name Microsoft.PowerShell.Security,Microsoft.PowerShell.Utility,Microsoft.PowerShell.Management)){
+ $native=[bool]($m.Path -and $m.Path.StartsWith($windowsRoot+'\',[StringComparison]::OrdinalIgnoreCase))
+ $path=if($native){$m.Path}else{'[NON_OS_PATH_OMITTED]'}
+ Write-Host "PRELOADED module=$($m.Name) version=$($m.Version) path=$path"
+}
 . $Helper
 if($env:PSModulePath -cne $nativeModules){throw 'Process module path not exact trusted native built-ins'}
 if($PSVersionTable.PSEdition -cne 'Desktop' -or ![Environment]::Is64BitProcess){throw 'Incorrect Windows PowerShell process'}
