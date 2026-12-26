@@ -55,7 +55,7 @@ def run():
             assert [x["case_id"] for x in r.cases]==expected and all(x["status"]=="PASS" for x in r.cases)
         ui=module.NativeSetup(r,lambda *_:None)
         with r.case("source:release-preflight") as c:
-            ip=ui.select("release-ip",r"^(?:10\\.|172\\.(?:1[6-9]|2[0-9]|3[01])\\.|192\\.168\\.)[0-9.]+$",first=True)
+            ip=ui.select('release-ip',r'^(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+$',first=True)
             ui.click("release-preflight");ui.text(ip,120,after="^التحقق من النشر الآمن$");ui.check("release-confirm")
             c["visible_result"]="Actual source private LAN selection/preflight and confirmation checked; no publish"
         root=Path(os.environ["LOCALAPPDATA"])/"MRASIM"

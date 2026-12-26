@@ -61,7 +61,7 @@ function Test-Wizard([string]$name,[bool]$expected,[bool]$advance,[bool]$identit
   [void][LogIsolationForeground]::ShowWindowAsync($app.MainWindowHandle,3);[void][LogIsolationForeground]::SetForegroundWindow($app.MainWindowHandle)
   if($identityExercise){
    & python (Join-Path $PSScriptRoot 'test-independent-native-identity.py') $hostFile (Join-Path $runtime 'php\php.exe') $Evidence
-   if($LASTEXITCODE -ne 0){throw 'Actual native source full staged UI exercise failed'}
+   if($LASTEXITCODE -ne 0){Capture ($name+'-failure');throw 'Actual native source full staged UI exercise failed'}
    Capture ($name+'-release-preflight')
    return
   }
