@@ -96,10 +96,10 @@ def check_zip(z):
 def verify_candidate(*,pin,plan_path,archive,run_meta,artifact_meta,commit_meta,recorder_commit,dest):
     c=validate_pin(pin,plan_path)
     require(recorder_commit==pin["recorder_commit"],"Recorder checkout is not pinned")
-    require(run_meta.get("id")==c["build_run_id"] and run_meta.get("head_sha")==c["build_commit"] and run_meta.get("status")=="completed" and run_meta.get("conclusion")=="success" and run_meta.get("repository",{}).get("full_name")==REPO and run_meta.get("head_branch")=="release/mrasim-expanded-final-recovery" and run_meta.get("event")=="push" and run_meta.get("run_attempt")==1,"Unverified final build run")
+    require(run_meta.get("id")==c["build_run_id"] and run_meta.get("head_sha")==c["build_commit"] and run_meta.get("status")=="completed" and run_meta.get("conclusion")=="success" and run_meta.get("repository",{}).get("full_name")==REPO and run_meta.get("head_branch")=="release/mrasim-attachment-final" and run_meta.get("event")=="push" and run_meta.get("run_attempt")==1,"Unverified final build run")
     require(commit_meta.get("sha")==c["build_commit"] and commit_meta.get("tree",{}).get("sha")==c["build_tree"],"Build source tree mismatch")
     wr=artifact_meta.get("workflow_run",{})
-    require(artifact_meta.get("id")==c["artifact_id"] and artifact_meta.get("name")==c["artifact_name"] and artifact_meta.get("expired") is False and artifact_meta.get("digest")=="sha256:"+c["zip_sha256"] and artifact_meta.get("size_in_bytes")==c["zip_bytes"] and wr.get("id")==c["build_run_id"] and wr.get("head_sha")==c["build_commit"] and wr.get("head_branch")=="release/mrasim-expanded-final-recovery","Artifact provenance mismatch")
+    require(artifact_meta.get("id")==c["artifact_id"] and artifact_meta.get("name")==c["artifact_name"] and artifact_meta.get("expired") is False and artifact_meta.get("digest")=="sha256:"+c["zip_sha256"] and artifact_meta.get("size_in_bytes")==c["zip_bytes"] and wr.get("id")==c["build_run_id"] and wr.get("head_sha")==c["build_commit"] and wr.get("head_branch")=="release/mrasim-attachment-final","Artifact provenance mismatch")
     archive=pathlib.Path(archive);dest=pathlib.Path(dest)
     require(archive.is_file() and not archive.is_symlink() and archive.stat().st_size==c["zip_bytes"] and digest_file(archive)==c["zip_sha256"],"Artifact ZIP mismatch")
     require(not dest.exists() and not dest.is_symlink(),"Destination must be fresh")
@@ -113,7 +113,7 @@ def verify_candidate(*,pin,plan_path,archive,run_meta,artifact_meta,commit_meta,
         raw=z.read(mi)
         try: meta=json.loads(raw.decode("utf-8-sig"))
         except ValueError as exc: raise ContractError("Invalid embedded installer metadata") from exc
-        require(str(meta.get("runId"))==str(c["build_run_id"]) and meta.get("commit")==c["build_commit"] and meta.get("bytes")==c["exe_bytes"] and meta.get("sha256")==c["exe_sha256"] and meta.get("tree")==c["build_tree"] and meta.get("ref")=="refs/heads/release/mrasim-expanded-final-recovery" and str(meta.get("runAttempt"))=="1" and meta.get("distributionApproved") is False and meta.get("published") is False,"Embedded final installer metadata mismatch")
+        require(str(meta.get("runId"))==str(c["build_run_id"]) and meta.get("commit")==c["build_commit"] and meta.get("bytes")==c["exe_bytes"] and meta.get("sha256")==c["exe_sha256"] and meta.get("tree")==c["build_tree"] and meta.get("ref")=="refs/heads/release/mrasim-attachment-final" and str(meta.get("runAttempt"))=="1" and meta.get("distributionApproved") is False and meta.get("published") is False,"Embedded final installer metadata mismatch")
         # Verify stream hash before creating output. A second verified copy
         # prevents a partially extracted candidate being used as ready.
         with z.open(ei) as f: require(hashlib.file_digest(f,"sha256").hexdigest()==c["exe_sha256"],"Installer EXE hash mismatch")
@@ -221,7 +221,7 @@ def gate_evidence(pin,plan_path,evidence_root,sessions):
                 if definition["proof"]=="artifact-integrity":
                     require(item["mutation_origin"]=="none" and len(actions)==1 and actions[0]["method"]=="artifact_verification","Prelaunch integrity proof must not claim UI mutation")
                     receipt=read_json(proof_file(root,item.get("official_receipt"),{".json"}))
-                    require(receipt.get("commit")==candidate["build_commit"] and receipt.get("tree")==candidate["build_tree"] and str(receipt.get("runId"))==str(candidate["build_run_id"]) and str(receipt.get("runAttempt"))=="1" and receipt.get("ref")=="refs/heads/release/mrasim-expanded-final-recovery","Official release receipt provenance missing")
+                    require(receipt.get("commit")==candidate["build_commit"] and receipt.get("tree")==candidate["build_tree"] and str(receipt.get("runId"))==str(candidate["build_run_id"]) and str(receipt.get("runAttempt"))=="1" and receipt.get("ref")=="refs/heads/release/mrasim-attachment-final","Official release receipt provenance missing")
                     p=receipt.get("package",{});exe=receipt.get("installer",{})
                     require(str(p.get("artifactId"))==str(candidate["artifact_id"]) and p.get("sha256")==candidate["zip_sha256"] and p.get("bytes")==candidate["zip_bytes"] and exe.get("sha256")==candidate["exe_sha256"] and exe.get("bytes")==candidate["exe_bytes"],"Official release receipt bytes mismatch")
                 else:

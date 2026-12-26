@@ -10,14 +10,14 @@ class Contract(unittest.TestCase):
   self.plan_path=HERE/'acceptance-plan.json';self.plan=json.loads(self.plan_path.read_text(encoding='utf-8'))
   self.pin=json.loads((HERE/'candidate-pin.template.json').read_text(encoding='utf-8'))
   self.pin.update(status='PINNED',recorder_commit='a'*40,plan_sha256=sha(self.plan_path.read_bytes()))
-  self.exe=b'MZ synthetic non-executable fixture';self.meta={'runId':123456,'commit':'b'*40,'bytes':len(self.exe),'sha256':sha(self.exe),'tree':'c'*40,'ref':'refs/heads/release/mrasim-expanded-final-recovery','runAttempt':'1','distributionApproved':False,'published':False}
+  self.exe=b'MZ synthetic non-executable fixture';self.meta={'runId':123456,'commit':'b'*40,'bytes':len(self.exe),'sha256':sha(self.exe),'tree':'c'*40,'ref':'refs/heads/release/mrasim-attachment-final','runAttempt':'1','distributionApproved':False,'published':False}
   self.zip=self.root/'fixture.zip'
   with zipfile.ZipFile(self.zip,'w') as z:
    z.writestr('package/MRASIM_Setup_Offline_QA.exe',self.exe)
    z.writestr('package/offline-installer-build.json',json.dumps(self.meta))
   self.pin['candidate'].update(build_run_id=123456,build_commit='b'*40,build_tree='c'*40,artifact_id=456789,artifact_name='synthetic-fixture',zip_sha256=sha(self.zip.read_bytes()),zip_bytes=self.zip.stat().st_size,exe_sha256=sha(self.exe),exe_bytes=len(self.exe),metadata_member='package/offline-installer-build.json',exe_member='package/MRASIM_Setup_Offline_QA.exe')
-  self.run={'id':123456,'head_sha':'b'*40,'status':'completed','conclusion':'success','repository':{'full_name':self.pin['repository']},'head_branch':'release/mrasim-expanded-final-recovery','event':'push','run_attempt':1}
-  self.art={'id':456789,'name':'synthetic-fixture','digest':'sha256:'+self.pin['candidate']['zip_sha256'],'size_in_bytes':self.pin['candidate']['zip_bytes'],'expired':False,'workflow_run':{'id':123456,'head_sha':'b'*40,'head_branch':'release/mrasim-expanded-final-recovery'}}
+  self.run={'id':123456,'head_sha':'b'*40,'status':'completed','conclusion':'success','repository':{'full_name':self.pin['repository']},'head_branch':'release/mrasim-attachment-final','event':'push','run_attempt':1}
+  self.art={'id':456789,'name':'synthetic-fixture','digest':'sha256:'+self.pin['candidate']['zip_sha256'],'size_in_bytes':self.pin['candidate']['zip_bytes'],'expired':False,'workflow_run':{'id':123456,'head_sha':'b'*40,'head_branch':'release/mrasim-attachment-final'}}
   self.commit={'sha':'b'*40,'tree':{'sha':'c'*40}}
  def tearDown(self):self.tmp.cleanup()
  def verify(self,**override):
@@ -48,9 +48,11 @@ class Contract(unittest.TestCase):
    self.repin_zip()
    with self.assertRaises(ContractError):self.verify()
  def test_final_release_scope_and_embedded_flags(self):
-  for bad in ({'head_branch':'main'},{'event':'workflow_dispatch'},{'run_attempt':2}):
+  for bad in ({'head_branch':'main'},{'head_branch':'release/mrasim-expanded-final-recovery'},{'event':'workflow_dispatch'},{'run_attempt':2}):
    with self.assertRaises(ContractError):self.verify(run_meta={**self.run,**bad})
-  for bad in ({'tree':'f'*40},{'ref':'refs/heads/main'},{'runAttempt':'2'},{'distributionApproved':True},{'published':True},{'sha256':self.meta['sha256'].upper()}):
+  for branch in ('main','release/mrasim-expanded-final-recovery'):
+   with self.assertRaises(ContractError):self.verify(artifact_meta={**self.art,'workflow_run':{**self.art['workflow_run'],'head_branch':branch}})
+  for bad in ({'tree':'f'*40},{'ref':'refs/heads/main'},{'ref':'refs/heads/release/mrasim-expanded-final-recovery'},{'runAttempt':'2'},{'distributionApproved':True},{'published':True},{'sha256':self.meta['sha256'].upper()}):
    with zipfile.ZipFile(self.zip,'w') as z:
     z.writestr(self.pin['candidate']['exe_member'],self.exe);z.writestr(self.pin['candidate']['metadata_member'],json.dumps({**self.meta,**bad}))
    self.repin_zip()
@@ -89,7 +91,7 @@ class Contract(unittest.TestCase):
                  'started_utc':'2026-12-26T00:00:00Z','ended_utc':'2026-12-26T00:20:00Z','video':{'path':video.relative_to(evidence).as_posix(),'sha256':sha(video.read_bytes()),'bytes':video.stat().st_size,'duration_seconds':1000,'continuous':True},
                  'cases':cases})
    if l['id']=='windows-core':
-    receipt=d/'official-receipt.json';write_json(receipt,{'commit':self.pin['candidate']['build_commit'],'tree':self.pin['candidate']['build_tree'],'runId':self.pin['candidate']['build_run_id'],'runAttempt':'1','ref':'refs/heads/release/mrasim-expanded-final-recovery','package':{'artifactId':self.pin['candidate']['artifact_id'],'sha256':self.pin['candidate']['zip_sha256'],'bytes':self.pin['candidate']['zip_bytes']},'installer':{'sha256':self.pin['candidate']['exe_sha256'],'bytes':self.pin['candidate']['exe_bytes']}})
+    receipt=d/'official-receipt.json';write_json(receipt,{'commit':self.pin['candidate']['build_commit'],'tree':self.pin['candidate']['build_tree'],'runId':self.pin['candidate']['build_run_id'],'runAttempt':'1','ref':'refs/heads/release/mrasim-attachment-final','package':{'artifactId':self.pin['candidate']['artifact_id'],'sha256':self.pin['candidate']['zip_sha256'],'bytes':self.pin['candidate']['zip_bytes']},'installer':{'sha256':self.pin['candidate']['exe_sha256'],'bytes':self.pin['candidate']['exe_bytes']}})
     integrity=next(x for x in cases if x['case_id']=='installer-download-verified')
     integrity.update(mutation_origin='none',actions=[{'method':'artifact_verification','visible_control':'exact verified archive and EXE'}],official_receipt={'path':receipt.relative_to(evidence).as_posix(),'sha256':sha(receipt.read_bytes()),'bytes':receipt.stat().st_size})
     for key in ('before','after','video_start_seconds','video_end_seconds'):integrity.pop(key)
@@ -134,6 +136,11 @@ class Contract(unittest.TestCase):
  def test_prelaunch_integrity_requires_exact_receipt_not_fake_screenshot(self):
   root,lanes=self.fixture_evidence();integrity=next(x for x in lanes[0]['cases'] if x['case_id']=='installer-download-verified')
   receipt=root/integrity['official_receipt']['path'];value=json.loads(receipt.read_text());value['installer']['bytes']+=1;write_json(receipt,value)
+  integrity['official_receipt'].update(sha256=sha(receipt.read_bytes()),bytes=receipt.stat().st_size)
+  with self.assertRaises(ContractError):gate_evidence(self.pin,self.plan_path,root,lanes)
+ def test_prior_successful_receipt_branch_refused(self):
+  root,lanes=self.fixture_evidence();integrity=next(x for x in lanes[0]['cases'] if x['case_id']=='installer-download-verified')
+  receipt=root/integrity['official_receipt']['path'];value=json.loads(receipt.read_text());value['ref']='refs/heads/release/mrasim-expanded-final-recovery';write_json(receipt,value)
   integrity['official_receipt'].update(sha256=sha(receipt.read_bytes()),bytes=receipt.stat().st_size)
   with self.assertRaises(ContractError):gate_evidence(self.pin,self.plan_path,root,lanes)
  def test_same_host_combination_cannot_claim_branch_identity(self):

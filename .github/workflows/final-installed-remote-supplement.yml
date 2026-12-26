@@ -1,7 +1,7 @@
 name: Expanded final installed remote same-host UI supplement (no packaging)
 on:
   push:
-    branches: [qa/final-installed-attachment-remote]
+    branches: [qa/final-installed-attachment-remote-recovery]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
