@@ -14,11 +14,14 @@ const time=externalInstantLabel;
 export function externalActionPolicy(row,item=null,now=Math.floor(Date.now()/1000)){
     const live=['ELIGIBLE','LEASE_PRESENT'].includes(row?.state)&&Number.isInteger(row?.lease_expires_at)&&row.lease_expires_at>now;
     const eligible=live&&row.state==='ELIGIBLE';
-    const matches=eligible&&Array.isArray(row.eligible)&&row.eligible.some(x=>x.user===item?.user&&x.audience===item?.audience);
     const revoked=item?.state==='REVOKE_ISSUED';
+    // Issued actors are intentionally absent from the new-enroll eligible list.
+    // The issuer separately evaluates their exact current history/policy/lease.
     return {enroll:eligible&&Array.isArray(row.eligible)&&row.eligible.length>0,
-        renew:!!item&&matches&&!revoked,revoke:!!item&&live&&!revoked,
-        reexport:!!item&&live&&Number.isInteger(item.redeem_by)&&item.redeem_by>now&&(revoked||matches)};
+        renew:!!item&&eligible&&!revoked&&item.can_renew===true,
+        revoke:!!item&&live&&!revoked&&item.can_revoke===true,
+        reexport:!!item&&live&&Number.isInteger(item.redeem_by)&&item.redeem_by>now&&item.can_reexport===true&&(revoked||eligible),
+        recover:!!item&&live&&item.can_recover===true};
 }
 export function renderExternalOwnerLink(branch,session){
     if(!branch||!externalOwnerAllowed(session,branch.id))return '';
@@ -54,7 +57,7 @@ function renderOptions(row){
         const policy=externalActionPolicy(row,item);
         const attrs=`data-external-user="${esc(item.user)}" data-external-audience="${esc(item.audience)}"`;
         return `<article class="remote-intent-row"><h3>${esc(item.username)} · ${esc(roleLabel(item.audience))}</h3><p>${esc(stateLabel(item.state))}</p><p>تنتهي صلاحية الاستيراد: ${esc(time(item.redeem_by))} · انتهاء الإذن: ${esc(time(item.expires_at))}</p><div class="erp-actions">
-        ${policy.renew?button('renew','تجديد الإذن',attrs):''}${policy.revoke?button('revoke','إلغاء الإذن',attrs):''}${policy.reexport?button('reexport','إعادة حفظ نفس الإذن',attrs):''}${!policy.renew&&!policy.revoke&&!policy.reexport?'<p>لا تتوفر إجراءات لهذا الإذن وفق حالة الفرع والمهلة الحالية.</p>':''}</div></article>`;
+        ${policy.renew?button('renew','تجديد الإذن',attrs):''}${policy.revoke?button('revoke','إلغاء الإذن',attrs):''}${policy.reexport?button('reexport','إعادة حفظ نفس الإذن',attrs):''}${policy.recover?button('recovery-request','حفظ طلب إثبات الاسترداد',attrs)+button('recover','استيراد إثبات الاسترداد',attrs):''}${!policy.renew&&!policy.revoke&&!policy.reexport&&!policy.recover?'<p>لا تتوفر إجراءات لهذا الإذن وفق حالة الفرع والمهلة الحالية.</p>':''}</div></article>`;
     }).join('');
     return `<p>الفرع: <strong>${esc(row.name)}</strong> · انتهاء صلاحية الفرع الموثقة: ${esc(time(row.lease_expires_at))}</p>
       ${row.truncated?'<p class="erp-alert">القائمة جزئية؛ ليست جميع الحسابات معروضة.</p>':''}
@@ -108,7 +111,28 @@ export async function externalAccessAction(source){
     if(!row)throw new Error('خيارات الإذن غير متاحة أو تغيرت.');
     const previous=action==='enroll'?null:exactIssued(row,source);
     if(action!=='enroll'&&!previous)throw new Error('لم يعد هذا الإذن متاحًا. حدّث القائمة.');
-    if(!externalActionPolicy(row,previous)[action])throw new Error('الإجراء غير متاح وفق حالة الفرع والمهلة الحالية. حدّث القائمة.');
+    const policy=externalActionPolicy(row,previous);
+    if(!policy[action==='recovery-request'?'recover':action])throw new Error('الإجراء غير متاح وفق حالة الفرع والمهلة الحالية. حدّث القائمة.');
+    if(action==='recovery-request'){
+        const safe=recoveryRequestData(previous);
+        saveBytes(new TextEncoder().encode(JSON.stringify(safe)),'mrasim-'+safe.user.slice(0,8)+'.mrasimrecoveryrequest','application/json');
+        notify('احفظ طلب الإثبات ثم سلّمه إلى موظف الفرع المخوّل. هذا الملف ليس إذن دخول.','info');return;
+    }
+    if(action==='recover'){
+        return formDialog({title:'استيراد إثبات استرداد الوصول',body:`<p>الحساب المحدد: ${esc(previous.username)} · ${esc(roleLabel(previous.audience))}. استورد الإثبات الموقع من الفرع، لا كلمة مرور أو مفتاح.</p>${proofInput('.mrasimrecovery','ملف إثبات الفرع')}<label><input type="checkbox" name="confirm" value="1" required> أؤكد استرداد وصول الحساب المحدد.</label>`,submitLabel:'التحقق والاسترداد',
+        onSubmit:async values=>{
+            if(values.confirm!=='1')throw new Error('أكد الاسترداد.');
+            const wire=await readInput(values,16384);
+            const requested=recoveryOwnerPayload(state.session.org.id,row,previous,wire);
+            const result=await api('branch-external-recover',{body:requested});
+            if(result?.state==='ALREADY_ACCEPTED'||result?.state==='NO_LOCAL_ACCOUNT_REVOKED'){
+                await loadExternalOptions();return {message:result.state==='ALREADY_ACCEPTED'?'الإذن السابق قُبل بالفعل؛ لم يُصدر إذن مكرر.':'أثبت الفرع عدم وجود حساب محلي صالح لهذا الإذن؛ سُجّل الإلغاء.'};
+            }
+            if(!['ENROLL','RENEW','REVOKE'].includes(result?.action))throw new Error('تعذر التحقق من نتيجة الاسترداد.');
+            await acceptWire(result,{node:row.node,user:previous.user,audience:previous.audience,username:previous.username,action:result.action},key,false,row.branch);
+            await loadExternalOptions();return {message:'صدر ملف إذن موقّع من مسار الاسترداد؛ احفظه وسلّمه للمستلم.'};
+        }});
+    }
     if(action==='reexport'){
         return formDialog({title:'إعادة حفظ نفس الإذن',body:'<p>لا يُنشأ إذن جديد. يتطلب ذلك بقاء مهلة الاستيراد سارية.</p><label><input type="checkbox" name="confirm" value="1" required> أؤكد إعادة تصدير الملف نفسه.</label>',submitLabel:'إعادة الحفظ',
         onSubmit:async values=>{
@@ -131,5 +155,76 @@ export async function externalAccessAction(source){
         const requested={org:state.session.org.id,confirm_external_access:true,action:action.toUpperCase()==='ENROLL'?'ENROLL':action.toUpperCase(),node:row.node,user:selected.user,username,audience:selected.audience,previous_sha256:previous?.sha256??null};
         await acceptWire(await api('branch-external-authorize',{body:requested}),requested,key);
         await loadExternalOptions();return {message:'صدر الملف الموقّع. احفظه وسلّمه للمستلم.'};
+      }});
+}
+
+/** The safe request is NOT a bearer credential. Only exact identity and prior issue digest leave the center. */
+export function recoveryRequestData(item){
+    if(!hex32.test(item?.user||'')||!hex64.test(item?.sha256||''))throw new Error('مرجع الاسترداد غير صالح.');
+    return {user:item.user,prior_issue_sha256:item.sha256};
+}
+export function parseRecoveryRequest(text){
+    if(typeof text!=='string'||!text||new TextEncoder().encode(text).length>4096)throw new Error('طلب الاسترداد غير صالح الحجم.');
+    let data;try{data=JSON.parse(text);}catch{throw new Error('طلب الاسترداد ليس ملفًا صالحًا.');}
+    if(!data||Array.isArray(data)||Object.keys(data).sort().join(',')!=='prior_issue_sha256,user'||!hex32.test(data.user||'')||!hex64.test(data.prior_issue_sha256||''))throw new Error('مرجع الاسترداد غير صالح.');
+    return {user:data.user,prior_issue_sha256:data.prior_issue_sha256};
+}
+export function recoveryOwnerPayload(org,row,prior,wire){
+    if(!hex32.test(org||'')||!hex32.test(row?.node||'')||!hex32.test(prior?.user||'')||!hex64.test(prior?.sha256||'')||
+      typeof wire!=='string'||!wire||new TextEncoder().encode(wire).length>16384)throw new Error('إثبات الاسترداد أو نطاق الحساب غير صالح.');
+    return {org,proof_wire:wire,confirm_recovery:true,expected_node:row.node,expected_user:prior.user,expected_prior_issue_sha256:prior.sha256};
+}
+function proofInput(extension,label){return `<label>${esc(label)}<input type="file" name="proof_file" accept="${esc(extension)}"></label><label>أو الصق النص المحدد<input type="password" name="proof_text" autocomplete="off"></label>`;}
+async function readInput(values,maximum){
+    const file=values.proof_file,hasFile=file&&typeof file.text==='function'&&file.size>0;
+    const pasted=String(values.proof_text||'');
+    if(hasFile&&pasted)throw new Error('اختر الملف أو الصق النص، لا تستخدم الطريقتين معًا.');
+    if(hasFile&&file.size>maximum)throw new Error('حجم الملف غير صالح.');
+    const text=hasFile?await file.text():pasted;
+    if(!text||new TextEncoder().encode(text).length>maximum)throw new Error('الملف غير صالح الحجم.');
+    return text;
+}
+function saveBytes(bytes,filename,type='application/octet-stream'){
+    const url=URL.createObjectURL(new Blob([bytes],{type}));
+    const a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+let recoveryProof=null;
+const recoveryKey=()=>[state.session.user?.id,state.session.org?.id,state.route?.name].join(':');
+const recoveryAllowed=()=>state.session.branchExternalRecovery===true&&!!state.session.user&&state.route?.name==='branch-external-recovery';
+function branchProofPanel(){
+    const region=document.querySelector('[data-branch-recovery-proof]');
+    if(!region)return;
+    if(!recoveryProof||recoveryProof.key!==recoveryKey()||!recoveryAllowed()){region.hidden=true;region.textContent='';return;}
+    region.hidden=false;
+    region.innerHTML=`<p>صدر إثبات موقّع لحالة الإذن لدى هذا الفرع. صالح حتى ${esc(time(recoveryProof.expires_at))}؛ انقله مباشرة إلى مالك المنشأة. ليس كلمة مرور أو إذن دخول.</p>${recoveryProof.expires_at>Math.floor(Date.now()/1000)?'<button type="button" class="erp-btn erp-primary" data-erp-do="external-recovery-download">حفظ إثبات الاسترداد الموقّع</button>':'<p>انتهت مهلة الإثبات.</p>'}`;
+}
+export function renderBranchRecoveryRegion(){
+    return '<div class="branch-external-ui"><p>استورد طلب إثبات الاسترداد الآمن من مالك المنشأة. يصدر الفرع إثباتًا موقعًا قصير الصلاحية عن حالة الإذن، ولا يغير الحساب أو كلمة مروره.</p><button type="button" class="erp-btn erp-primary" data-erp-do="external-recovery-create">إنشاء إثبات الاسترداد الموقّع</button><div data-branch-recovery-proof hidden aria-live="polite"></div></div>';
+}
+export function hydrateBranchRecovery(){branchProofPanel();}
+export async function branchRecoveryAction(source){
+    if(!recoveryAllowed())throw new Error('يتطلب إثبات الاسترداد موظف الفرع المستقل المخوّل.');
+    const key=recoveryKey();
+    if(source.dataset.erpDo==='external-recovery-download'){
+        if(!recoveryProof||recoveryProof.key!==key||recoveryProof.expires_at<=Math.floor(Date.now()/1000))throw new Error('لا يوجد إثبات استرداد ساري المهلة للحفظ.');
+        saveBytes(recoveryProof.bytes,recoveryProof.filename);
+        notify('طُلب حفظ الإثبات؛ انقله مباشرة إلى المالك.','info');return;
+    }
+    if(source.dataset.erpDo!=='external-recovery-create')return;
+    return formDialog({title:'إنشاء إثبات الاسترداد الموقّع',body:proofInput('.mrasimrecoveryrequest','طلب الإثبات الآمن')+'<label><input type="checkbox" name="confirm" value="1" required> أؤكد إنشاء إثبات للطلب في هذا الفرع.</label>',submitLabel:'إنشاء الإثبات',
+       onSubmit:async values=>{
+        if(values.confirm!=='1')throw new Error('أكد إنشاء الإثبات.');
+        const request=parseRecoveryRequest(await readInput(values,4096));
+        const result=await api('action',{body:{action:'auth.branchExternalRecoveryProof',data:request}});
+        if(!recoveryAllowed()||recoveryKey()!==key||result?.state!=='EXTERNAL_RECOVERY_PROOF'||typeof result.wire!=='string'||!hex64.test(result.sha256||'')||
+          typeof result.filename!=='string'||!/^mrasim[^/\\:\x00-\x1f]*\.mrasimrecovery$/.test(result.filename)||result.filename.length>180||result.filename.includes('..'))throw new Error('تعذر التحقق من إثبات الفرع.');
+        const bytes=new TextEncoder().encode(result.wire);
+        if(!bytes.length||bytes.length>16384||!crypto.subtle)throw new Error('إثبات الفرع غير صالح للحفظ.');
+        const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+        if(digest!==result.sha256)throw new Error('بصمة إثبات الفرع غير مطابقة.');
+        const now=Math.floor(Date.now()/1000),expires=result.expires_at;
+        if(!Number.isInteger(expires)||expires<=now||expires>now+120)throw new Error('مهلة إثبات الفرع غير صالحة.');
+        recoveryProof={key,bytes,filename:result.filename,expires_at:expires};branchProofPanel();
+        return {message:'صدر الإثبات الموقّع؛ احفظه وانقله للمالك فورًا.'};
       }});
 }

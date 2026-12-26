@@ -1,7 +1,7 @@
 import { esc, fmtMoney, num, dt, icon, act, state, go, link, notify, formDialog, formCommandId } from './shared.js';
 import { governanceScreens, governanceActions, hydrateGovernance } from './admin-governance.js';
 import {remoteBranchInfo,remoteModeLabel,renderRemoteOwnerMode,renderIntentRegion,loadIntentRegion,intentDecisionAllowed,intentStateLabel} from './remote-booking-ui.js';
-import {externalOwnerAllowed,renderExternalOwnerLink,renderExternalAccessRegion,loadExternalOptions,externalAccessAction} from './branch-external-ui.js';
+import {externalOwnerAllowed,renderExternalOwnerLink,renderExternalAccessRegion,loadExternalOptions,externalAccessAction,renderBranchRecoveryRegion,hydrateBranchRecovery,branchRecoveryAction} from './branch-external-ui.js';
 
 export const data = () => state.data || {};
 export const session = () => state.session || {};
@@ -418,6 +418,9 @@ function branchEdit(route) {
 function branchIntents(route) {
     return pageHead('طلبات الفروع الواردة',{back:['bookings','الحجوزات'],actions:action('remote-intent-refresh','تحديث الحالات','','refresh-cw')})+
       panel('طلبات مستقلة غير مؤكدة',renderIntentRegion());
+}
+function branchExternalRecovery(route){
+  return pageHead('إثبات استرداد الوصول المحلي',{desc:'موظف الفرع المستقل المخوّل'})+panel('طلب إثبات من المالك',renderBranchRecoveryRegion());
 }
 function externalAccess(route) {
     const row=get('branches',route.id);
@@ -1516,6 +1519,7 @@ export const adminScreens = {
   'branch-edit': ['بيانات الفرع',['org','settings'],branchEdit],
   'branch-intents': ['طلبات الفروع الواردة',['bookings'],branchIntents],
   'branch-external-access': ['إذن الوصول المحلي',['org','settings'],externalAccess],
+  'branch-external-recovery': ['إثبات استرداد الوصول المحلي',[],branchExternalRecovery],
   'accounts-users': ['حسابات المستخدمين',['users','roles'],accountsUsers],
   'account-user': ['ملف المستخدم',['users','roles'],accountUser],
   roles: ['الأدوار الوظيفية',['users','roles'],roles],
@@ -1572,6 +1576,10 @@ export const screenActions = {
   'external-access-reexport': externalAccessAction,
   'external-access-download': externalAccessAction,
   'external-access-refresh': externalAccessAction,
+  'external-access-recovery-request': externalAccessAction,
+  'external-access-recover': externalAccessAction,
+  'external-recovery-create': branchRecoveryAction,
+  'external-recovery-download': branchRecoveryAction,
   invite: inviteUser,
   'copy-invite': async () => {
     const input = document.querySelector('.erp-copy-value');
@@ -1630,5 +1638,6 @@ export const screenActions = {
 export function hydrateScreen(route){
   if(route.name==='branch-intents')return refreshBranchIntents();
   if(route.name==='branch-external-access')return loadExternalOptions(route.id);
+  if(route.name==='branch-external-recovery')return hydrateBranchRecovery();
   return hydrateGovernance(route);
 }
