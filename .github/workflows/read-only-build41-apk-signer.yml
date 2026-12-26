@@ -1,0 +1,27 @@
+name: Read-only actual Build41 APK signer output comparison
+on:
+  push:
+    branches: [qa/read-only-build41-android-failure]
+    paths: ['qa/final-installed-standard/inspect_apk_signer_output.py','.github/workflows/read-only-build41-apk-signer.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read exact exported APKs and compare public verifier output
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl.exe --fail --location --silent --show-error -H "Authorization: Bearer $env:GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/tqnyhllmlwmyat-design/MRASIM-ERP/actions/artifacts/17891562376/zip" -o "$env:RUNNER_TEMP\core.zip"
+          if($LASTEXITCODE -ne 0){throw 'Exact evidence unavailable'}
+          python qa/final-installed-standard/inspect_apk_signer_output.py "$env:RUNNER_TEMP\core.zip"
+          if($LASTEXITCODE -ne 0){throw 'Public verifier diagnostic failed'}
