@@ -2,6 +2,8 @@ import {esc, icon, link, rerender, notify, act, api, go, state, formDialog, upda
 import {saveDraft,listDrafts,removeDraft,syncDrafts} from './offline.js';
 import {branchSyncPanel} from './admin-branch-sync.js';
 import {branchSeedAvailable,openBranchSeedDialog} from './admin-branch-seed.js';
+import {branchCredentialAvailable,openBranchCredentialDialog} from './admin-branch-credential.js';
+import {centralTopologyAvailable,openCentralTopologyDialog} from './admin-central-topology.js';
 import {org,session,list,get,can,scoped,localDay,lastDays,addDays,rawTime,displayDate,queryRows,filterBar,txt,panel,directory,table,pageHead,action,printLink,textLink,money,ident,badge,label,count,details,missing,field,area,check,formGrid,transaction} from './admin-screens.js';
 
 const reports=[
@@ -119,6 +121,8 @@ function deploymentPanel(){
         +'<p>النمط المطلوب: '+esc(d.requested_mode)+' — '+esc(d.cloud_url||'محلي')+'</p>'
         +action('gov-deployment','تعديل خطة الربط','','settings')+action('gov-enrollment','إصدار مفتاح ربط جهاز','','lock')+(can('*')?action('gov-branch-node','اعتماد هوية خادم فرع','','server'):'')
         +(branchSeedAvailable()?action('gov-branch-seed','تصدير حزمة تهيئة فرع جديد','','download'):'')
+        +(branchCredentialAvailable()?action('gov-branch-credential','اعتماد طلب بيانات دخول فرع','','lock'):'')
+        +(centralTopologyAvailable()?action('gov-central-topology','تجهيز مرجعية خوادم الفروع','','server'):'')
         +'<p>لا يتم تفعيل السحابة قبل التحقق من ترحيل البيانات والمزامنة.</p>');
 }
 function syncPage(route) {
@@ -155,6 +159,8 @@ export const governanceScreens={
 };
 export const governanceActions={
     'gov-branch-seed':openBranchSeedDialog,
+    'gov-branch-credential':openBranchCredentialDialog,
+    'gov-central-topology':openCentralTopologyDialog,
     'gov-branch-node':async()=>{
         if(!can('*'))throw new Error('إعداد الخوادم متاح لمالك المنشأة فقط.');
         const orgId=session().org?.id;

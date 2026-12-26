@@ -68,7 +68,7 @@ function removeStage(string $dir): void {
     @rmdir($dir);
 }
 function safeEntry(string $name): bool {
-    return in_array($name,['database.sql','storage/app.key','storage/mobile-connection.json','storage/transport-node.json','storage/hybrid-origin.json','logo.png','installation.json','server.crt','server.key','signing/release.p12','signing/identity.json','signing/logo.png'],true)
+    return in_array($name,['database.sql','storage/app.key','storage/mobile-connection.json','storage/transport-node.json','storage/hybrid-origin.json','logo.png','installation.json','server.crt','server.key','server-ca.crt','signing/release.p12','signing/identity.json','signing/logo.png'],true)
         ||preg_match('~\Asigning/targets/(?:hall|branch)-[a-f0-9]{32}/(?:release\.p12|identity\.json|logo\.png|recovery\.txt)\z~D',$name)===1
         ||preg_match('~\Astorage/files/[a-f0-9]{48}\z~D',$name)===1;
 }
@@ -100,7 +100,7 @@ function createEncryptedBackup(array $config,string $root,string $stage,string $
         }
         // A standby or retired node is not an active-authority recovery source.
         if(file_exists($config['storage'].'/.migration-quarantine'))failBackup('Cannot back up a quarantined authority as an active installation');
-        foreach(['logo.png','installation.json','server.crt','server.key','signing/release.p12','signing/identity.json','signing/logo.png'] as $name){
+        foreach(['logo.png','installation.json','server.crt','server.key','server-ca.crt','signing/release.p12','signing/identity.json','signing/logo.png'] as $name){
             $p=$root.'/'.$name;if(is_file($p)&&!is_link($p))$files[$name]=$p;
         }
         $mobileKeys=$mobileEncoded ? json_decode(base64_decode($mobileEncoded,true),true,10,JSON_THROW_ON_ERROR) : [];

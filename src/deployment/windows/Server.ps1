@@ -40,7 +40,8 @@ $env:MRASIM_DB_PASSWORD=[Net.NetworkCredential]::new('',(Get-Content $secretFile
 if($DatabaseOnly){return}
 if(Test-Path "$DataRoot\recovery.pending"){throw 'Recovery not validated; web services must remain stopped'}
 # Pin the local server certificate to each exported APK. Loopback browser uses HTTP only.
-$cert="$DataRoot\server.crt";if(!(Test-Path $cert)){Run $php @("$InstallRoot\bin\local-certificate.php",$DataRoot)}
+$cert="$DataRoot\server.crt"
+& "$PSScriptRoot\Ensure-LocalCertificate.ps1" -Php $php -DataRoot $DataRoot -CertificateScript "$InstallRoot\bin\local-certificate.php" | Out-Null
 $env:MRASIM_BASE_URL='';$public=("$InstallRoot\public").Replace('\','/');$cert=$cert.Replace('\','/');$key=("$DataRoot\server.key").Replace('\','/');$cfg="$DataRoot\Caddyfile"
 WriteUtf8 $cfg @"
 {
@@ -50,6 +51,8 @@ WriteUtf8 $cfg @"
 http://127.0.0.1:43789 {
   bind 127.0.0.1
   root * "$public"
+  @branchHttpBlocked path /branch-attachment /branch-attachment/* /branch-sync.php/*
+  respond @branchHttpBlocked 404
   php_fastcgi 127.0.0.1:43900
   file_server
 }
@@ -63,6 +66,10 @@ https://:43790 {
       env MRASIM_BRANCH_TLS 1
       env MRASIM_BRANCH_PATH {http.request.orig_uri}
     }
+  }
+  @branchUnknown path /branch-attachment /branch-attachment/* /branch-sync.php/*
+  handle @branchUnknown {
+    respond 404
   }
   handle {
     php_fastcgi 127.0.0.1:43900

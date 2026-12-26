@@ -39,7 +39,7 @@ final class BranchSeedExport
             throw new Fault(409,'Private storage permissions are not secure.');
         return $dir;
     }
-    private static function maintenance(array $config,string $expectedOrg,string $csrf,callable $fn):array{
+    private static function maintenance(array $config,string $expectedOrg,string $csrf,callable $fn,bool $activeCenter=false):array{
         self::id($expectedOrg);$dir=self::storage($config);
         if(!str_starts_with((string)($config['db_dsn']??''),'mysql:'))throw new Fault(422,'MySQL required for branch seed.');
         $path=$dir.'/.maintenance.lock';$old=umask(0077);$lock=null;
@@ -50,7 +50,12 @@ final class BranchSeedExport
             if(file_exists($dir.'/.migration-quarantine')||is_link($dir.'/.migration-quarantine'))throw new Fault(409,'Quarantined source cannot export a branch seed.');
             startAppSession($config);
             if(!is_string($_SESSION['csrf']??null)||!hash_equals($_SESSION['csrf'],$csrf))throw new Fault(419,'Fresh seed CSRF rejected.');
-            $db=new Database($config);migrationAssertActive($db);
+            $db=new Database($config);
+            if($activeCenter){
+                require_once __DIR__.'/../sync/BranchRuntimeBootstrap.php';
+                $runtime=BranchRuntimeBootstrap::open($db);
+                if(!$runtime||$runtime->mode()!=='CENTRAL_FENCED')throw new Fault(409,'Verified central fence required.');
+            }else migrationAssertActive($db);
             $ctx=new Context($db);deploymentOwner($ctx);
             if(hex($ctx->org['id'])!==$expectedOrg||$ctx->org['state']!=='ACTIVE')throw new Fault(403,'Organization scope rejected.');
             return $fn($ctx,$dir);
@@ -361,5 +366,34 @@ final class BranchSeedExport
                 }finally{sodium_memzero($secret);}
             });
         });
+    }
+
+    /** Root signer stays private to these explicit owner-only operations. */
+    public static function issueBranchBinding(array $config,array $input,string $csrf):array{
+        self::fields($input,['org','request_wire','confirm_binding']);$org=self::id($input['org']);
+        if($input['confirm_binding']!==true||!is_string($input['request_wire'])||strlen($input['request_wire'])>32768)throw new Fault(422,'Explicit binding confirmation required.');
+        require_once __DIR__.'/../sync/BranchCentralEnrollment.php';
+        return self::maintenance($config,$org,$csrf,function(Context $ctx,string $dir)use($input){
+            $secret=self::secret($ctx,$dir);try{return BranchCentralEnrollment::issueBinding($ctx,$secret,$input['request_wire']);}finally{sodium_memzero($secret);}
+        });
+    }
+    public static function activateCentralTopology(array $config,array $input,string $csrf):array{
+        self::fields($input,['org','candidate_sha256','binding_proofs','confirm_center_fence']);$org=self::id($input['org']);
+        if($input['confirm_center_fence']!==true||!is_string($input['candidate_sha256'])||!is_array($input['binding_proofs'])||count($input['binding_proofs'])>128)
+            throw new Fault(422,'Explicit central fence confirmation and all exact proofs required.');
+        require_once __DIR__.'/../sync/BranchCentralEnrollment.php';
+        return self::maintenance($config,$org,$csrf,function(Context $ctx,string $dir)use($input){
+            $secret=self::secret($ctx,$dir);try{return BranchCentralEnrollment::activateCenter($ctx,$secret,$input['candidate_sha256'],$input['binding_proofs']);}finally{sodium_memzero($secret);}
+        });
+    }
+    public static function issueBranchGrant(array $config,array $input,string $csrf):array{
+        self::fields($input,['org','node','confirm_grant']);$org=self::id($input['org']);$node=self::id($input['node']);
+        if($input['confirm_grant']!==true)throw new Fault(422,'Explicit grant confirmation required.');
+        require_once __DIR__.'/../sync/BranchCentralEnrollment.php';
+        return self::maintenance($config,$org,$csrf,function(Context $ctx,string $dir)use($node){
+            $runtime=BranchRuntimeBootstrap::verifiedFor($ctx->db);
+            if(!$runtime)throw new Fault(409,'Verified center runtime required.');
+            $secret=self::secret($ctx,$dir);try{return BranchCentralEnrollment::issueGrant($ctx,$secret,$runtime,$node);}finally{sodium_memzero($secret);}
+        },true);
     }
 }

@@ -11,7 +11,7 @@ require_once __DIR__.'/BranchRuntimeReceiver.php';
 final class BranchRuntimeBootstrap
 {
     private static ?WeakMap $opened=null;
-    private function __construct(private readonly BranchRuntimeIdentity $identity,private readonly BranchCentralFence $guard,private readonly BranchRuntimeReceiver $receiver){}
+    private function __construct(private readonly BranchRuntimeIdentity $identity,private readonly BranchCentralFence $guard,private readonly BranchRuntimeReceiver $receiver, private readonly string $fenceWire, private readonly string $bindingWire){}
     private static function pinnedRoot(Database $db,BranchRuntimeIdentity $id):void{
         $org=requireId($id->organization());$dedupe=hash('sha256','MRASIM:seed-root-signer:v1:'.$id->organization(),true);
         $rows=$db->all("SELECT * FROM audit_events WHERE org_id=? AND (result_code='BRANCH_SEED_SIGNER_PINNED' OR dedupe_key=?) LIMIT 2",[bytes($org),bytes($dedupe)]);
@@ -41,12 +41,15 @@ final class BranchRuntimeBootstrap
             if($id->partition()!==$id->organization())throw new InvalidArgumentException('Branch runtime activation not verified');
             self::pinnedRoot($db,$id);
             $guard=new BranchCentralFence($db,$id->organization(),$id->rootPublic(),$id->node(),$id->nodePublic(),$id->nodeSecret());
-            $guard->loadAndBind();
+            $fenceWire=$guard->loadAndBind();
             $manifest=$guard->boundManifest();$bound=$guard->boundFence();
             if(!hash_equals($manifest->wireSha256(),hash('sha256',$id->manifestWire())))
                 throw new InvalidArgumentException('Private topology differs from durable center marker');
             $receiver=new BranchRuntimeReceiver($db,$manifest,$id->node(),$id->nodeSecret(),$bound,array_column($id->peers(),'profile'));
-            $runtime=new self($id,$guard,$receiver);
+            $marker=$db->one("SELECT event_details FROM audit_events WHERE result_code='BRANCH_CENTER_FENCED_V1' AND created_actor='sync-center-fence:v1'");
+            $details=unpackJson($marker['event_details']??null);$bindingWire=$details['binding_wire']??null;
+            if(!is_string($bindingWire)||($details['proof_wire']??null)!==$fenceWire)throw new InvalidArgumentException('Durable center binding unavailable');
+            $runtime=new self($id,$guard,$receiver,$fenceWire,$bindingWire);
             self::$opened??=new WeakMap();self::$opened[$db]=$runtime;
             return $runtime;
         }catch(Throwable $e){
@@ -55,6 +58,8 @@ final class BranchRuntimeBootstrap
         }
     }
     public static function verifiedFor(Database $db):?self{return self::$opened[$db]??null;}
+    public function identity():BranchRuntimeIdentity{return $this->identity;}
+    public function centralEvidence():array{return ['centralBindingWire'=>$this->bindingWire,'fenceWire'=>$this->fenceWire];}
     public function mode():string{return 'CENTRAL_FENCED';}
     public function receiver():BranchRuntimeReceiver{return $this->receiver;}
 }

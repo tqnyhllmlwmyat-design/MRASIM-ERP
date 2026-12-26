@@ -1,0 +1,48 @@
+name: MRASIM Windows Caddy receiver routing QA (no packaging)
+on:
+  push:
+    branches: [feature/branch-caddy-receiver-qa, feature/independent-branch-sync]
+    paths: ['src/deployment/windows/Server.ps1','src/public/branch-sync.php','qa/test-branch-caddy-receiver.*','.github/workflows/branch-caddy-receiver-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pinned-windows-route:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact production PHP and Caddy archives and verify official SHA256
+        shell: powershell
+        env:
+          MRASIM_BUILD_API_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP 'mrasim-route-runtime'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          function Download($url,$name,$expected){
+            $out=Join-Path $env:RUNNER_TEMP $name
+            curl.exe --fail --location --retry 3 --silent --show-error --output $out $url
+            if($LASTEXITCODE -ne 0){throw "Download failed: $name"}
+            if((Get-FileHash $out -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected.ToLowerInvariant()){throw "Digest mismatch: $name"}
+            return $out
+          }
+          $php=Download 'https://downloads.php.net/~windows/releases/archives/php-8.4.28-nts-Win32-vs17-x64.zip' 'mrasim-route-php.zip' 'c1f9280588b7b6ad7b518969022f0b0175f106fab9d0639ad0e4ce7cd47ac1ed'
+          Expand-Archive $php (Join-Path $root 'php')
+          $rel=Invoke-RestMethod 'https://api.github.com/repos/caddyserver/caddy/releases/tags/v2.11.9' -Headers @{Authorization=('Bearer '+$env:MRASIM_BUILD_API_TOKEN)}
+          $asset=$rel.assets | Where-Object name -eq 'caddy_2.11.9_windows_amd64.zip' | Select-Object -First 1
+          if(!$asset -or $asset.digest -notmatch '^sha256:[a-f0-9]{64}$'){throw 'Missing Caddy asset digest'}
+          $caddy=Download $asset.browser_download_url 'mrasim-route-caddy.zip' ($asset.digest.Substring(7))
+          Expand-Archive $caddy (Join-Path $root 'caddy')
+          $p=Join-Path $root 'php'
+          $ini=[IO.File]::ReadAllText((Resolve-Path 'src/deployment/windows/php.ini.template')).Replace('extension_dir="ext"','extension_dir="'+("$p\ext").Replace('\','/')+'"')
+          [IO.File]::WriteAllText("$p\php.ini",$ini,[Text.UTF8Encoding]::new($false))
+          & "$p\php.exe" -c "$p\php.ini" src/deployment/windows/Check-Offline.php
+          if($LASTEXITCODE -ne 0){throw 'Required PHP extensions unavailable'}
+          & "$root\caddy\caddy.exe" version
+          if($LASTEXITCODE -ne 0){throw 'Pinned Caddy runtime failed'}
+          Get-FileHash $php,$caddy -Algorithm SHA256 | Format-Table
+          "MRASIM_ROUTE_RUNTIME=$root" >> $env:GITHUB_ENV
+      - name: Test source-derived Caddy routing on real Windows PHP CGI and trusted TLS
+        shell: powershell
+        run: .\qa\test-branch-caddy-receiver.ps1 -Runtime $env:MRASIM_ROUTE_RUNTIME
