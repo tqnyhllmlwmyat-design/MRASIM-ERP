@@ -70,6 +70,16 @@ final class BranchWriteFence
         }
         $this->check($owner);
     }
+    /** Read-only authoritative-availability decision. Reuses the same signed
+     * ownership and current lease fence without granting any write permission. */
+    public function locallyAuthoritativeCatalog(array $row):bool{
+        try{
+            $this->check($this->ownership->partition('catalog_items',$row));
+            return true;
+        }catch(Fault|InvalidArgumentException){
+            return false;
+        }
+    }
     public function assertInsert(string $table,array $row):void{
         $this->validated(fn()=>$this->ownership->partition($table,$row));
     }

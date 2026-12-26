@@ -340,6 +340,18 @@ function bookingAvailability(Context $ctx, array $data): array
     $answer = ['timezone' => $policy['timezone'], 'start' => $from, 'end' => $to, 'capacity' => $items[0]['capacity']];
     try {
         bookingCheckHorizon($from, $to, $policy, $now);
+        bookingAssertSingleBranch($items);
+        foreach ($items as $item) {
+            // A center replica may lag an independent branch even when the
+            // last synchronization succeeded. Never advertise stale free slots.
+            if (!$ctx->db->locallyAuthoritativeCatalog($item)) {
+                return [
+                    'available' => false,
+                    'authority_status' => 'REMOTE_UNVERIFIED',
+                    'reason' => 'يتطلب تأكيد الإتاحة الاتصال بفرع الحجز المختص؛ الإتاحة غير مؤكدة.',
+                ] + $answer;
+            }
+        }
         bookingCheckOverlap($ctx, bookingSlots($ctx, $items, $from, $to, $guests), utc($now));
     } catch (Fault $fault) {
         if (!in_array($fault->status, [409, 422], true)) {

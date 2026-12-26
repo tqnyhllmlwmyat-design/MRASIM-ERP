@@ -219,6 +219,13 @@ class Database
         $this->branchWriteFence = $fence;
     }
 
+    /** No distributed fence means a normal local/linked single-store read.
+     * Once bound, only that store's current catalog authority may attest availability. */
+    public function locallyAuthoritativeCatalog(array $row): bool
+    {
+        return $this->branchWriteFence === null || $this->branchWriteFence->locallyAuthoritativeCatalog($row);
+    }
+
     /** Receiver guard: exact bound fence, not an equivalent standalone object. */
     public function hasBoundBranchFence(BranchWriteFence $expected): bool
     {
