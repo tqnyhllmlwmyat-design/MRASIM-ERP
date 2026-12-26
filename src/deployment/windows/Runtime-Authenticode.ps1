@@ -3,9 +3,9 @@
 # auto-load a same-named PowerShell 7 or user module from inherited paths.
 function Get-MrasimTrustedAuthenticodeSignature([Parameter(Mandatory=$true)][string]$LiteralPath) {
  if($PSVersionTable.PSEdition -cne 'Desktop' -or $PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1 -or ![Environment]::Is64BitProcess){throw 'Native Windows PowerShell 5.1 required for prerequisite signature verification'}
- $home=[IO.Path]::GetFullPath([IO.Path]::Combine([Environment]::SystemDirectory,'WindowsPowerShell','v1.0'))
- if(![string]::Equals([IO.Path]::GetFullPath($PSHOME),$home,[StringComparison]::OrdinalIgnoreCase)){throw 'Untrusted Windows PowerShell home'}
- $modules=[IO.Path]::Combine($home,'Modules')
+ $nativePowerShellHome=[IO.Path]::GetFullPath([IO.Path]::Combine([Environment]::SystemDirectory,'WindowsPowerShell','v1.0'))
+ if(![string]::Equals([IO.Path]::GetFullPath($PSHOME),$nativePowerShellHome,[StringComparison]::OrdinalIgnoreCase)){throw 'Untrusted Windows PowerShell home'}
+ $modules=[IO.Path]::Combine($nativePowerShellHome,'Modules')
  $security=[IO.Path]::Combine($modules,'Microsoft.PowerShell.Security')
  $manifest=[IO.Path]::Combine($security,'Microsoft.PowerShell.Security.psd1')
  $item=[IO.FileInfo]::new($manifest)
