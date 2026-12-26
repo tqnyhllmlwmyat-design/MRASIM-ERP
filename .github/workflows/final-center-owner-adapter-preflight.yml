@@ -1,0 +1,15 @@
+name: Final Installed Center Owner Adapter Structural Preflight (no packaging)
+on:
+  push:
+    branches: [qa/final-center-owner-adapter]
+    paths: ['qa/final-ui/center_owner_visible.py','qa/final-ui/test_center_owner_visible.py','qa/final-ui/CENTER_OWNER_ADAPTER.md','.github/workflows/final-center-owner-adapter-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - run: python qa/final-ui/test_center_owner_visible.py
