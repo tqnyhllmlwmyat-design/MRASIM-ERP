@@ -777,6 +777,16 @@ with sync_playwright() as pw:
         report['networkErrors'].append({'status':'NETWORK_FAILED','path':request.url.split('?')[0].split('#')[0],'error':request.failure,'elapsedSeconds':round(time.monotonic()-began,1)})
     page.on('requestfailed',observe_failed_request)
     login_owner();mark('لوحة الإدارة عبر Edge على الخادم المثبت (ليست نافذة Native)','verified')
+    if os.environ.get('MRASIM_PORTAL_MATRIX'):
+        from portal_branch_matrix import run_matrix
+        try:
+            report['portalBranchMatrix']=run_matrix(globals())
+            report['acceptancePassed']=report['portalBranchMatrix']['accepted']
+        except Exception as e:
+            report['portalBranchMatrix']={'accepted':False,'error':type(e).__name__+': '+str(e)[:200]}
+            snapshot('portal-and-branch-matrix','failed')
+            report['acceptancePassed']=False
+        write();browser.close();sys.exit(0 if report['acceptancePassed'] else 2)
     for title,fn in [('إعداد سياسة المؤسسة',manage_policy),('إنشاء وتعديل الفرع',branch_demo),
         ('إنشاء وتعديل دور مراجعة التقارير',role_demo),('إنشاء وتعديل القاعة والسعر والسعة',halls),
         ('إنشاء القاعة الثانية بهوية مستقلة',second_hall),('إضافة خدمة للفرع',lambda:catalog('SERVICE','تنسيق القاعة','DEMOSVC',5000)),

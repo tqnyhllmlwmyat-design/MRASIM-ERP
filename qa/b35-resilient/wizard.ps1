@@ -104,6 +104,18 @@ foreach($name in @('مؤسسة جديدة','محلي')){
  if(!$pattern.Current.IsSelected){$pattern.Select()}
 }
 Stage 'new institution and local server selected'
+if($env:MRASIM_PORTAL_MATRIX -match '^[01]{2}$'){
+ foreach($entry in @(@('تفعيل بوابة العملاء',0),@('تفعيل الموردين',1))){
+  $desired=if($env:MRASIM_PORTAL_MATRIX[[int]$entry[1]] -eq '1'){[System.Windows.Automation.ToggleState]::On}else{[System.Windows.Automation.ToggleState]::Off}
+  $el=Later 'CheckBox' ('^'+[regex]::Escape($entry[0])+'$') 30
+  $toggle=$el.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+  if($toggle.Current.ToggleState -ne $desired){$toggle.Toggle();Start-Sleep -Milliseconds 500}
+  $el=Later 'CheckBox' ('^'+[regex]::Escape($entry[0])+'$') 30
+  if($el.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne $desired){throw 'Visible portal option not in requested state'}
+ }
+ Stage ('visible first-run portal selections '+$env:MRASIM_PORTAL_MATRIX)
+}
+
 Start-Sleep -Seconds 2
 Button 'متابعة'
 $null=Later 'Text' '^اتصال الخادم$'

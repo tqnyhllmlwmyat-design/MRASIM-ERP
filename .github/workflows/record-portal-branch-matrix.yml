@@ -1,0 +1,120 @@
+name: MRASIM Portal and Central Branch UI Matrix
+"on":
+  push:
+    branches:
+      - qa/build39-portal-branch-matrix
+    paths:
+      - '.github/workflows/record-portal-branch-matrix.yml'
+      - 'qa/b35-resilient/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mrasim-portal-branch-matrix-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  record-ui-only:
+    strategy:
+      fail-fast: false
+      matrix:
+        portals: ["00", "01", "10", "11"]
+    runs-on: windows-2025
+    timeout-minutes: 95
+    env:
+      MRASIM_PORTAL_MATRIX: ${{ matrix.portals }}
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      B35_EVIDENCE: ui-evidence
+      MRASIM_VIDEO_NAME: MRASIM_Portal_Branch_Matrix.mp4
+      MRASIM_PINNED_BUILD_RUN: '51852676924'
+      MRASIM_PINNED_BUILD_SHA: '44c41b3a5895b6261536269cc552e59671a39454'
+      MRASIM_PINNED_EXE_SHA256: '4f4a2029810222477f93e7e7c1cb8f29483399c211f7cc9471b316e08e5e8a70'
+      MRASIM_PINNED_EXE_BYTES: '1149234176'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate UI-only runner and Windows script encoding/syntax
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m pip install --disable-pip-version-check imageio-ffmpeg==0.6.0 playwright==1.51.0 requests==2.32.5
+          if($LASTEXITCODE -ne 0){throw 'Dependency installation failed'}
+          python qa/b35-resilient/test_ui_only_contract.py
+          if($LASTEXITCODE -ne 0){throw 'UI-only contract failed'}
+          python qa/b35-resilient/test_followup_contract.py
+          if($LASTEXITCODE -ne 0){throw 'Regression checks failed'}
+          python qa/b35-resilient/test_remaining_contract.py --browser-regression
+          if($LASTEXITCODE -ne 0){throw 'Expanded coverage contract failed'}
+          python qa/b35-resilient/test_latest_continuation.py --mobile-browser
+          if($LASTEXITCODE -ne 0){throw 'Latest visible navigation regression checks failed'}
+          Get-ChildItem qa/b35-resilient -Filter '*.py' | ForEach-Object {
+            python -m py_compile $_.FullName
+            if($LASTEXITCODE -ne 0){throw "Invalid Python: $($_.Name)"}
+          }
+          $utf8=[System.Text.UTF8Encoding]::new($false,$true)
+          $files=@(git ls-files -- '*.ps1' '*.psm1' '*.psd1' '*.iss')
+          if($LASTEXITCODE -ne 0 -or !$files.Count){throw 'Cannot enumerate tracked Windows scripts'}
+          foreach($file in $files){
+            $path=(Resolve-Path -LiteralPath $file).Path
+            $bytes=[IO.File]::ReadAllBytes($path)
+            $bom=$bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191
+            $source=$utf8.GetString($bytes).TrimStart([char]0xFEFF)
+            if($source -match '[^\x00-\x7F]' -and !$bom){throw "Missing UTF-8 BOM: $file"}
+            if([IO.Path]::GetExtension($file) -in @('.ps1','.psm1','.psd1')){
+              $tokens=$null;$errors=$null
+              [void][System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
+              if($errors.Count){$errors|ForEach-Object{Write-Host ("Line "+$_.Extent.StartLineNumber+": "+$_.Message)};throw "Invalid PowerShell: $file"}
+            }
+          }
+          Write-Host "Verified encoding and syntax in $($files.Count) tracked Windows scripts"
+      - name: Reuse the exact successful candidate from build 51852676924 - no rebuild
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $zip=Join-Path $env:RUNNER_TEMP 'mrasim-verified-candidate.zip'
+          $url='https://api.github.com/repos/tqnyhllmlwmyat-design/MRASIM-ERP/actions/artifacts/17874464439/zip'
+          curl.exe --fail --location --retry 4 --retry-delay 3 --connect-timeout 30 --max-time 1200 --header "Authorization: Bearer $env:GH_TOKEN" --header "Accept: application/vnd.github+json" --output "$zip" "$url"
+          if($LASTEXITCODE -ne 0){throw 'Pinned tested candidate download failed'}
+          python qa/b35-resilient/pinned_candidate.py "$zip" verified-candidate
+          if($LASTEXITCODE -ne 0){throw 'Original candidate ZIP verification failed'}
+          Remove-Item -LiteralPath $zip
+      - name: START RECORDING - actual installer and workspace navigation
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          python -u qa/b35-resilient/ui_recorded_run.py verified-candidate
+          if($LASTEXITCODE -ne 0){throw 'Visible-only recording stage failed; evidence preserved'}
+      - name: Finalize continuous recording even when a test fails
+        if: always()
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force ui-evidence | Out-Null
+          python -u qa/b35-resilient/capture.py finalize ui-evidence
+          if($LASTEXITCODE -ne 0){Write-Warning 'Recording incomplete; raw segments preserved'}
+      - name: Create strict UI-only acceptance summary
+        if: always()
+        shell: powershell
+        run: python qa/b35-resilient/gate_ui.py ui-evidence summary
+      - name: Save video and visible action evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-Portal-Branch-Matrix-${{ matrix.portals }}-Evidence
+          path: |
+            ui-evidence/**
+            !ui-evidence/**/*.mrasim.enc
+            !ui-evidence/**/capture.stop
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: Enforce UI-only acceptance after saving evidence
+        if: always()
+        shell: powershell
+        run: |
+          python qa/b35-resilient/gate_ui.py ui-evidence enforce
+          if($LASTEXITCODE -ne 0){throw 'UI-only acceptance incomplete; inspect per-action evidence'}
