@@ -86,9 +86,7 @@ jobs:
               $app.Refresh()
               if($app.MainWindowHandle -ne [IntPtr]::Zero){$root=[System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle);$controls=@(foreach($el in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)){try{$v=$el.Current;if(!$v.IsOffscreen -and $v.Name){@{name=$v.Name;id=$v.AutomationId;type=$v.ControlType.ProgrammaticName;class=$v.ClassName}}}catch{}});Write-Host ('Disposable visible native welcome UIA inventory: '+($controls|ConvertTo-Json -Compress -Depth 5))}
               Write-Host 'CDP unavailable; verify actual visible native UIA welcome without changing product security'
-              Add-Type -TypeDefinition @'
-          using System;using System.Runtime.InteropServices;public static class SourceWelcomeForeground { [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int n);[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }
-          '@
+              Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public static class SourceWelcomeForeground { [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int n);[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }'
               $app.Refresh();if($app.MainWindowHandle -eq [IntPtr]::Zero){throw 'Actual native welcome window missing'}
               [void][SourceWelcomeForeground]::ShowWindowAsync($app.MainWindowHandle,3);[void][SourceWelcomeForeground]::SetForegroundWindow($app.MainWindowHandle);Start-Sleep -Milliseconds 500
               & "$PSHOME\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File '.\qa\final-ui\independent-setup-uia.ps1' -Action assert -InstalledHost (Join-Path $native 'MRASIM.Desktop.exe') -AutomationId 'install-next' -NamePattern '^تجهيز التطبيق$' -Kind Button -Timeout 30
