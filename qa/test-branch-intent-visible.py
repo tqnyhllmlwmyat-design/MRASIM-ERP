@@ -32,8 +32,12 @@ def set_mode(page,mode):
  expect(page.locator('.remote-intent-owner')).to_contain_text(expected)
 def catalog(page):
  # Existing private customer site link returns to visible public homepage; use catalog nav.
- if page.locator('.p-private-site:visible').count():page.locator('.p-private-site:visible').first.click()
- page.get_by_role('link',name='دليل المنشأة',exact=True).first.click()
+ private_link=page.locator('.p-private-site:visible').first
+ public_link=page.get_by_role('link',name='دليل المنشأة',exact=True).first
+ # Reload is asynchronous: wait for actual rendered private/public navigation, not a transient zero count.
+ private_link.or_(public_link).first.wait_for(state='visible',timeout=30000)
+ if private_link.is_visible():private_link.click()
+ public_link.wait_for(state='visible',timeout=30000);public_link.click()
  page.locator('[data-p-catalog]').wait_for(state='visible')
 def request(page,offset,note):
  catalog(page)
@@ -96,7 +100,14 @@ with tempfile.TemporaryDirectory(prefix='mrasim-intent-ui-private-') as td:
     row=branch_row(staff,first,'استلمه الفرع')
     expect(row.locator('button[data-remote-intent-decision=ACCEPT]')).to_have_count(0)
     snap(staff,'04a-branch-received-before-signed-ack-no-accept')
-    pump();refresh_customer(customer)
+    # Visible actual branch manual sync returns the receipt. First pump above is background transport plumbing only.
+    click(staff,'a[href="#/sync"]:visible')
+    manual=staff.get_by_role('button',name='مزامنة خوادم الفروع الآن',exact=True)
+    manual.wait_for(state='visible',timeout=30000);snap(staff,'04b-manual-sync-before')
+    time.sleep(1.1);manual.click()
+    expect(staff.get_by_text('تم التحقق من سياسة المركز',exact=False).first).to_be_visible(timeout=30000)
+    snap(staff,'04c-manual-sync-accepted-transport')
+    refresh_customer(customer)
     expect(customer.locator('[data-remote-intent-row="'+first+'"]')).to_contain_text('استلمه الفرع',timeout=30000)
     row=branch_row(staff,first,'استلمه الفرع');expect(row.locator('button[data-remote-intent-decision=ACCEPT]')).to_be_visible()
     details=row.locator('.remote-intent-request-details');expect(details).to_contain_text('القاعات والموارد المختارة');expect(details).to_contain_text(offer_name);expect(details).to_contain_text(extra_name);expect(details).to_contain_text('متطلب مرئي للاختبار');expect(details).to_contain_text('طلب مبدئي مرئي للاختبار');expect(details).to_contain_text('20')
