@@ -1,4 +1,4 @@
-[Setup]
+﻿[Setup]
 AppId=MRASIM-ERP-LOCAL
 AppName=MRASIM - Online Provisioning QA
 AppVersion=2.1
