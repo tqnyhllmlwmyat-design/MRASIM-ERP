@@ -1,0 +1,50 @@
+name: Exact Build43 disposable center fixture authentication reproduction (no package)
+on:
+  push:
+    branches: [qa/center-fixture-auth-repro-b43]
+    paths: ['qa/final-ui/test_center_fixture_auth_pinned.py','.github/workflows/center-fixture-auth-pinned-qa.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-auth:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Obtain exact immutable existing Build43 runtime for engineering reproduction only
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $zip=Join-Path $env:RUNNER_TEMP 'build43-auth-repro.zip'
+          curl.exe -fsSL --retry 3 --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $env:GH_TOKEN" -H 'Accept: application/vnd.github+json' -o $zip 'https://api.github.com/repos/tqnyhllmlwmyat-design/MRASIM-ERP/actions/artifacts/17910951545/zip'
+          if($LASTEXITCODE -ne 0 -or (Get-Item $zip).Length -ne 1195584570 -or (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '12de4d90e0de6665a44629c1d48c5b28b0f0bb59af0ddee48d17364d111483cc'){throw 'Official Build43 ZIP failed verification'}
+          $exe=Join-Path $env:RUNNER_TEMP 'Build43-Auth-Repro.exe'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $reader=[IO.Compression.ZipFile]::OpenRead($zip)
+          try{
+            $entry=$reader.GetEntry('offline-review/MRASIM_Setup_Offline_QA.exe')
+            if(!$entry -or $entry.Length -ne 1149459456){throw 'Exact official EXE absent'}
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$exe,$false)
+          }finally{$reader.Dispose()}
+          if((Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne '94d13395e32fb3ba51839a26ce3941a89d78d049cc6ebcf4925358e80f8971ee'){throw 'Official Build43 EXE digest mismatch'}
+          $root=Join-Path $env:ProgramFiles 'MRASIM';$data=Join-Path $env:LOCALAPPDATA 'MRASIM'
+          if((Test-Path $root) -or (Test-Path $data)){throw 'Fresh disposable runner necessary'}
+          $p=Start-Process -FilePath $exe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="'+$root+'"')) -PassThru
+          if(!$p.WaitForExit(540000) -or $p.ExitCode -notin @(0,3010)){throw 'Exact existing installer runtime preparation failed'}
+          $ready=Get-Content -LiteralPath (Join-Path $root 'runtime\ready.json') -Raw -Encoding UTF8|ConvertFrom-Json
+          if($ready.source -cne 'bundled offline QA runtime' -or $ready.networkDownload -ne $false -or $ready.attemptId -cnotmatch '^[a-f0-9]{32}$'){throw 'Exact Build43 runtime ready marker invalid'}
+      - name: Reproduce isolated original auth and test trusted TLS fixture only
+        run: python qa/final-ui/test_center_fixture_auth_pinned.py center-fixture-auth-evidence.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: center-fixture-auth-engineering-only
+          path: center-fixture-auth-evidence.json
+          if-no-files-found: warn
+          retention-days: 7
