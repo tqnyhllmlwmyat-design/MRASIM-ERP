@@ -1,0 +1,65 @@
+name: Build46 exact portal evidence inspection (read-only)
+on:
+  push:
+    branches: [qa/build46-standard-evidence-inspection]
+    paths: ['.github/workflows/build46-standard-evidence-inspect.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Read-only frame OCR tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ara ffmpeg
+      - name: Verify exact portal archives and sealed status, diagnose one actual blocked frame
+        env:
+          QA_ARTIFACT_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import requests,hashlib,zipfile,json,tempfile,os,pathlib,subprocess
+          from collections import Counter
+          repo='tqnyhllmlwmyat-design/MRASIM-ERP';headers={'Authorization':'Bearer '+os.environ['QA_ARTIFACT_TOKEN'],'Accept':'application/vnd.github+json'}
+          inputs={
+              '10':(17926640690,23506636,'df420ef3e39412a82998ba1a139958f57c50103e05c13b542cf1c840c8dff2ee','bd4887b6d0b37b8f88584c43e2454e43952d449fa5489a123daabb9c69c80dfb'),
+              '11':(17926581384,24335106,'1cab2a15bb05cc6073f28a174e05b23b2aeced4a00954b1b3051417911c1115e','527dbec14439dbb9d2d3ac6f6714c2c84e84afaa7d632e976d1324682cf85f38'),
+              '00':(17925722555,22982711,'4a4a2a837620ece99a5a90db0fe1b77fc67923c00e5ff51524411f873a2285a8','3b8dba8eaea0bbdcead76624c3ac8cad8c104452eed8207268a42f6e3d9c3286'),
+              '01':(17926660520,11530931,'9bb6055d9bc3392e4f45a7cdc3f8f56645b4e515ad0d2bafe5ac2563e1412bc3','397d96d69f9da3b361ffccb725189030761241c434a80470694076f3269b7ebf')}
+          for lane,(id,size,sha,mp4sha) in inputs.items():
+            endpoint=f'https://api.github.com/repos/{repo}/actions/artifacts/{id}'
+            m=requests.get(endpoint,headers=headers,timeout=30);m.raise_for_status();m=m.json()
+            assert m['workflow_run']['id']==51983625945 and m['workflow_run']['head_sha']=='f152b4e91635a7f3c6343b857020f8bea940ec43' and m['name']=='MRASIM-Final-Installed-'+lane
+            r=requests.get(endpoint+'/zip',headers=headers,allow_redirects=False,timeout=30)
+            assert r.status_code in (301,302,303,307,308) and r.headers['Location'].startswith('https://')
+            with tempfile.TemporaryDirectory() as tmp:
+              p=pathlib.Path(tmp)/'artifact.zip';h=hashlib.sha256()
+              with requests.get(r.headers['Location'],allow_redirects=False,stream=True,timeout=(30,120)) as source:
+                source.raise_for_status();assert source.status_code==200
+                with p.open('xb') as dest:
+                  for block in source.iter_content(4*1024*1024):
+                    if block:h.update(block);dest.write(block)
+              assert p.stat().st_size==size and h.hexdigest()==sha
+              with zipfile.ZipFile(p) as z:
+                read=lambda path:json.loads(z.read(path).decode('utf-8-sig'))
+                v=read('video-summary.json');st=read('standard-run.json')
+                video='MRASIM_Final_Installed_'+lane+'.mp4';data=z.read(video)
+                assert hashlib.sha256(data).hexdigest()==mp4sha==v['sha256'] and v['continuous'] and v['joined']
+                session=read('final-session.json') if 'final-session.json' in z.namelist() else {}
+                cases=session.get('cases',[])
+                print('MATRIX',json.dumps({'lane':lane,'duration':v['decodedSeconds'],'video_bytes':len(data),'video_sha256':mp4sha,'summary_pass':st.get('standard_segment_passed'),'counts':Counter(x['status'] for x in cases),'case_ids':[{k:x.get(k) for k in ('case_id','status')} for x in cases],'checks':{k:x.get('status') for k,x in st['checks'].items()}},ensure_ascii=False))
+                if lane=='01':
+                  outfile=pathlib.Path(tmp)/'actual.mp4';outfile.write_bytes(data);destination=pathlib.Path('portal01-debug');destination.mkdir(exist_ok=True)
+                  final=destination/'last-visible-frame.png'
+                  subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-sseof','-1','-i',str(outfile),'-frames:v','1',str(final)],check=True)
+                  png=final.read_bytes();print('EXACT_LAST_FRAME',len(png),hashlib.sha256(png).hexdigest())
+                  ocr=subprocess.run(['tesseract',str(final),'stdout','-l','ara+eng','--psm','11'],capture_output=True,text=True,timeout=30,check=True).stdout
+                  print('OCR_LAST_FRAME',ocr[:3000].replace('\n',' | '))
+                  if 'native-wizard.json' in z.namelist():
+                    print('WIZARD_PHASES',read('native-wizard.json').get('phases'))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Build46-portal01-exact-last-visible-frame
+          path: portal01-debug/*.png
+          if-no-files-found: error
