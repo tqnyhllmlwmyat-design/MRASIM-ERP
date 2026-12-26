@@ -18,6 +18,15 @@ try {
         $result=BranchSeedExport::export($config,$data,$csrf);
         outJson(['ok'=>true,'data'=>$result]);
     }
+    if ($route==='branch-topology-prepare') {
+        ensureMethod('POST');
+        if ((int)($_SERVER['CONTENT_LENGTH']??0)>4096) throw new Fault(413,'حجم طلب المرجعية يتجاوز الحد المسموح.');
+        require_once __DIR__.'/../app/BranchSeedExport.php';
+        $data=inputJSON();$csrf=(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'');
+        try {$result=BranchSeedExport::prepareCentralTopology($config,$data,$csrf);}
+        catch (InvalidArgumentException $e) {throw new Fault(409,$e->getMessage());}
+        outJson(['ok'=>true,'data'=>$result]);
+    }
     ensureMethod($route==='action'?'POST':'GET');
     $ctx=bootContext();
     if ($route==='file') serveAttachment($ctx,(string)($_GET['id'] ?? ''));
