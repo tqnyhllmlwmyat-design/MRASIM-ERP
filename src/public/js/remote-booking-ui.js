@@ -70,8 +70,9 @@ function renderStaffDetail(row){
     const d=row.request_detail;
     if(row.state!=='RECEIVED_UNCONFIRMED'||!d||typeof d!=='object')return '';
     const fields=[['نوع المناسبة',d.event_type],['عدد الضيوف',d.expected_guests],['الباقة أو العرض',d.package?.name],['المتطلبات',d.requirements],['الملاحظة',d.note],['العميل',d.customer_name],['الهاتف',d.phone],['البريد',d.email]];
+    const resources=Array.isArray(d.resources)?d.resources.filter(r=>r&&typeof r.name==='string').map(r=>esc(r.name)):[];
     const extras=Array.isArray(d.extras)?d.extras.filter(extra=>extra&&typeof extra.name==='string').map(extra=>esc(extra.name)+' × '+esc(extra.quantity)): [];
-    return '<details class="remote-intent-request-details" open><summary>تفاصيل الطلب الموثّق</summary><dl>'+fields.filter(([,v])=>v!==null&&v!==undefined&&v!=='').map(([label,v])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+(extras.length?'<div><dt>الخدمات الإضافية</dt><dd>'+extras.join('، ')+'</dd></div>':'')+'</dl></details>';
+    return '<details class="remote-intent-request-details" open><summary>تفاصيل الطلب الموثّق</summary><dl>'+fields.filter(([,v])=>v!==null&&v!==undefined&&v!=='').map(([label,v])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+(resources.length?'<div><dt>القاعات والموارد المختارة</dt><dd>'+resources.join('، ')+'</dd></div>':'')+(extras.length?'<div><dt>الخدمات الإضافية</dt><dd>'+extras.join('، ')+'</dd></div>':'')+'</dl></details>';
 }
 export function renderIntentList(result,context) {
     const scope=result?.scope;
