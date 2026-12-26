@@ -1,5 +1,6 @@
 ﻿param([ValidateSet('status','export','backup','extract','schedule','disable','stop','renew-branch')][string]$Action='status',[string]$DataRoot)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-FileSha256.ps1"
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 Add-Type -TypeDefinition @'
@@ -118,7 +119,7 @@ try {
    & "$PSScriptRoot\Stop-ManagedServer.ps1" -InstallRoot $root -DataRoot $data | Out-Null
   }
  }
- $hash=if($file){(Get-FileHash $file -Algorithm SHA256).Hash}else{$null}
+ $hash=if($file){(Get-MrasimRuntimeFileSha256 -LiteralPath $file)}else{$null}
  Send @{kind='result';data=@{completed=$true;file=$file;restoreFolder=$restoreFolder;sha256=$hash;action=$Action}}
 }catch{Send @{kind='error';message=$_.Exception.Message};exit 1}
 finally{if($temporaryLogo){Remove-Item -LiteralPath $temporaryLogo -ErrorAction SilentlyContinue};$raw=$null;$p=$null;if($secure){$secure.Dispose()}}

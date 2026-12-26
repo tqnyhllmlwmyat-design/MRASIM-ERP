@@ -1,5 +1,6 @@
 ﻿# Native independent branch maintenance. No local web server is needed.
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-FileSha256.ps1"
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 . "$PSScriptRoot\Branch-Renewal-Actions.ps1" -Library
@@ -60,7 +61,7 @@ $choose.Add_Click({
  $picker=[Windows.Forms.OpenFileDialog]::new();$picker.Title='اختر تفويض الفرع الجديد الموقّع';$picker.Filter='تفويض مراسيم (*.mrasimlease;*.lease.json)|*.mrasimlease;*.lease.json';$picker.CheckFileExists=$true;$picker.Multiselect=$false
  try{
   if($picker.ShowDialog($f) -ne [Windows.Forms.DialogResult]::OK){return}
-  $path=$picker.FileName;$sha=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+  $path=$picker.FileName;$sha=(Get-MrasimRuntimeFileSha256 -LiteralPath $path).ToLowerInvariant()
   $v=Invoke-NativeRenew 'renewal-inspect' ([pscustomobject]@{leasePath=$path;leaseSha256=$sha})
   if($v -and $v.state -eq 'RENEWAL_VERIFIED'){
    $script:Candidate=@{leasePath=$path;leaseSha256=$sha;sequence=$v.lease_sequence}

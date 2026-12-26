@@ -1,5 +1,6 @@
 ﻿param([ValidateSet('renewal-status','renewal-inspect','renewal-commit','repair-inspect','repair-commit')][string]$Action='renewal-status',[switch]$Library)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-FileSha256.ps1"
 $script:RenewalPhase='ENTRY'
 $script:RenewalRoot=(Resolve-Path "$PSScriptRoot\..\..").Path
 $script:RenewalData=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'MRASIM'))
@@ -64,7 +65,7 @@ function Confirm-RenewalPackage([string]$path,[string]$sha){
  if($file.PSIsContainer -or $file.Length -le 0 -or $file.Length -gt 32768 -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid successor lease file'}
  $ancestor=$file.Directory
  while($ancestor){if($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Reparse package path rejected'};$ancestor=$ancestor.Parent}
- if((Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha){throw 'Successor file digest mismatch'}
+ if((Get-MrasimRuntimeFileSha256 -LiteralPath $full).ToLowerInvariant() -cne $sha){throw 'Successor file digest mismatch'}
  return $full
 }
 function Assert-RenewalPorts([bool]$DatabaseOnly){

@@ -1,4 +1,5 @@
 ﻿# Native independent release journal: protected immutable file/profile binding.
+. "$PSScriptRoot\Runtime-FileSha256.ps1"
 function Read-BranchReleaseFile([string]$Path,[int]$Max=32768){
  $f=Get-Item -LiteralPath $Path -Force -ErrorAction Stop
  if($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -le 0 -or $f.Length -gt $Max){throw 'Unsafe branch release file'}
@@ -44,7 +45,7 @@ function Get-BranchReleaseJournal([string]$DataRoot){
   # application key, logo and actual local leaf certificate.
   foreach($spec in @(@('storage\app.key',$v.app_key_sha256,64),@('logo.png',$v.logo_sha256,1048576))){
    $item=Get-Item -LiteralPath (Join-Path $DataRoot $spec[0]) -Force
-   if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -le 0 -or $item.Length -gt $spec[2] -or (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $spec[1]){throw 'Published branch file identity changed'}
+   if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -le 0 -or $item.Length -gt $spec[2] -or (Get-MrasimRuntimeFileSha256 -LiteralPath $item.FullName).ToLowerInvariant() -cne $spec[1]){throw 'Published branch file identity changed'}
    $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;$allowed=@($sid,'S-1-5-18','S-1-5-32-544')
    if(@((Get-Acl -LiteralPath $item.FullName).Access|Where-Object {$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -notin $allowed}).Count){throw 'Published branch file permissions changed'}
   }

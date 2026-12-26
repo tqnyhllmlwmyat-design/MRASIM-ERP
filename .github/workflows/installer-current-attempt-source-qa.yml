@@ -34,6 +34,7 @@ jobs:
         shell: powershell
         run: |
           & .\qa\test-offline-module-free-hash.ps1
+          & .\qa\test-android-identity-write.ps1
   public-installer-ui:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

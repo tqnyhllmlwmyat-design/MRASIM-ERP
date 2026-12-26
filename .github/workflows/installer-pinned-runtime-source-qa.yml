@@ -1,0 +1,51 @@
+name: Exact pinned runtime source-corrected preparation (engineering only)
+on:
+  push:
+    branches: [qa/installer-combined-source-correction]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prerequisite-diagnostic:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify immutable Build41 artifact and installer without constructing anything
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $zip=Join-Path $env:RUNNER_TEMP 'build41-official.zip'
+          curl.exe -fsSL --retry 3 --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $env:GH_TOKEN" -H 'Accept: application/vnd.github+json' -o $zip 'https://api.github.com/repos/tqnyhllmlwmyat-design/MRASIM-ERP/actions/artifacts/17890437626/zip'
+          if($LASTEXITCODE -ne 0){throw 'Official Build41 artifact download failed'}
+          if((Get-Item $zip).Length -ne 1195581623 -or (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '59d2243d44b8602d5532c704eafbf8082f3b78322ed19916c010442762b25b66'){throw 'Official Build41 ZIP mismatch'}
+          $dir=Join-Path $env:RUNNER_TEMP 'build41-diagnostic'
+          New-Item -ItemType Directory $dir|Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $reader=[IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $entry=$reader.GetEntry('offline-review/MRASIM_Setup_Offline_QA.exe')
+            if(!$entry -or $entry.Length -ne 1149450240){throw 'Expected exact EXE absent'}
+            $exe=Join-Path $dir 'MRASIM_Setup_Offline_QA.exe'
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$exe,$false)
+          }finally{$reader.Dispose()}
+          if((Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne '7ab6dc5cd4db8122966e5e41ea2f4cea96753e168b4b172eaeb1ed1713db3ea9'){throw 'Official Build41 EXE mismatch'}
+          "BUILD41_DIAGNOSTIC_EXE=$exe" >> $env:GITHUB_ENV
+          Write-Host 'Exact official Build41 ZIP and EXE both verified; no construction.'
+      - name: Reproduce exact engine prerequisite on disposable identical Windows image (not UI acceptance)
+        shell: pwsh
+        run: |
+          & .\qa\diagnose-build41-vc.ps1 -Installer $env:BUILD41_DIAGNOSTIC_EXE -Report (Join-Path $PWD 'diagnostic/actual-prerequisite.json')
+      - name: Actual corrected Prepare-Offline against exact original bundled runtime with hash cmdlet unavailable
+        shell: pwsh
+        run: |
+          & .\qa\test-corrected-preparation-pinned.ps1 -ReportDirectory (Join-Path $PWD 'diagnostic')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-build41-corrected-source-preparation
+          path: diagnostic/*.json
+          if-no-files-found: error
+          retention-days: 7

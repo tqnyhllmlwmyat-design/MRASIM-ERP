@@ -68,7 +68,7 @@ function Read-MrasimInstallerInventory([Parameter(Mandatory=$true)][string]$Sour
  # the inventory: required entrypoints/modules must exist in common.
  foreach($relative in @('app/BranchSeedExport.php','app/BranchSyncStatus.php','bin/windows-branch-seed.php','bin/windows-staged-branch.php','public/branch-sync.php','public/js/admin-branch-seed.js','public/js/admin-branch-sync.js',
    'sync/BranchRuntimeBootstrap.php','sync/BranchRuntimeIdentity.php','sync/BranchRuntimeReceiver.php','sync/BranchRuntimeSender.php','sync/BranchAttachmentSpool.php','sync/BranchAttachmentDelivery.php',
-   'deployment/windows/Branch-Seed-Stage.ps1','deployment/windows/Branch-Staged-Actions.ps1','deployment/windows/Ensure-LocalCertificate.ps1','deployment/windows/Setup-Bridge.ps1','deployment/windows/Management-Bridge.ps1','deployment/windows/Startup-Splash.ps1')){
+   'deployment/windows/Runtime-FileSha256.ps1','deployment/windows/Branch-Seed-Stage.ps1','deployment/windows/Branch-Staged-Actions.ps1','deployment/windows/Ensure-LocalCertificate.ps1','deployment/windows/Setup-Bridge.ps1','deployment/windows/Management-Bridge.ps1','deployment/windows/Startup-Splash.ps1')){
   if($relative -cnotin @($m.common)){throw "Independent required product entry missing from inventory: $relative"}
  }
  return $m

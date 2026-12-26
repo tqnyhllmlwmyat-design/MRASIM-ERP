@@ -1,5 +1,6 @@
 ﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[ValidatePattern('^[a-f0-9]{32}$')][string]$AttemptId=([Guid]::NewGuid().ToString('N')))
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-FileSha256.ps1"
 $log=Join-Path $InstallRoot 'offline-setup.log'
 function Log([string]$message){[IO.File]::AppendAllText($log,([DateTime]::UtcNow.ToString('o')+' '+$message+[Environment]::NewLine))}
 function Probe([string]$name,[string]$exe,[string]$arguments){
@@ -45,7 +46,7 @@ try{
  if((Test-Path $vc) -or (Test-Path $vcMeta)){
   if(!(Test-Path $vc -PathType Leaf) -or !(Test-Path $vcMeta -PathType Leaf)){throw 'Incomplete Visual C++ prerequisite'}
   $m=Get-Content -Raw -Encoding UTF8 $vcMeta|ConvertFrom-Json
-  if($m.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash $vc -Algorithm SHA256).Hash -ne $m.sha256){throw 'Visual C++ prerequisite SHA-256 mismatch'}
+  if($m.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or (Get-MrasimRuntimeFileSha256 -LiteralPath $vc) -ne $m.sha256){throw 'Visual C++ prerequisite SHA-256 mismatch'}
   Log 'Installing locally bundled Microsoft Visual C++ redistributable'
   $vcLog=Join-Path $InstallRoot 'vc-redist-install.log'
   $proc=Start-Process $vc -ArgumentList @('/install','/quiet','/norestart','/log',('"' + $vcLog + '"')) -PassThru
@@ -63,7 +64,7 @@ try{
  $webview=Join-Path $rt 'prerequisites\webview2-x64.exe'
  if(Test-Path $webview -PathType Leaf){
   $meta=Get-Content -Raw -Encoding UTF8 (Join-Path $rt 'prerequisites\webview2-x64.json')|ConvertFrom-Json
-  if($meta.sha256 -ne (Get-FileHash $webview -Algorithm SHA256).Hash){throw 'WebView2 prerequisite digest mismatch'}
+  if($meta.sha256 -ne (Get-MrasimRuntimeFileSha256 -LiteralPath $webview)){throw 'WebView2 prerequisite digest mismatch'}
   $signature=Get-AuthenticodeSignature $webview
   if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation'){throw 'WebView2 prerequisite signature invalid'}
   $installedWebView=Installed-WebViewVersion

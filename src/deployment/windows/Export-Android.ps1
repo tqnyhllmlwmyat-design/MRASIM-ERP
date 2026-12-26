@@ -1,5 +1,6 @@
 ﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[Parameter(Mandatory=$true)][string]$Settings,[Parameter(Mandatory=$true)][string]$Destination,[ValidateSet("ORG","BRANCH","HALL")][string]$TargetKind="ORG",[string]$TargetId,[string]$TargetName,[string]$Logo)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-FileSha256.ps1"
 Add-Type -AssemblyName System.Drawing
 function Run([string]$exe,[string[]]$argv){ & $exe @argv; if($LASTEXITCODE -ne 0){throw "Build failed: $exe ($LASTEXITCODE)"} }
 . (Join-Path $PSScriptRoot 'Android-Branding.ps1')
@@ -103,7 +104,7 @@ try{
  if(!(Test-Path $keystore)){ $rng=[Security.Cryptography.RandomNumberGenerator]::Create();$bytes=New-Object byte[] 32;$rng.GetBytes($bytes);$pass=[Convert]::ToBase64String($bytes);$pass|ConvertTo-SecureString -AsPlainText -Force|ConvertFrom-SecureString|Set-Content $passwordFile; $env:MRASIM_SIGN_PASS=$pass; Run "$jdk\bin\keytool.exe" @('-genkeypair','-alias','mrasim','-keyalg','RSA','-keysize','3072','-validity','10000','-storetype','PKCS12','-keystore',$keystore,'-storepass:env','MRASIM_SIGN_PASS','-dname','CN=MRASIM Organization') }
  else{ $secure=Get-Content $passwordFile|ConvertTo-SecureString;$env:MRASIM_SIGN_PASS=[Net.NetworkCredential]::new('',$secure).Password }
  Run "$jdk\bin\keytool.exe" @('-exportcert','-alias','mrasim','-keystore',$keystore,'-storepass:env','MRASIM_SIGN_PASS','-file',"$work\certificate.der")
- $certificate=(Get-FileHash -Algorithm SHA256 "$work\certificate.der").Hash.ToLowerInvariant()
+ $certificate=(Get-MrasimRuntimeFileSha256 -LiteralPath "$work\certificate.der").ToLowerInvariant()
  if($identity.certificateSha256 -and $identity.certificateSha256 -ne $certificate){throw 'Signing certificate changed; restore the original key'}
  $identity.certificateSha256=$certificate
  Run "$bt\apksigner.bat" @('sign','--ks',$keystore,'--ks-key-alias','mrasim','--ks-pass','env:MRASIM_SIGN_PASS','--key-pass','env:MRASIM_SIGN_PASS','--out',"$work\signed.apk","$work\aligned.apk")
@@ -114,7 +115,7 @@ try{
  $identity.nextVersion=$version+1;Save-Identity $identity $identityPath
  if($legacy){$c.nextVersion=$version+1;Save-Identity $c $Settings}
  Copy-Item "$work\signed.apk" $Destination
- @{package=$package;name=$identity.name;versionCode=$version;targetId=$TargetId;kind=$TargetKind;certificateSha256=$certificate;sha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $Destination).Hash;bytes=(Get-Item -LiteralPath $Destination).Length}|ConvertTo-Json|Set-Content -Encoding UTF8 ($Destination+'.json')
+ @{package=$package;name=$identity.name;versionCode=$version;targetId=$TargetId;kind=$TargetKind;certificateSha256=$certificate;sha256=(Get-MrasimRuntimeFileSha256 -LiteralPath $Destination);bytes=(Get-Item -LiteralPath $Destination).Length}|ConvertTo-Json|Set-Content -Encoding UTF8 ($Destination+'.json')
  Write-Output "APK exported: $Destination"
 }finally{Remove-Item Env:MRASIM_SIGN_PASS -ErrorAction SilentlyContinue;if($work){Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue}}
 }finally{$env:PATH=$oldPath;$env:JAVA_HOME=$oldJava;$lock.Dispose()}

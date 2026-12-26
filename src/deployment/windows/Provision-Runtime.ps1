@@ -1,5 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$InstallRoot)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-FileSha256.ps1"
 Add-Type -AssemblyName System.Windows.Forms
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
 $rt=Join-Path $InstallRoot 'runtime'
@@ -16,7 +17,7 @@ function GetZip($entry,$name){
  if($entry.sha256 -notmatch '^[0-9a-fA-F]{64}$' -or $entry.url -notmatch '^https://'){throw "Missing verified download: $name"}
  $out=Join-Path $cache $name
  Run 'curl.exe' @('--fail','--location','--retry','3','--proto','=https','--proto-redir','=https','--output',$out,[string]$entry.url)
- if((Get-FileHash $out -Algorithm SHA256).Hash -ne $entry.sha256){throw "Checksum mismatch: $name"}
+ if((Get-MrasimRuntimeFileSha256 -LiteralPath $out) -ne $entry.sha256){throw "Checksum mismatch: $name"}
  return $out
 }
 function UnpackSingle($zip,$target,$name){
