@@ -1,0 +1,2088 @@
+{
+  "v": 1,
+  "scope": "FINAL_INSTALLER_UI",
+  "legacy_admin_actions": [
+    "approval-decide",
+    "attach",
+    "beneficiary-change",
+    "block",
+    "booking-answer",
+    "booking-state",
+    "booking-time",
+    "branch-move",
+    "branch-save",
+    "cash-request",
+    "catalog-price",
+    "catalog-save",
+    "complaint-new",
+    "copy-invite",
+    "doc-accept",
+    "doc-edit",
+    "doc-issue",
+    "doc-new",
+    "doc-revise",
+    "event-end",
+    "expense-new",
+    "finance-account",
+    "finance-advance",
+    "finance-cancel",
+    "finance-credit",
+    "finance-execute",
+    "finance-match",
+    "finance-reverse",
+    "finance-source",
+    "finance-transfer",
+    "gov-backup",
+    "gov-branch-node",
+    "gov-channels",
+    "gov-delete",
+    "gov-deployment",
+    "gov-enrollment",
+    "gov-notice",
+    "gov-resolve",
+    "gov-sync",
+    "grant-revoke",
+    "grant-save",
+    "internal-line",
+    "invite",
+    "line-check",
+    "line-exception",
+    "line-inspect",
+    "link-client",
+    "log-out",
+    "media-upload",
+    "org-policy",
+    "org-setup",
+    "receipt-new",
+    "requirements-build",
+    "role-save",
+    "supplier-save",
+    "toggle-nav",
+    "unblock",
+    "user-state",
+    "work-cancel",
+    "work-complete",
+    "work-edit",
+    "work-issue",
+    "work-new",
+    "work-progress",
+    "work-reassign",
+    "work-submit"
+  ],
+  "known_new_admin_actions": [
+    "gov-branch-seed",
+    "gov-branch-credential",
+    "gov-central-topology",
+    "gov-branch-binding",
+    "gov-center-fence",
+    "gov-branch-grant",
+    "gov-branch-lease",
+    "gov-branch-sync",
+    "gov-branch-lease-renew"
+  ],
+  "lanes": [
+    {
+      "id": "windows-core",
+      "label": "Standalone exact installer full administrative and native workflow",
+      "environment": [
+        "windows-installed"
+      ],
+      "cases": [
+        {
+          "id": "installer-download-verified",
+          "label": "Exact downloaded ZIP/EXE provenance verified before launch",
+          "required": true,
+          "proof": "artifact-integrity",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "installer-native-full",
+          "label": "Visible Windows installer start, options, progress, finish",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "first-owner",
+          "label": "First-run owner registration, login and password change",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:approval-decide",
+          "label": "approval-decide",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:attach",
+          "label": "attach",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:beneficiary-change",
+          "label": "beneficiary-change",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:block",
+          "label": "block",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:booking-answer",
+          "label": "booking-answer",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:booking-state",
+          "label": "booking-state",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:booking-time",
+          "label": "booking-time",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:branch-move",
+          "label": "branch-move",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:branch-save",
+          "label": "branch-save",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:cash-request",
+          "label": "cash-request",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:catalog-price",
+          "label": "catalog-price",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:catalog-save",
+          "label": "catalog-save",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:complaint-new",
+          "label": "complaint-new",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:copy-invite",
+          "label": "copy-invite",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:doc-accept",
+          "label": "doc-accept",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:doc-edit",
+          "label": "doc-edit",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:doc-issue",
+          "label": "doc-issue",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:doc-new",
+          "label": "doc-new",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:doc-revise",
+          "label": "doc-revise",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:event-end",
+          "label": "event-end",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:expense-new",
+          "label": "expense-new",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:finance-account",
+          "label": "finance-account",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:finance-advance",
+          "label": "finance-advance",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:finance-cancel",
+          "label": "finance-cancel",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:finance-credit",
+          "label": "finance-credit",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:finance-execute",
+          "label": "finance-execute",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:finance-match",
+          "label": "finance-match",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:finance-reverse",
+          "label": "finance-reverse",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:finance-source",
+          "label": "finance-source",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:finance-transfer",
+          "label": "finance-transfer",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:gov-backup",
+          "label": "gov-backup",
+          "required": false,
+          "proof": "visible-ui",
+          "readiness": "MODE_SPECIFIC_SQLITE_ONLY",
+          "exclusion_status": "NOT_APPLICABLE",
+          "exclusion_reason": "SQLite-only legacy UI; installed Windows MySQL uses native encrypted backup; no hidden SQLite fixture."
+        },
+        {
+          "id": "command:gov-branch-node",
+          "label": "gov-branch-node",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:gov-channels",
+          "label": "gov-channels",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:gov-delete",
+          "label": "gov-delete",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:gov-deployment",
+          "label": "gov-deployment",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:gov-enrollment",
+          "label": "gov-enrollment",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:gov-notice",
+          "label": "gov-notice",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:gov-resolve",
+          "label": "gov-resolve",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:gov-sync",
+          "label": "gov-sync",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:grant-revoke",
+          "label": "grant-revoke",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:grant-save",
+          "label": "grant-save",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:internal-line",
+          "label": "internal-line",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:invite",
+          "label": "invite",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:line-check",
+          "label": "line-check",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:line-exception",
+          "label": "line-exception",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:line-inspect",
+          "label": "line-inspect",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:link-client",
+          "label": "link-client",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:log-out",
+          "label": "log-out",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:media-upload",
+          "label": "media-upload",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:org-policy",
+          "label": "org-policy",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:org-setup",
+          "label": "org-setup",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:receipt-new",
+          "label": "receipt-new",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:requirements-build",
+          "label": "requirements-build",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:role-save",
+          "label": "role-save",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:supplier-save",
+          "label": "supplier-save",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:toggle-nav",
+          "label": "toggle-nav",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:unblock",
+          "label": "unblock",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:user-state",
+          "label": "user-state",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:work-cancel",
+          "label": "work-cancel",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:work-complete",
+          "label": "work-complete",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:work-edit",
+          "label": "work-edit",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:work-issue",
+          "label": "work-issue",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:work-new",
+          "label": "work-new",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:work-progress",
+          "label": "work-progress",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:work-reassign",
+          "label": "work-reassign",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:work-submit",
+          "label": "work-submit",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:01",
+          "label": "إعداد سياسة المؤسسة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:02",
+          "label": "إنشاء وتعديل الفرع",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:03",
+          "label": "إنشاء وتعديل دور مراجعة التقارير",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:04",
+          "label": "إنشاء وتعديل القاعة والسعر والسعة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:05",
+          "label": "إنشاء القاعة الثانية بهوية مستقلة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:06",
+          "label": "إضافة خدمة للفرع",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:07",
+          "label": "تمييز نموذج تعديل القاعة عن الأسعار",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:08",
+          "label": "زر الأسعار الموسمية المنفصل",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:09",
+          "label": "رفع صورة قاعة من ملف",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:10",
+          "label": "إنشاء وتعديل سجل المورد داخل الإدارة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:11",
+          "label": "عميل داخلي ومسودة حجز وتعديلها ومراجعتها وتأكيدها",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:12",
+          "label": "إنشاء مهمة تشغيل إدارية",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:13",
+          "label": "إصدار عرض سعر",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:14",
+          "label": "إصدار فاتورة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:15",
+          "label": "إنشاء صندوق مالي للفرع من الواجهة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:16",
+          "label": "تسجيل دفعة وإظهار حالة المطابقة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:17",
+          "label": "أرشفة الخدمة والمورد والدور دون حذف التاريخ",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:18",
+          "label": "تفعيل بوابة العملاء بعد اكتمال الحجز الداخلي",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:19",
+          "label": "فتح التقرير وتصدير CSV ومعاينة الطباعة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:20",
+          "label": "حظر فترة صيانة فعلية",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:21",
+          "label": "تحرير فترة الصيانة نفسها",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:22",
+          "label": "إنشاء إصدار بديل مع حفظ الأصل",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:23",
+          "label": "تعديل مسودة الإصدار البديل",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:24",
+          "label": "نقل فرع مستقل تجريبي",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:25",
+          "label": "إنشاء مسودة عمل مستقلة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:26",
+          "label": "تعديل مسودة العمل",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:27",
+          "label": "إصدار مسودة العمل",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:28",
+          "label": "تحديث تقدم العمل",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:29",
+          "label": "إنجاز وإعادة فتح بند داخلي",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:30",
+          "label": "إعادة إسناد العمل التجريبي",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:31",
+          "label": "إلغاء العمل التجريبي وحفظ سجلّه",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:32",
+          "label": "إنشاء شكوى مرتبطة بالحجز",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:33",
+          "label": "إنشاء قائمة متطلبات المناسبة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:34",
+          "label": "طلب إقفال الصندوق للمراجعة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:35",
+          "label": "حفظ إعدادات المنشأة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:36",
+          "label": "رفع مرفق على حجز حقيقي",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:37",
+          "label": "فتح وإغلاق قائمة الهاتف",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:38",
+          "label": "تسجيل الخروج من قائمة الإدارة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:39",
+          "label": "مراجع اعتماد مستقل",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:40",
+          "label": "منفذ صرف مستقل",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:41",
+          "label": "إسناد دور إضافي لمستخدم تجريبي",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:42",
+          "label": "سحب الإسناد نفسه",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:43",
+          "label": "اقتراح موعد حجز بديل",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:44",
+          "label": "تسجيل قبول الموعد المقترح",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:45",
+          "label": "ربط حساب عميل بالحجز",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:46",
+          "label": "تسجيل فشل فحص الجاهزية",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:47",
+          "label": "طلب استثناء فحص",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:48",
+          "label": "اعتماد استثناء وإقفال مناسبة مستقلة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:49",
+          "label": "طلب تغيير المستفيد واعتماده",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:50",
+          "label": "مطابقة قبض بواسطة مراجع مستقل",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:51",
+          "label": "طلب مصروف فعلي",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:52",
+          "label": "اعتماد وتنفيذ مصروف بهويات منفصلة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:53",
+          "label": "طلب تسوية دائنة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:54",
+          "label": "إلغاء الطلب المالي",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:55",
+          "label": "طلب عكس حركة مثبتة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:56",
+          "label": "طلب تحويل بين حسابين",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:57",
+          "label": "طلب صرف من مستحق مورد",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:58",
+          "label": "أمر توريد مستقل بمقدم تعاقدي وقبول المورد",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:59",
+          "label": "طلب مقدم توريد",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:60",
+          "label": "تقديم التسليم من الإدارة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:61",
+          "label": "تعليق وإعادة تفعيل حساب تجريبي",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:62",
+          "label": "تحديد إشعار كمقروء",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:63",
+          "label": "حفظ قنوات الإشعار",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:64",
+          "label": "حفظ خطة التشغيل المحلي",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:65",
+          "label": "إصدار مفتاح ربط جهاز",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:66",
+          "label": "تعديل وحذف مسودة محلية",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:67",
+          "label": "مزامنة مسودة عبر الزر المرئي",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:68",
+          "label": "اعتماد هوية عامة موقعة لخادم فرع (مرحلة التسجيل فقط)",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:69",
+          "label": "إنشاء نسخة SQLite وتنزيلها من الواجهة",
+          "required": false,
+          "proof": "visible-ui",
+          "readiness": "MODE_SPECIFIC_SQLITE_ONLY",
+          "exclusion_status": "NOT_APPLICABLE",
+          "exclusion_reason": "SQLite-only legacy UI; installed Windows MySQL uses native encrypted backup; no hidden SQLite fixture."
+        },
+        {
+          "id": "role:01",
+          "label": "نشر الفرع والقاعة في بوابة العملاء",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "role:02",
+          "label": "الإدارة: نشر القاعة وإنشاء حساب مورد وتكليف فعلي مرتبط بالحجز",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "role:03",
+          "label": "العميل: إنشاء حساب وإضافة وتعديل وإلغاء حجز وحذف مسودة محلية وإرسال طلب",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "role:04",
+          "label": "الإدارة والعميل: مراجعة الطلب وتأكيده وإصدار عرض السعر وموافقة العميل",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "role:05",
+          "label": "المورد: قبول الدعوة وقبول التكليف وتحديث التقدم وإرسال التسليم بصورة إثبات",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "role:06",
+          "label": "الإدارة: فحص تسليم المورد واعتماده وإقفال التكليف والعودة للوحة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:open_actual_control_center",
+          "label": "open_actual_control_center",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:reject_short_phrase_via_visible_form",
+          "label": "reject_short_phrase_via_visible_form",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:encrypted_backup_from_visible_button",
+          "label": "encrypted_backup_from_visible_button",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:reject_wrong_password_via_visible_extract",
+          "label": "reject_wrong_password_via_visible_extract",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:verified_extract_via_visible_button",
+          "label": "verified_extract_via_visible_button",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:schedule_via_visible_button",
+          "label": "schedule_via_visible_button",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:disable_via_visible_button",
+          "label": "disable_via_visible_button",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:reject_unconfirmed_stop_via_visible_button",
+          "label": "reject_unconfirmed_stop_via_visible_button",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:live_database_restore",
+          "label": "live_database_restore",
+          "required": false,
+          "proof": "visible-ui",
+          "readiness": "NOT_APPROVED",
+          "exclusion_status": "NOT_APPROVED",
+          "exclusion_reason": "Live database replacement not authorized; visible verified extraction only, no overwrite."
+        },
+        {
+          "id": "native-print-pdf",
+          "label": "Native report print dialog to PDF, actual PDF visible/opened",
+          "required": true,
+          "proof": "visible-file-output",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "native-apk-export-first",
+          "label": "Actual per-venue APK export from installed native control center",
+          "required": true,
+          "proof": "visible-file-output",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "native-apk-export-update",
+          "label": "Same venue update package preserves package ID and public certificate digest",
+          "required": true,
+          "proof": "visible-file-output",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "native-apk-export-second-venue",
+          "label": "Second venue exports independent package ID and signing identity",
+          "required": true,
+          "proof": "visible-file-output",
+          "readiness": "REQUIRED"
+        }
+      ]
+    },
+    {
+      "id": "portal-00",
+      "label": "Clean initial setup portal state 00",
+      "environment": [
+        "windows-installed"
+      ],
+      "cases": [
+        {
+          "id": "portal:00:initial",
+          "label": "First-run visible customer/supplier toggles 00",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:00:transition:0",
+          "label": "Persisted portal state 00, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:00:transition:1",
+          "label": "Persisted portal state 01, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:00:transition:2",
+          "label": "Persisted portal state 11, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:00:transition:3",
+          "label": "Persisted portal state 10, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:00:transition:4",
+          "label": "Persisted portal state 00, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:00:restart",
+          "label": "Restart through visible UI and verify last state persisted",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        }
+      ]
+    },
+    {
+      "id": "portal-01",
+      "label": "Clean initial setup portal state 01",
+      "environment": [
+        "windows-installed"
+      ],
+      "cases": [
+        {
+          "id": "portal:01:initial",
+          "label": "First-run visible customer/supplier toggles 01",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:01:transition:0",
+          "label": "Persisted portal state 01, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:01:transition:1",
+          "label": "Persisted portal state 00, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:01:transition:2",
+          "label": "Persisted portal state 10, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:01:transition:3",
+          "label": "Persisted portal state 11, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:01:transition:4",
+          "label": "Persisted portal state 01, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:01:restart",
+          "label": "Restart through visible UI and verify last state persisted",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        }
+      ]
+    },
+    {
+      "id": "portal-10",
+      "label": "Clean initial setup portal state 10",
+      "environment": [
+        "windows-installed"
+      ],
+      "cases": [
+        {
+          "id": "portal:10:initial",
+          "label": "First-run visible customer/supplier toggles 10",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:10:transition:0",
+          "label": "Persisted portal state 10, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:10:transition:1",
+          "label": "Persisted portal state 11, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:10:transition:2",
+          "label": "Persisted portal state 01, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:10:transition:3",
+          "label": "Persisted portal state 00, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:10:transition:4",
+          "label": "Persisted portal state 10, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:10:restart",
+          "label": "Restart through visible UI and verify last state persisted",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        }
+      ]
+    },
+    {
+      "id": "portal-11",
+      "label": "Clean initial setup portal state 11",
+      "environment": [
+        "windows-installed"
+      ],
+      "cases": [
+        {
+          "id": "portal:11:initial",
+          "label": "First-run visible customer/supplier toggles 11",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:11:transition:0",
+          "label": "Persisted portal state 11, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:11:transition:1",
+          "label": "Persisted portal state 10, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:11:transition:2",
+          "label": "Persisted portal state 00, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:11:transition:3",
+          "label": "Persisted portal state 01, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:11:transition:4",
+          "label": "Persisted portal state 11, guest links/forms and permission behavior observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "portal:11:restart",
+          "label": "Restart through visible UI and verify last state persisted",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        }
+      ]
+    },
+    {
+      "id": "portal-session",
+      "label": "Actual customer and supplier account/session lifecycle",
+      "environment": [
+        "windows-installed"
+      ],
+      "cases": [
+        {
+          "id": "session:create-customer-account",
+          "label": "create-customer-account",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:create-supplier-account",
+          "label": "create-supplier-account",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:customer-booking-history",
+          "label": "customer-booking-history",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:supplier-work-history",
+          "label": "supplier-work-history",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:disable-customer-existing-session",
+          "label": "disable-customer-existing-session",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:disable-customer-offline-stale-session",
+          "label": "disable-customer-offline-stale-session",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:customer-fresh-login-refused",
+          "label": "customer-fresh-login-refused",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:supplier-unaffected",
+          "label": "supplier-unaffected",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:reenable-customer-old-session-refused",
+          "label": "reenable-customer-old-session-refused",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:reenable-customer-fresh-login-history",
+          "label": "reenable-customer-fresh-login-history",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:disable-supplier-existing-session",
+          "label": "disable-supplier-existing-session",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:disable-supplier-offline-stale-session",
+          "label": "disable-supplier-offline-stale-session",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:supplier-fresh-login-refused",
+          "label": "supplier-fresh-login-refused",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:customer-unaffected",
+          "label": "customer-unaffected",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:reenable-supplier-old-session-refused",
+          "label": "reenable-supplier-old-session-refused",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:reenable-supplier-fresh-login-history",
+          "label": "reenable-supplier-fresh-login-history",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "session:staff-mixed-role-protection",
+          "label": "staff-mixed-role-protection",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        }
+      ]
+    },
+    {
+      "id": "branch-activation",
+      "label": "Native independent center plus two actual Windows branch servers",
+      "environment": [
+        "three-windows-private-lan",
+        "three-physical-windows-private-lan"
+      ],
+      "cases": [
+        {
+          "id": "branch:center-fresh",
+          "label": "Native center first setup on clean independent Windows host (no existing business data)",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:center-two-branches",
+          "label": "Owner visible creation of two direct active branches A/B",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:center-staff",
+          "label": "Visible creation/selection of branch-only STAFF roles, permissions and grants per branch",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:branch-a-fresh",
+          "label": "Actual same EXE on second isolated Windows host A; choose independent branch mode",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:branch-b-fresh",
+          "label": "Actual same EXE on third isolated Windows host B; choose independent branch mode",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:public-identity-a",
+          "label": "Generate and export A public signed identity via native wizard, no private key export",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:public-identity-b",
+          "label": "Generate and export B public signed identity via native wizard",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:gov-branch-node-a",
+          "label": "Center visible registration of A signed public identity",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:gov-branch-node-b",
+          "label": "Center visible registration of B signed public identity",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:gov-branch-seed",
+          "label": "Visible seed export for A/B, public root key fingerprint and file digest",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:seed-verify-a",
+          "label": "A native file picker plus independent key/file digest, verify before DB creation",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:seed-verify-b",
+          "label": "B native equivalent seed verify",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:seed-stage-a",
+          "label": "A visible confirmation/import to isolated quarantined MySQL, no login/write/sync",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:seed-stage-b",
+          "label": "B visible confirmation/import, no login/write/sync",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:gov-central-topology",
+          "label": "Center visible topology generation for all direct branches; no authority yet",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:credential-request-a",
+          "label": "A native selected staff and grant, signed public credential challenge",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:credential-request-b",
+          "label": "B native selected staff and grant, signed public credential challenge",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:gov-branch-credential",
+          "label": "Center visible signed staff credential authorization for each branch",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:credential-stage-a",
+          "label": "A native import/inspect and local password entry, still no login",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:credential-stage-b",
+          "label": "B native import/inspect and local password entry, still no login",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:binding-request-a",
+          "label": "A native signed physical binding request export",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:binding-request-b",
+          "label": "B native signed physical binding request export",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:gov-branch-binding",
+          "label": "Center visible signed binding package issuance for A/B",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:binding-stage-a",
+          "label": "A native signed binding import and proof export",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:binding-stage-b",
+          "label": "B native signed binding import and proof export",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:gov-center-fence",
+          "label": "Center visible actual fence confirmation, distinct branch and center authority",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:gov-branch-grant",
+          "label": "Center visible signed staged grant issuance A/B after fence",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:grant-stage-a",
+          "label": "A native grant import, still no authority",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:grant-stage-b",
+          "label": "B native grant import, still no authority",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:accept-a",
+          "label": "A native local signed acceptance receipt export, no login/write/sync yet",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:accept-b",
+          "label": "B native local signed acceptance receipt export",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:gov-branch-lease",
+          "label": "Center visible issue bounded signed offline lease for each receipt",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:lease-verify-a",
+          "label": "A native lease file selection and exact digest verification",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "PENDING_FINAL_UI"
+        },
+        {
+          "id": "branch:lease-verify-b",
+          "label": "B native lease file selection and exact digest verification",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "PENDING_FINAL_UI"
+        },
+        {
+          "id": "branch:activate-a",
+          "label": "A native activation and explicit release quarantine, real branch login",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "PENDING_FINAL_UI"
+        },
+        {
+          "id": "branch:activate-b",
+          "label": "B native activation and explicit release quarantine, real branch login",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "PENDING_FINAL_UI"
+        },
+        {
+          "id": "branch:center-branch-write-denied",
+          "label": "Center owner visible attempted branch-owned mutation denied",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "branch:branch-foreign-write-denied",
+          "label": "A/B staff visible forbidden cross-branch mutation denied",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        }
+      ]
+    },
+    {
+      "id": "branch-sync",
+      "label": "Real independent branch manual/automatic offline sync and protection",
+      "environment": [
+        "three-windows-private-lan",
+        "three-physical-windows-private-lan"
+      ],
+      "cases": [
+        {
+          "id": "sync:initial-health",
+          "label": "Center/branch dashboards visible online status, exact separate branch identity and no pending",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "sync:manual-a",
+          "label": "A local business write, pending, visible manual sync control, center reads exact result and signed receipt status",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "sync:manual-b",
+          "label": "B independent business write and manual receipt, no leakage between A/B",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "sync:auto-a",
+          "label": "A local business write, do not click manual sync; wait visible automatic worker interval, center reads exact result",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "sync:auto-b",
+          "label": "B auto delivery and pending count fall",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "sync:offline-a",
+          "label": "Visible OS/test-environment network isolation of A only; center remains reachable for B",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "sync:offline-a-write",
+          "label": "A offline local permitted write/attachment, pending and clear status, center no change",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "sync:offline-b-independent",
+          "label": "B remains online and commits own data while A offline",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "sync:reconnect-a",
+          "label": "Restore private LAN by visible control and actual pending FIFO delivery; no duplicate",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "sync:replay-no-duplicate",
+          "label": "Visible re-sync/retry unchanged center records/totals and no duplicate attachments",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "sync:attachment-receipt",
+          "label": "Actual file upload via chooser from A, visible central attachment open/download byte digest matches",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "sync:expired-lease",
+          "label": "Actual expiry observed from visible UI; blocked local write/delivery; no fake success or clock editing",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "sync:renewal-ui",
+          "label": "Visible root owner renewal and branch native import/repair, preserved pending data",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "PENDING_FINAL_UI"
+        },
+        {
+          "id": "sync:renewed-delivery",
+          "label": "Actual pending delivery after accepted successor, exact receipts and no duplicate",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "sync:global-policy",
+          "label": "Visible center module policy change and signed branch policy refresh/denial through UI when available",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "PENDING_FINAL_UI"
+        },
+        {
+          "id": "sync:unauthorized-staff",
+          "label": "Staff lacking grants/permission visible denied manual sync and forbidden operations",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "sync:restart-services",
+          "label": "Native maintenance stop/reopen actual branch UI, worker status and pending durability observed",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        }
+      ]
+    },
+    {
+      "id": "android-lan",
+      "label": "Actual exported APK and installed Windows PC service on private LAN",
+      "environment": [
+        "windows-pc-android-emulator-private-lan",
+        "windows-pc-physical-android-private-lan",
+        "windows-pc-android-emulator-actual-private-endpoint"
+      ],
+      "cases": [
+        {
+          "id": "android:exported-apk-pinned",
+          "label": "Exact APK from final installer native UI, verified public certificate/package/digest; no signing key export",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "android:android-install",
+          "label": "Actual Android system package installer through visible UI",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "android:android-launch",
+          "label": "Native exported app icon/name launches actual PC endpoint through trusted TLS",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "android:android-login",
+          "label": "Visible Android login with actual synthetic staff/customer credentials",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "android:phone-pc-bidirectional",
+          "label": "Android UI mutation visible on PC and PC mutation visible on Android",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "android:phone-pc-offline",
+          "label": "Visible Android network toggle; offline permitted draft, no false remote commit",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "android:phone-pc-reconnect",
+          "label": "Visible reconnect queue refresh and exact synchronized outcome",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "android:android-unauthorized",
+          "label": "Android role denied protected function and stale session after portal disable",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "android:android-update",
+          "label": "Install same venue update APK visibly; identity preserved and existing data/settings retained",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "android:android-second-venue",
+          "label": "Install different venue APK visibly beside first app; independent label/icon/package/signing public identity",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        }
+      ]
+    }
+  ],
+  "historical_references": [
+    {
+      "run_id": 51859913223,
+      "recorder_commit": "3916233a3a0f0d7669ed2e2f13426221bbc4bf5f",
+      "scope": "CORE_BROWSER_PASS_WHOLE_GATE_FAILED",
+      "note": "66/66 and 69/69 actual visible actions, native management live restore not verified; native print false; branch key/SQLite fixture prepared by CLI."
+    },
+    {
+      "run_id": 51869153905,
+      "recorder_commit": "72486df265d3f0cb4a79d0594917de8b973d3b28",
+      "scope": "PORTAL_MATRIX_ONLY",
+      "note": "Four initial combinations and reverse toggles; central branches only."
+    },
+    {
+      "run_id": 51870802679,
+      "recorder_commit": "a315de632cd632ae61a0f5ad9d9adcc157337c2a",
+      "scope": "PORTAL_SESSION_DEFECT_EVIDENCE",
+      "note": "Old uncontacted sessions resurrected after reenable; product fix must pass final re-recording."
+    },
+    {
+      "run_id": 51871243272,
+      "recorder_commit": "96c3a989e499c8d43556b7c460300995fc2edd5a",
+      "scope": "NATIVE_PDF_SUPPLEMENT",
+      "note": "Native print pass; no full command/live restore claim."
+    },
+    {
+      "run_id": 51873658650,
+      "recorder_commit": "e679cc42572726db4b621190b9bf9fb5f016479d",
+      "scope": "SOURCE_ENGINEERING_ANDROID_LAN",
+      "note": "Source-built QA APK, not final exported installer APK; not physical LAN."
+    }
+  ],
+  "new_action_cases": {
+    "gov-branch-seed": "branch:gov-branch-seed",
+    "gov-branch-credential": "branch:gov-branch-credential",
+    "gov-central-topology": "branch:gov-central-topology",
+    "gov-branch-binding": "branch:gov-branch-binding",
+    "gov-center-fence": "branch:gov-center-fence",
+    "gov-branch-grant": "branch:gov-branch-grant",
+    "gov-branch-lease": "branch:gov-branch-lease",
+    "gov-branch-sync": "sync:manual-a",
+    "gov-branch-lease-renew": "sync:renewal-ui"
+  }
+}
