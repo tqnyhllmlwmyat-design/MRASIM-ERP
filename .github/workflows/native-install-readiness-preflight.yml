@@ -1,0 +1,16 @@
+name: Native installed recorder readiness preflight (no installer)
+on:
+  push:
+    branches: [qa/native-install-readiness-qa]
+    paths: ['qa/final-installed-standard/native.ps1','qa/final-installed-standard/test-native-readiness.ps1','.github/workflows/native-install-readiness-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  pure-readiness:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse and test pure readiness helpers only
+        shell: powershell
+        run: .\qa\final-installed-standard\test-native-readiness.ps1
