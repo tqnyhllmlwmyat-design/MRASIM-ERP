@@ -50,6 +50,8 @@ WriteUtf8 $cfg @"
 http://127.0.0.1:43789 {
   bind 127.0.0.1
   root * "$public"
+  @branchHttpBlocked path /branch-attachment /branch-attachment/* /branch-sync.php/*
+  respond @branchHttpBlocked 404
   php_fastcgi 127.0.0.1:43900
   file_server
 }
@@ -63,6 +65,10 @@ https://:43790 {
       env MRASIM_BRANCH_TLS 1
       env MRASIM_BRANCH_PATH {http.request.orig_uri}
     }
+  }
+  @branchUnknown path /branch-attachment /branch-attachment/* /branch-sync.php/*
+  handle @branchUnknown {
+    respond 404
   }
   handle {
     php_fastcgi 127.0.0.1:43900

@@ -29,9 +29,13 @@ if phase=='product':
     for path in routes: gate(path,503)
     gate('/branch-sync.php',403,False,spoof)
     for path in routes: gate(path+'?unexpected=1',404)
-    for path in ['/branch-attachment','/branch-attachment/unknown','/branch-attachment/publish/extra']:
-        code,_,_=req(path)
-        check(code in (403,404),f'unknown branch route blocked {path} (observed {code})')
+    for tls in [False,True]:
+        for path in ['/branch-attachment','/branch-attachment/unknown','/branch-attachment/publish/extra','/branch-sync.php/extra']:
+            code,_,_=req(path,tls,spoof)
+            check(code==404,f'unknown reserved branch route blocked {path} TLS={tls} (observed {code})')
+    for path in routes[1:]:
+        code,_,_=req(path,False,spoof)
+        check(code==404,f'HTTP attachment route blocked {path} despite spoof headers')
     for tls in [False,True]:
         code,body,_=req('/qa-caddy-static.txt',tls,method='GET')
         check(code==200 and body==b'static-route-unchanged',f'normal static route on TLS={tls}')
