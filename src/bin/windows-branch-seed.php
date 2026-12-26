@@ -48,6 +48,7 @@ try{
         if(!$dbRoot||!$expectedRoot||strcasecmp($dbRoot,$expectedRoot)!==0||$server['db']!=='mrasim')throw new RuntimeException();
         if($db->one('SELECT TABLE_NAME FROM information_schema.tables WHERE table_schema=DATABASE() LIMIT 1')!==null)throw new RuntimeException();
         $db->install(); // exact schema only, never initializeMrasim or provision an owner
+        BranchIntentSchema::ensure($db); // setup-only scoped DDL before staged seed commit
         BranchFreshSeed::import($db,...$args);
         $summary+=['state'=>'IMPORTED','write_authority'=>false,'replication_enabled'=>false];
     }
