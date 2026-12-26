@@ -42,6 +42,8 @@ jobs:
           php src/sync/test-branch-contact-seal.php
           php -l src/sync/test-branch-peer-profile.php
           php src/sync/test-branch-peer-profile.php
+          php -l src/sync/test-branch-runtime-identity.php
+          php src/sync/test-branch-runtime-identity.php
           php -l src/sync/test-branch-outbox-confidentiality.php
           php src/sync/test-branch-outbox-confidentiality.php
 
