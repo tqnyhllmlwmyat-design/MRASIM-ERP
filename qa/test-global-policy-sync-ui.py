@@ -27,7 +27,7 @@ def nav(page,path):
     page.goto(page.url.split('/#')[0].split('/?')[0]+'/#/'+path)
     page.locator('.erp-shell').wait_for()
 def guest_flags(page,key,customers,suppliers,label):
-    page.goto(urls[key]+'/#/login?mode=staff')
+    page.goto(urls[key]+'/#/login?mode=staff');page.reload()
     page.locator('form[data-p-form="login"]').wait_for()
     cust=page.get_by_role('link',name='دخول العملاء',exact=True)
     supp=page.get_by_role('link',name='دخول الموردين',exact=True)
@@ -38,7 +38,7 @@ def guest_flags(page,key,customers,suppliers,label):
         page.wait_for_url('**/#/login*');page.locator('form[data-p-form="login"]').wait_for()
         check('/login' in page.url and page.locator('[data-p-hall]').count()==0,label+' disabled customer landing redirects')
 def public_halls(page,key,ids,label):
-    page.goto(urls[key]+'/#/halls')
+    page.goto(urls[key]+'/#/halls');page.reload()
     page.get_by_text('جميع القاعات',exact=True).wait_for()
     got=page.locator('[data-p-hall]').evaluate_all('(nodes)=>nodes.map(n=>n.dataset.pHall)')
     check(set(got)==set(ids),label+' exact visible public halls only')
@@ -84,7 +84,7 @@ def sync(page,key,expected,delivered,pending):
     trace=routes()[before:]
     if expected=='RETRY':
         check(v['retry']==1 and trace==[],f'{key} unavailable center no policy or business receipt')
-        page.wait_for_function("document.querySelector('#toast')?.textContent.includes('لم يتم التحقق من سياسة المركز')")
+        page.wait_for_function("!document.querySelector('#toast')?.hidden && document.querySelector('#toast')?.textContent.includes('لم يتم التحقق من سياسة المركز')")
     else:
         expected_routes=['/branch-policy.php']+['/branch-sync.php']*delivered
         # Route log may be flushed immediately after response; wait bounded.
