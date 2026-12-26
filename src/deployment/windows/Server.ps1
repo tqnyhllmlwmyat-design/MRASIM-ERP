@@ -1,6 +1,15 @@
-﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[Parameter(Mandatory=$true)][string]$DataRoot,[switch]$Initialize,[switch]$DatabaseOnly)
+﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[Parameter(Mandatory=$true)][string]$DataRoot,[switch]$Initialize,[switch]$DatabaseOnly,[switch]$CompleteBranchRelease)
 $ErrorActionPreference='Stop'
 if(!$DatabaseOnly -and (Test-Path "$DataRoot\branch-seed.pending")){throw 'Staged branch seed remains quarantined; web services must not start.'}
+if(!$DatabaseOnly){
+ . "$PSScriptRoot\Branch-Release-Guard.ps1"
+ $release=Get-BranchReleaseJournal $DataRoot
+ if($CompleteBranchRelease){
+  $fixed=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'MRASIM'))
+  if([IO.Path]::GetFullPath($DataRoot) -ine $fixed -or !$release -or $release.complete -or !$release.profileExists -or (Test-Path "$DataRoot\recovery.pending")){throw 'Explicit branch release journal/profile not verified'}
+ }elseif($release -and !$release.complete){throw 'Branch release incomplete; resume the native setup wizard'}
+}
+
 $rt="$InstallRoot\runtime";$php="$rt\php\php.exe";$mysql="$rt\mysql\bin\mysql.exe";$mysqld="$rt\mysql\bin\mysqld.exe"
 $env:PHPRC="$rt\php";$env:MRASIM_STORAGE="$DataRoot\storage";$env:MRASIM_DB_DSN='mysql:host=127.0.0.1;port=43306;dbname=mrasim;charset=utf8mb4';$env:MRASIM_DB_USER='mrasim_app';$env:MRASIM_MAIL_ENABLED='0';$env:MRASIM_PUBLIC_SLUG='mrasim';$env:MRASIM_DEMO='0';$env:MRASIM_TRUST_PROXY='1'
 function RandomHex{ $b=New-Object byte[] 32;[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b);return ([BitConverter]::ToString($b)).Replace('-','').ToLowerInvariant() }
@@ -43,6 +52,11 @@ AssertPortOwner 43306 $mysqld
 $env:MRASIM_DB_PASSWORD=[Net.NetworkCredential]::new('',(Get-Content $secretFile|ConvertTo-SecureString)).Password
 if($DatabaseOnly){return}
 if(Test-Path "$DataRoot\recovery.pending"){throw 'Recovery not validated; web services must remain stopped'}
+if($CompleteBranchRelease){
+ $proof=& $php "$InstallRoot\bin\branch-release-start-check.php" 2>$null
+ if($LASTEXITCODE -ne 0 -or $proof -cne 'BRANCH_RELEASE_START_VERIFIED'){throw 'Independent branch guarded runtime not verified for release startup'}
+}
+
 # Pin the local server certificate to each exported APK. Loopback browser uses HTTP only.
 $cert="$DataRoot\server.crt"
 & "$PSScriptRoot\Ensure-LocalCertificate.ps1" -Php $php -DataRoot $DataRoot -CertificateScript "$InstallRoot\bin\local-certificate.php" | Out-Null
