@@ -1,7 +1,7 @@
 name: Expanded external access real visible source acceptance
 on:
   push:
-    branches: [qa/expanded-final-external-visible, feature/expanded-final-integration-qa, qa/installer-expanded-final-preflight-v2]
+    branches: [qa/expanded-final-external-visible, feature/expanded-final-integration-qa, qa/installer-expanded-final-preflight-v2, qa/installer-attachment-final-preflight]
     paths: ['qa/test-external-access-visible.py','.github/workflows/expanded-external-visible-source-qa.yml']
 permissions:
   contents: read

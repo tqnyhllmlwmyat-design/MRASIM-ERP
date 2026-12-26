@@ -1,0 +1,38 @@
+name: Windows branch attachment canonical CA path QA
+on:
+  push:
+    branches: [feature/windows-branch-attachment-path-qa, qa/installer-attachment-final-preflight]
+    paths: ['qa/test-windows-attachment-ca-path.php','src/sync/BranchAttachmentDelivery.php','src/sync/BranchAttachmentTransfer.php','.github/workflows/windows-attachment-ca-path-qa.yml']
+permissions:
+  contents: read
+jobs:
+  native-php:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exact official Windows PHP bundle, no installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir=Join-Path $env:RUNNER_TEMP 'attachment-ca-php'
+          $zip=Join-Path $env:RUNNER_TEMP 'attachment-ca-php.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --output $zip 'https://downloads.php.net/~windows/releases/archives/php-8.4.28-nts-Win32-vs17-x64.zip'
+          if($LASTEXITCODE -ne 0){throw 'PHP fetch failed'}
+          if((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'c1f9280588b7b6ad7b518969022f0b0175f106fab9d0639ad0e4ce7cd47ac1ed'){throw 'PHP pin mismatch'}
+          Expand-Archive $zip $dir
+          & "$dir\php.exe" -n -v
+          & "$dir\php.exe" -n qa/test-windows-attachment-ca-path.php
+          if($LASTEXITCODE -ne 0){throw 'Native canonical attachment CA test failed'}
+      - uses: shivammathur/setup-php@v2
+        if: runner.os == 'Linux'
+        with:
+          php-version: '8.4'
+          coverage: none
+      - name: Linux strict canonical regression
+        if: runner.os == 'Linux'
+        run: php qa/test-windows-attachment-ca-path.php

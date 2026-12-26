@@ -1,7 +1,7 @@
 name: Exact official preconstruction regression mirror (no installer)
 on:
   push:
-    branches: [qa/official-build44-preconstruction-recovery, qa/official-build44-final-recovery-preflight]
+    branches: [qa/official-build44-preconstruction-recovery, qa/official-build44-final-recovery-preflight, qa/installer-attachment-final-preflight]
     paths: ['src/tests/offline-drafts.mjs','.github/workflows/official-preconstruction-mirror-qa.yml']
 permissions:
   actions: read

@@ -1,7 +1,7 @@
 name: Expanded remote booking intent real visible source acceptance
 on:
   push:
-    branches: [qa/expanded-final-intent-visible, qa/installer-expanded-final-preflight-v2]
+    branches: [qa/expanded-final-intent-visible, qa/installer-expanded-final-preflight-v2, qa/installer-attachment-final-preflight]
     paths: ['qa/test-branch-intent-visible.py','.github/workflows/expanded-intent-visible-source-qa.yml']
 permissions:
   contents: read

@@ -2,7 +2,7 @@
 name: MRASIM combined verified external actor QA (no installer)
 on:
   push:
-    branches: [feature/branch-external-integrated-qa, qa/installer-expanded-final-preflight-v2]
+    branches: [feature/branch-external-integrated-qa, qa/installer-expanded-final-preflight-v2, qa/installer-attachment-final-preflight]
   workflow_dispatch:
 permissions:
   contents: read

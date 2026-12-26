@@ -2,7 +2,7 @@
 name: MRASIM Branch Intent Signed HTTPS Dual MySQL QA (no packaging)
 on:
   push:
-    branches: [feature/branch-booking-intents-qa, qa/installer-expanded-final-preflight-v2]
+    branches: [feature/branch-booking-intents-qa, qa/installer-expanded-final-preflight-v2, qa/installer-attachment-final-preflight]
     paths: ['qa/test-branch-intent-network.php','src/sync/BranchIntentExchange.php','src/sync/BranchIntentStore.php','src/sync/BranchLocalActivationProof.php','src/sync/BranchCentralFence.php','src/app/BranchIntentApplication.php','src/sync/BranchRuntimeSender.php','src/sync/BranchRuntimeReceiver.php','src/app/bootstrap.php','.github/workflows/branch-intent-network-qa.yml']
 permissions:
   contents: read
