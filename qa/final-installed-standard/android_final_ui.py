@@ -379,42 +379,38 @@ class Android:
         self.edit(pwd[0],password)
         self.tap('تسجيل الدخول',exact=True,seconds=20)
         self.tap('حجوزاتي',seconds=45)
-    def quick_airplane(self,enabled,host):
-        # Real visible Android Quick Settings toggles. Actual run showed the
-        # top-only double swipe left a four-tile notification shade. Expand
-        # from the visible shade body, then inspect the real tile hierarchy.
-        self.adb('shell','input','swipe','500','5','500','1400','400');time.sleep(2)
-        tile=None
-        for expansion in range(3):
-            nodes=self.nodes()
-            matches=[n for n in nodes if self.visible(n) and n.get('clickable')=='true' and 'Airplane mode' in self.desc(n)]
-            if matches:tile=matches[0];break
-            self.adb('shell','input','swipe','500','250','500','1850','600');time.sleep(3)
-        if tile is None:
-            # Full QS may use more than one page; move only the visible tile
-            # page horizontally, never invoke network-setting shell writes.
-            self.adb('shell','input','swipe','920','850','140','850','600');time.sleep(2)
-            tile=self.find('Airplane mode',seconds=45)
+    def quick_airplane(self,enabled,host,app=None):
+        # Actual Windows-hosted notification shade repeatedly failed fresh
+        # accessibility idle. Ordinary visible Android Settings provides the
+        # same OS toggle without any command that changes network state.
+        self.launcher_open('Settings')
+        self.tap('Network & internet',exact=True,seconds=60,scroll=True)
+        before=self.find('Airplane mode',seconds=50,scroll=True)
         state=self.adb('shell','settings','get','global','airplane_mode_on').strip()
         want='1' if enabled else '0'
+        self.snap('os-airplane-before-'+('on' if enabled else 'off'))
         if state!=want:
-            self.tap_node(tile)
-            # Some Android versions show an ordinary confirm dialog.
-            try:self.tap('Turn on',exact=True,seconds=3)
-            except AssertionError:pass
+            self.tap_node(before)
+            limit=time.monotonic()+20
+            while time.monotonic()<limit:
+                if self.adb('shell','settings','get','global','airplane_mode_on').strip()==want:break
+                time.sleep(2)
+            else:
+                nodes=self.nodes()
+                switches=[n for n in nodes if self.visible(n) and n.get('class')=='android.widget.Switch' and 'Airplane mode' in self.desc(n)]
+                require(len(switches)==1,'Visible Android airplane switch unavailable')
+                # Retry only after read-only proof that the desired setting
+                # did not change, not an ambiguous repeated toggle.
+                require(self.adb('shell','settings','get','global','airplane_mode_on').strip()!=want,'Airplane state already changed')
+                self.tap_node(switches[0])
         limit=time.monotonic()+30
         while time.monotonic()<limit:
             if self.adb('shell','settings','get','global','airplane_mode_on').strip()==want:break
             time.sleep(2)
         else:raise AssertionError('Visible airplane mode toggle did not apply')
         self.snap('os-airplane-'+('on' if enabled else 'off'))
-        self.adb('shell','input','keyevent','4')
-        try:
-            nodes=self.nodes()
-            if any(self.visible(n) and n.get('package')=='com.android.systemui' and
-                (n.get('class')=='android.widget.Switch' or 'Silent' in self.desc(n)) for n in nodes):
-                self.adb('shell','input','keyevent','4')
-        except Exception:pass
+        if app:self.launcher_open(app['metadata']['name'],app['metadata']['package'])
+        else:self.adb('shell','input','keyevent','3')
         limit=time.monotonic()+90
         while time.monotonic()<limit:
             route=self.adb('shell','ip','route','get',host,ok=False)
@@ -454,8 +450,8 @@ class Android:
         self.tap('طلب الحجز',exact=True,seconds=20)
         self.find('بداية المناسبة',seconds=20,scroll=True)
         self.find('نهاية المناسبة',seconds=20,scroll=True)
-    def secure_offline_draft(self,host,marker):
-        self.quick_airplane(True,host)
+    def secure_offline_draft(self,host,marker,app):
+        self.quick_airplane(True,host,app)
         try:self.find('يمكنك حفظ المسودة على هذا الجهاز',seconds=65,scroll=True)
         except AssertionError:
             # Read-only visible availability request prompts a real offline
@@ -469,8 +465,8 @@ class Android:
         self.tap('حفظ على الجهاز',exact=True,seconds=30,scroll=True)
         self.find('تحديث المسودة المحلية',seconds=35,scroll=True)
         self.snap('offline-android-local-draft')
-    def reconnect_local_draft(self,host):
-        self.quick_airplane(False,host)
+    def reconnect_local_draft(self,host,app):
+        self.quick_airplane(False,host,app)
         # Product may automatically synchronize on reconnection. If pending,
         # use only its actual visible sync button, not an API/JS shortcut.
         try:self.find('مزامنة المسودات',seconds=75,scroll=True)
@@ -648,15 +644,15 @@ def main(evidence):
                     android.launcher_open(a['metadata']['name'],a['metadata']['package'])
                     android.choose_public_availability(halls[0]);android.snap('12-android-new-draft-before-offline')
                     offline_marker='Final-LAN-Offline-'+token
-                    android.secure_offline_draft(a['ip'],offline_marker)
+                    android.secure_offline_draft(a['ip'],offline_marker,a)
                     one.bring_to_front();after_offline=customer_refs(one,base)
                     require(after_offline==before_refs,'PC visible records changed before offline mobile reconnect')
                     e.pc(one,'13-pc-offline-no-remote-commit')
                     e.check('actual_android_offline_local_draft_no_remote_commit',{'visible_pc_references':sorted(after_offline)})
-                    e.case('android:phone-pc-offline',offline_started,'12-android-new-draft-before-offline.png','offline-android-local-draft.png',['visible Android hall/date/period selection','Quick Settings airplane mode','local save only','PC reference list unchanged'],'os_network_toggle')
+                    e.case('android:phone-pc-offline',offline_started,'12-android-new-draft-before-offline.png','offline-android-local-draft.png',['visible Android hall/date/period selection','Android Settings airplane mode','local save only','PC reference list unchanged'],'os_network_toggle')
                     e.phase('android_actual_reconnect_sync')
                     reconnect_started=utc();android.launcher_open(a['metadata']['name'],a['metadata']['package'])
-                    android.reconnect_local_draft(a['ip']);android.snap('14-android-reconnect-sync')
+                    android.reconnect_local_draft(a['ip'],a);android.snap('14-android-reconnect-sync')
                     limit=time.monotonic()+100;new_ref=None
                     while time.monotonic()<limit:
                         refs=customer_refs(one,base);created=refs-before_refs
@@ -669,7 +665,7 @@ def main(evidence):
                     require(offline_marker in one.locator('#app').inner_text(),'PC synced record does not contain exact mobile draft note')
                     e.pc(one,'15-pc-reconnected-exact-draft')
                     e.check('actual_android_reconnect_exact_once',{'new_reference':new_ref,'visible_prior_references':sorted(before_refs)})
-                    e.case('android:phone-pc-reconnect',reconnect_started,'offline-android-local-draft.png','15-pc-reconnected-exact-draft.png',['Quick Settings reconnect','actual mobile sync control/automatic reconnect','PC sees exactly one new ref and exact note'],'os_network_toggle')
+                    e.case('android:phone-pc-reconnect',reconnect_started,'offline-android-local-draft.png','15-pc-reconnected-exact-draft.png',['Android Settings reconnect','actual mobile sync control/automatic reconnect','PC sees exactly one new ref and exact note'],'os_network_toggle')
                     e.phase('android_stale_customer_session_revocation')
                     android.launcher_open(a['metadata']['name'],a['metadata']['package'])
                     android.tap('حجوزاتي',seconds=30);android.booking(new_ref);android.snap('16-android-live-before-owner-revoke')
