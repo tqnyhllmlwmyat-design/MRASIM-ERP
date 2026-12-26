@@ -542,7 +542,7 @@ def owner_create_linked(page,email,target,hall_name,days,e,label):
     from visible_navigation import navigate
     e.phase('pc_owner_linked_'+label+'_visible_account_navigation')
     trail=[];navigate(page,'booking-client',trail=trail)
-    page.get_by_text('حساب العميل',exact=True).first.wait_for(state='visible',timeout=30000)
+    page.get_by_role('heading',name='حساب العميل',exact=True).wait_for(state='visible',timeout=30000)
     e.pc(page,'pc-owner-account-picker-'+label)
     e.check('pc_owner_account_picker_'+label+'_visible',{'navigation':trail})
     e.phase('pc_owner_linked_'+label+'_exact_user_row')
