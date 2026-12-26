@@ -78,7 +78,10 @@ final class BranchFreshSeed
     }
     private static function schema(Database $db):void{
         if(!$db->mysql||$db->inManagedTransaction()||$db->pdo->inTransaction())self::fail('Fresh seed requires independent MySQL maintenance connection.');
-        $v=$db->one('SELECT VERSION() AS version')['version']??'';
+        $session=$db->one('SELECT VERSION() AS version, @@SESSION.foreign_key_checks AS fk, @@SESSION.unique_checks AS uq, @@SESSION.sql_mode AS sql_mode');
+        $v=$session['version']??'';
+        if((int)($session['fk']??0)!==1||(int)($session['uq']??0)!==1||!preg_match('/(?:^|,)STRICT_(?:TRANS_TABLES|ALL_TABLES)(?:,|$)/',(string)($session['sql_mode']??'')))
+            self::fail('Fresh seed requires enabled relational integrity and strict SQL mode.');
         if(!is_string($v)||!preg_match('/\A8\.4\./',$v))self::fail('Fresh seed requires MySQL 8.4.');
         $rows=$db->all('SELECT TABLE_NAME AS name, ENGINE AS engine FROM information_schema.tables WHERE table_schema=DATABASE()');
         $actual=array_column($rows,'name');$expected=array_keys(MRASIM_ENTITIES);sort($actual);sort($expected);
