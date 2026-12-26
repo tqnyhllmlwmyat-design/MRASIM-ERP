@@ -24,6 +24,8 @@ try{
    return packJson(['body'=>base64_encode($body),'sig'=>base64_encode(sodium_crypto_sign_detached($body,$root))]);
   };
   $wire=$make($meta);file_put_contents($argv[3],$wire);
+  // Synthetic QA only, private ephemeral signer for the separate staged authorization lane.
+  if(isset($argv[5]))file_put_contents($argv[5],$root,LOCK_EX);
   $meta['context']['recipient_node']=hex(newId());$wrong=$make($meta);file_put_contents($argv[4],$wrong);
   echo packJson(['rootPublicKey'=>base64_encode($rootPub),'rootFingerprint'=>hash('sha256',$rootPub),'seedSha256'=>hash('sha256',$wire),'wrongSha256'=>hash('sha256',$wrong)]).PHP_EOL;
   sodium_memzero($root);
