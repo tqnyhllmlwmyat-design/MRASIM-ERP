@@ -72,6 +72,24 @@ final class BranchPeerProfile
     public function partition():string{return $this->body['partition'];}
     public function epoch():int{return $this->body['epoch'];}
     public function peerKey():string{return self::base64($this->body[$this->local===$this->sender()?'recipient_public_key':'sender_public_key']);}
+    public function attachmentEndpoint():string{
+        return substr($this->endpoint(),0,-strlen('/branch-sync.php')).'/branch-attachment';
+    }
+    /** Attachment client uses SPKI pinning. Derive it only from the exact
+     * leaf certificate authenticated by the root-signed SHA-256 profile. */
+    public function attachmentSpkiPin(string $leafPem):string{
+        if(strlen($leafPem)>1048576)throw new InvalidArgumentException('Peer certificate too large');
+        $leaf=@openssl_x509_read($leafPem);
+        if($leaf===false||!hash_equals($this->certificatePin(),(string)openssl_x509_fingerprint($leaf,'sha256')))
+            throw new InvalidArgumentException('Attachment certificate does not match signed TLS profile');
+        $public=openssl_pkey_get_public($leaf);$details=$public!==false?openssl_pkey_get_details($public):false;
+        $pem=is_array($details)?($details['key']??null):null;
+        if(!is_string($pem)||!preg_match('~\A-----BEGIN PUBLIC KEY-----\s+([A-Za-z0-9+/=\r\n]+)\s+-----END PUBLIC KEY-----\s*\z~D',$pem,$match))
+            throw new InvalidArgumentException('Peer subject public key unavailable');
+        $der=base64_decode(preg_replace('/\s+/','',$match[1]),true);
+        if($der===false||$der==='')throw new InvalidArgumentException('Invalid peer subject public key');
+        return 'sha256//'.base64_encode(hash('sha256',$der,true));
+    }
     public function verifyCa(?string $bytes):void{
         $digest=$this->body['ca_sha256'];
         if(($digest===null)!==($bytes===null)||($bytes!==null&&(strlen($bytes)>1048576||!hash_equals($digest,hash('sha256',$bytes)))))
