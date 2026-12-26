@@ -54,7 +54,20 @@ function Find-Visible([string]$pattern,[string[]]$kinds,[int]$seconds=8){
 }
 function Activate([string]$pattern,[string[]]$kind){
  $el=Find-Visible $pattern $kind
- if(!$el){throw 'Named visible control not found: '+$pattern}
+ if(!$el){
+  # Deliberate, bounded scroll only to a named real navigation element.
+  foreach($candidate in (Elements)){try{
+   $v=$candidate.Current
+   if($v.ControlType.ProgrammaticName -notin $kind -or !$v.Name -or $v.Name.Trim() -notmatch $pattern -or !$v.IsEnabled){continue}
+   $scroll=$null
+   if($candidate.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView()}
+   else{$candidate.SetFocus()}
+   Start-Sleep -Milliseconds 450
+   $el=Find-Visible $pattern $kind 2
+   if($el){Write-Host 'Deliberately revealed exact named control';break}
+  }catch [System.Windows.Automation.ElementNotAvailableException]{}}
+ }
+ if(!$el){throw 'Named visible control not found after deliberate reveal: '+$pattern}
  $name=$el.Current.Name
  $el.SetFocus();Start-Sleep -Milliseconds 250;AssertForeground
  if(!$el.Current.HasKeyboardFocus){throw 'Exact visible control focus not verified: '+$pattern}
@@ -82,13 +95,38 @@ function Visit([string]$id,[string]$nav,[string]$title,[string]$action=''){
  if($action){
  $c.dialog_action=Activate $action @('ControlType.Button','ControlType.Hyperlink')
  $c.dialog=(Shot ($id+'-dialog'));$c.dialog_controls=@(Recordables)
+ if(!($c.dialog_controls|Where-Object {$_.kind -in @('ControlType.Edit','ControlType.ComboBox')})){throw 'No visible form field after selecting booking form'}
  }
  }catch{$c.status='NOT_OBSERVED';$c.reason=$_.Exception.Message}
  $c.after=(Shot ($id+'-after'));$script:cases+=,$c;Save;Write-Host ('Native visual '+$id+': '+$c.status)
 }
 Visit 'overview' '^نظرة عامة$' '^نظرة عامة$'
-Visit 'bookings' '^الحجوزات$' 'الحجوزات'
-Visit 'booking-form' '' 'الحجوزات' '^(طلب حجز جديد|حجز جديد|إنشاء حجز|إضافة حجز)$'
+Visit 'booking-form' '' '^نظرة عامة
+Visit 'calendar' '^التقويم$' 'التقويم'
+Visit 'operations' '^(العمليات|التشغيل|العمليات والتشغيل|مركز العمليات)$' 'العمليات|التشغيل'
+Visit 'finance' '^(المالية|الإدارة والمالية|إدارة المالية|الحسابات والمالية)$' 'المالية|الحسابات'
+Visit 'organization' '^(المنشأة والفروع|الفروع والمنشأة|المنشأة|الفروع|المؤسسة والفروع|إدارة الفروع)$' 'الفروع|المنشأة|المؤسسة'
+Visit 'roles' '^(المستخدمون والصلاحيات|الحسابات والصلاحيات|المستخدمين والصلاحيات|إدارة المستخدمين|المستخدمون|الحسابات والمستخدمون)$' 'المستخدم|الصلاحيات|الأدوار'
+Visit 'sync' '^(المزامنة والنسخ|المزامنة|المزامنة والنسخ الاحتياطي)$' 'المزامنة|النسخ'
+Save
+ '^طلب حجز جديد
+Visit 'calendar' '^التقويم$' 'التقويم'
+Visit 'operations' '^(العمليات|التشغيل|العمليات والتشغيل|مركز العمليات)$' 'العمليات|التشغيل'
+Visit 'finance' '^(المالية|الإدارة والمالية|إدارة المالية|الحسابات والمالية)$' 'المالية|الحسابات'
+Visit 'organization' '^(المنشأة والفروع|الفروع والمنشأة|المنشأة|الفروع|المؤسسة والفروع|إدارة الفروع)$' 'الفروع|المنشأة|المؤسسة'
+Visit 'roles' '^(المستخدمون والصلاحيات|الحسابات والصلاحيات|المستخدمين والصلاحيات|إدارة المستخدمين|المستخدمون|الحسابات والمستخدمون)$' 'المستخدم|الصلاحيات|الأدوار'
+Visit 'sync' '^(المزامنة والنسخ|المزامنة|المزامنة والنسخ الاحتياطي)$' 'المزامنة|النسخ'
+Save
+
+Visit 'bookings' '^الحجوزات
+Visit 'calendar' '^التقويم$' 'التقويم'
+Visit 'operations' '^(العمليات|التشغيل|العمليات والتشغيل|مركز العمليات)$' 'العمليات|التشغيل'
+Visit 'finance' '^(المالية|الإدارة والمالية|إدارة المالية|الحسابات والمالية)$' 'المالية|الحسابات'
+Visit 'organization' '^(المنشأة والفروع|الفروع والمنشأة|المنشأة|الفروع|المؤسسة والفروع|إدارة الفروع)$' 'الفروع|المنشأة|المؤسسة'
+Visit 'roles' '^(المستخدمون والصلاحيات|الحسابات والصلاحيات|المستخدمين والصلاحيات|إدارة المستخدمين|المستخدمون|الحسابات والمستخدمون)$' 'المستخدم|الصلاحيات|الأدوار'
+Visit 'sync' '^(المزامنة والنسخ|المزامنة|المزامنة والنسخ الاحتياطي)$' 'المزامنة|النسخ'
+Save
+ 'الحجوزات'
 Visit 'calendar' '^التقويم$' 'التقويم'
 Visit 'operations' '^(العمليات|التشغيل|العمليات والتشغيل|مركز العمليات)$' 'العمليات|التشغيل'
 Visit 'finance' '^(المالية|الإدارة والمالية|إدارة المالية|الحسابات والمالية)$' 'المالية|الحسابات'
