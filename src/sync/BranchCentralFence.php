@@ -21,6 +21,8 @@ final class BranchCentralFence
     private readonly BranchAuthorityState $state;
     private readonly string $rawOrg;
     private bool $bound=false;
+    private ?BranchAuthorityManifest $boundManifest=null;
+    private ?BranchWriteFence $boundFence=null;
 
     public function __construct(
         private readonly Database $db,private readonly string $org,
@@ -221,9 +223,18 @@ final class BranchCentralFence
     }
     private function bind(BranchAuthorityManifest $m,int $revision):void{
         if($this->bound)return;
-        $this->db->bindBranchWriteFence(new BranchWriteFence($m,new BranchOwnership($this->rawOrg,fn($table,$id)=>$this->db->get($table,$id)),
-            $this->rawOrg,$this->centralNode,1,$revision));
-        $this->bound=true;
+        $fence=new BranchWriteFence($m,new BranchOwnership($this->rawOrg,fn($table,$id)=>$this->db->get($table,$id)),
+            $this->rawOrg,$this->centralNode,1,$revision);
+        $this->db->bindBranchWriteFence($fence);
+        $this->boundManifest=$m;$this->boundFence=$fence;$this->bound=true;
+    }
+    public function boundManifest():BranchAuthorityManifest{
+        if($this->boundManifest===null)throw new Fault(409,'Verified central fence has not been bound.');
+        return $this->boundManifest;
+    }
+    public function boundFence():BranchWriteFence{
+        if($this->boundFence===null)throw new Fault(409,'Verified central fence has not been bound.');
+        return $this->boundFence;
     }
     public function loadAndBind():string{
         $this->independentConnection();
