@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: MRASIM Branch Fresh Seed Export QA (no packaging)
 on:
   push:

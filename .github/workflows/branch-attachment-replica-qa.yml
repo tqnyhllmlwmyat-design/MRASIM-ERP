@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: MRASIM Attachment Replica Development (no packaging)
 on:
   push:

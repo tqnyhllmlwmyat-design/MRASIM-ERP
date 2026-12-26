@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: MRASIM Branch Runtime Receiver (no packaging)
 on:
   push:

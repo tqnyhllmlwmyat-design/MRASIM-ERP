@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/../app/Core.php';
+require_once __DIR__.'/BranchInitialInstallMarker.php';
 
 /**
  * INTERNAL fresh-only branch metadata seed. Not a migration, trust enrollment,
@@ -186,7 +187,10 @@ final class BranchFreshSeed
             $orgBytes=bytes(hex2bin($ctx['org']));$branchBytes=bytes(hex2bin($ctx['branch']));
             foreach(self::BUSINESS as $table)if($db->one("SELECT id FROM `$table` WHERE org_id=? LIMIT 1",[$orgBytes])!==null)
                 self::fail('Existing organization business records require migration.');
-            if($db->one("SELECT id FROM audit_events WHERE org_id=? AND (entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20') OR event_kind='COMMAND_INTAKE' OR (event_kind='MIGRATION_EVENT' AND COALESCE(result_code,'')<>'BRANCH_NODE_STAGED') OR (event_kind='COMMAND_RESULT' AND (COALESCE(result_code,'')<>'SUCCESS' OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.action')),'') NOT IN ('org.update','settings.setup','branch.save','branch.move','role.save','grant.save','grant.revoke','user.state','settings.branchNode')))) LIMIT 1",[$orgBytes])!==null)
+            $initial=BranchInitialInstallMarker::verifiedId($db,hex2bin($ctx['org']));
+            $initialFilter=$initial===null?'':' AND id<>?';
+            $historyArgs=[$orgBytes];if($initial!==null)$historyArgs[]=bytes($initial);
+            if($db->one("SELECT id FROM audit_events WHERE org_id=? AND (entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20') OR event_kind='COMMAND_INTAKE' OR (event_kind='MIGRATION_EVENT' AND COALESCE(result_code,'')<>'BRANCH_NODE_STAGED'".$initialFilter.") OR (event_kind='COMMAND_RESULT' AND (COALESCE(result_code,'')<>'SUCCESS' OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.action')),'') NOT IN ('org.update','settings.setup','branch.save','branch.move','role.save','grant.save','grant.revoke','user.state','settings.branchNode')))) LIMIT 1",$historyArgs)!==null)
                 self::fail('Historical business or sync records require migration.');
             if($db->one('SELECT id FROM org_units WHERE org_id=? AND parent_id=? LIMIT 1',[$orgBytes,$branchBytes])!==null)self::fail('Nested branch seed requires migration.');
             // A direct non-delegated STAFF grant is the only supported seed membership.
@@ -282,6 +286,11 @@ final class BranchFreshSeed
                     'role_grants'=>['state'=>'PENDING'],
                     default=>[],
                 };
+                // The signed seed intentionally contains no global policy.
+                // An unverified independent root must not inherit the legacy
+                // standalone default of enabling the supplier portal.
+                if($table==='org_units'&&$row['unit_kind']==='ORG')
+                    $row['booking_policy']=['modules'=>['customers'=>false,'suppliers'=>false]];
                 $db->insert($table,$row,'system:fresh-seed');
             }
             if($meta['expires_at']<=time())self::fail('Seed expired before commit.');

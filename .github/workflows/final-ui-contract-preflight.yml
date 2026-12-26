@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: MRASIM final UI evidence contract preflight (no recording or packaging)
 on:
   push:

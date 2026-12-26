@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: Branch production runtime bootstrap QA (no packaging)
 on:
   push:

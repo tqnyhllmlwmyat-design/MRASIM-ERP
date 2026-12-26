@@ -1,0 +1,96 @@
+# Exact-source release preflight: coordinated engineering-only QA.
+name: MRASIM Native Fresh Initial Marker QA (no packaging)
+on:
+  push:
+    branches: [feature/native-fresh-marker-qa, feature/independent-branch-sync]
+    paths: ['src/sync/BranchInitialInstallMarker.php','src/sync/BranchFreshSeed.php','src/sync/BranchCentralTopology.php','src/sync/BranchCentralFence.php','qa/central-fence-native-fresh-fixture.php','.github/workflows/native-fresh-marker-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  chromium-mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      branch-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+      branch-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+      branch-c:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Real user interface and owner-only HTTP regression
+        env:
+          QA_SEED_PASSWORD: SeedTestPassword-2026
+          QA_BRANCH_PORT_1: ${{ job.services['branch-b'].ports[3306] }}
+          QA_BRANCH_PORT_2: ${{ job.services['branch-c'].ports[3306] }}
+          MRASIM_DB_DSN: mysql:host=127.0.0.1;port=${{ job.services['branch-a'].ports[3306] }};dbname=transport;charset=utf8mb4
+          MRASIM_DB_USER: qa
+          MRASIM_DB_PASSWORD: qa-transport-only
+          MRASIM_PUBLIC_SLUG: seed-ui-qa
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/topology-ui/storage" "$RUNNER_TEMP/topology-ui/downloads" reports
+          export MRASIM_STORAGE="$RUNNER_TEMP/topology-ui/storage"
+          export QA_CENTER_FILES="$RUNNER_TEMP/topology-ui/downloads"
+          certdir="$RUNNER_TEMP/topology-ui"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=QA-Center-CA -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout "$certdir/ca.key" -out "$certdir/server-ca.crt" >/dev/null 2>&1
+          openssl req -newkey rsa:2048 -nodes -subj /CN=center.example.test -keyout "$certdir/server.key" -out "$certdir/leaf.csr" >/dev/null 2>&1
+          printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=serverAuth' 'subjectAltName=DNS:center.example.test' >"$certdir/ext.cnf"
+          openssl x509 -req -in "$certdir/leaf.csr" -CA "$certdir/server-ca.crt" -CAkey "$certdir/ca.key" -CAcreateserial -days 1 -extfile "$certdir/ext.cnf" -out "$certdir/server.crt" >/dev/null 2>&1
+          export MRASIM_APP_KEY="$(openssl rand -hex 32)"
+          export QA_SEED_FIXTURE="$RUNNER_TEMP/seed-ui-fixture.json"
+          export QA_SEED_OUTPUT="$RUNNER_TEMP/downloaded.mrasimseed"
+          export QA_SEED_RESULT="$RUNNER_TEMP/seed-ui-result.json"
+          node qa/test-central-fence-ui-contract.mjs
+          php -l qa/central-fence-native-fresh-fixture.php
+          php -l qa/central-fence-local-fixture.php
+          php qa/central-fence-native-fresh-fixture.php
+          php -S 127.0.0.1:43185 -t src/public >"$RUNNER_TEMP/seed-ui-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for try in $(seq 1 30); do curl -sSf http://127.0.0.1:43185/ >/dev/null && break; sleep 1; done
+          python qa/test-branch-central-fence-ui.py
+          php qa/verify-native-fresh-center-marker.php
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-fresh-center-ui-screenshots
+          path: reports/*.png
+          if-no-files-found: ignore
+          retention-days: 7

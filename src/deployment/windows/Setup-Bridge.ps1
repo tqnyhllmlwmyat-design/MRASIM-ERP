@@ -1,4 +1,4 @@
-﻿param([ValidateSet('status','provision','prepare-branch','preflight-branch-seed','import-branch-seed','staged-branch-status','credential-prepare','credential-inspect','credential-stage','binding-stage','grant-stage','physical-binding-request','acceptance-stage','acceptance-current','activation-preflight','activation-commit','activation-status')][string]$Action='status',[string]$DataRoot)
+﻿param([ValidateSet('status','provision','prepare-branch','preflight-branch-seed','import-branch-seed','staged-branch-status','credential-prepare','credential-inspect','credential-stage','binding-stage','grant-stage','physical-binding-request','acceptance-stage','acceptance-current','activation-preflight','activation-commit','activation-status','release-preflight','release-commit')][string]$Action='status',[string]$DataRoot)
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -80,6 +80,7 @@ function Prepare-BranchIdentity($payload){
 . "$PSScriptRoot\Branch-Seed-Stage.ps1"
 . "$PSScriptRoot\Branch-Staged-Actions.ps1"
 . "$PSScriptRoot\Branch-Local-Activation.ps1"
+. "$PSScriptRoot\Branch-Release.ps1"
 try {
  if($Action -eq 'status') {
   $prior=$null
@@ -88,8 +89,10 @@ try {
   $disk=Get-PSDrive -Name ([IO.Path]::GetPathRoot($data).Substring(0,1))
   $prepared=Get-PublicIdentity
   $branchSeed=Get-SeedStatus $prepared
-  $branchPending=Test-Path "$data\branch-seed.pending"
-  Send-Bridge @{kind='result';data=@{runtimeReady=$ready;addresses=@(Get-SetupAddresses);configured=(!$branchPending -and ((Test-Path "$data\installation.json") -or (Test-Path "$data\connected-workstation.json")));branchSeedState=$branchSeed.state;branchSeedResult=$branchSeed.result;branchPreparationEligible=(FreshEligible);preparedBranchIdentity=$prepared;branchPreparationBlocked=(((IdentityExists) -or $branchPending) -and !$prepared);prior=$prior;windows=[Environment]::OSVersion.VersionString;powershell=$PSVersionTable.PSVersion.ToString();freeBytes=$disk.Free}}
+  $repair=Get-ReleaseRepairStatus $prepared
+  if($repair){$branchSeed=@{state='IMPORTED';result=$repair.summary}}
+  $branchPending=(Test-Path "$data\branch-seed.pending") -or ((ExistingPath "$data\storage\branch-release.json") -and !(ExistingPath "$data\storage\branch-release-complete.json"))
+  Send-Bridge @{kind='result';data=@{runtimeReady=$ready;addresses=@(Get-SetupAddresses);branchReleaseAddresses=@(Get-BranchReleaseAddresses);branchReleaseRepair=[bool]$repair;branchReleaseIp=if($repair){$repair.localIp}else{''};configured=(!$branchPending -and ((Test-Path "$data\installation.json") -or (Test-Path "$data\connected-workstation.json")));branchSeedState=$branchSeed.state;branchSeedResult=$branchSeed.result;branchPreparationEligible=(FreshEligible);preparedBranchIdentity=$prepared;branchPreparationBlocked=(((IdentityExists) -or $branchPending) -and !$prepared);prior=$prior;windows=[Environment]::OSVersion.VersionString;powershell=$PSVersionTable.PSVersion.ToString();freeBytes=$disk.Free}}
   exit 0
  }
  $reader=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.UTF8Encoding]::new($false),$true)
@@ -131,6 +134,15 @@ try {
    $diagnostic='ACTIVATION_STAGE '+$script:activationStep
    if($_.Exception.Message -match '\AACTIVATION_REJECTED [a-z-]+ [A-Za-z0-9_.-]+:[0-9]+ [A-Za-z_]+\z'){$diagnostic=$_.Exception.Message}
    Send-Bridge @{kind='error';message='تعذر إتمام تحقق أو تسجيل التفعيل المحلي. ما زال الخادم محجوزًا؛ لا تستبدل الهوية أو الملفات المحفوظة.';diagnostic=$diagnostic};exit 1
+  }
+  exit 0
+ }
+ if($Action -in @('release-preflight','release-commit')){
+  try{$safe=Invoke-BranchReleaseAction $Action $p;Send-Bridge @{kind='result';data=$safe}}
+  catch{
+   $diagnostic='RELEASE_STAGE '+$script:releaseStep
+   if($_.Exception.Message -match '\AACTIVATION_REJECTED [a-z-]+ [A-Za-z0-9_.-]+:[0-9]+ [A-Za-z_]+\z'){$diagnostic=$_.Exception.Message}
+   Send-Bridge @{kind='error';message='تعذر نشر الفرع وتشغيله بشكل آمن. احتفظ بملفات الهوية؛ أعد التحقق من نفس الترخيص والعنوان لإكمال العملية المحجوزة.';diagnostic=$diagnostic};exit 1
   }
   exit 0
  }

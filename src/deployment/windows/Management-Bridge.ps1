@@ -1,4 +1,4 @@
-﻿param([ValidateSet('status','export','backup','extract','schedule','disable','stop')][string]$Action='status',[string]$DataRoot)
+﻿param([ValidateSet('status','export','backup','extract','schedule','disable','stop','renew-branch')][string]$Action='status',[string]$DataRoot)
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -33,18 +33,35 @@ try {
  $p=if($raw){$raw|ConvertFrom-Json}else{@{}}
  $settings=Join-Path $data 'installation.json'
  if(!(Test-Path $settings -PathType Leaf)){throw 'أكمل تهيئة المؤسسة أولاً.'}
+ $profile=Get-Content -Raw -Encoding UTF8 $settings|ConvertFrom-Json
+ $independentBranch=($profile.independentBranch -is [bool] -and $profile.independentBranch)
+ $distributedRuntime=$independentBranch -or (Test-Path -LiteralPath "$data\storage\branch-runtime.json")
+ $branchRuntimeReady=$true
+ if($Action -eq 'renew-branch'){
+  if(!$independentBranch -or !$distributedRuntime -or !(Test-Path -LiteralPath "$data\storage\branch-release-complete.json" -PathType Leaf) -or ![string]::Equals([IO.Path]::GetFullPath($data),(Join-Path $env:LOCALAPPDATA 'MRASIM'),[StringComparison]::OrdinalIgnoreCase) -or (Test-Path "$data\branch-seed.pending") -or (Test-Path "$data\recovery.pending") -or @($p.PSObject.Properties).Count -ne 0){throw 'إدارة التفويض متاحة للفرع المستقل المنشور فقط.'}
+  $tool=Join-Path $PSScriptRoot 'Renew-BranchLease.ps1'
+  if(!(Test-Path -LiteralPath $tool -PathType Leaf)){throw 'تعذر العثور على معالج تجديد تفويض الفرع.'}
+  Remove-Item Env:MRASIM_DB_PASSWORD -ErrorAction SilentlyContinue
+  Start-Process "$PSHOME\powershell.exe" -ArgumentList @('-NoProfile','-STA','-WindowStyle','Hidden','-ExecutionPolicy','RemoteSigned','-File',('"'+$tool+'"')) -WindowStyle Hidden
+  Send @{kind='result';data=@{action='renew-branch';opened=$true}};exit 0
+ }
+ if($distributedRuntime -and $Action -in @('backup','schedule')){throw 'لا يمكن استخدام النسخ التقليدي لخادم مستقل قبل اعتماد مسار استعادة مرجعية آمن.'}
+
  $desktop=[Environment]::GetFolderPath('Desktop')
  $targets=@();$file=$null;$restoreFolder=$null;$secure=$null;$temporaryLogo=$null
  if($Action -in @('status','export')){
+  Remove-Item Env:MRASIM_APP_KEY -ErrorAction SilentlyContinue
   & "$PSScriptRoot\Server.ps1" -InstallRoot $root -DataRoot $data -DatabaseOnly | Out-Null
   $c=Get-Content -Raw -Encoding UTF8 $settings|ConvertFrom-Json
   $targetJson=& "$root\runtime\php\php.exe" "$root\bin\android-targets.php" ([string]$c.orgId)
-  if($LASTEXITCODE -ne 0){throw 'تعذر قراءة القاعات والفروع للتصدير.'}
-  $targets=Convert-MrasimExportTargets ($targetJson -join "`n")
+  if($LASTEXITCODE -ne 0){
+   if($Action -eq 'status' -and $distributedRuntime){$branchRuntimeReady=$false;$targets=@()}
+   else{throw 'تعذر قراءة القاعات والفروع للتصدير؛ تحقق من مرجعية الخادم.'}
+  }else{$targets=Convert-MrasimExportTargets ($targetJson -join "`n")}
  }
  if($Action -eq 'status'){
   $c=Get-Content -Raw -Encoding UTF8 $settings|ConvertFrom-Json
-  Send @{kind='result';data=@{name=$c.name;targets=$targets;destination=(Join-Path $desktop 'MRASIM_Exports');scheduled=(Test-Path (Join-Path $data 'backup-schedule.json'));endpoint=$c.endpoint}}
+  Send @{kind='result';data=@{name=$c.name;targets=$targets;destination=(Join-Path $desktop 'MRASIM_Exports');scheduled=(Test-Path (Join-Path $data 'backup-schedule.json'));endpoint=$c.endpoint;independentBranch=$independentBranch;distributedRuntime=[bool]$distributedRuntime;branchRuntimeReady=[bool]$branchRuntimeReady}}
   exit 0
  }
  if($Action -in @('export','backup','schedule')){
