@@ -171,6 +171,8 @@ class Database
     private ?BranchWriteFence $branchWriteFence = null;
     private int $validatedMutationDepth = 0;
 
+    public function inManagedTransaction(): bool { return $this->depth > 0; }
+
     /** Internal opt-in binding after verified private topology bootstrap.
      * Standalone database connections remain unchanged. */
     public function bindBranchWriteFence(BranchWriteFence $fence): void
