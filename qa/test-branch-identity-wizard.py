@@ -68,8 +68,8 @@ with sync_playwright() as p:
     page.evaluate("""async({org,branch,other})=>{
         const {state}=await import('/js/shared.js');state.session={org:{id:org},permissions:['*'],csrf:'QA'};
         state.data={branches:[{id:branch,unit_kind:'BRANCH',state:'ACTIVE',display_name:'A'},{id:other,unit_kind:'BRANCH',state:'ACTIVE',display_name:'B'}]};
-        const {governanceActions}=await import('/js/admin-governance.js');
-        window.branchAction=governanceActions['gov-branch-node'];
+        const {screenActions}=await import('/js/admin-screens.js');
+        window.branchAction=screenActions['gov-branch-node'];
         await window.branchAction();
     }""",{'org':ORG,'branch':BRANCH,'other':other})
     assert page.locator('#branch-pair-org').input_value()==ORG
@@ -80,8 +80,24 @@ with sync_playwright() as p:
     page.locator('[name=node_json]').fill(json.dumps(PUBLIC))
     page.locator('#dialog [type=submit]').click()
     assert page.locator('.form-error').is_visible()
-    page.locator('.cancel-dialog').click()
+    requests=[]
+    def api(route):
+        endpoint=urlparse(route.request.url).query
+        if 'r=action' in endpoint:
+            requests.append(route.request.post_data_json)
+            response={'state':'STAGED','write_authority':False,'replication_enabled':False}
+        elif 'r=session' in endpoint:
+            response={'org':{'id':ORG},'permissions':['*'],'csrf':'QA','units':[]}
+        else:response={}
+        route.fulfill(content_type='application/json',body=json.dumps({'ok':True,'data':response}))
+    page.route('**/api.php?*',api)
+    page.locator('#branch-pair-unit').select_option(BRANCH)
+    page.locator('textarea[name=node_json]').fill(json.dumps(PUBLIC,indent=2))
+    page.locator('#dialog [type=submit]').click()
+    page.locator('#dialog').wait_for(state='hidden')
+    assert len(requests)==1 and requests[0]['action']=='settings.branchNode'
+    assert requests[0]['data']=={k:PUBLIC[k] for k in ['branch','node','public_key','proof']}
     assert page.evaluate("""async()=>{const {state}=await import('/js/shared.js');state.session.permissions=['settings'];try{await branchAction();return false}catch{return true}}""")
     assert not page.locator('#dialog').is_visible()
-    print('PASS central owner pairing IDs, selection and wrong-branch rejection; non-owner rejected')
+    print('PASS central owner pairing IDs, wrong-branch rejection, public-only registration submission; non-owner rejected')
     browser.close()

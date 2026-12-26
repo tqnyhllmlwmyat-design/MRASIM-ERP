@@ -164,7 +164,7 @@ export const governanceActions={
                 '<label class="field"><span>اختر الفرع النشط</span><select id="branch-pair-unit" name="pair_branch">'+choices+'</select></label>'+
                 '<label class="field"><span>معرّف الفرع العام</span><input id="branch-pair-id" dir="ltr" readonly value="'+esc(units[0].id)+'"></label>')+
             '<p>ألصق بيانات الهوية العامة الموقعة الصادرة من جهاز الفرع. التسجيل لا يفعّل الكتابة أو المزامنة قبل اعتماد المرجعية.</p>'+
-            formGrid(field('node_json','بيانات الهوية العامة JSON','','textarea',{required:true})),onSubmit:async v=>{
+            formGrid(area('node_json','بيانات الهوية العامة JSON','',{required:true,dir:'ltr'})),onSubmit:async v=>{
             const n=JSON.parse(v.node_json);
             if(!n||n.branch!==v.pair_branch||(Object.hasOwn(n,'org')&&n.org!==orgId))throw new Error('بيانات الهوية لا تطابق المؤسسة أو الفرع المحدد.');
             await act('settings.branchNode',{branch:n.branch,node:n.node,public_key:n.public_key,proof:n.proof});

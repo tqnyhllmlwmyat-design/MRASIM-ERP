@@ -47,6 +47,8 @@ try{
   $pub=$result.body.data
   $keys=@($pub.PSObject.Properties.Name|Sort-Object)
   Check (($keys -join ',') -eq 'branch,node,org,proof,public_key' -and $pub.org -ceq $org -and $pub.branch -ceq $branch) 'public-only response with exact IDs'
+  & "$src\runtime\php\php.exe" "$PSScriptRoot\test-branch-identity-proof.php" "$private\public-identity.json"
+  if($LASTEXITCODE -ne 0){throw 'Actual public proof rejected'}
   Check (!(Test-Path $data)) 'no database root created'
   $secretPath=Join-Path $private 'branch-node.json'
   $saved=Get-Content -LiteralPath $secretPath -Raw|ConvertFrom-Json

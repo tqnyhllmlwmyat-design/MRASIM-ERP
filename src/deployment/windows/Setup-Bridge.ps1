@@ -39,8 +39,12 @@ function Get-PublicIdentity {
  if(!(Test-Path -LiteralPath $publicFile -PathType Leaf) -or ((Get-Item -LiteralPath $publicFile -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Get-Item -LiteralPath $publicFile).Length -gt 4096){return $null}
  try{return Confirm-PublicIdentity (Get-Content -LiteralPath $publicFile -Raw -Encoding UTF8|ConvertFrom-Json)}catch{return $null}
 }
-function IdentityExists {return ($null -ne (Get-Item -LiteralPath $identityDir -Force -ErrorAction SilentlyContinue))}
-function FreshEligible {return ($data -ieq $defaultData -and (Test-Path "$root\runtime\ready.json" -PathType Leaf) -and $null -eq (Get-Item -LiteralPath $data -Force -ErrorAction SilentlyContinue) -and !(IdentityExists))}
+function ExistingPath([string]$path) {
+ try{[void](Get-Item -LiteralPath $path -Force -ErrorAction Stop);return $true}
+ catch [System.Management.Automation.ItemNotFoundException]{return $false}
+}
+function IdentityExists {return (ExistingPath $identityDir)}
+function FreshEligible {return ($data -ieq $defaultData -and (Test-Path "$root\runtime\ready.json" -PathType Leaf) -and !(ExistingPath $data) -and !(IdentityExists))}
 function Prepare-BranchIdentity($payload){
  if((@($payload.PSObject.Properties.Name|Sort-Object) -join ',') -cne 'branchId,orgId' -or !(NodeId $payload.orgId) -or !(NodeId $payload.branchId)){throw 'Invalid pairing identifiers'}
  if(!(FreshEligible)){throw 'Fresh eligible profile required'}
