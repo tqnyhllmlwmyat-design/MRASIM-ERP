@@ -50,7 +50,7 @@ def safe_member(name):
 def validate_plan(plan):
     require(plan.get("v")==1 and plan.get("scope")==SCOPE,"Wrong plan scope")
     legacy=plan.get("legacy_admin_actions",[])
-    require(len(legacy)==66 and len(set(legacy))==66 and "gov-backup" in legacy,"Historical 66 command baseline altered")
+    require(len(legacy)==66 and len(set(legacy))==66 and hashlib.sha256(canonical(sorted(legacy))).hexdigest()=="a74f333b54e0a1cfa5d62c9f606612dc9773cde140c5590d924efde5f874ffd0","Historical 66 command baseline altered")
     new=plan.get("known_new_admin_actions",[]);mapping=plan.get("new_action_cases",{})
     require(len(new)==len(set(new)) and not set(new)&set(legacy) and set(new)==set(mapping),"New command coverage incomplete")
     require(plan.get("lanes") and len({l["id"] for l in plan["lanes"]})==len(plan["lanes"]),"Duplicate/missing lanes")
@@ -164,7 +164,7 @@ def gate_evidence(pin,plan_path,evidence_root,sessions):
     candidate=validate_pin(pin,plan_path);plan=read_json(plan_path);cases=validate_plan(plan)
     lanes={l["id"]:l for l in plan["lanes"]};root=pathlib.Path(evidence_root)
     if root.exists():check_secret_files(root)
-    seen_sessions=set();seen_videos=set();results={};timeline=[];registry=None;exports={};android_inputs=[];extra_failures=[]
+    seen_sessions=set();seen_videos=set();results={};timeline=[];registry=None;exports={};android_inputs=[];android_leaves=set();extra_failures=[];pdf_seen=False;branch_topology=None
     for session in sessions:
         require(session.get("v")==1 and session.get("pin_id")==pin_id(pin) and session.get("candidate")==candidate and session.get("recorder_commit")==pin["recorder_commit"] and session.get("source_scope")==SCOPE,"Mixed candidate, stale or engineering-only evidence")
         lane=lanes.get(session.get("lane_id"))
@@ -187,13 +187,17 @@ def gate_evidence(pin,plan_path,evidence_root,sessions):
             if "pdf_output" in session:
                 pdf=proof_file(root,session["pdf_output"],{".pdf"})
                 with pdf.open("rb") as f:require(f.read(5)==b"%PDF-","Native PDF output not PDF")
-            else: extra_failures.append("native PDF output not supplied in Windows evidence")
+                pdf_seen=True
         if lane["id"]=="android-lan":
             android_inputs.extend(session.get("apk_inputs",[]))
             require(session.get("network_scope") in {"physical-private-lan","emulated-private-lan","emulator-actual-private-endpoint"} and session.get("endpoint_scheme")=="https" and sha64(session.get("pinned_leaf_sha256")),"Android real endpoint/provenance not established")
+            android_leaves.add(session['pinned_leaf_sha256'])
         if lane["id"] in {"branch-activation","branch-sync"}:
             h=session.get("hosts",[])
             require(isinstance(h,list) and len(h)==3 and {x.get("role") for x in h}=={"center","branch-a","branch-b"} and len({x.get("host_id") for x in h})==3 and len({x.get("server_uuid_sha256") for x in h})==3 and all(x.get("installer_sha256")==candidate["exe_sha256"] and sha64(x.get("server_uuid_sha256")) and isinstance(x.get("host_id"),str) and x["host_id"] for x in h),"Independent installed host provenance missing")
+            topology=sorted((x['role'],x['host_id'],x['server_uuid_sha256']) for x in h)
+            require(branch_topology is None or topology==branch_topology,"Branch activation and synchronization used different host/store topology")
+            branch_topology=topology
         allowed_ids={x["id"] for x in lane["cases"]}
         for item in session.get("cases",[]):
             k=item.get("case_id");require(k in allowed_ids and k not in results,"Unknown, wrong-lane or duplicate case")
@@ -217,11 +221,15 @@ def gate_evidence(pin,plan_path,evidence_root,sessions):
     if registry is None:extra_failures.append("Final installed registry inventory absent")
     elif set(registry)!=expected_registry:extra_failures.append("Final registered actions differ from pinned plan; update plan and repin before any further recordings")
     if sessions:
+        if not pdf_seen:extra_failures.append('native PDF output not supplied in Windows evidence')
         if set(exports)!={"venue-a-first","venue-a-update","venue-b-first"}:extra_failures.append("Final native APK export evidence incomplete")
         else:
             a=exports["venue-a-first"];u=exports["venue-a-update"];b=exports["venue-b-first"]
             require(a["package_id"]==u["package_id"] and a["signer_sha256"]==u["signer_sha256"] and u["version_code"]>a["version_code"] and b["package_id"]!=a["package_id"] and b["signer_sha256"]!=a["signer_sha256"],"Per-venue APK identity/update invariant failed")
-            got={x.get("id"):x for x in android_inputs}
+            got={}
+            for x in android_inputs:
+                k=x.get('id');require(k not in got or got[k]==x,'Conflicting repeated Android APK identity');got[k]=x
+            require(not android_leaves or android_leaves=={x['endpoint_leaf_sha256'] for x in exports.values()},'Actual Android TLS leaf differs from final exported APK endpoint')
             if set(got)!=set(exports):extra_failures.append("Android did not identify all exact exported APKs")
             else:
                 for k,x in got.items():
@@ -234,6 +242,7 @@ def gate_evidence(pin,plan_path,evidence_root,sessions):
     return {"structural_complete":complete,"status":"EVIDENCE_COMPLETE_REQUIRES_VISUAL_REVIEW" if complete else "INCOMPLETE_OR_BLOCKED",
             "pin_id":pin_id(pin),"legacy_admin":{"historical_total":66,"applicable":65,"verified":legacy_ok,"mode_specific_sqlite":results.get("command:gov-backup","NOT_RECORDED")},
             "legacy_functional":{"historical_total":69,"applicable":68,"verified":sum(results.get(f"functional:{i:02}")=="PASS" for i in range(1,69))},
+            "registered_admin":{"total":len(expected_registry),"mode_specific":1,"applicable":len(expected_registry)-1,"verified":legacy_ok+sum(results.get(v)=='PASS' for v in plan['new_action_cases'].values())},
             "live_restore":results.get("management:live_database_restore","NOT_RECORDED"),"required_total":sum(x["required"] for x in cases.values()),"required_passed":sum(x["required"] and results.get(k)=="PASS" for k,x in cases.items()),
             "missing_required":len(missing),"missing_cases":missing,"blocked_or_failed":unpassed,"missing_disclosures":expected_exclusions,
             "additional_blockers":extra_failures,"timeline":sorted(timeline,key=lambda x:(x["started_utc"],x["session_id"])),
