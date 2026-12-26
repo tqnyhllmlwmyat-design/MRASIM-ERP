@@ -54,7 +54,14 @@ final class BranchChangeBatch
         $versions=[];
         foreach($body['changes'] as $c){
             if(!is_array($c))throw new InvalidArgumentException('Invalid row change');
-            self::fields($c,['table','id','op','before_version','after_version','row']);
+            $fields=['table','id','op','before_version','after_version','row'];
+            if(($c['table']??null)==='bookings')$fields[]='contact_box';
+            self::fields($c,$fields);
+            if(($c['table']??null)==='bookings'&&$c['contact_box']!==null){
+                $box=self::base64($c['contact_box']);
+                if(strlen($box)<SODIUM_CRYPTO_BOX_SEALBYTES||strlen($c['contact_box'])>16384)
+                    throw new InvalidArgumentException('Invalid protected booking contact envelope');
+            }
             $table=$c['table'];$id=self::id($c['id']);
             if(!is_string($table)||(!isset(self::DIRECT[$table])&&!in_array($table,self::CHILDREN,true)))throw new InvalidArgumentException('Table not allowed for branch data replication');
             $before=self::number($c['before_version'],0);$after=self::number($c['after_version']);
