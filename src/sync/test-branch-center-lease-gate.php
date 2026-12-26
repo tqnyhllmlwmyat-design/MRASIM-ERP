@@ -97,6 +97,8 @@ $call=fn($method,$type,$path,$wire,$tlsFlag=true)=>$runtime->receiver()->handle(
 $boundManifest=$guard->boundManifest();$boundFence=$guard->boundFence();
 $gateOriginal=new BranchCenterLeaseGate($a,$runtime->identity(),$boundManifest,$actualFence);
 $profiles=array_column($runtime->identity()->peers(),'profile');
+$unboundDb=new Database($cc);
+deny(fn()=>new BranchRuntimeReceiver($unboundDb,$boundManifest,$cn,$center,$boundFence,$profiles,$gateOriginal),'unbound DB cannot reuse verified center fence');
 $equivalent=new BranchWriteFence($boundManifest,new BranchOwnership($org,fn($t,$id)=>$a->get($t,$id)),$org,$cn,1,1);
 deny(fn()=>new BranchRuntimeReceiver($a,$boundManifest,$cn,$center,$equivalent,$profiles,$gateOriginal),'equivalent but unbound central fence refused');
 deny(fn()=>new BranchRuntimeReceiver($a,$boundManifest,$cn,$wrong,$boundFence,$profiles,$gateOriginal),'wrong center signing key refused');
@@ -183,4 +185,10 @@ $edit->bindValue(1,packJson($badRenew));$edit->bindValue(2,$renewEvent['id'],PDO
 ck($call('POST','application/json','/branch-sync.php',$nextWire)['status']===403,'tampered successor never falls back to initial lease');
 $edit->bindValue(1,$oldRenew);$edit->execute();
 ck($call('POST','application/json','/branch-sync.php',$nextWire)['status']===200,'verified successor replay works after restoring exact marker');
+$branchFence=new BranchWriteFence($localId->authority(),new BranchOwnership($org,fn($t,$id)=>$b->get($t,$id)),$org,$bn,1,1);
+$b->bindBranchWriteFence($branchFence);
+deny(fn()=>new BranchRuntimeReceiver($b,$localId->authority(),$cn,$center,$branchFence,$profiles,$gateOriginal),'actual branch fence cannot host center receiver');
+$direct=new BranchRuntimeReceiver($a,$boundManifest,$cn,$center,$boundFence,$profiles,$gateOriginal);
+$a->bindBranchMutationJournal(new BranchMutationJournal($outbox,fn()=>throw new RuntimeException('fixture unexpected mutation')));
+ck($direct->handle('POST','application/json','/branch-sync.php',$wire,true)['status']===503,'receiver refuses after source journal bound');
 echo "CENTRAL LEASE RECEIVER CONTRACT PASSED\n";
