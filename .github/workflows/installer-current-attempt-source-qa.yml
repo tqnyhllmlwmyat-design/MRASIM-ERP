@@ -26,12 +26,12 @@ jobs:
           Copy-Item $core,$forms $out
           $exe=Join-Path $out 'InstallerCurrentAttemptTests.exe'
           $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          & $csc /nologo /codepage:65001 /target:exe /platform:x64 /main:InstallerCurrentAttemptTest "/out:$exe" /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/reference:$core" "/reference:$forms" src/deployment/windows/InstallerHost.cs qa/test-installer-current-attempt.cs
+          & $csc /nologo /codepage:65001 /target:exe /platform:x64 /main:InstallerCurrentAttemptTest "/out:$exe" /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/reference:$core" "/reference:$forms" (Resolve-Path src/deployment/windows/InstallerHost.cs).Path (Resolve-Path qa/test-installer-current-attempt.cs).Path
           if($LASTEXITCODE -ne 0){throw 'Actual native source test compilation failed'}
           & $exe
           if($LASTEXITCODE -ne 0){throw 'Actual native readiness test failed'}
   public-installer-ui:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
