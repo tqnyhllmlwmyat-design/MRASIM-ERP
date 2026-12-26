@@ -52,7 +52,7 @@ function Invoke-Ui([string]$action,[string]$kind,[string]$id,[string]$name) {
  & "$PSHOME\powershell.exe" @args
  if($LASTEXITCODE -ne 0){throw "Actual native source UI operation failed: $action $kind $id $name"}
 }
-function Test-Wizard([string]$name,[bool]$expected,[bool]$advance){
+function Test-Wizard([string]$name,[bool]$expected,[bool]$advance,[bool]$identityExercise=$false){
  $app=Start-Process -FilePath $hostFile -PassThru
  try {
   $end=[DateTime]::UtcNow.AddSeconds(30)
@@ -77,6 +77,11 @@ function Test-Wizard([string]$name,[bool]$expected,[bool]$advance){
    Invoke-Ui 'assert' 'Text' 'title' '^معرّفات الربط$'
    Capture ($name+'-pairing')
    Write-Host 'PASS ACTUAL NATIVE source independent radio visible selection reached pairing step; no identity created'
+   if($identityExercise){
+    & python (Join-Path $PSScriptRoot 'test-independent-native-identity.py') $hostFile (Join-Path $runtime 'php\php.exe')
+    if($LASTEXITCODE -ne 0){throw 'Actual native source identity UI exercise failed'}
+    Capture ($name+'-identity')
+   }
   }
  }finally{
   $app.Refresh();if(!$app.HasExited){[void]$app.CloseMainWindow();if(!$app.WaitForExit(8000)){$app.Kill();$app.WaitForExit()}};$app.Dispose()
@@ -109,3 +114,17 @@ Test-Wizard 'unknown-existing-root-ineligible' $false $false
 if((Get-Content -LiteralPath $unknown -Raw) -cne 'must preserve'){throw 'Unknown data changed'}
 [IO.File]::Delete($unknown);[IO.Directory]::Delete($root,$false)
 Write-Host 'PASS Existing unknown DataRoot remains blocked and untouched; corrected fresh source shows independent pairing; no install or database.'
+
+# Use the actual installed test PHP with sodium, staged at the exact source
+# runtime path. This is a disposable source fixture, not a packaged installer.
+$phpSource=(Get-Command php.exe -ErrorAction Stop).Source
+$phpDir=Split-Path $phpSource
+$phpTarget=Join-Path $runtime 'php'
+Copy-Item -LiteralPath $phpDir -Destination $phpTarget -Recurse
+$phpExe=Join-Path $phpTarget 'php.exe'
+if(!(Test-Path -LiteralPath $phpExe -PathType Leaf)){throw 'Source test PHP runtime unavailable'}
+& $phpExe -r "exit(extension_loaded('sodium') ? 0 : 1);"
+if($LASTEXITCODE -ne 0){throw 'Source fixture PHP sodium unavailable'}
+Test-Wizard 'corrected-fresh-real-identity' $true $true $true
+if((Test-Path -LiteralPath $root) -or !(Test-Path -LiteralPath $identity -PathType Container)){throw 'Native source identity should create only protected separate identity directory'}
+Write-Host 'PASS Actual source UI identity prepared in separate directory; operational DataRoot absent.'
