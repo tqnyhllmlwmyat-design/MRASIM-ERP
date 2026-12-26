@@ -100,7 +100,7 @@ $sha=(Get-FileHash $lease -Algorithm SHA256).Hash.ToLowerInvariant()
 $prior=$null
 function Run([string]$action,[string]$expected='',[string]$package=''){
  $prefix=Join-Path $root ('screen-'+$action)
- $args=@('-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',$helper,'-Action',$action,'-Install',$install,'-EvidencePrefix',$prefix)
+ $args=@('-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',$helper,'-Action',$action,'-Install',$install,'-EvidencePrefix',$prefix,'-DiagnosticFixture')
  if($expected){$args+=@('-ExpectedSha',$expected)};if($package){$args+=@('-LeasePath',$package)}
  $raw=& $ps @args
  if($LASTEXITCODE -ne 0){throw ('Synthetic actual UI helper failed: '+$action)}
