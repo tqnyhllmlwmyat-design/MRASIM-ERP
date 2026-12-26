@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: Native independent branch release QA
 on:
   push:

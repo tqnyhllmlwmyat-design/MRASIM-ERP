@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: MRASIM Offline Lease UI QA (no packaging)
 on:
   push:

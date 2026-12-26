@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: Actual native branch release to lease renewal QA
 on:
   push:

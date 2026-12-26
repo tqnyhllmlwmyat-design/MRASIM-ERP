@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: Local acceptance and binding public export wizard QA
 on:
   push:

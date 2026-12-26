@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: Branch local offline lease renewal QA (no packaging)
 on:
   push:

@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: Branch runtime legacy barrier QA (no packaging)
 on:
   push:

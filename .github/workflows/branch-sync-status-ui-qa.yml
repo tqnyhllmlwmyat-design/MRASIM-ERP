@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: MRASIM branch status read-only UI QA (no installer)
 on:
   push:

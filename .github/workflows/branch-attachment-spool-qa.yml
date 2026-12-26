@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: MRASIM Attachment Spool Development (no packaging)
 on:
   push:

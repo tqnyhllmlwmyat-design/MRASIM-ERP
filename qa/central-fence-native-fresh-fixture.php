@@ -67,6 +67,17 @@ try{
  // A correctly hashed but unauthorized extra field is still never exempt.
  $extra=audit($db,'MIGRATION_EVENT',$org,$org,'setup:install',['action'=>'schema.install','table_count'=>count(MRASIM_ENTITIES),'extra'=>true]);
  try{$reject('second correctly hashed altered marker');}finally{$db->execute('DELETE FROM audit_events WHERE id=?',[bytes($extra['id'])]);}
+
+ // A *replacement* with the correct actor, exact details and valid fresh
+ // digest is not the original native marker if issued after later staff or
+ // branch creation. Exercise both actual fresh gates without weakening them.
+ $db->execute('DELETE FROM audit_events WHERE id=?',[bytes($marker['id'])]);
+ $late=audit($db,'MIGRATION_EVENT',$org,$org,'setup:install',['action'=>'schema.install','table_count'=>count(MRASIM_ENTITIES)]);
+ try{$reject('late correctly hashed replacement after non-native activity');}
+ finally{$db->execute('DELETE FROM audit_events WHERE id=?',[bytes($late['id'])]);$db->insert('audit_events',$marker,'setup:install');}
+ $intake=audit($db,'COMMAND_INTAKE',$org,$branch,$actor,['action'=>'catalog.save']);
+ try{$reject('subsequent command intake after genuine native marker');}
+ finally{$db->execute('DELETE FROM audit_events WHERE id=?',[bytes($intake['id'])]);}
  if(BranchInitialInstallMarker::verifiedId($db,$org)!==$marker['id'])throw new RuntimeException('Original native marker not restored');
  echo "PASS exact original marker restored before actual Chromium source owner enrollment\n";
 }finally{sodium_memzero($testRoot);sodium_memzero($testNode);}
