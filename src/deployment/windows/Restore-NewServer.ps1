@@ -37,6 +37,8 @@ try{
  $cert=[Security.Cryptography.X509Certificates.X509Certificate2]::new("$stage\server.crt")
  $pin=[Convert]::ToBase64String([Security.Cryptography.SHA256]::Create().ComputeHash($cert.RawData))
  if($pin -cne $settings.pin -or $cert.NotAfter -le [DateTime]::Now){throw 'Invalid restored certificate or pin'}
+ # Verify the original key/leaf and optional issuing CA before any DB import.
+ & "$PSScriptRoot\Ensure-LocalCertificate.ps1" -Php "$InstallRoot\runtime\php\php.exe" -DataRoot $stage -CertificateScript "$InstallRoot\bin\local-certificate.php" | Out-Null
  # Compatibility with existing mysqldump snapshots that include LOCK TABLES.
  $env:MYSQL_PWD=[Net.NetworkCredential]::new('',(Get-Content "$root\root.dpapi"|ConvertTo-SecureString)).Password
  try{
@@ -55,6 +57,7 @@ try{
  }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
  Copy-Item "$stage\storage\*" "$root\storage" -Recurse
  foreach($name in @('server.crt','server.key','logo.png')){Copy-Item (Join-Path $stage $name) (Join-Path $root $name)}
+ if(Test-Path -LiteralPath "$stage\server-ca.crt" -PathType Leaf){Copy-Item -LiteralPath "$stage\server-ca.crt" -Destination "$root\server-ca.crt"}
  if(Test-Path "$stage\signing"){Copy-Item "$stage\signing" "$root\signing" -Recurse}
  $settings.logo="$root\logo.png";$settings.endpoint="https://$($addr.IPAddressToString):43790/"
  $settings|ConvertTo-Json -Depth 10|Set-Content -Encoding UTF8 "$root\installation.json.pending"

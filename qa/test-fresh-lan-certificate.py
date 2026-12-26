@@ -73,5 +73,25 @@ $d=$argv[1];$conf=dirname($d).'/legacy.cnf';file_put_contents($conf,"[req]\\ndis
     lan={v for k,v in sans if k=='IP Address' and v!='127.0.0.1'}
     check(all(any(ipaddress.ip_address(v) in ipaddress.ip_network(n) for n in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')) for v in lan),'Windows discovery only uses RFC1918 address SANs')
     verify_hello(discovered,'127.0.0.1')
+    expected=subprocess.run([ps,'-NoProfile','-Command',"$a=@(Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred -Type Unicast | Where-Object { !$_.SkipAsSource } | Select-Object -ExpandProperty IPAddress); $a | ConvertTo-Json -Compress"],capture_output=True,text=True,check=True).stdout.strip()
+    import json
+    ips=json.loads(expected) if expected else []
+    if isinstance(ips,str): ips=[ips]
+    expected_ips={v for v in ips if any(ipaddress.ip_address(v) in ipaddress.ip_network(n) for n in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16'))}
+    check(lan==expected_ips,'exact locally assigned usable private IPv4 set discovered by Windows helper')
+    for host in lan: verify_hello(discovered,host)
     check(True,'fresh certificate helper produces trusted HTTPS on actual Windows runtime')
+    mismatch=temp/'mismatch';mismatch.mkdir()
+    for name in ('server.crt','server.key'): (mismatch/name).write_bytes(original[name])
+    (mismatch/'server-ca.crt').write_bytes((discovered/'server-ca.crt').read_bytes())
+    run(mismatch,success=False)
+    check((mismatch/'server.crt').read_bytes()==original['server.crt'],'wrong CA rejected without identity replacement')
+    over=temp/'overcap';over.mkdir()
+    run(over,*[f'10.0.0.{i}' for i in range(1,18)],success=False)
+    check(not list(over.iterdir()),'bounded address count enforced before publication')
+    restored=temp/'restored';restored.mkdir()
+    for name,blob in original.items(): (restored/name).write_bytes(blob)
+    check(run(restored)==actual_fp,'restored leaf and public CA preserved with exact prior pin')
+    verify_hello(restored,'192.168.10.21')
+    check(True,'restored CA enables original trusted TLS identity, not automatic re-pin')
 print('Fresh TLS Windows engineering tests passed.')
