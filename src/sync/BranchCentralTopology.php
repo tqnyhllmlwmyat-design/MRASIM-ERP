@@ -5,6 +5,8 @@ require_once __DIR__.'/BranchAuthorityState.php';
 require_once __DIR__.'/BranchCentralFence.php';
 require_once __DIR__.'/BranchRuntimeBarrier.php';
 
+require_once __DIR__."/BranchInitialInstallMarker.php";
+
 /**
  * INTERNAL owner-authorized maintenance-only topology candidate producer.
  * The caller must hold the exclusive application maintenance lock. It stages
@@ -131,7 +133,9 @@ final class BranchCentralTopology
     }
     private static function fresh(Database $db,string $org):void{
         foreach(self::BUSINESS as $t)if($db->one("SELECT id FROM `$t` ORDER BY id LIMIT 1")!==null)self::fail('Business rows require migration before independent topology preparation.');
-        if($db->one("SELECT id FROM audit_events WHERE entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20') OR event_kind='COMMAND_INTAKE' OR (event_kind='MIGRATION_EVENT' AND COALESCE(result_code,'')<>'BRANCH_NODE_STAGED') OR (event_kind='COMMAND_RESULT' AND (COALESCE(result_code,'')<>'SUCCESS' OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.action')),'') NOT IN ('org.update','settings.setup','branch.save','branch.move','role.save','grant.save','grant.revoke','user.state','settings.branchNode'))) LIMIT 1")!==null)
+        $initial=BranchInitialInstallMarker::verifiedId($db,requireId($org));$initialFilter=$initial===null?'':' AND id<>?';
+        $historyArgs=$initial===null?[]:[bytes($initial)];
+        if($db->one("SELECT id FROM audit_events WHERE entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20') OR event_kind='COMMAND_INTAKE' OR (event_kind='MIGRATION_EVENT' AND COALESCE(result_code,'')<>'BRANCH_NODE_STAGED'".$initialFilter.") OR (event_kind='COMMAND_RESULT' AND (COALESCE(result_code,'')<>'SUCCESS' OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.action')),'') NOT IN ('org.update','settings.setup','branch.save','branch.move','role.save','grant.save','grant.revoke','user.state','settings.branchNode'))) LIMIT 1",$historyArgs)!==null)
             self::fail('Business, authority or other migration history requires verified migration.');
         if(BranchRuntimeIdentity::exists($db->config)||BranchRuntimeBarrier::durableMarker($db)||BranchCentralFence::markerPresent($db))self::fail('Runtime already staged or active; dedicated recovery required.');
     }

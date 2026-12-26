@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/../src/app/Seed.php';
 require_once __DIR__.'/../src/sync/BranchFreshSeed.php';
+require_once __DIR__.'/../src/sync/BranchCentralTopology.php';
 require_once __DIR__.'/../src/app/BranchNodeRegistration.php';
 $c=require __DIR__.'/../src/app/config.php';
 $db=new Database($c);$db->install();
@@ -32,6 +33,42 @@ try{
  $wire=BranchFreshSeed::export($db,hex($org),hex($branch),hex(newId()),sodium_crypto_sign_publickey($testNode),$testRoot,time()+300);
  if(!is_string($wire)||$wire==='')throw new RuntimeException('Native fresh seed export returned empty wire.');
  echo "PASS genuine native initialization permits fresh seed projection\n";
+ // Deliberate engineering-only corruption in this disposable QA database,
+ // restored after each probe; no production rows or hidden UI acceptance.
+ $owner=$db->one("SELECT id FROM users WHERE email_normalized='seedowner@local.mrasim.invalid'");
+ $actor='user:'.hex($owner['id']);$endpoint='https://center.example.test:43790/branch-sync.php';
+ $reject=function(string $label)use($db,$org,$branch,$testRoot,$testNode,$endpoint,$actor):void{
+   $blocked=false;
+   try{BranchFreshSeed::export($db,hex($org),hex($branch),hex(newId()),sodium_crypto_sign_publickey($testNode),$testRoot,time()+300);}catch(Throwable $e){$blocked=str_contains($e->getMessage(),'Native initial schema install evidence')||str_contains($e->getMessage(),'Historical business or sync records');}
+   if(!$blocked)throw new RuntimeException('Fresh seed did not reject '.$label);
+   $blocked=false;
+   try{BranchCentralTopology::prepare($db,hex($org),$testRoot,$endpoint,$actor);}catch(Throwable $e){$blocked=str_contains($e->getMessage(),'Native initial schema install evidence')||str_contains($e->getMessage(),'Business, authority or other migration history');}
+   if(!$blocked)throw new RuntimeException('Topology did not reject '.$label);
+   echo "PASS seed and topology reject $label\n";
+ };
+ $original=$marker['event_details'];$digest=$marker['event_digest'];
+ $mutations=[
+   'altered schema action'=>['UPDATE audit_events SET event_details=? WHERE id=?',packJson(['action'=>'demo.install','table_count'=>count(MRASIM_ENTITIES)]),'UPDATE audit_events SET event_details=? WHERE id=?',$original],
+   'incorrect schema count'=>['UPDATE audit_events SET event_details=? WHERE id=?',packJson(['action'=>'schema.install','table_count'=>20]),'UPDATE audit_events SET event_details=? WHERE id=?',$original],
+   'extra marker field'=>['UPDATE audit_events SET event_details=? WHERE id=?',packJson(['action'=>'schema.install','table_count'=>count(MRASIM_ENTITIES),'other'=>true]),'UPDATE audit_events SET event_details=? WHERE id=?',$original],
+   'wrong marker subject'=>['UPDATE audit_events SET unit_id=? WHERE id=?',bytes($branch),'UPDATE audit_events SET unit_id=? WHERE id=?',bytes($org)],
+   'changed marker actor'=>['UPDATE audit_events SET created_actor=? WHERE id=?','fixture:untrusted','UPDATE audit_events SET created_actor=? WHERE id=?','setup:install'],
+   'non-null marker result'=>['UPDATE audit_events SET result_code=? WHERE id=?','SUCCESS','UPDATE audit_events SET result_code=? WHERE id=?',null],
+   'changed marker event kind'=>['UPDATE audit_events SET event_kind=? WHERE id=?','DOMAIN_ACTION','UPDATE audit_events SET event_kind=? WHERE id=?','MIGRATION_EVENT'],
+   'changed marker digest'=>['UPDATE audit_events SET event_digest=? WHERE id=?',bytes(random_bytes(32)),'UPDATE audit_events SET event_digest=? WHERE id=?',bytes($digest)]
+ ];
+ foreach($mutations as $label=>[$sql,$value,$restore,$old]){
+   $db->execute($sql,[$value,bytes($marker['id'])]);try{$reject($label);}finally{$db->execute($restore,[$old,bytes($marker['id'])]);}
+ }
+ foreach(['setup:install'=>'duplicate genuine-digest marker','fixture:untrusted'=>'unauthorized migration'] as $otherActor=>$label){
+  $extra=audit($db,'MIGRATION_EVENT',$org,$org,$otherActor,['action'=>'schema.install','table_count'=>count(MRASIM_ENTITIES)]);
+  try{$reject($label);}finally{$db->execute('DELETE FROM audit_events WHERE id=?',[bytes($extra['id'])]);}
+ }
+ // A correctly hashed but unauthorized extra field is still never exempt.
+ $extra=audit($db,'MIGRATION_EVENT',$org,$org,'setup:install',['action'=>'schema.install','table_count'=>count(MRASIM_ENTITIES),'extra'=>true]);
+ try{$reject('second correctly hashed altered marker');}finally{$db->execute('DELETE FROM audit_events WHERE id=?',[bytes($extra['id'])]);}
+ if(BranchInitialInstallMarker::verifiedId($db,$org)!==$marker['id'])throw new RuntimeException('Original native marker not restored');
+ echo "PASS exact original marker restored before actual Chromium source owner enrollment\n";
 }finally{sodium_memzero($testRoot);sodium_memzero($testNode);}
 $registrations=[];
 foreach([$branch,$sibling] as $unit){

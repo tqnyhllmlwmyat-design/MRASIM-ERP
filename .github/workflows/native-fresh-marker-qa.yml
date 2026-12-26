@@ -85,6 +85,7 @@ jobs:
           trap 'kill "$server" || true' EXIT
           for try in $(seq 1 30); do curl -sSf http://127.0.0.1:43185/ >/dev/null && break; sleep 1; done
           python qa/test-branch-central-fence-ui.py
+          php qa/verify-native-fresh-center-marker.php
       - uses: actions/upload-artifact@v4
         if: always()
         with:
