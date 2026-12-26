@@ -214,9 +214,12 @@ class Android:
     def launcher_open(self,name,pkg=None):
         # Ordinary visible Android launcher; no am start product shortcut.
         self.adb('shell','input','keyevent','3');time.sleep(1)
-        self.adb('shell','input','swipe','520','2100','520','400','450');time.sleep(.8)
-        try:self.tap(name,exact=True,seconds=12,scroll=True)
-        except AssertionError:self.tap(name,seconds=15,scroll=True)
+        self.adb('shell','input','swipe','520','2100','520','400','450');time.sleep(7)
+        # Cold Windows-hosted launcher accessibility can take >40s before
+        # the actual drawer icon becomes available. Do not swipe away from
+        # the current visible icon while the drawer is still loading.
+        try:self.tap(name,exact=True,seconds=75)
+        except AssertionError:self.tap(name,seconds=60,scroll=True)
         if pkg:
             deadline=time.monotonic()+20
             while time.monotonic()<deadline:
@@ -248,10 +251,10 @@ class Android:
         require(check.split()[0].lower()==item['sha256'],'Transferred APK differs from actual UI export')
         self.launcher_open('Files')
         started=utc();self.choose_downloads()
-        self.tap(item['apk'].stem,seconds=30,scroll=True)
+        self.tap(item['apk'].stem,seconds=70,scroll=True)
         self.snap('installer-'+item['apk'].stem+'-opened')
         try:
-            self.tap('Settings',exact=True,seconds=8)
+            self.tap('Settings',exact=True,seconds=25)
             self.find('Install unknown apps',seconds=15)
             n=self.find('Allow from this source',seconds=15)
             self.tap_node(n)
@@ -262,12 +265,12 @@ class Android:
         # may say Update or Install depending on Android Package Installer UI.
         labels=('Update','Install') if update else ('Install',)
         for label in labels:
-            try:self.tap(label,exact=True,seconds=12);break
+            try:self.tap(label,exact=True,seconds=35);break
             except AssertionError:continue
         else:raise AssertionError('Visible Android system install/update confirmation unavailable')
         self.find('App installed',seconds=90)
         self.snap('installer-'+item['apk'].stem+'-installed')
-        self.tap('Done',exact=True,seconds=15)
+        self.tap('Done',exact=True,seconds=30)
         info=self.adb('shell','dumpsys','package',pkg)
         require(re.search(r'\bversionCode='+str(item['version'])+r'\b',info),'Installed package version differs from exported APK')
         self.e.check('visible_android_system_install_'+item['apk'].stem,{'package':pkg,'version':item['version'],'sha256':item['sha256']})
