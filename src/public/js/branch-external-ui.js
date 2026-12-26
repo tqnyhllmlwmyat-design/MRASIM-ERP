@@ -102,8 +102,7 @@ export async function externalAccessAction(source){
     const key=ownerKey();
     if(action==='download'){
         if(!proof||proof.key!==key||proof.redeem_by<=Math.floor(Date.now()/1000))throw new Error('لا يوجد ملف إذن ساري المهلة للحفظ.');
-        const url=URL.createObjectURL(new Blob([proof.bytes],{type:'application/octet-stream'}));
-        const anchor=document.createElement('a');anchor.href=url;anchor.download=proof.filename;document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+        await saveBytes(proof.bytes,proof.filename);
         notify('طُلب حفظ الملف؛ تحقق من موقع حفظه قبل تسليمه.','info');return;
     }
     if(optionCache?.key!==key)await loadExternalOptions();
@@ -115,7 +114,7 @@ export async function externalAccessAction(source){
     if(!policy[action==='recovery-request'?'recover':action])throw new Error('الإجراء غير متاح وفق حالة الفرع والمهلة الحالية. حدّث القائمة.');
     if(action==='recovery-request'){
         const safe=recoveryRequestData(previous);
-        saveBytes(new TextEncoder().encode(JSON.stringify(safe)),'mrasim-'+safe.user.slice(0,8)+'.mrasimrecoveryrequest','application/json');
+        await saveBytes(new TextEncoder().encode(JSON.stringify(safe)),'mrasim-'+safe.user.slice(0,8)+'.mrasimrecoveryrequest','application/json');
         notify('احفظ طلب الإثبات ثم سلّمه إلى موظف الفرع المخوّل. هذا الملف ليس إذن دخول.','info');return;
     }
     if(action==='recover'){
@@ -185,9 +184,18 @@ async function readInput(values,maximum){
     if(!text||new TextEncoder().encode(text).length>maximum)throw new Error('الملف غير صالح الحجم.');
     return text;
 }
-function saveBytes(bytes,filename,type='application/octet-stream'){
+export async function saveBytes(bytes,filename,type='application/octet-stream'){
+    // This narrowly scoped capability is present only in the origin-bound exported native app.
+    // If the user cancels or the native receipt fails, never fall back to a second browser download.
+    if(globalThis.MrasimFiles!==undefined){
+        try{
+            const result=await globalThis.MrasimFiles.saveBytes(bytes,filename,type);
+            if(result===true)return true;
+        }catch(_){}
+        throw new Error('لم يكتمل حفظ الملف.');
+    }
     const url=URL.createObjectURL(new Blob([bytes],{type}));
-    const a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    const a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);return true;
 }
 let recoveryProof=null;
 const recoveryKey=()=>[state.session.user?.id,state.session.org?.id,state.route?.name].join(':');
@@ -208,7 +216,7 @@ export async function branchRecoveryAction(source){
     const key=recoveryKey();
     if(source.dataset.erpDo==='external-recovery-download'){
         if(!recoveryProof||recoveryProof.key!==key||recoveryProof.expires_at<=Math.floor(Date.now()/1000))throw new Error('لا يوجد إثبات استرداد ساري المهلة للحفظ.');
-        saveBytes(recoveryProof.bytes,recoveryProof.filename);
+        await saveBytes(recoveryProof.bytes,recoveryProof.filename);
         notify('طُلب حفظ الإثبات؛ انقله مباشرة إلى المالك.','info');return;
     }
     if(source.dataset.erpDo!=='external-recovery-create')return;
