@@ -1,0 +1,115 @@
+name: MRASIM exact FINAL PRODUCT source-only native per-venue exports (no installer)
+on:
+  push:
+    branches: [qa/windows-source-venue-final]
+    paths: ['qa/windows-source-venue/**','.github/workflows/windows-source-venue-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-venue-preflight:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      MRASIM_VIDEO_NAME: MRASIM_Source_Only_Venue_Exports.mp4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact engineering source pin and UI tools
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $base='64f8aa5347dceeacf783aa92032e76598441573b'
+          if((git rev-parse "$base^{tree}").Trim() -ne '7d6d7ace1473a298fa031fe26652e26d1ccb6770'){throw 'Source tree pin mismatch'}
+          git diff --exit-code $base HEAD -- src
+          if($LASTEXITCODE -ne 0){throw 'Source-only QA changed product source'}
+          python -m pip install --disable-pip-version-check imageio-ffmpeg==0.6.0 playwright==1.51.0
+          if($LASTEXITCODE -ne 0){throw 'QA tool install failed'}
+          Get-ChildItem qa\windows-source-venue -Filter *.ps1|ForEach-Object{
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if($errors.Count){$errors|ForEach-Object {Write-Host $_.Message};throw "Invalid script $($_.Name)"}
+          }
+          Get-ChildItem qa\windows-source-venue -Filter *.py|ForEach-Object {python -m py_compile $_.FullName;if($LASTEXITCODE -ne 0){throw 'Python syntax error'}}
+      - name: Stage actual pinned offline runtimes and compile native desktop host only
+        env:
+          MRASIM_BUILD_API_TOKEN: ${{ github.token }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP 'mrasim-source-smoke-runtime'
+          New-Item -ItemType Directory -Force $root|Out-Null
+          function Download($url,$name,$algorithm,$expected){
+            $out=Join-Path $env:RUNNER_TEMP $name
+            curl.exe --fail --location --retry 3 --silent --show-error --output $out $url
+            if($LASTEXITCODE -ne 0){throw "Download failed: $name"}
+            if((Get-FileHash $out -Algorithm $algorithm).Hash.ToLowerInvariant() -ne $expected.ToLowerInvariant()){throw "Digest mismatch: $name"}
+            return $out
+          }
+          $php=Download 'https://downloads.php.net/~windows/releases/archives/php-8.4.28-nts-Win32-vs17-x64.zip' 'mrasim-source-php.zip' 'SHA256' 'c1f9280588b7b6ad7b518969022f0b0175f106fab9d0639ad0e4ce7cd47ac1ed'
+          Expand-Archive $php (Join-Path $root 'php')
+          $mysql=Download 'https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip' 'mrasim-source-mysql.zip' 'MD5' '7b94489d5524dea9b27097068bea25a8'
+          $tmp=Join-Path $env:RUNNER_TEMP 'mrasim-source-mysql-unpacked'
+          Expand-Archive $mysql $tmp
+          Move-Item (Join-Path $tmp 'mysql-8.4.13-winx64') (Join-Path $root 'mysql')
+          $rel=Invoke-RestMethod 'https://api.github.com/repos/caddyserver/caddy/releases/tags/v2.11.9' -Headers @{Authorization=('Bearer '+$env:MRASIM_BUILD_API_TOKEN)}
+          $asset=$rel.assets|Where-Object name -eq 'caddy_2.11.9_windows_amd64.zip'|Select-Object -First 1
+          if(!$asset -or $asset.digest -notmatch '^sha256:[a-f0-9]{64}$'){throw 'Missing Caddy asset digest'}
+          $caddy=Download $asset.browser_download_url 'mrasim-source-caddy.zip' 'SHA256' ($asset.digest.Substring(7))
+          Expand-Archive $caddy (Join-Path $root 'caddy')
+          $sdk=$env:ANDROID_HOME;if(!$sdk){$sdk=$env:ANDROID_SDK_ROOT}
+          Copy-Item $env:JAVA_HOME_17_X64 (Join-Path $root 'jdk') -Recurse
+          New-Item -ItemType Directory -Force (Join-Path $root 'android')|Out-Null
+          Copy-Item (Join-Path $sdk 'platforms\android-35\android.jar') (Join-Path $root 'android\android.jar')
+          Copy-Item (Join-Path $sdk 'build-tools\35.0.0') (Join-Path $root 'android\build-tools') -Recurse
+          $sdkZip=Join-Path $env:RUNNER_TEMP 'webview2-source-sdk.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $sdkZip 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg'
+          if($LASTEXITCODE -ne 0){throw 'WebView2 SDK download failed'}
+          $wv=Join-Path $env:RUNNER_TEMP 'webview2-source-sdk'
+          Expand-Archive $sdkZip $wv
+          & .\src\deployment\windows\Build-DesktopHost.ps1 -SdkDirectory $wv -OutputDirectory (Join-Path $root 'desktop')
+          $stage=Join-Path $env:RUNNER_TEMP 'mrasim-source-smoke-stage'
+          . .\src\deployment\windows\Stage-InstallerSource.ps1
+          $source=(Resolve-Path src).Path
+          Copy-MrasimInstallerSource -SourceRoot $source -StageRoot $stage -Mode Offline
+          Copy-Item $root "$stage\runtime" -Recurse
+          Copy-Item .\src\deployment\windows\php.ini.template "$stage\runtime\php\php.ini" -Force
+          Copy-MrasimInstallerNativeRuntime -SourceRoot $source -StageRoot $stage -RuntimeDirectory $root
+          & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -File "$stage\deployment\windows\Prepare-Offline.ps1" -InstallRoot $stage
+          if($LASTEXITCODE -ne 0){throw 'Actual product runtime preflight failed'}
+          New-Item -ItemType Directory -Force source-smoke-evidence|Out-Null
+          Get-FileHash $php,$mysql,$caddy -Algorithm SHA256|Select-Object @{n='name';e={Split-Path $_.Path -Leaf}},Hash|ConvertTo-Json|Set-Content -Encoding UTF8 source-smoke-evidence\runtime-sha256.json
+          "MRASIM_SOURCE_STAGE=$stage" >> $env:GITHUB_ENV
+      - name: Actual native first-run, visible hall creation, native per-venue APK exports on staged source
+        shell: powershell
+        run: |
+          python -u qa/windows-source-venue/run_venue.py $env:MRASIM_SOURCE_STAGE source-smoke-evidence
+          if($LASTEXITCODE -ne 0){throw 'Actual source smoke failed; inspect retained evidence'}
+      - name: Finalize engineering source recording
+        if: always()
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force source-smoke-evidence|Out-Null
+          python -u qa/windows-source-venue/capture.py finalize source-smoke-evidence
+          if($LASTEXITCODE -ne 0){throw 'Source-only recording incomplete'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MRASIM-Windows-Source-Only-Venue-Exports
+          path: |
+            source-smoke-evidence/**
+            !source-smoke-evidence/**/*.mrasim.enc
+            !source-smoke-evidence/**/capture.stop
+            !source-smoke-evidence/**/*.sql
+            !source-smoke-evidence/**/*.p12
+            !source-smoke-evidence/**/*.dpapi
+            !source-smoke-evidence/**/*.key
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
