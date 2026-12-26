@@ -8,7 +8,7 @@ HERE=Path(__file__).resolve().parent
 class SupplementStructure(unittest.TestCase):
     def test_pin_only_trigger_and_exact_reuse(self):
         workflow=(HERE.parent.parent/'.github/workflows/final-installed-center-supplement.yml').read_text()
-        self.assertIn('branches: [qa/final-installed-standard]',workflow)
+        self.assertIn('branches: [qa/final-installed-standard-recovery]',workflow)
         self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",workflow)
         self.assertNotIn('workflow_dispatch:',workflow)
         self.assertIn('qa/final-installed-standard/pin_fetch.py verified-center-candidate',workflow)

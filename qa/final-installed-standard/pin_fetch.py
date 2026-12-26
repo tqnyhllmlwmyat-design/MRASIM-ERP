@@ -3,6 +3,7 @@ import json,os,pathlib,subprocess,sys,tempfile,zipfile
 import requests
 HERE=pathlib.Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent/'final-ui'))
+from plan_blob import materialize
 from final_ui_contract import validate_pin,verify_candidate,digest_file,read_json,check_zip
 PIN=HERE.parent/'final-ui'/'candidate-pin.json'
 PLAN=HERE.parent/'final-ui'/'acceptance-plan.json'
@@ -15,7 +16,7 @@ def verify_pin_commit(pin):
     assert parent==pin['recorder_commit'],'Pin must be a separate single-file commit above the exact recorder revision'
     assert git('diff','--name-only','HEAD^','HEAD')=='qa/final-ui/candidate-pin.json','Pin commit modified recorder source'
     assert git('rev-parse','HEAD')==os.environ['GITHUB_SHA']
-    assert os.environ['GITHUB_REF']=='refs/heads/qa/final-installed-standard'
+    assert os.environ['GITHUB_REF']=='refs/heads/qa/final-installed-standard-recovery'
     assert os.environ['GITHUB_EVENT_NAME']=='push'
     return parent
 def meta(path):
@@ -47,7 +48,7 @@ def verify_receipt(c,tmp):
     assert str(p['artifactId'])==str(c['artifact_id']) and p['name']==c['artifact_name'] and p['bytes']==c['zip_bytes'] and p['sha256']==c['zip_sha256']
     return value
 if __name__=='__main__':
-    pin=read_json(PIN);c=validate_pin(pin,PLAN);recorder=verify_pin_commit(pin)
+    pin=read_json(PIN);recorder=verify_pin_commit(pin);materialize(HERE.parents[1],pin['plan_sha256']);c=validate_pin(pin,PLAN)
     assert c['artifact_name']=='mrasim-offline-web-v2-private-qa'
     headers={'Authorization':'Bearer '+os.environ['MRASIM_ARTIFACT_TOKEN'],'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}
     dest=pathlib.Path(sys.argv[1]).resolve();assert not dest.exists()

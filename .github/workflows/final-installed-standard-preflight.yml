@@ -1,7 +1,7 @@
 name: Final installed recorder static preflight (no candidate or installer)
 on:
   push:
-    branches: [qa/final-installed-standard]
+    branches: [qa/final-installed-standard-recovery]
     paths: ['qa/final-installed-standard/**','.github/workflows/final-installed-standard-qa.yml','.github/workflows/final-installed-standard-preflight.yml','qa/final-ui/acceptance-plan.json']
 permissions:
   contents: read
@@ -29,6 +29,8 @@ jobs:
           if((git rev-parse "${product}:src").Trim() -ne (git rev-parse HEAD:src).Trim()){throw 'Recorder src differs from exact final product'}
           git diff --exit-code $product HEAD -- src
           if($LASTEXITCODE -ne 0){throw 'Recorder altered product source'}
+          python qa/final-installed-standard/plan_blob.py 51751081ecdd727edb6c3c8ef7be0c59f1545bbfe0eb2cebcc694d8ca332e5b9
+          if($LASTEXITCODE -ne 0){throw 'Exact raw committed plan proof failed'}
           python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
           if($LASTEXITCODE -ne 0){throw 'Contract failed'}
           python -m unittest discover -s qa/final-installed-standard -p 'test_*.py' -v

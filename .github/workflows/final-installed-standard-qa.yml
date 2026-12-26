@@ -1,7 +1,7 @@
 name: MRASIM exact final installed UI recording
 on:
   push:
-    branches: [qa/final-installed-standard]
+    branches: [qa/final-installed-standard-recovery]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read

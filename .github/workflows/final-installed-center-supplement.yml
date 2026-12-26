@@ -1,7 +1,7 @@
 name: MRASIM Final Installed Center Owner Supplement (partial only, no packaging)
 on:
   push:
-    branches: [qa/final-installed-standard]
+    branches: [qa/final-installed-standard-recovery]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
