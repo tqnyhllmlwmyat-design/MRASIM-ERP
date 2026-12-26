@@ -103,6 +103,8 @@ with tempfile.TemporaryDirectory(prefix='mrasim-external-private-') as td:
     fc.value.set_files(str(proof_file));dialog.locator('[name=confirm]').check();dialog.get_by_role('button',name='التحقق والاسترداد',exact=True).click()
     expect(center.get_by_text('الإذن السابق قُبل بالفعل؛ لم يُصدر إذن مكرر.',exact=True)).to_be_visible(timeout=15000)
     snap(center,'recovery-already-accepted-no-new-authorization')
+    expect(center.get_by_role('button',name='حفظ ملف الإذن الموقّع',exact=True)).to_have_count(0)
+    expect(center.locator('[data-external-access-proof]')).to_be_hidden()
     print('PASS actual visible safe recovery request, authorized node proof and ALREADY_ACCEPTED/no new permission',flush=True)
     # Owner explicitly revokes the customer; no assertion of instant propagation before signed file import.
     row=center.locator('.remote-intent-row').filter(has_text=customer_alias)
@@ -115,6 +117,10 @@ with tempfile.TemporaryDirectory(prefix='mrasim-external-private-') as td:
     expect(form.locator('[data-p-message]')).to_be_visible(timeout=15000)
     assert revoker.locator('.p-private-brand').count()==0
     snap(revoker,'04-revoked-login-denied')
+    customer.reload()
+    expect(customer.locator('.p-workspace-card').filter(has_text='حساب العميل')).to_have_count(0,timeout=15000)
+    expect(customer.locator('.p-private-brand')).to_have_count(0)
+    snap(customer,'revoked-existing-customer-scope-denied')
     supplier.reload();supplier.locator('.p-workspace-card').filter(has_text='بوابة المورد').wait_for(state='visible',timeout=30000)
     expect(supplier.locator('.p-workspace-card').filter(has_text='حساب العميل')).to_have_count(0)
     supplier.locator('.p-workspace-card').filter(has_text='بوابة المورد').click()
