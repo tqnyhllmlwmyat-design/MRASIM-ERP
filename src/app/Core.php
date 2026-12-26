@@ -348,6 +348,61 @@ class Database
         return $row;
     }
 
+    /** Exact node-authorized central global policy import. No generic local
+     * bypass: only a verified signed snapshot bound to this source fence,
+     * fixed organization fields and its own direct branch listing. Imported
+     * state is audited locally but is never re-journaled as branch business.
+     */
+    public function importBranchGlobalPolicy(BranchGlobalPolicySnapshot $snapshot): array
+    {
+        if (!$this->mysql || $this->depth !== 0 || $this->pdo->inTransaction() || $this->branchWriteFence === null || $this->branchMutationJournal === null) {
+            throw new Fault(403, 'Verified active branch source runtime required for global policy.');
+        }
+        $snapshot->assertFence($this->branchWriteFence);
+        $o=$snapshot->rawOrg();$b=$snapshot->rawBranch();$actor=BranchGlobalPolicySnapshot::ACTOR;
+        return $this->tx($o,function()use($snapshot,$o,$b,$actor){
+            $snapshot->assertFence($this->branchWriteFence);
+            [$root,$branch]=BranchGlobalPolicy::rows($this,hex($o),hex($b));
+            $current=BranchGlobalPolicy::project($root,$branch);$next=$snapshot->policy();$prior=$snapshot->latest($this);
+            $rootPart=static function(array $p):array{unset($p['branch_public_listing']);return $p;};
+            if($prior!==null){
+                if($snapshot->rootVersion()<$prior['root_version']||$snapshot->branchVersion()<$prior['branch_version'])
+                    throw new Fault(409,'Older global policy version refused.');
+                if($current!==$prior['policy'])throw new Fault(409,'Local global policy no longer matches verified marker.');
+                if(($snapshot->rootVersion()===$prior['root_version']&&$rootPart($next)!==$rootPart($prior['policy']))||
+                   ($snapshot->branchVersion()===$prior['branch_version']&&$next['branch_public_listing']!==$prior['policy']['branch_public_listing']))
+                    throw new Fault(409,'Conflicting policy at unchanged central row version.');
+                if($snapshot->rootVersion()===$prior['root_version']&&$snapshot->branchVersion()===$prior['branch_version']){
+                    if(!hash_equals($prior['policy_sha256'],$snapshot->policyHash()))throw new Fault(409,'Conflicting global policy digest.');
+                    return ['status'=>'UNCHANGED','root_version'=>$snapshot->rootVersion(),'branch_version'=>$snapshot->branchVersion()];
+                }
+            }
+            $before=moduleFlags($root);
+            if($rootPart($current)!==$rootPart($next)){
+                $v=BranchGlobalPolicy::values($next,$root);$old=(int)$root['row_version'];
+                if($old>=4294967295)throw new Fault(409,'Local organization version exhausted.');
+                $n=$this->executeValidatedMutation("UPDATE org_units SET booking_policy=?,approval_policy=?,hold_minutes=?,public_listing=?,updated_at=?,updated_actor=?,row_version=? WHERE id=? AND org_id=? AND unit_kind='ORG' AND parent_id IS NULL AND state='ACTIVE' AND row_version=?",
+                    [$v['booking_policy'],$v['approval_policy'],$v['hold_minutes'],$v['public_listing'],utc(),$actor,$old+1,bytes($o),bytes($o),$old])->rowCount();
+                if($n!==1||!($updated=$this->get('org_units',$o)))throw new Fault(409,'Organization changed while importing global policy.');
+                $this->changeEvent('org_units',$root,$updated,$actor);
+            }else{$updated=$root;}
+            if($current['branch_public_listing']!==$next['branch_public_listing']){
+                $old=(int)$branch['row_version'];
+                if($old>=4294967295)throw new Fault(409,'Local branch version exhausted.');
+                $n=$this->executeValidatedMutation("UPDATE org_units SET public_listing=?,updated_at=?,updated_actor=?,row_version=? WHERE id=? AND org_id=? AND parent_id=? AND unit_kind='BRANCH' AND state='ACTIVE' AND row_version=?",
+                    [$next['branch_public_listing'],utc(),$actor,$old+1,bytes($b),bytes($o),bytes($o),$old])->rowCount();
+                if($n!==1||!($branchUpdated=$this->get('org_units',$b)))throw new Fault(409,'Branch changed while importing global policy.');
+                $this->changeEvent('org_units',$branch,$branchUpdated,$actor);
+            }else{$branchUpdated=$branch;}
+            if(BranchGlobalPolicy::project($updated,$branchUpdated)!==$next)throw new Fault(409,'Applied global policy projection mismatch.');
+            // Existing session revocation semantics, same atomic transaction;
+            // no credential, role or user provisioning occurs here.
+            authRevokeDisabledPortalSessionsFor($this,$o,$before,moduleFlags($updated),$actor);
+            $snapshot->assertFence($this->branchWriteFence);$snapshot->record($this);
+            return ['status'=>'APPLIED','root_version'=>$snapshot->rootVersion(),'branch_version'=>$snapshot->branchVersion()];
+        });
+    }
+
     public function update(string $table, array $old, array $values, string $actor): array
     {
         $this->table($table);
