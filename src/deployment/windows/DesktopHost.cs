@@ -42,7 +42,8 @@ internal sealed class DesktopHost : Form {
     }
     async Task Initialize() {
         try {
-            string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MRASIM", "webview");
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string data = appUrl == null && !management ? Path.Combine(local,"MRASIM-SetupWebView") : Path.Combine(local,"MRASIM","webview");
             var environment = await CoreWebView2Environment.CreateAsync(null, data);
             await browser.EnsureCoreWebView2Async(environment);
             browser.CoreWebView2.Settings.AreDevToolsEnabled = false;
@@ -94,7 +95,7 @@ internal sealed class DesktopHost : Form {
     }
     void Send(object value) { browser.CoreWebView2.PostWebMessageAsJson(json.Serialize(value)); }
     async void Receive(object sender, CoreWebView2WebMessageReceivedEventArgs e) {
-        if(appUrl != null || !e.Source.StartsWith(SetupOrigin+"/",StringComparison.Ordinal)) return;
+        if(appUrl != null || !String.Equals(e.Source,SetupOrigin+(management ? "/setup/control.html" : "/setup/index.html"),StringComparison.Ordinal)) return;
         string id = "";
         try {
             var message = json.Deserialize<Dictionary<string,object>>(e.WebMessageAsJson);
@@ -121,11 +122,11 @@ internal sealed class DesktopHost : Form {
                 Close();
                 return;
             }
-            if(command != "status" && command != "provision") throw new InvalidOperationException();
+            if(command != "status" && command != "provision" && command != "prepare-branch") throw new InvalidOperationException();
             if(provisioning) { Send(new {id=id,ok=false,error="التهيئة قيد التنفيذ."}); return; }
-            if(command == "provision") provisioning = true;
+            if(command != "status") provisioning = true;
             try { await RunBridge(id,command,message.ContainsKey("payload") ? json.Serialize(message["payload"]) : "{}"); }
-            finally { if(command == "provision") provisioning = false; }
+            finally { if(command != "status") provisioning = false; }
         } catch(Exception) { Send(new {id=id,ok=false,error="تعذر إتمام طلب التهيئة. أعد المحاولة."}); }
     }
     async Task RunBridge(string id,string command,string payload) {

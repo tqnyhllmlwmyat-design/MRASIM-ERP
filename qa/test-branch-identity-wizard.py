@@ -9,6 +9,8 @@ BRANCH='b'*32
 PUBLIC={'org':ORG,'branch':BRANCH,'node':'c'*32,'public_key':'A'*43+'=','proof':'A'*86+'=='}
 BRIDGE="""window.calls=[];window.chrome={webview:{addEventListener(n,h){window.reply=h},postMessage(m){calls.push(m);let data=m.command==='status'?window.statusData:{...window.publicIdentity};setTimeout(()=>reply({data:{id:m.id,ok:true,data}}),10)}}};"""
 def serve(route):
+    if urlparse(route.request.url).path=='/':
+        route.fulfill(content_type='text/html',body='<html><body><dialog id=dialog></dialog><div id=toast hidden></div></body></html>');return
     f=ROOT/urlparse(route.request.url).path.lstrip('/')
     route.fulfill(path=str(f),content_type=mimetypes.guess_type(str(f))[0] or 'application/octet-stream') if f.is_file() else route.fulfill(status=404,body='Not found')
 def page_for(browser,w,h,eligible=True,prepared=None):
@@ -59,3 +61,27 @@ with sync_playwright() as p:
     assert len(page.evaluate('calls'))==1
     page.close()
     print('PASS unavailable on nonfresh host; public identity available on restart')
+    page=browser.new_page()
+    page.route('**/*',serve)
+    page.goto('http://127.0.0.1:43184/')
+    other='d'*32
+    page.evaluate("""async({org,branch,other})=>{
+        const {state}=await import('/js/shared.js');state.session={org:{id:org},permissions:['*'],csrf:'QA'};
+        state.data={branches:[{id:branch,unit_kind:'BRANCH',state:'ACTIVE',display_name:'A'},{id:other,unit_kind:'BRANCH',state:'ACTIVE',display_name:'B'}]};
+        const {governanceActions}=await import('/js/admin-governance.js');
+        window.branchAction=governanceActions['gov-branch-node'];
+        await window.branchAction();
+    }""",{'org':ORG,'branch':BRANCH,'other':other})
+    assert page.locator('#branch-pair-org').input_value()==ORG
+    assert page.locator('#branch-pair-id').input_value()==BRANCH
+    assert page.locator('#branch-pair-id').get_attribute('readonly') is not None
+    page.locator('#branch-pair-unit').select_option(other)
+    assert page.locator('#branch-pair-id').input_value()==other
+    page.locator('[name=node_json]').fill(json.dumps(PUBLIC))
+    page.locator('#dialog [type=submit]').click()
+    assert page.locator('.form-error').is_visible()
+    page.locator('.cancel-dialog').click()
+    assert page.evaluate("""async()=>{const {state}=await import('/js/shared.js');state.session.permissions=['settings'];try{await branchAction();return false}catch{return true}}""")
+    assert not page.locator('#dialog').is_visible()
+    print('PASS central owner pairing IDs, selection and wrong-branch rejection; non-owner rejected')
+    browser.close()
