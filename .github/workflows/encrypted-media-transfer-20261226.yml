@@ -1,0 +1,88 @@
+name: Encrypted private media transfer
+on:
+  push:
+    branches: ['transfer/encrypted-private-video-20261226']
+    paths: ['.github/workflows/encrypted-media-transfer-20261226.yml']
+permissions:
+  contents: read
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch, verify and encrypt authorized media
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          trap 'rm -f media.raw recipient.pem media.cms' EXIT
+          gh api -H 'Accept: application/octet-stream' "/repos/$GITHUB_REPOSITORY/releases/assets/946895991" > media.raw
+          test "$(stat -c '%s' media.raw)" = 97773066
+          printf '%s  %s\n' 'eb86fd7abc8cc9db367a1f34913f20a1390bd9b979f773068ed5f28dfac60a21' media.raw | sha256sum -c -
+          cat > recipient.pem <<'CERTIFICATE'
+          -----BEGIN CERTIFICATE-----
+          MIIEHzCCAoegAwIBAgIUQwBxv8Xg+ugnu5VkGRcByY2yCBcwDQYJKoZIhvcNAQEL
+          BQAwHzEdMBsGA1UEAwwUUHJpdmF0ZVZpZGVvVHJhbnNmZXIwHhcNMjYxMjI2MTQ0
+          MDQ1WhcNMjYxMjI5MTQ0MDQ1WjAfMR0wGwYDVQQDDBRQcml2YXRlVmlkZW9UcmFu
+          c2ZlcjCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBAOHCf2CHPiaXxsN6
+          T7enxY40wBzdAaKQe83dIYx55gk2SKqZ8JCLvKXtilQgE2a3DkAFD6ohEA7RobYl
+          +F2NKpoitT0yEkeio7im1DY+ndLR04VyFeTh564kamJ5aiTJA/5bYDTC+zIXpxF7
+          l2huxx4IdYBKzIb+7CTxIhqtDl8/vNThtx1kWeX+HxuiyBbB4iZpgDDwu2NwGkqx
+          18IOUPNqzhXTNrSECssMt+7MGkM9Ckeuq86NrVNhOOUKpRWopI4YH3bMYQkX9I1p
+          Peg5r1JLeNPsYBXgCfBUv/M1LZW/9Ycz4kVSrQakUA1tmGIWPIu/zQ6K8Tuh85Y4
+          A+7TV+HxDgH+8HP79HNQEDLBpl9+T66LaOWCxPyDRdk63Stv8NVuMVDKdawiPaXy
+          Gox2ZJlKWAysSw2hkx9FBYtwnxTaKqte6QTQS3kVRuSv9AI1/AqHW9aMc22oY7DP
+          YzLYU1RBuTHF1Ix7uFEcrvrSu+fN9iTj2HO4vgxc0Z269es88wIDAQABo1MwUTAd
+          BgNVHQ4EFgQU/hfrbnu9z2Q3VlWqsbpz028ruD8wHwYDVR0jBBgwFoAU/hfrbnu9
+          z2Q3VlWqsbpz028ruD8wDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOC
+          AYEAgVZkkEbTK8VL4pyVNAuoyY6yDQU+CYwxCQLCp4NEvi1hPvcyAmQ9OqAvhvfx
+          8066LA7hC3z2MO8NhO0VC8jBXBVXk1f01JUeTNdwyW7bh6m7tAvLDAfs7eMr/Ro3
+          fLvyde6f/Md257Zbh5AXuT8osC2RbVIlDdHPd85ms1KiTYJwMwi2EMUuuUOGApga
+          gKmRtz5BTOblwnYQjzEI+PBhOuXRNPH4HoyG45fsRGyBTQBx6Josxzlk1yGyM/3M
+          pC20RJTLfJ4VCEPSSmtSvnUjTasl639Fe4nTRMazCok9LqVmRj+Pq/ErL4rCImxX
+          y4WSYWtl2nTScH4wD2LzjIIX/YrxoUmN5Bsi0Jzzj64DJe2sD6OsDQnMTjMhGRFX
+          HhMIRULPJGKy/lbj1d4kEoRyx/BK/q//6Vm3Q78F7K1Sizu3hXJsVU9eFLG3UjC8
+          DPatL6X2PVVhBQs4K2k7uZdY4CWWTl45uv/Jz4k0eJ2FNsVUeeDzargdObfpZYiO
+          K+FQ
+          -----END CERTIFICATE-----
+          CERTIFICATE
+          openssl cms -encrypt -aes-256-gcm -binary -in media.raw -out media.cms -outform DER recipient.pem
+          rm -f media.raw
+          mkdir -p encrypted-media
+          split -b 25M -d -a 2 media.cms encrypted-media/part-
+          test "$(find encrypted-media -type f | wc -l)" = 4
+          rm -f media.cms
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-media-part-00
+          path: ${{ runner.temp }}/encrypted-media/part-00
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-media-part-01
+          path: ${{ runner.temp }}/encrypted-media/part-01
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-media-part-02
+          path: ${{ runner.temp }}/encrypted-media/part-02
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-media-part-03
+          path: ${{ runner.temp }}/encrypted-media/part-03
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - name: Remove temporary encrypted pieces
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/encrypted-media"
