@@ -26,7 +26,9 @@ try{
  $hard=$caDir.DIRECTORY_SEPARATOR.'hard.pem';if(!link($native,$hard))throw new RuntimeException('Fixture hardlink creation failed');
  try{denied(fn()=>$construct($hard),'hardlink CA refused');}finally{unlink($hard);}
  if(PHP_OS_FAMILY==='Windows'){
-  $junction=$dir.DIRECTORY_SEPARATOR.'redirect';$proc=proc_open(['cmd.exe','/d','/c','mklink','/J',$junction,$caDir],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
+  $junction=$dir.DIRECTORY_SEPARATOR.'redirect';$ps=getenv('SystemRoot').'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  $env=getenv();$env['MRASIM_QA_JUNCTION']=$junction;$env['MRASIM_QA_JUNCTION_TARGET']=$caDir;
+  $proc=proc_open([$ps,'-NoProfile','-NonInteractive','-Command','New-Item -ItemType Junction -Path $env:MRASIM_QA_JUNCTION -Target $env:MRASIM_QA_JUNCTION_TARGET -ErrorAction Stop | Out-Null'],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes,null,$env,['bypass_shell'=>true]);
   if(!is_resource($proc))throw new RuntimeException('Junction fixture unavailable');
   fclose($pipes[0]);stream_get_contents($pipes[1]);fclose($pipes[1]);stream_get_contents($pipes[2]);fclose($pipes[2]);
   if(proc_close($proc)!==0||!is_dir($junction))throw new RuntimeException('Junction fixture creation failed');
