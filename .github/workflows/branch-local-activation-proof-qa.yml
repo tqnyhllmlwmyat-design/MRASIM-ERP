@@ -9,6 +9,10 @@ jobs:
   local-receipt:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [local-activation-proof, activation-grant, central-fence]
     services:
       branch-a:
         image: mysql:8.4
@@ -45,5 +49,5 @@ jobs:
           SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
         run: |
           php -r 'exit(extension_loaded("pdo_mysql") && extension_loaded("sodium") ? 0 : 1);'
-          php -l src/sync/test-branch-local-activation-proof.php
-          php src/sync/test-branch-local-activation-proof.php
+          php -l src/sync/test-branch-${{ matrix.test }}.php
+          php src/sync/test-branch-${{ matrix.test }}.php

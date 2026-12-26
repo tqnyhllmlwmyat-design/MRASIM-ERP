@@ -18,7 +18,7 @@ function bindBody(array $spec,string $m,string $node,string $p,int $epoch,string
 }
 $centerDb=db((string)getenv('SYNC_QA_PORT_A'));$local=db((string)getenv('SYNC_QA_PORT_B'));
 $centerDb->install();$local->install();$org=newId();$branch=newId();$user=newId();$role=newId();$grantId=newId();
-$o=hex($org);$br=hex($branch);$cn=hex(newId());$bn=hex(newId());
+$o=hex($org);$br=hex($branch);$cn=hex(newId());$bn=hex(newId());$owner=newId();$ownerRole=newId();
 [$rootPub,$root]=kp();[$centerPub,$center]=kp();[$nodePub,$node]=kp();[$wrongPub,$wrong]=kp();
 $centerDb->tx(null,function()use($centerDb,$org,$branch,$user,$role,$grantId){
  $centerDb->insert('org_units',['id'=>$org,'org_id'=>$org,'unit_kind'=>'ORG','unit_code'=>'ROOT','display_name'=>'Root QA','public_slug'=>'root-qa','state'=>'ACTIVE','timezone_name'=>'UTC','default_currency'=>'USD','hold_minutes'=>30],'fixture');
@@ -27,6 +27,12 @@ $centerDb->tx(null,function()use($centerDb,$org,$branch,$user,$role,$grantId){
  $centerDb->insert('roles',['id'=>$role,'org_id'=>$org,'role_code'=>'BRANCH_STAFF','label'=>'Staff','audience'=>'STAFF','scope_allowed'=>'UNIT_ONLY','unit_kind_allowed'=>'BRANCH','state'=>'ACTIVE'],'fixture');
  $centerDb->insert('role_permissions',['org_id'=>$org,'role_id'=>$role,'permission_code'=>'bookings','state'=>'ENABLED'],'fixture');
  $centerDb->insert('role_grants',['id'=>$grantId,'org_id'=>$org,'unit_id'=>$branch,'user_id'=>$user,'role_id'=>$role,'audience'=>'STAFF','scope_mode'=>'UNIT','valid_from'=>utc(),'state'=>'ACTIVE'],'fixture');
+});
+$centerDb->tx($org,function()use($centerDb,$org,$owner,$ownerRole){
+ $centerDb->insert('users',['id'=>$owner,'display_name'=>'Owner','state'=>'ACTIVE'],'fixture');
+ $centerDb->insert('roles',['id'=>$ownerRole,'org_id'=>$org,'role_code'=>'OWNER','label'=>'Owner','audience'=>'STAFF','scope_allowed'=>'WITH_SUBTREE','unit_kind_allowed'=>'ORG','state'=>'ACTIVE'],'fixture');
+ $centerDb->insert('role_permissions',['org_id'=>$org,'role_id'=>$ownerRole,'permission_code'=>'*','state'=>'ENABLED'],'fixture');
+ $centerDb->insert('role_grants',['org_id'=>$org,'unit_id'=>$org,'user_id'=>$owner,'role_id'=>$ownerRole,'audience'=>'STAFF','scope_mode'=>'SUBTREE','valid_from'=>utc(),'state'=>'ACTIVE'],'fixture');
 });
 $seedWire=BranchFreshSeed::export($centerDb,$o,$br,$bn,$nodePub,$root,time()+300);$seed=hash('sha256',$seedWire);
 BranchFreshSeed::import($local,$seedWire,$seed,$o,$br,$bn,$node,$rootPub);
@@ -37,15 +43,28 @@ ck($cb['server_uuid']!==$lb['server_uuid'],'independent physical MySQL stores');
 $centralState=new BranchAuthorityState($centerDb,$o,$rootPub,$cn,$centerPub);$centralState->stage($m,$cw);
 $f=['v'=>1,'purpose'=>'MRASIM_CENTER_FENCE_DECLARATION','org'=>$o,'revision'=>1,'manifest_sha256'=>hash('sha256',$m),'central_node'=>$cn,
  'server_uuid'=>$cb['server_uuid'],'database_name'=>$cb['database_name'],'center_binding_sha256'=>hash('sha256',$cw),'fence_id'=>hex(newId()),'declaration'=>'CENTRAL_PARTITION_ONLY'];
-$fw=(new BranchCentralFence($centerDb,$o,$rootPub,$cn,$centerPub,$center))->stageAndBind($m,$cw,sig($f,$root,$center));
+$centerGate=new BranchCentralFence($centerDb,$o,$rootPub,$cn,$centerPub,$center);
+deny(fn()=>$centerGate->boundManifest(),'no bound manifest before fence commit');
+deny(fn()=>$centerGate->boundFence(),'no bound write guard before fence commit');
+$pin=['org'=>$o,'root_public_key'=>base64_encode($rootPub),'root_key_sha256'=>hash('sha256',$rootPub)];
+audit($centerDb,'DOMAIN_ACTION',$org,$org,'user:'.hex($owner),$pin,['result_code'=>'BRANCH_SEED_SIGNER_PINNED','entity_id'=>$org,'dedupe_key'=>hash('sha256','MRASIM:seed-root-signer:v1:'.$o,true)]);
+$export=['purpose'=>'MRASIM_BRANCH_FRESH_SEED','branch'=>$br,'recipient_node'=>$bn,'sha256'=>$seed,'root_key_sha256'=>hash('sha256',$rootPub),'expires_at'=>time()+300,'write_authority'=>false,'replication_enabled'=>false];
+$bad=audit($centerDb,'EXPORT',$org,$branch,'user:'.hex($owner),array_replace($export,['root_key_sha256'=>str_repeat('a',64)]),['result_code'=>'BRANCH_FRESH_SEED_EXPORTED','entity_id'=>requireId($bn)]);
+deny(fn()=>$centerGate->stageAndBind($m,$cw,sig($f,$root,$center)),'wrong seed export root fingerprint rejected');
+$centerDb->pdo->prepare("DELETE FROM audit_events WHERE id=UNHEX(?)")->execute([hex($bad['id'])]);
+audit($centerDb,'EXPORT',$org,$branch,'user:'.hex($owner),$export,['result_code'=>'BRANCH_FRESH_SEED_EXPORTED','entity_id'=>requireId($bn)]);
+$fw=$centerGate->stageAndBind($m,$cw,sig($f,$root,$center));
+ck($centerGate->boundManifest()===$centerGate->boundManifest()&&$centerGate->boundFence()===$centerGate->boundFence(),'center exposes exact bound objects after verified pin/export audit and fence');
 deny(fn()=>(new BranchAuthorityState($local,$o,$rootPub,$bn,$nodePub))->stage($m,$lw),'restricted topology denied without independently pinned seed evidence');
 deny(fn()=>(new BranchAuthorityState($local,$o,$rootPub,$bn,$nodePub,str_repeat('0',64)))->stage($m,$lw),'restricted staging rejects wrong seed digest');
 $state=new BranchAuthorityState($local,$o,$rootPub,$bn,$nodePub,$seed);$s=$state->stage($m,$lw);
 ck($s['state']==='STAGED'&&!$s['write_authority']&&$local->get('org_units',$org)['state']==='RESTRICTED'&&$local->get('org_units',$branch)['state']==='RESTRICTED','restricted topology safely staged without enabling units');
 $g=['v'=>1,'purpose'=>'MRASIM_BRANCH_ACTIVATION_GRANT','org'=>$o,'revision'=>1,'node'=>$bn,'partition'=>$br,'epoch'=>1,'server_uuid'=>$lb['server_uuid'],'database_name'=>$lb['database_name'],
- 'staged_summary_sha256'=>hash('sha256',packJson($s)),'seed_sha256'=>$seed,'center_fence_sha256'=>hash('sha256',$fw),'expires_at'=>time()+8,
+ 'staged_summary_sha256'=>hash('sha256',packJson($s)),'seed_sha256'=>$seed,'center_fence_sha256'=>hash('sha256',$fw),'expires_at'=>time()+12,
  'grant_id'=>hex(newId()),'state'=>'GRANT_STAGED','write_authority'=>false,'replication_enabled'=>false];
 $grant=new BranchActivationGrant($local,$o,$rootPub,$bn,$nodePub,$centerPub,$seed);
+$wrongSeed=str_repeat('f',64);
+deny(fn()=>$grant->stage($m,$cw,$fw,sig(array_replace($g,['seed_sha256'=>$wrongSeed]),$root),$wrongSeed),'signed grant cannot override configured imported seed digest');
 $gw=sig($g,$root);$grant->stage($m,$cw,$fw,$gw,$seed);
 $proof=new BranchLocalActivationProof($local,$o,$rootPub,$bn,$nodePub,$node,$centerPub,$seed);
 ck($proof->current()===null,'no accepted receipt before acceptance');
