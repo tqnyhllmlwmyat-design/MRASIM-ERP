@@ -1,7 +1,7 @@
 name: Build46 cloud visible recorder static (no packaging)
 on:
   push:
-    branches: [qa/final-installed-cloud-visible-b46]
+    branches: [qa/final-installed-cloud-visible-b46-v2]
     paths: ['qa/final-installed-cloud/**','qa/final-installed-standard/pin_fetch.py','.github/workflows/final-installed-cloud-*.yml']
 permissions:
   contents: read
@@ -34,3 +34,18 @@ jobs:
             [void][System.Management.Automation.Language.Parser]::ParseFile($p.FullName,[ref]$tokens,[ref]$errors)
             if($errors.Count){$errors|Out-String|Write-Host;throw 'PowerShell syntax rejected'}
           }
+  windows-trust:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: openssl, sodium
+          coverage: none
+      - name: Actual Windows generated root noninteractive TLS trust and cleanup (fixture only)
+        run: python qa/final-installed-cloud/test_fixture_trust.py

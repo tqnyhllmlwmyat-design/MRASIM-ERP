@@ -1,7 +1,7 @@
 name: Build46 installed cloud and linked visible private fixture
 on:
   push:
-    branches: [qa/final-installed-cloud-visible-b46]
+    branches: [qa/final-installed-cloud-visible-b46-v2]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read

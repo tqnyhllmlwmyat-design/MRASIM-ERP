@@ -9,8 +9,9 @@ sys.path.insert(0,str(HERE.parent/'final-ui'))
 from final_ui_contract import SCOPE,validate_pin,pin_id,digest_file,read_json
 from center_fixture_diagnostics import safe_mysql_diagnostic
 from playwright.sync_api import sync_playwright,expect
+from trust_fixture import FixtureTrust
 candidate=pathlib.Path(sys.argv[1]).resolve();out=pathlib.Path(sys.argv[2]).resolve()
-assert os.name=='nt' and os.environ.get('GITHUB_REF')=='refs/heads/qa/final-installed-cloud-visible-b46'
+assert os.name=='nt' and os.environ.get('GITHUB_REF')=='refs/heads/qa/final-installed-cloud-visible-b46-v2'
 exe=candidate/'MRASIM_Setup_Offline_QA.exe'
 pin=read_json(HERE.parent/'final-ui'/'candidate-pin.json');c=validate_pin(pin,HERE.parent/'final-ui'/'acceptance-plan.json')
 identity={'v':1,'pin_id':pin_id(pin),'candidate':c,'recorder_commit':pin['recorder_commit'],'verified':True,'scope':SCOPE}
@@ -123,7 +124,7 @@ class RemoteMysqlPair:
 
 
 private=pathlib.Path(tempfile.mkdtemp(prefix='mrasim-cloud-qa-',dir=os.environ['RUNNER_TEMP']))
-pair=None;capture=None;procs=[];thumb=None;code=2
+pair=None;capture=None;procs=[];trust=None;code=2
 def ps(script,*args,env0=env,timeout=900):
  subprocess.run(['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','RemoteSigned','-File',str(script),*map(str,args)],env=env0,check=True,timeout=timeout)
 def waitport(port):
@@ -193,15 +194,19 @@ try:
  assert result.returncode==0
  cert=tls/'cert.pem';key=tls/'key.pem';assert cert.is_file() and key.is_file()
  # Exact generated synthetic trust only; no certificate bypass, cleanup exact thumbprint.
- pem=cert.read_text();import ssl
- thumb=hashlib.sha1(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
- result=quiet(['certutil.exe','-f','-user','-addstore','Root',cert],env=env);assert result.returncode==0
+ report['fixture_preparation']['cloud-arm']={'status':'PASS'};save()
+ trust=FixtureTrust(cert)
+ report['fixture_preparation']['local-machine-trust']={'status':'STARTED'};save()
+ trust.install()
+ report['fixture_preparation']['local-machine-trust']={'status':'PASS'};save()
+ report['fixture_preparation']['cloud-https-server']={'status':'STARTED'};save()
  caddy=root/'runtime'/'caddy'/'caddy.exe';cgi=root/'runtime'/'php'/'php-cgi.exe'
  cfg=private/'Caddyfile'
  cfg.write_text('{\n admin off\n auto_https disable_redirects\n}\nhttps://localhost {\n bind 127.0.0.1\n tls "'+cert.as_posix()+'" "'+key.as_posix()+'"\n root * "'+(root/'public').as_posix()+'"\n php_fastcgi 127.0.0.1:43901\n file_server\n}\n')
  service([cgi,'-c',pair.ini,'-b','127.0.0.1:43901'],cloud,'php');waitport(43901)
  service([caddy,'run','--config',cfg,'--adapter','caddyfile'],cloud,'caddy');waitport(443)
  result=quiet(['curl.exe','--noproxy','localhost','--fail','--silent','https://localhost/'],env=env);assert result.returncode==0
+ report['fixture_preparation']['cloud-https-server']={'status':'PASS'};save()
  report['checks']['private_cloud_prepared']={'status':'PASS','fixture_only':True,'tls_verification':'system trust, no bypass','local_mysql_started':False};save()
  ps(HERE/'wizard.ps1','-Report',out/'cloud-wizard.json',env0=env)
  first=assert_client_profile('ORG');passed('PASS visible CLOUD-new, remote organization created and owner login/password update')
@@ -239,7 +244,12 @@ finally:
   except subprocess.TimeoutExpired:proc.kill();proc.wait()
   log.close()
  if pair:pair.finish()
- if thumb:quiet(['certutil.exe','-user','-delstore','Root',thumb],env=env)
+ if trust:
+  try:
+   trust.remove();report['fixture_preparation']['local-machine-trust-cleanup']={'status':'PASS'}
+  except Exception:
+   report['fixture_preparation']['local-machine-trust-cleanup']={'status':'BLOCKED'};code=2
+  save()
  if capture:
   (out/'capture.stop').touch()
   try:capture.wait(timeout=120)

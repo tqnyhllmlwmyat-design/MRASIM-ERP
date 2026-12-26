@@ -7,7 +7,7 @@ class Scope(unittest.TestCase):
   self.assertIn("EXPECTED_PRODUCT_COMMIT='5509c4d65bddb174127dcc218ff0dd174cb6332c'",pin)
   self.assertIn("EXPECTED_PRODUCT_TREE='82b90273e843d6ed0eb4555abd1d39ea1b9edc78'",pin)
   self.assertNotIn('633bc936f79bd5fb68a3e1cf16acb0f0173bc2b3',pin)
-  self.assertIn('qa/final-installed-cloud-visible-b46',pin)
+  self.assertIn('qa/final-installed-cloud-visible-b46-v2',pin)
   self.assertIn("git('diff','--name-only','HEAD^','HEAD')=='qa/final-ui/candidate-pin.json'",pin)
  def test_scope(self):
   r=(Q/'record.py').read_text()
@@ -23,6 +23,12 @@ class Scope(unittest.TestCase):
   self.assertIn('assert_client_profile',r)
   self.assertIn('not listen(43306)',r)
   self.assertIn('first_profile_preserved',r)
+  self.assertIn('FixtureTrust(cert)',r)
+  self.assertIn('trust.remove()',r)
+  t=(Q/'trust_fixture.py').read_text()
+  self.assertIn('LocalMachine',t)
+  self.assertNotIn("'-user'",t)
+  self.assertNotIn('verify=False',t)
  def test_visible(self):
   s=(Q/'wizard.ps1').read_text(encoding='utf-8-sig')
   for x in ('ربط جهاز فرع','سحابي','اسم المنشأة','رابط مراسيم HTTPS','مفتاح الربط أحادي الاستخدام','تهيئة النظام','فتح تسجيل الدخول','تحديث كلمة المرور'):
