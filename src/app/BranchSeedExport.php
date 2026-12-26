@@ -423,4 +423,30 @@ final class BranchSeedExport
             try{return BranchOfflineLeaseIssuer::renew($ctx,$secret,$runtime,$input['receipt_wire'],$input['previous_lease_sha256']);}finally{sodium_memzero($secret);}
         },true);
     }
+
+    /** Explicit owner-authorized invitation; central password/session never leaves center. */
+    public static function authorizeExternalAccess(array $config,array $input,string $csrf):array{
+        self::fields($input,['org','confirm_external_access','action','node','user','username','audience','previous_sha256']);
+        $org=self::id($input['org']);
+        if($input['confirm_external_access']!==true)throw new Fault(422,'Explicit external access authorization required.');
+        unset($input['org'],$input['confirm_external_access']);
+        require_once __DIR__.'/../sync/BranchExternalAccessIssuer.php';
+        return self::maintenance($config,$org,$csrf,function(Context $ctx,string $dir)use($input){
+            $runtime=BranchRuntimeBootstrap::verifiedFor($ctx->db);
+            if(!$runtime)throw new Fault(409,'Verified center runtime required.');
+            $secret=self::secret($ctx,$dir);
+            try{return BranchExternalAccessIssuer::issue($ctx,$secret,$runtime,$input);}finally{sodium_memzero($secret);}
+        },true);
+    }
+
+    /** Owner-only safe selection; never serializes signed invitation wires. */
+    public static function externalAccessOptions(array $config,string $org,string $csrf):array{
+        self::id($org);
+        require_once __DIR__.'/../sync/BranchExternalAccessIssuer.php';
+        return self::maintenance($config,$org,$csrf,function(Context $ctx,string $dir){
+            $runtime=BranchRuntimeBootstrap::verifiedFor($ctx->db);
+            if(!$runtime)throw new Fault(409,'Verified center runtime required.');
+            return BranchExternalAccessIssuer::options($ctx,$runtime);
+        },true);
+    }
 }

@@ -26,11 +26,11 @@ $a=new Database($cc);$b=new Database($lc);$a->install();$b->install();startAppSe
 ck(physical($a)['server_uuid']!==physical($b)['server_uuid'],'two independent physical MySQL stores');
 $org=newId();$branch=newId();$owner=newId();$staff=newId();$ownerRole=newId();$staffRole=newId();$staffGrant=newId();$perm=newId();$o=hex($org);$br=hex($branch);$cn=hex(newId());$bn=hex(newId());
 $center=keypair();$node=keypair();$wrong=keypair();
-$customer=newId();
-$a->tx(null,function()use($a,$org,$branch,$owner,$staff,$ownerRole,$staffRole,$staffGrant,$perm,$customer){
+$customer=newId();$supplierUser=newId();$supplierId=newId();$supplierRole=newId();$supplierGrant=newId();$supplierPermission=newId();$otherCustomer=newId();
+$a->tx(null,function()use($a,$org,$branch,$owner,$staff,$ownerRole,$staffRole,$staffGrant,$perm,$customer,$supplierUser,$supplierId,$supplierRole,$supplierGrant,$supplierPermission,$otherCustomer){
  $a->insert('org_units',['id'=>$org,'org_id'=>$org,'unit_kind'=>'ORG','unit_code'=>'LEASEQA','display_name'=>'Offline lease test','public_slug'=>'offline-lease-qa','state'=>'ACTIVE','timezone_name'=>'UTC','default_currency'=>'USD','hold_minutes'=>30,'booking_policy'=>['modules'=>['customers'=>true,'suppliers'=>true]]],'fixture');
  $a->insert('org_units',['id'=>$branch,'org_id'=>$org,'parent_id'=>$org,'unit_kind'=>'BRANCH','unit_code'=>'A','display_name'=>'Branch A','state'=>'ACTIVE'],'fixture');
- foreach([[$owner,'Owner'],[$staff,'Selected staff'],[$customer,'Local external customer']] as [$id,$name])$a->insert('users',['id'=>$id,'display_name'=>$name,'state'=>'ACTIVE'],'fixture');
+ foreach([[$owner,'Owner'],[$staff,'Selected staff'],[$customer,'Local external customer'],[$otherCustomer,'Other customer'],[$supplierUser,'Local supplier user']] as [$id,$name])$a->insert('users',['id'=>$id,'display_name'=>$name,'state'=>'ACTIVE'],'fixture');
  foreach([[$ownerRole,'OWNER','ORG','WITH_SUBTREE','*',newId(),$owner,$org,'SUBTREE',newId()],[$staffRole,'BRANCH_STAFF','BRANCH','UNIT_ONLY','bookings',$perm,$staff,$branch,'UNIT',$staffGrant]] as [$r,$code,$kind,$scope,$permission,$pid,$usr,$unit,$mode,$gid]){
   $a->insert('roles',['id'=>$r,'org_id'=>$org,'role_code'=>$code,'label'=>$code,'audience'=>'STAFF','scope_allowed'=>$scope,'unit_kind_allowed'=>$kind,'state'=>'ACTIVE'],'fixture');
   $a->insert('role_permissions',['id'=>$pid,'org_id'=>$org,'role_id'=>$r,'permission_code'=>$permission,'state'=>'ENABLED'],'fixture');
@@ -113,18 +113,51 @@ $activation=new BranchLocalRuntimeActivation($b,$localId,$seed);$activated=$acti
 ck($activated['state']==='LOCAL_ACTIVE'&&$b->get('users',$staff)['state']==='ACTIVE','actual isolated local runtime verifier accepts exact root-issued lease');
 ck($centerDb->get('org_units',$branch)['state']==='ACTIVE'&&$centerDb->get('users',$staff)['state']==='ACTIVE','central existing authority/state unchanged');
 echo "OFFLINE LEASE ISSUANCE AND LOCAL VERIFIER CONTRACT PASSED\n";
+require_once __DIR__.'/BranchOperationsReplica.php';
+require_once __DIR__.'/BranchBatchOutbox.php';
+$sourceOutbox=new BranchBatchOutbox($b,$localId->authority(),$bn,$cn,$node,1);
+$supplierWire=$b->tx($org,function()use($b,$sourceOutbox,$org,$branch,$supplierId,$staff){
+    $supplier=$b->insert('suppliers',['id'=>$supplierId,'org_id'=>$org,'managing_unit_id'=>$branch,'supplier_code'=>'TEST-EXTERNAL','supplier_name'=>'Test supplier','state'=>'ACTIVE','service_tags'=>['TASK']],'user:'.hex($staff));
+    return $sourceOutbox->enqueue(hex(newId()),[BranchOperationsReplica::change('suppliers',null,$supplier)]);
+});
+$supplierReceipt=$runtime->receiver()->handle('POST','application/json','/branch-sync.php',$supplierWire,true);
+ck($supplierReceipt['status']===200&&$centerDb->get('suppliers',$supplierId)!==null,'actual authorized branch-owned supplier replica arrives at center');
+$sourceOutbox->acknowledge($supplierReceipt['body'],pub($center));
+$centerDb->tx($org,function()use($centerDb,$org,$branch,$supplierId,$supplierUser,$supplierRole,$supplierGrant,$supplierPermission,$centerCtx){
+    $centerDb->insert('roles',['id'=>$supplierRole,'org_id'=>$org,'role_code'=>'LOCAL_SUPPLIER','label'=>'Local supplier','audience'=>'SUPPLIER','scope_allowed'=>'UNIT_ONLY','unit_kind_allowed'=>'BRANCH','state'=>'ACTIVE'],$centerCtx->actor);
+    $centerDb->insert('role_permissions',['id'=>$supplierPermission,'org_id'=>$org,'role_id'=>$supplierRole,'permission_code'=>'portal','state'=>'ENABLED'],$centerCtx->actor);
+    $centerDb->insert('role_grants',['id'=>$supplierGrant,'org_id'=>$org,'unit_id'=>$branch,'user_id'=>$supplierUser,'role_id'=>$supplierRole,'audience'=>'SUPPLIER','supplier_id'=>$supplierId,'scope_mode'=>'UNIT','valid_from'=>utc(),'valid_to'=>utc(time()+1800),'state'=>'ACTIVE'],$centerCtx->actor);
+});
+
 
 ck(is_file(__DIR__.'/BranchExternalAccessIssuer.php'),'central external issuer implemented');
 require_once __DIR__.'/BranchExternalAccessIssuer.php';
+$opts=BranchSeedExport::externalAccessOptions($cc,$o,$csrf);
+ck($opts['org']===$o&&count($opts['branches'])===1&&$opts['branches'][0]['node']===$bn,'owner projection only lists verified branch');
+$eligible=array_column($opts['branches'][0]['eligible'],'audience','user');
+ck(($eligible[hex($customer)]??null)==='CUSTOMER'&&($eligible[hex($supplierUser)]??null)==='SUPPLIER'&&!isset($eligible[hex($staff)])&&!isset($eligible[hex($owner)]),'owner projection identifies only eligible external users');
+deny(fn()=>BranchSeedExport::externalAccessOptions($cc,$o,'invalid-csrf'),'options projection requires valid owner CSRF');
 $input=['action'=>'ENROLL','node'=>$bn,'user'=>hex($customer),'username'=>'local-customer','audience'=>'CUSTOMER','previous_sha256'=>null];
 $invoke=fn(array $candidate)=>BranchExternalAccessIssuer::issue($centerCtx,$root,$runtime,$candidate);
 deny(fn()=>$invoke(array_replace($input,['user'=>hex($staff)])),'staff cannot obtain external invitation');
 deny(fn()=>$invoke(array_replace($input,['node'=>$cn])),'central node not an external branch');
 deny(fn()=>$invoke(array_replace($input,['username'=>'admin@invalid'])),'malformed local alias refused');
-$enroll=$invoke($input);$body=unpackJson(base64_decode(unpackJson($enroll['wire'])['body']));
+deny(fn()=>BranchSeedExport::authorizeExternalAccess($cc,$input+['org'=>$o,'confirm_external_access'=>true],'invalid-csrf'),'owner CSRF enforced before signing');
+deny(fn()=>BranchSeedExport::authorizeExternalAccess($cc,$input+['org'=>$o,'confirm_external_access'=>false],$csrf),'explicit owner confirmation required');
+$enroll=BranchSeedExport::authorizeExternalAccess($cc,$input+['org'=>$o,'confirm_external_access'=>true],$csrf);$body=unpackJson(base64_decode(unpackJson($enroll['wire'])['body']));
 ck($body['action']==='ENROLL'&&$body['audience']==='CUSTOMER'&&$body['user']===hex($customer)&&$body['role']===null&&$body['lease_sha256']===$result['sha256']&&$body['expires_at']<=$lease['expires_at'],'exact customer identity and current branch lease bound');
 ck(sodium_crypto_sign_verify_detached(base64_decode(unpackJson($enroll['wire'])['sig']),packJson($body),$rootPub),'root verifies exact invitation');
 deny(fn()=>$invoke($input),'duplicate enrollment refused');
+deny(fn()=>$invoke(array_replace($input,['user'=>hex($otherCustomer)])),'same local alias for other user refused');
+deny(fn()=>$invoke(array_replace($input,['user'=>hex($supplierUser),'username'=>'local-supplier'])),'supplier grant history cannot become customer');
+$si=array_replace($input,['user'=>hex($supplierUser),'username'=>'local-supplier','audience'=>'SUPPLIER']);
+$sa=$invoke($si);$sb=unpackJson(base64_decode(unpackJson($sa['wire'])['body']));
+ck($sb['supplier']===hex($supplierId)&&$sb['role']===hex($supplierRole)&&$sb['grant']===hex($supplierGrant)&&$sb['permission']===hex($supplierPermission)&&$sb['role_code']==='LOCAL_SUPPLIER'&&$sb['seat_no']===null&&$sb['expires_at']<=time()+1800,'exact supplier, role, grant, portal permission and bounded grant expiry');
+$centerDb->tx($org,fn()=>$centerDb->update('role_permissions',$centerDb->get('role_permissions',$supplierPermission),['state'=>'REVOKED'],'fixture'));
+deny(fn()=>$invoke(array_replace($si,['action'=>'RENEW','previous_sha256'=>$sa['sha256']])),'revoked supplier portal permission cannot renew');
+$centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$supplierGrant),['state'=>'REVOKED'],'fixture'));
+$sr=$invoke(array_replace($si,['action'=>'REVOKE','previous_sha256'=>$sa['sha256']]));
+ck($sr['action']==='REVOKE','revocation remains possible after current role/grant revoked');
 $renew=$invoke(array_replace($input,['action'=>'RENEW','previous_sha256'=>$enroll['sha256']]));
 $rb=unpackJson(base64_decode(unpackJson($renew['wire'])['body']));
 ck($rb['sequence']===2&&$rb['previous_sha256']===$enroll['sha256'],'renewal binds exact predecessor');
@@ -133,6 +166,9 @@ $revoke=$invoke(array_replace($input,['action'=>'REVOKE','previous_sha256'=>$ren
 $rv=unpackJson(base64_decode(unpackJson($revoke['wire'])['body']));
 ck($rv['sequence']===3&&$rv['action']==='REVOKE','explicit revocation monotonic');
 deny(fn()=>$invoke(array_replace($input,['action'=>'RENEW','previous_sha256'=>$revoke['sha256']])),'revoked invitation cannot renew');
+$done=BranchSeedExport::externalAccessOptions($cc,$o,$csrf);
+$issued=array_column($done['branches'][0]['issued'],'state','user');
+ck(($issued[hex($supplierUser)]??null)==='REVOKE_ISSUED'&&($issued[hex($customer)]??null)==='REVOKE_ISSUED'&&!str_contains(packJson($done),'authorization_wire')&&!str_contains(packJson($done),$enroll['wire']),'owner projection preserves actual issued revocation state without bearer wire');
 $marker=$centerDb->one("SELECT * FROM audit_events WHERE result_code='BRANCH_EXTERNAL_ACCESS_AUTHORIZED_V1' LIMIT 1");
 ck($marker!==null&&!isset(safeRow('audit_events',$marker)['event_details']['authorization_wire']),'audit projection excludes bearer invitation');
 echo "EXTERNAL ISSUER CONTRACT PASSED\n";
