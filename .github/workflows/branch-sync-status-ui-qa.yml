@@ -1,0 +1,42 @@
+name: MRASIM branch status read-only UI QA (no installer)
+on:
+  push:
+    branches: [feature/branch-sync-status-ui-qa]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-test-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-test-only -D transport -e 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    env:
+      SYNC_QA_PORT: ${{ job.services.mysql.ports[3306] }}
+      SYNC_QA_PASSWORD: qa-test-only
+      STATUS_FIXTURE: reports/status-fixture.json
+      STATUS_SCREENSHOT: reports/branch-status.png
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir reports
+          php qa/branch_sync_status.php | tee reports/status.txt
+        shell: bash
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: python qa/test-branch-sync-status-ui.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: branch-status-ui-evidence
+          path: reports/
+          retention-days: 7
