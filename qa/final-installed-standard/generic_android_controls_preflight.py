@@ -38,20 +38,7 @@ def main():
             android.launch(sample)
             android.find('Generic Date QA',seconds=30)
             print('PASS generic visible Files/system package installer and launcher',flush=True)
-            android.tap('تاريخ المناسبة',seconds=20)
-            for node in android.nodes():
-                if android.visible(node):print('DATE-PICKER-NODE',node.get('class'),android.desc(node),node.get('clickable'),flush=True)
-            for _ in range(4):
-                try:android.tap('Next month',seconds=8)
-                except AssertionError:android.tap('الشهر التالي',seconds=8)
-            candidates=[]
-            for n in android.nodes():
-                label=n.get('content-desc','');txt=n.get('text','')
-                if android.visible(n) and n.get('clickable')=='true' and (txt in ('19','١٩') or re.search(r'(^19\s|[A-Za-z]+\s19(?:,|\s))',label)):candidates.append(n)
-            require(len(candidates)==1,'Generic actual native date day selector mismatch')
-            android.tap_node(candidates[0])
-            try:android.tap('OK',exact=True,seconds=10)
-            except AssertionError:android.tap('موافق',exact=True,seconds=10)
+            selected=android.choose_near_date();print('PASS actual native date selected '+selected,flush=True)
             android.tap('الفترة',seconds=15);android.tap('مسائية',exact=True,seconds=15)
             android.find('مسائية',seconds=15)
             print('PASS generic actual native date and select picker',flush=True)

@@ -389,28 +389,30 @@ class Android:
             if has!=enabled:return
             time.sleep(3)
         raise AssertionError('Visible OS network toggle did not change real private route')
+    def choose_near_date(self):
+        # Actual observed Android 14 WebView DatePicker: clickable day nodes
+        # have "DD Month YYYY" content descriptions and button "Set".
+        device=self.adb('shell','date','+%Y-%m-%d').strip()
+        today=datetime.strptime(device,'%Y-%m-%d').date();target=today+timedelta(days=3)
+        self.tap('تاريخ المناسبة',seconds=30)
+        nodes=self.nodes()
+        require(any(n.get('class')=='android.widget.DatePicker' for n in nodes),'Actual WebView DatePicker not visible')
+        if target.month!=today.month:
+            self.tap('Next month',exact=True,seconds=35)
+            nodes=self.nodes()
+            require(any(n.get('class')=='android.widget.DatePicker' for n in nodes),'Actual DatePicker closed during next-month action')
+        wanted=target.strftime('%d %B %Y')
+        candidates=[n for n in nodes if self.visible(n) and n.get('clickable')=='true' and n.get('content-desc','').strip()==wanted]
+        require(len(candidates)==1,'Actual exact near-future native day cell unavailable')
+        self.tap_node(candidates[0])
+        self.tap('Set',exact=True,seconds=35)
+        return target.isoformat()
     def choose_public_availability(self,hall):
         self.tap('الرئيسية',exact=True,seconds=20)
         self.tap('استكشف القاعات',seconds=20,scroll=True)
         self.tap(hall,seconds=20,scroll=True)
         self.tap('تحقّق من الموعد',seconds=25,scroll=True)
-        self.tap('تاريخ المناسبة',seconds=15)
-        # Chromium/WebView actual system DatePicker. Use visible month arrows
-        # and a real date cell, not hidden HTML or app state injection.
-        for _ in range(4):
-            try:self.tap('Next month',seconds=8)
-            except AssertionError:self.tap('الشهر التالي',seconds=8)
-        end=time.monotonic()+12
-        while time.monotonic()<end:
-            candidates=[]
-            for n in self.nodes():
-                label=n.get('content-desc','');txt=n.get('text','')
-                if self.visible(n) and n.get('clickable')=='true' and (txt in ('19','١٩') or re.search(r'(^19\s|[A-Za-z]+\s19(?:,|\s))',label)):candidates.append(n)
-            if len(candidates)==1:self.tap_node(candidates[0]);break
-            time.sleep(.5)
-        else:raise AssertionError('Actual native date picker future day unavailable')
-        try:self.tap('OK',exact=True,seconds=10)
-        except AssertionError:self.tap('موافق',exact=True,seconds=10)
+        self.choose_near_date()
         self.tap('الفترة',seconds=15)
         self.tap('مسائية',exact=True,seconds=15)
         self.tap('تحقّق من الموعد',exact=True,seconds=20)
