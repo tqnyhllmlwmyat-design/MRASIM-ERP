@@ -56,7 +56,8 @@ function branchSyncStatus(Context $ctx):?array
     $in=$db->one("SELECT COUNT(*) AS applied,MAX(occurred_at) AS last_applied_at FROM audit_events
         WHERE org_id=? AND event_kind='MIGRATION_EVENT' AND result_code='BRANCH_BATCH_APPLIED_V1' AND created_actor LIKE 'sync-inbox:%'",[bytes($org)]);
     $queued=(int)($q['queued']??0);$acked=(int)($q['acknowledged']??0);
-    return ['runtime_active'=>false,'manual_sync_allowed'=>false,'mode'=>'STAGING_ONLY',
+    $runtime=class_exists('BranchRuntimeBootstrap')?BranchRuntimeBootstrap::verifiedFor($db):null;
+    return ['runtime_active'=>$runtime!==null,'manual_sync_allowed'=>false,'mode'=>$runtime?->mode()??'STAGING_ONLY',
         'nodes'=>array_values($nodes),'authority'=>array_values($authority),
         'outbox'=>['queued'=>$queued,'pending'=>$queued-$acked,'acknowledged'=>$acked,'last_receipt_at'=>$receipt['last_receipt_at']??null],
         'inbox'=>['applied'=>(int)($in['applied']??0),'last_applied_at'=>$in['last_applied_at']??null],

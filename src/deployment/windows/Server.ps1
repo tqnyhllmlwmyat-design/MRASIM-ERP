@@ -56,8 +56,18 @@ http://127.0.0.1:43789 {
 https://:43790 {
   tls "$cert" "$key"
   root * "$public"
-  php_fastcgi 127.0.0.1:43900
-  file_server
+  @branchTransfer path /branch-sync.php /branch-attachment/begin /branch-attachment/chunk /branch-attachment/publish
+  handle @branchTransfer {
+    rewrite * /branch-sync.php
+    php_fastcgi 127.0.0.1:43900 {
+      env MRASIM_BRANCH_TLS 1
+      env MRASIM_BRANCH_PATH {http.request.orig_uri}
+    }
+  }
+  handle {
+    php_fastcgi 127.0.0.1:43900
+    file_server
+  }
 }
 "@
 # PHP CGI defaults to retiring after 500 requests, but this standalone

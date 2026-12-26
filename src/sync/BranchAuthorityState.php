@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/BranchAuthorityManifest.php';
+require_once __DIR__.'/BranchImportedSeedEvidence.php';
 
 /**
  * Durable, immutable STAGED topology input, not a source of write authority.
@@ -27,11 +28,13 @@ final class BranchAuthorityState
         private readonly string $org,
         private readonly string $pinnedOrganizationKey,
         private readonly string $expectedNode,
-        private readonly string $expectedNodeKey
+        private readonly string $expectedNodeKey,
+        private readonly ?string $expectedSeedSha256=null
     ){
         if(!$db->mysql)throw new InvalidArgumentException('Staged authority requires a physical MySQL database identity');
         $this->rawOrg=hex2bin(self::id($org));
         self::id($expectedNode);
+        if($expectedSeedSha256!==null)self::digest($expectedSeedSha256);
         if(strlen($pinnedOrganizationKey)!==SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES||
            strlen($expectedNodeKey)!==SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES||
            hash_equals($pinnedOrganizationKey,$expectedNodeKey))
@@ -86,15 +89,22 @@ final class BranchAuthorityState
         // Database::tx(rawOrg, ...) already holds the existing organization
         // lock. If the root row is absent, there is no valid lock or identity.
         $root=$this->db->get('org_units',$this->rawOrg);
-        if(!$root||$root['org_id']!==$this->rawOrg||$root['unit_kind']!=='ORG'||$root['state']!=='ACTIVE')
+        if($this->expectedSeedSha256!==null)
+            BranchImportedSeedEvidence::verify($this->db,$this->org,$this->expectedNode,$this->pinnedOrganizationKey,$this->expectedNodeKey,$this->expectedSeedSha256);
+        if(!$root||$root['org_id']!==$this->rawOrg||$root['unit_kind']!=='ORG'||
+           !in_array($root['state'],$this->expectedSeedSha256===null?['ACTIVE']:['ACTIVE','RESTRICTED'],true))
             throw new Fault(409,'Local organization root is unavailable.');
         if($this->db->one("SELECT id FROM audit_events WHERE org_id=? AND event_kind='MIGRATION_EVENT' AND result_code='AUTHORITY_RETIRED' LIMIT 1",[bytes($this->rawOrg)]))
             throw new Fault(409,'Retired local authority cannot be staged as a replacement.');
     }
     private function assertLocalPartition(string $partition):void{
+        if($this->expectedSeedSha256!==null){
+            $seed=BranchImportedSeedEvidence::verify($this->db,$this->org,$this->expectedNode,$this->pinnedOrganizationKey,$this->expectedNodeKey,$this->expectedSeedSha256);
+            if($partition!==$seed['branch'])throw new Fault(409,'Imported branch staging cannot claim another partition or center.');
+        }
         if($partition===$this->org)return;
         $row=$this->db->get('org_units',requireId($partition));
-        if(!$row||$row['org_id']!==$this->rawOrg||$row['unit_kind']!=='BRANCH'||$row['state']!=='ACTIVE')
+        if(!$row||$row['org_id']!==$this->rawOrg||$row['unit_kind']!=='BRANCH'||!in_array($row['state'],$this->expectedSeedSha256===null?['ACTIVE']:['ACTIVE','RESTRICTED'],true))
             throw new Fault(409,'Local authority branch is unavailable.');
     }
     private function verifyBinding(string $manifestWire,string $bindingWire,array $dbIdentity):array{

@@ -12,8 +12,8 @@ export function branchSyncPanel(status) {
     const controls=active&&status.manual_sync_allowed===true?action('gov-branch-sync','مزامنة خوادم الفروع الآن','','sync','erp-primary'):'';
     const counts=status.outbox||{}, inbox=status.inbox||{};
     const body='<div data-branch-sync-status aria-live="polite">'
-      +'<p><strong>'+esc(active?'المزامنة بين الخوادم مفعّلة':'المزامنة المستقلة بين الخوادم غير مفعّلة')+'</strong></p>'
-      +'<p>'+esc(active?'القيم أدناه مأخوذة من سجل هذا الخادم المحلي فقط.':'مرحلة تجهيز الهوية والصلاحية فقط. تسجيل الهوية أو إعداد الربط لا يعني تفعيل المزامنة أو إثبات اتصال فرع بعيد.')+'</p>'
+      +'<p><strong>'+esc(active?(status.mode==='CENTRAL_FENCED'?'خادم الاستقبال المركزي مؤكد المرجعية':'المزامنة بين الخوادم مفعّلة'):'المزامنة المستقلة بين الخوادم غير مفعّلة')+'</strong></p>'
+      +'<p>'+esc(active?(status.mode==='CENTRAL_FENCED'?'تم تقييد كتابة المركز، والاستقبال متاح للمرسلين الموثّقين. هذا لا يثبت تفعيل أو اتصال أي فرع بعيد.':'القيم أدناه مأخوذة من سجل هذا الخادم المحلي فقط.'):'مرحلة تجهيز الهوية والصلاحية فقط. تسجيل الهوية أو إعداد الربط لا يعني تفعيل المزامنة أو إثبات اتصال فرع بعيد.')+'</p>'
       +'<h3>هويات خوادم الفروع المسجلة</h3>'
       +table(['الفرع','معرّف الخادم','الحالة','وقت التسجيل'],nodes.map(n=>[esc(n.branch_name||n.branch),identifier(n.node),esc(n.state==='STAGED'?'مجهّز فقط':'غير معروف'),stamped(n.recorded_at)]),{empty:'لا توجد هويات خوادم فروع مسجلة'})
       +'<h3>سجل تجهيز صلاحية الخادم المحلي</h3>'

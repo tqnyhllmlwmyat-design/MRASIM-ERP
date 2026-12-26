@@ -15,6 +15,10 @@ $db->tx(null,function()use($db,$org,$branch,$uid){
  $db->insert('org_units',['id'=>$org,'org_id'=>$org,'unit_kind'=>'ORG','unit_code'=>'ORG','display_name'=>'Bootstrap fixture','public_slug'=>'boot','state'=>'ACTIVE','timezone_name'=>'UTC','default_currency'=>'USD','hold_minutes'=>30],'fixture');
  $db->insert('org_units',['id'=>$branch,'org_id'=>$org,'parent_id'=>$org,'unit_kind'=>'BRANCH','unit_code'=>'A','display_name'=>'Branch A','state'=>'ACTIVE'],'fixture');
  $db->insert('users',['id'=>$uid,'display_name'=>'Owner fixture','state'=>'ACTIVE'],'fixture');
+ $role=$db->insert('roles',['org_id'=>$org,'role_code'=>'OWNER','label'=>'Owner','audience'=>'STAFF','scope_allowed'=>'WITH_SUBTREE','unit_kind_allowed'=>'ORG','state'=>'ACTIVE'],'fixture');
+ $db->insert('role_permissions',['org_id'=>$org,'role_id'=>$role['id'],'permission_code'=>'*','state'=>'ENABLED'],'fixture');
+ $db->insert('role_grants',['org_id'=>$org,'unit_id'=>$org,'user_id'=>$uid,'role_id'=>$role['id'],'audience'=>'STAFF','scope_mode'=>'SUBTREE','valid_from'=>'2020-01-01 00:00:00.000000','state'=>'ACTIVE'],'fixture');
+ $db->insert('auth_records',['user_id'=>$uid,'credential_kind'=>'PASSWORD','issuer_key'=>'LOCAL','state'=>'ACTIVE'],'fixture');
 });
 $m=wire(['v'=>1,'purpose'=>'MRASIM_BRANCH_AUTHORITY','org'=>$o,'revision'=>1,'central_node'=>$cn,'branches'=>[['branch'=>$br,'node'=>$ln,'epoch'=>1]]],$root);
 $physical=$db->one('SELECT @@server_uuid AS server_uuid,DATABASE() AS database_name');
@@ -29,6 +33,7 @@ try{
  BranchRuntimeIdentity::stage($cfg,$identity);
  deny(fn()=>BranchRuntimeBootstrap::open(new Database($cfg)),'private config alone is not authority');
  $state=new BranchAuthorityState($db,$o,pk($root),$cn,pk($center));$state->stage($m,$binding);
+ audit($db,'MIGRATION_EVENT',$org,$branch,'user:'.hex($uid),['org'=>$o,'branch'=>$br,'node'=>$ln,'public_key'=>base64_encode(pk($local)),'state'=>'STAGED','write_authority'=>false,'replication_enabled'=>false],['dedupe_key'=>hash('sha256','MRASIM:branch-node:v1:'.$o.':'.$ln,true),'result_code'=>'BRANCH_NODE_STAGED','entity_id'=>requireId($ln)]);
  audit($db,'DOMAIN_ACTION',$org,$org,'user:'.hex($uid),['org'=>$o,'root_public_key'=>base64_encode(pk($root)),'root_key_sha256'=>hash('sha256',pk($root))],['dedupe_key'=>hash('sha256','MRASIM:seed-root-signer:v1:'.$o,true),'result_code'=>'BRANCH_SEED_SIGNER_PINNED','entity_id'=>$org]);
  $guard=new BranchCentralFence($db,$o,pk($root),$cn,pk($center),$center);$guard->stageAndBind($m,$binding,$fence);
  $fresh=new Database($cfg);$boot=BranchRuntimeBootstrap::open($fresh);

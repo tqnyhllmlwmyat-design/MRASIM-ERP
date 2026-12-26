@@ -21,6 +21,8 @@ final class BranchCentralFence
     private readonly BranchAuthorityState $state;
     private readonly string $rawOrg;
     private bool $bound=false;
+    private ?BranchAuthorityManifest $boundManifest=null;
+    private ?BranchWriteFence $boundFence=null;
 
     public function __construct(
         private readonly Database $db,private readonly string $org,
@@ -156,6 +158,13 @@ final class BranchCentralFence
            !is_string($row['dedupe_key'])||!hash_equals(hash('sha256','MRASIM:branch-node:v1:'.$this->org.':'.$node,true),$row['dedupe_key'])||
            !is_string($actor)||preg_match('/\Auser:([a-f0-9]{32})\z/D',$actor,$match)!==1)
             throw new InvalidArgumentException('Unverified branch registration metadata');
+        $this->ownerActor($actor);
+        $this->eventDigest($row,['org'=>$this->org,'branch'=>$branch,'node'=>$node,'public_key'=>base64_encode($key),
+                          'state'=>'STAGED','write_authority'=>false,'replication_enabled'=>false]);
+    }
+    private function ownerActor(mixed $actor):void{
+        if(!is_string($actor)||preg_match('/\Auser:([a-f0-9]{32})\z/D',$actor,$match)!==1)
+            throw new InvalidArgumentException('Untrusted center maintenance actor.');
         // The earlier registration endpoint verifies the key possession and
         // owner permission at staging. Require the recorded owner still be
         // an active root wildcard grant; never treat registration as authority.
@@ -170,19 +179,100 @@ final class BranchCentralFence
             throw new InvalidArgumentException('Registered node lacks a verifiable root owner');
     }
 
+    private function eventDigest(array $row,array $details):void{
+        $d=['id'=>$row['id'],'org_id'=>$row['org_id'],'unit_id'=>$row['unit_id'],'event_kind'=>$row['event_kind'],
+            'event_details'=>$details,'trace_id'=>$row['trace_id'],'occurred_at'=>$row['occurred_at'],
+            'result_code'=>$row['result_code'],'entity_id'=>$row['entity_id']];
+        if($row['dedupe_key']!==null)$d['dedupe_key']=$row['dedupe_key'];
+        foreach($d as $k=>$v)if(is_string($v)&&binaryField($k))$d[$k]=bin2hex($v);
+        ksort($d);
+        if(!is_string($row['event_digest'])||!hash_equals($row['event_digest'],hash('sha256',packJson([$row['created_actor'],$d]),true)))
+            throw new InvalidArgumentException('Center maintenance audit event integrity mismatch.');
+    }
+    private function seedPin(array $row):void{
+        $d=unpackJson($row['event_details']);
+        $expected=['org'=>$this->org,'root_public_key'=>base64_encode($this->rootKey),'root_key_sha256'=>hash('sha256',$this->rootKey)];
+        if(!self::sameFlat($d,$expected)||$row['event_kind']!=='DOMAIN_ACTION'||$row['unit_id']!==$this->rawOrg||
+           $row['entity_id']!==$this->rawOrg||!is_string($row['dedupe_key'])||
+           !hash_equals(hash('sha256','MRASIM:seed-root-signer:v1:'.$this->org,true),$row['dedupe_key']))
+            throw new InvalidArgumentException('Root seed signer fingerprint pin mismatch.');
+        $this->ownerActor($row['created_actor']);$this->eventDigest($row,$expected);
+    }
+    private function seedExport(array $row,BranchAuthorityManifest $m):string{
+        $d=unpackJson($row['event_details']);
+        self::fields($d,['purpose','branch','recipient_node','sha256','root_key_sha256','expires_at','write_authority','replication_enabled']);
+        $branch=self::id($d['branch']);$node=self::id($d['recipient_node']);
+        if($d['purpose']!=='MRASIM_BRANCH_FRESH_SEED'||$branch===$this->org||$m->writer($branch)!==$node||
+           !is_string($d['sha256'])||preg_match('/\A[a-f0-9]{64}\z/D',$d['sha256'])!==1||
+           $d['root_key_sha256']!==hash('sha256',$this->rootKey)||!is_int($d['expires_at'])||$d['expires_at']<1||
+           $d['write_authority']!==false||$d['replication_enabled']!==false||$row['event_kind']!=='EXPORT'||
+           $row['unit_id']!==requireId($branch)||$row['entity_id']!==requireId($node)||$row['dedupe_key']!==null)
+            throw new InvalidArgumentException('Fresh seed export fingerprint mismatch.');
+        $this->ownerActor($row['created_actor']);
+        $this->eventDigest($row,['purpose'=>$d['purpose'],'branch'=>$branch,'recipient_node'=>$node,'sha256'=>$d['sha256'],
+            'root_key_sha256'=>$d['root_key_sha256'],'expires_at'=>$d['expires_at'],'write_authority'=>false,'replication_enabled'=>false]);
+        return $branch.':'.$node.':'.$d['sha256'];
+    }
+    private static function digestList(mixed $list,int $size):void{
+        if(!is_array($list)||!array_is_list($list)||count($list)>512)throw new InvalidArgumentException('Invalid seed selection list.');
+        foreach($list as $d)if(!is_string($d)||preg_match('/\A[a-f0-9]{'.$size.'}\z/D',$d)!==1)
+            throw new InvalidArgumentException('Invalid seed selection fingerprint.');
+        $sorted=$list;sort($sorted,SORT_STRING);
+        if($list!==$sorted||count(array_unique($list))!==count($list))throw new InvalidArgumentException('Noncanonical seed selection fingerprint list.');
+    }
+    private function seedSelection(array $row,BranchAuthorityManifest $m):string{
+        $d=unpackJson($row['event_details']);
+        self::fields($d,['v','purpose','org','branch','recipient_node','seed_sha256','root_key_sha256','grant_bindings','role_bindings']);
+        $branch=self::id($d['branch']);$node=self::id($d['recipient_node']);$seed=$d['seed_sha256'];
+        self::digestList($d['grant_bindings'],64);self::digestList($d['role_bindings'],64);
+        if($d['v']!==1||$d['purpose']!=='MRASIM_BRANCH_FRESH_SEED_SELECTION'||$d['org']!==$this->org||$branch===$this->org||$m->writer($branch)!==$node||
+           !is_string($seed)||preg_match('/\A[a-f0-9]{64}\z/D',$seed)!==1||$d['root_key_sha256']!==hash('sha256',$this->rootKey)||
+           $row['event_kind']!=='EXPORT'||$row['unit_id']!==requireId($branch)||$row['entity_id']!==requireId($node)||
+           !is_string($row['dedupe_key'])||!hash_equals(hash('sha256',packJson(['MRASIM:branch-fresh-seed-selection:v1',$this->org,$branch,$node,$seed]),true),$row['dedupe_key']))
+            throw new InvalidArgumentException('Seed selection fingerprint marker mismatch.');
+        $this->ownerActor($row['created_actor']);
+        $this->eventDigest($row,['v'=>1,'purpose'=>$d['purpose'],'org'=>$this->org,'branch'=>$branch,'recipient_node'=>$node,
+            'seed_sha256'=>$seed,'root_key_sha256'=>$d['root_key_sha256'],'grant_bindings'=>$d['grant_bindings'],'role_bindings'=>$d['role_bindings']]);
+        return $branch.':'.$node.':'.$seed;
+    }
+    private function credentialAuthorized(array $row,BranchAuthorityManifest $m):string{
+        $d=unpackJson($row['event_details']);
+        self::fields($d,['v','org','branch','node','seed_sha256','user','role_ids','grant_ids','challenge_sha256','request_sha256','authorization_sha256','expires_at','login_enabled']);
+        $branch=self::id($d['branch']);$node=self::id($d['node']);$user=self::id($d['user']);$seed=$d['seed_sha256'];
+        self::digestList($d['role_ids'],32);self::digestList($d['grant_ids'],32);
+        self::digestList([$seed],64);self::digestList([$d['challenge_sha256']],64);self::digestList([$d['request_sha256']],64);self::digestList([$d['authorization_sha256']],64);
+        if($d['v']!==1||$d['org']!==$this->org||$branch===$this->org||$m->writer($branch)!==$node||$d['login_enabled']!==false||
+           !is_int($d['expires_at'])||$d['expires_at']<1||!$d['role_ids']||!$d['grant_ids']||
+           $row['event_kind']!=='DOMAIN_ACTION'||$row['unit_id']!==requireId($branch)||$row['entity_id']!==requireId($user)||
+           !is_string($row['dedupe_key'])||strlen($row['dedupe_key'])!==32)
+            throw new InvalidArgumentException('Credential authorization fingerprint marker mismatch.');
+        $this->ownerActor($row['created_actor']);
+        // Raw challenge intentionally not persisted; verify original Core audit digest.
+        $this->eventDigest($row,['v'=>1,'org'=>$this->org,'branch'=>$branch,'node'=>$node,'seed_sha256'=>$seed,'user'=>$user,
+            'role_ids'=>$d['role_ids'],'grant_ids'=>$d['grant_ids'],'challenge_sha256'=>$d['challenge_sha256'],
+            'request_sha256'=>$d['request_sha256'],'authorization_sha256'=>$d['authorization_sha256'],'expires_at'=>$d['expires_at'],'login_enabled'=>false]);
+        return $branch.':'.$node.':'.$seed;
+    }
     private function runtimeHistory(BranchAuthorityManifest $m,bool $allowMarker):void{
         // Explicit non-authorizing known events only; no generic migration,
         // retirement, activation, handover or replication evidence accepted.
-        $rows=$this->db->all("SELECT org_id,unit_id,entity_id,created_actor,result_code,dedupe_key,event_details FROM audit_events
-                              WHERE event_kind='MIGRATION_EVENT' ORDER BY id LIMIT 4097");
+        $rows=$this->db->all("SELECT id,org_id,unit_id,entity_id,event_kind,created_actor,result_code,dedupe_key,event_details,trace_id,occurred_at,event_digest FROM audit_events
+                              WHERE event_kind='MIGRATION_EVENT' OR result_code IN ('BRANCH_SEED_SIGNER_PINNED','BRANCH_FRESH_SEED_EXPORTED','BRANCH_FRESH_SEED_SELECTION_V1','BRANCH_LOCAL_CREDENTIAL_AUTHORIZED_V1') ORDER BY id LIMIT 4097");
         if(count($rows)>4096)throw new Fault(409,'Runtime history verification bound exceeded.');
+        $pin=0;$exports=[];$selections=[];$authorizations=[];
         foreach($rows as $row){
             if($row['org_id']!==$this->rawOrg)throw new Fault(409,'Foreign migration history in center store.');
-            if($row['result_code']==='BRANCH_AUTHORITY_STAGED_V1'&&$row['created_actor']==='sync-authority-state:v1')continue;
-            if($row['result_code']==='BRANCH_NODE_STAGED'){$this->registration($row,$m);continue;}
-            if($allowMarker&&$row['result_code']===self::RESULT&&$row['created_actor']===self::ACTOR)continue;
+            if($row['result_code']==='BRANCH_AUTHORITY_STAGED_V1'&&$row['created_actor']==='sync-authority-state:v1'&&$row['event_kind']==='MIGRATION_EVENT')continue;
+            if($row['result_code']==='BRANCH_NODE_STAGED'&&$row['event_kind']==='MIGRATION_EVENT'){$this->registration($row,$m);continue;}
+            if($row['result_code']==='BRANCH_SEED_SIGNER_PINNED'){$this->seedPin($row);$pin++;continue;}
+            if($row['result_code']==='BRANCH_FRESH_SEED_EXPORTED'){$exports[$this->seedExport($row,$m)]=true;continue;}
+            if($row['result_code']==='BRANCH_FRESH_SEED_SELECTION_V1'){$key=$this->seedSelection($row,$m);if(isset($selections[$key]))throw new Fault(409,'Duplicate seed selection.');$selections[$key]=true;continue;}
+            if($row['result_code']==='BRANCH_LOCAL_CREDENTIAL_AUTHORIZED_V1'){$authorizations[$this->credentialAuthorized($row,$m)]=true;continue;}
+            if($allowMarker&&$row['result_code']===self::RESULT&&$row['created_actor']===self::ACTOR&&$row['event_kind']==='MIGRATION_EVENT')continue;
             throw new Fault(409,'Unknown or conflicting prior runtime history.');
         }
+        if($pin>1||($exports!==[]&&$pin!==1)||array_diff_key($selections,$exports)!==[]||array_diff_key($authorizations,$selections)!==[])
+            throw new Fault(409,'Seed and credential fingerprint marker chain inconsistent.');
     }
     private function fresh(BranchAuthorityManifest $m):void{
         // Initial marker only; never reject valid central business rows on
@@ -192,7 +282,10 @@ final class BranchCentralFence
             if($this->db->one("SELECT id FROM $table ORDER BY id LIMIT 1 FOR UPDATE")!==null)
                 throw new Fault(409,'Existing business rows require a verified data migration.');
         if($this->db->one("SELECT id FROM audit_events WHERE entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20')
-                      OR event_kind IN ('COMMAND_INTAKE','COMMAND_RESULT') LIMIT 1")!==null)
+                      OR event_kind='COMMAND_INTAKE'
+                      OR (event_kind='COMMAND_RESULT' AND (COALESCE(result_code,'')<>'SUCCESS' OR
+                        COALESCE(JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.action')),'') NOT IN
+                        ('org.update','settings.setup','branch.save','branch.move','role.save','grant.save','grant.revoke','user.state','settings.branchNode'))) LIMIT 1")!==null)
             throw new Fault(409,'Existing business or command history requires migration.');
         $this->runtimeHistory($m,false);
     }
@@ -221,9 +314,18 @@ final class BranchCentralFence
     }
     private function bind(BranchAuthorityManifest $m,int $revision):void{
         if($this->bound)return;
-        $this->db->bindBranchWriteFence(new BranchWriteFence($m,new BranchOwnership($this->rawOrg,fn($table,$id)=>$this->db->get($table,$id)),
-            $this->rawOrg,$this->centralNode,1,$revision));
-        $this->bound=true;
+        $fence=new BranchWriteFence($m,new BranchOwnership($this->rawOrg,fn($table,$id)=>$this->db->get($table,$id)),
+            $this->rawOrg,$this->centralNode,1,$revision);
+        $this->db->bindBranchWriteFence($fence);
+        $this->boundManifest=$m;$this->boundFence=$fence;$this->bound=true;
+    }
+    public function boundManifest():BranchAuthorityManifest{
+        if($this->boundManifest===null)throw new Fault(409,'Verified central fence has not been bound.');
+        return $this->boundManifest;
+    }
+    public function boundFence():BranchWriteFence{
+        if($this->boundFence===null)throw new Fault(409,'Verified central fence has not been bound.');
+        return $this->boundFence;
     }
     public function loadAndBind():string{
         $this->independentConnection();

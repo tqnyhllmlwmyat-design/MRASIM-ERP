@@ -9,6 +9,7 @@ require_once __DIR__.'/Deployment.php';
 require_once __DIR__.'/MigrationControl.php';
 require_once __DIR__.'/Enrollment.php';
 require_once __DIR__.'/BranchNodeRegistration.php';
+require_once __DIR__.'/../sync/BranchRuntimeBootstrap.php';
 
 function bootContext(): Context
 {
@@ -31,7 +32,7 @@ function bootContext(): Context
     if ($slug !== null && (!is_string($slug) || !preg_match('/\A[a-z0-9][a-z0-9-]{0,79}\z/', $slug))) {
         throw new Fault(404,'لم يُعثر على صفحة المنشأة.');
     }
-    $db=new Database($config);migrationAssertActive($db);
+    $db=new Database($config);BranchRuntimeBootstrap::open($db);
     return new Context($db,$slug);
 }
 
