@@ -1,0 +1,51 @@
+{
+  "v": 1,
+  "kind": "SUPPLEMENTAL_EVIDENCE_DERIVATION",
+  "source_artifact_id": 17890891848,
+  "source_archive_sha256": "117285442fb139a6b793a3f23df05af97ef78bbbc631e15380379f1c2ff4ddcc",
+  "source_archive_bytes": 22245892,
+  "source_original_manifest_sha256": "a3e681c52462a8d728565c1b24a0102f6df0e0f470ffd47b10e898876244dcec",
+  "source_video": {
+    "path": "MRASIM_Final_Installed_00.mp4",
+    "bytes": 7697472,
+    "sha256": "eb9b2c1f55304a4f0809f17839426bce98ab1d07bceff6346a471f88cd66d1f9",
+    "duration_seconds": 297.73
+  },
+  "source_session_id": "51893830945-00",
+  "pin_id": "ba7a4eed3d85c7da92d7ffec676bd836aa78c220e028ed6f1f126409bcc82967",
+  "case": {
+    "case_id": "portal:00:initial",
+    "status": "PASS",
+    "mutation_origin": "none",
+    "actions": [
+      {
+        "method": "uia_click",
+        "visible_control": "تجهيز التطبيق"
+      },
+      {
+        "method": "visible_assertion",
+        "visible_control": "تفعيل بوابة العملاء and تفعيل الموردين both unchecked, default unchanged"
+      }
+    ],
+    "visible_result": "Actual first-run configuration screen displayed both optional portals disabled (00); defaults already matched, so no checkbox state-change click was needed. Subsequent actual owner and guest matrix verified persisted 00.",
+    "before": {
+      "path": "wizard-1.png",
+      "bytes": 789971,
+      "sha256": "6a5a69f62fa3225caff322718d29eccc783ecef58fdd683463fe7f555f12e19c"
+    },
+    "after": {
+      "path": "wizard-3.png",
+      "bytes": 122249,
+      "sha256": "2242e7278f84f2ba3ef7ba9a115d30d15598d2ef378c7ec72e5c696fc9866275"
+    },
+    "video_start_seconds": 97.647,
+    "video_end_seconds": 108.773
+  },
+  "chronology": {
+    "capture_start_utc": "2026-12-26T04:01:39.323012+00:00",
+    "actual_open_wizard_utc": "2026-12-26T04:03:16.9696550Z",
+    "welcome_stage_log_utc": "2026-12-26T04:03:23.2871575Z",
+    "initial_portal_00_stage_log_utc": "2026-12-26T04:03:28.0964457Z"
+  },
+  "note": "Derived from unchanged original artifact/screens/video and actual native event/log timestamps. Original final-session.json remains unchanged; no new recording, click, or operation claimed."
+}
