@@ -6,6 +6,8 @@ require_once __DIR__.'/BranchActivationGrant.php';
 require_once __DIR__.'/BranchCentralFence.php';
 require_once __DIR__.'/BranchLocalActivationProof.php';
 require_once __DIR__.'/BranchRuntimeIdentity.php';
+require_once __DIR__.'/BranchBatchNetwork.php';
+require_once __DIR__.'/BranchAttachmentDelivery.php';
 if(!is_file(__DIR__.'/BranchLocalRuntimeActivation.php'))throw new RuntimeException('RED: local runtime activation and lease missing');
 require_once __DIR__.'/BranchLocalRuntimeActivation.php';
 function ck(bool $ok,string $name):void{if(!$ok)throw new RuntimeException($name);echo "PASS $name\n";}
@@ -184,7 +186,24 @@ ck($local->hasBoundBranchFence($exactFence)&&$exactFence->isBranchSender($identi
 ck($runtime->activate($leaseWire)===$out,'exact active marker replay idempotent');
 deny(fn()=>$runtime->activate(sig(array_replace($lease,['lease_id'=>hex(newId())]),$root)),'different lease cannot replace immutable activation marker');
 $local->tx($org,fn()=>$local->insert('catalog_items',['org_id'=>$org,'unit_id'=>$branch,'item_kind'=>'HALL','item_code'=>'OWN','name'=>'local branch','state'=>'ACTIVE'],'staff'));
-ck($local->one("SELECT id FROM catalog_items WHERE item_code='OWN'")!==null,'actual branch-owned writes permitted under guard');
+$owned=$local->one("SELECT * FROM catalog_items WHERE item_code='OWN'");
+ck($owned!==null,'actual branch-owned writes permitted under guard');
+// Synthetic queue fixture under actual bound writer; no external request
+// is made because each transport enforces remaining lease before sending.
+$outbox=new BranchBatchOutbox($local,$identity->authority(),$bn,$cn,$node,1);
+$wire=$outbox->enqueue(hex(newId()),[['table'=>'catalog_items','id'=>hex($owned['id']),'op'=>'INSERT','before_version'=>0,'after_version'=>1,
+ 'row'=>['id'=>hex($owned['id']),'org_id'=>$o,'unit_id'=>$br,'row_version'=>1,'name'=>$owned['name'],'item_code'=>$owned['item_code'],'item_kind'=>'HALL','state'=>'ACTIVE']]]);
+$attempts=0;
+$network=new BranchBatchNetwork($outbox,'https://127.0.0.1:1/branch-sync.php',str_repeat('a',64),null,$centerPub,null,
+ function()use($exactFence,&$attempts){$attempts++;$exactFence->assertRequestWindow(30);});
+ck($network->flush(1)===['delivered'=>0,'retry'=>1,'pending'=>1]&&$attempts===1&&$outbox->pending()===[$wire],'per-batch outbound deadline stops network and preserves exact pending queue');
+ck($network->flush(1)===['delivered'=>0,'retry'=>1,'pending'=>1]&&$attempts===2&&$outbox->pending()===[$wire],'each retry rechecks outbound deadline without deleting packet');
+$caPath=$local->config['storage'].'/synthetic-public-ca.pem';file_put_contents($caPath,$pem);
+$attachmentAttempts=0;
+$attachmentTransport=new BranchAttachmentHttps('https://127.0.0.1:1/branch-attachment',$caPath,$identity->peers()[$bn]['spki'],
+ function()use($exactFence,&$attachmentAttempts){$attachmentAttempts++;$exactFence->assertRequestWindow(31);});
+foreach(['begin','chunk','publish'] as $action)deny(fn()=>$attachmentTransport->post($action,'synthetic-packet'),'per-attachment '.$action.' guarded before network');
+ck($attachmentAttempts===3,'attachment guard evaluated separately for every operation');
 deny(fn()=>$local->tx($org,fn()=>$local->update('org_units',$local->get('org_units',$org),['display_name'=>'Wrong global update'],'staff')),'global configuration writes denied by local writer fence');
 deny(fn()=>$local->tx($org,fn()=>$local->insert('catalog_items',['org_id'=>$org,'unit_id'=>$org,'item_kind'=>'HALL','item_code'=>'GLOBAL','name'=>'forbidden','state'=>'ACTIVE'],'staff')),'central partition business mutation denied');
 $re=db((string)getenv('SYNC_QA_PORT_B'));$restored=BranchRuntimeIdentity::load($re->config);$new=new BranchLocalRuntimeActivation($re,$restored,$seed);
@@ -206,4 +225,5 @@ deny(fn()=>$local->tx($org,fn()=>$local->insert('catalog_items',['org_id'=>$org,
 ck(!$exactFence->isBranchSender($identity->authority(),$bn,$br,1)&&!$local->hasBoundBranchFence($exactFence),'expired fence cannot authorize sender or runtime binding');
 deny(fn()=>(new BranchLocalRuntimeActivation(db((string)getenv('SYNC_QA_PORT_B')),$restored,$seed))->loadAndBind(),'expired offline lease denies runtime reopen');
 ck($local->one("SELECT id FROM audit_events WHERE result_code='BRANCH_LOCAL_RUNTIME_ACTIVE_V1'")!==null,'expired marker retained for safe audit; no clock-only renewal');
+ck($outbox->pending()===[$wire],'expired lease leaves exact previously committed pending packet durable');
 echo "Local runtime activation and bounded offline lease engineering contract passed; no remote sync worker or UI activation claimed.\n";

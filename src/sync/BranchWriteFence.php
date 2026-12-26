@@ -48,6 +48,14 @@ final class BranchWriteFence
     public function assertLeaseCurrent():void{
         if(!$this->leaseIsCurrent())throw new Fault(409,'انتهت صلاحية التفويض المؤقت للفرع.');
     }
+    /** Do not initiate a new outbound request near lease expiry. A request
+     * already in flight cannot be recalled; durable unacked queue stays intact. */
+    public function assertRequestWindow(int $timeoutSeconds):void{
+        if($timeoutSeconds<1||$timeoutSeconds>120)throw new InvalidArgumentException('Invalid bounded outbound request timeout.');
+        $this->assertLeaseCurrent();
+        if($this->notAfter!==null&&$this->notAfter-time()<=$timeoutSeconds)
+            throw new Fault(409,'Remaining branch lease too short for a new outbound request.');
+    }
     private function check(string $owner):void{
         $this->assertLeaseCurrent();
         // Local session and audit rows stay node-local, never replicated.

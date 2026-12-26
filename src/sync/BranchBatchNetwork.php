@@ -11,9 +11,11 @@ require_once __DIR__.'/BranchBatchOutbox.php';
 final class BranchBatchNetwork
 {
     private readonly ?Closure $beforeDelivery;
+    private readonly ?Closure $beforeRequest;
     public function __construct(private readonly BranchBatchOutbox $outbox,private readonly string $url,
-        private readonly string $pin,private readonly ?string $caFile,private readonly string $recipientKey,?callable $beforeDelivery=null){
+        private readonly string $pin,private readonly ?string $caFile,private readonly string $recipientKey,?callable $beforeDelivery=null,?callable $beforeRequest=null){
         $this->beforeDelivery=$beforeDelivery===null?null:Closure::fromCallable($beforeDelivery);
+        $this->beforeRequest=$beforeRequest===null?null:Closure::fromCallable($beforeRequest);
         $p=parse_url($url);
         if(!$p||($p['scheme']??null)!=='https'||!is_string($p['host']??null)||$p['host']===''||
            isset($p['user'])||isset($p['pass'])||isset($p['fragment'])||isset($p['query'])||
@@ -32,6 +34,7 @@ final class BranchBatchNetwork
             'method'=>'POST','header'=>"Content-Type: application/json\r\nAccept: application/json\r\nConnection: close\r\n",
             'content'=>$wire,'timeout'=>8,'ignore_errors'=>true,'follow_location'=>0,'max_redirects'=>0,
         ]]);
+        if($this->beforeRequest!==null)($this->beforeRequest)();
         $f=@fopen($this->url,'rb',false,$ctx);
         if(!$f)throw new RuntimeException('Trusted branch peer unavailable');
         try{$meta=stream_get_meta_data($f);$body=stream_get_contents($f,32769);}finally{fclose($f);}
@@ -43,7 +46,8 @@ final class BranchBatchNetwork
     public function flush(int $limit=100):array{
         if($limit<1||$limit>100)throw new InvalidArgumentException('Invalid branch delivery batch limit');
         $sent=0;$retry=0;
-        foreach($this->outbox->pending($limit) as $wire){
+        for($i=0;$i<$limit;$i++){
+            $front=$this->outbox->pending(1);if(!$front)break;$wire=$front[0];
             try{
                 // The outbox has already reverified the exact encrypted
                 // stored packet and signer. Parse only to detect attachment
@@ -57,6 +61,6 @@ final class BranchBatchNetwork
             }
             catch(Throwable $e){$retry++;break;} // preserve sequence and retry later
         }
-        return ['delivered'=>$sent,'retry'=>$retry,'pending'=>count($this->outbox->pending(1000))];
+        return ['delivered'=>$sent,'retry'=>$retry,'pending'=>$this->outbox->pendingCount()];
     }
 }

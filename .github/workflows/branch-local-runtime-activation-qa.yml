@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [local-runtime-activation]
+        test: [local-runtime-activation, runtime-sender]
     services:
       branch-a:
         image: mysql:8.4
