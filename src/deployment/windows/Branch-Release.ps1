@@ -1,4 +1,5 @@
 ﻿# One-time release of an already cryptographically accepted fresh branch only.
+. "$PSScriptRoot\Runtime-FileSha256.ps1"
 . "$PSScriptRoot\Branch-Release-Guard.ps1"
 function Get-BranchReleaseAddresses {
  return @(Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred -Type Unicast -ErrorAction SilentlyContinue|Where-Object {!$_.SkipAsSource -and $_.IPAddress -match '^(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)'}|Select-Object -ExpandProperty IPAddress|Sort-Object -Unique)
@@ -46,14 +47,14 @@ function Confirm-ReleaseProfile($verified,$existing){
  $prep=Read-BranchReleaseFile "$data\storage\branch-activation-preparation.json" 8192|ConvertFrom-Json
  if($prep.org -cne $verified.org -or $prep.branch -cne $verified.partition -or $prep.node -cne $verified.node -or $prep.seed_sha256 -cne $verified.seed_sha256 -or $prep.topology_sha256 -cne $verified.topology_sha256 -or $prep.lease_sha256 -cne $verified.lease_sha256){throw 'Release preparation mismatch'}
  $logo=Join-Path $data 'logo.png';$default=Join-Path $root 'public\icons\icon-512.png'
- $logoSha=(Get-FileHash -LiteralPath $default -Algorithm SHA256).Hash.ToLowerInvariant()
+ $logoSha=(Get-MrasimRuntimeFileSha256 -LiteralPath $default).ToLowerInvariant()
  if(!(ExistingPath $logo)){
   if($existing){throw 'Release logo missing'}
   $f=[IO.File]::Open($logo,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
   try{$bytes=[IO.File]::ReadAllBytes($default);$f.Write($bytes,0,$bytes.Length);$f.Flush($true)}finally{$f.Dispose()}
  }
  $logoItem=Get-Item -LiteralPath $logo -Force
- if($logoItem.PSIsContainer -or ($logoItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Get-FileHash -LiteralPath $logo -Algorithm SHA256).Hash.ToLowerInvariant() -cne $logoSha){throw 'Unexpected release logo'}
+ if($logoItem.PSIsContainer -or ($logoItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Get-MrasimRuntimeFileSha256 -LiteralPath $logo).ToLowerInvariant() -cne $logoSha){throw 'Unexpected release logo'}
  $profile=[ordered]@{orgId=$verified.org;branchId=$verified.partition;independentBranch=$true;name=$verified.org_name;logo=$logo;endpoint=('https://'+$verified.local_ip+':43790/');pin=$verified.pin;nextVersion=1;requestedMode='LOCAL';activeMode='LOCAL'}
  $profileJson=$profile|ConvertTo-Json -Compress
  $j=[ordered]@{v=1;org=$verified.org;branch=$verified.partition;node=$verified.node;seed_sha256=$verified.seed_sha256;topology_sha256=$verified.topology_sha256;lease_sha256=$verified.lease_sha256;app_key_sha256=$prep.app_key_sha256;local_ip=$verified.local_ip;pin=$verified.pin;logo_sha256=$logoSha;profile_sha256=(BranchReleaseHash $profileJson);profile_json=$profileJson}

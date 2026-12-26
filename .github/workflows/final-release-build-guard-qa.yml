@@ -2,7 +2,7 @@
 name: Final release build guard contract (no packaging)
 on:
   push:
-    branches: [qa/final-release-build-guard, feature/independent-branch-sync, qa/controlled-release-recovery-encoding-v4]
+    branches: [qa/final-release-build-guard, feature/independent-branch-sync, qa/controlled-release-recovery-encoding-v4, qa/installer-corrected-final-preflight]
     paths: ['qa/final-ui/**','.github/workflows/offline-web-v2-qa.yml','.github/workflows/final-release-build-guard-qa.yml']
 permissions:
   contents: read
@@ -20,6 +20,12 @@ jobs:
           python-version: '3.12'
       - run: python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
       - name: Verify actual failed release evidence and exact corrective source without packaging
+        if: github.ref != 'refs/heads/qa/installer-corrected-final-preflight'
         env:
           MRASIM_RELEASE_ACTIONS_TOKEN: ${{ github.token }}
         run: python qa/final-ui/recovery_official_preflight.py
+      - name: Verify corrected source and preserved Build41 receipt without packaging
+        if: github.ref == 'refs/heads/qa/installer-corrected-final-preflight'
+        env:
+          MRASIM_RELEASE_ACTIONS_TOKEN: ${{ github.token }}
+        run: python qa/final-ui/corrected_release_build_guard.py --source-only

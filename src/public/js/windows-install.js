@@ -30,8 +30,8 @@ api.addEventListener('message',event=>{
   if(m.kind==='file'){showFile(m.file);return;}
   status.textContent=m.message||'';document.querySelector('#control-result').textContent=m.detail||m.log||'';
   if(m.kind==='complete'){activity.hidden=true;install.hidden=true;open.hidden=false;folder.disabled=true;activeStage=null;}
-  else if(m.kind==='error'){if(activeStage)stageState.set(activeStage,'FAILED');renderStages();activity.hidden=true;install.disabled=false;folder.disabled=false;}
+  else if(m.kind==='error'){const failedStage=stages.some(([id])=>id===m.stage)?m.stage:activeStage;if(failedStage){stageState.set(failedStage,'FAILED');status.textContent=(m.message||'فشل التثبيت.')+' المرحلة: '+stages.find(([id])=>id===failedStage)[1]+'.';}renderStages();activity.hidden=true;open.hidden=true;install.hidden=false;install.disabled=false;install.textContent='إعادة محاولة التثبيت';folder.disabled=false;activeStage=null;}
 });
-install.addEventListener('click',()=>{stageState.clear();stageFiles.clear();activeStage=null;renderStages();document.querySelector('#install-files').replaceChildren();document.querySelector('#install-current-file').textContent='';install.disabled=true;folder.disabled=true;activity.hidden=false;status.textContent='بدء التثبيت…';api.postMessage({command:'install',folder:folder.value});});
+install.addEventListener('click',()=>{stageState.clear();stageFiles.clear();activeStage=null;renderStages();document.querySelector('#install-files').replaceChildren();document.querySelector('#install-current-file').textContent='';open.hidden=true;install.hidden=false;install.disabled=true;folder.disabled=true;activity.hidden=false;document.querySelector('#control-result').textContent='';status.textContent='بدء التثبيت…';api.postMessage({command:'install',folder:folder.value});});
 open.addEventListener('click',()=>api.postMessage({command:'open'}));
 renderStages();api.postMessage({command:'status'});

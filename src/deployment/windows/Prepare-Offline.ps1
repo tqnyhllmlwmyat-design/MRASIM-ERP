@@ -1,5 +1,7 @@
-﻿param([Parameter(Mandatory=$true)][string]$InstallRoot)
+﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[ValidatePattern('^[a-f0-9]{32}$')][string]$AttemptId=([Guid]::NewGuid().ToString('N')))
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-FileSha256.ps1"
+. "$PSScriptRoot\Runtime-Authenticode.ps1"
 $log=Join-Path $InstallRoot 'offline-setup.log'
 function Log([string]$message){[IO.File]::AppendAllText($log,([DateTime]::UtcNow.ToString('o')+' '+$message+[Environment]::NewLine))}
 function Probe([string]$name,[string]$exe,[string]$arguments){
@@ -34,7 +36,10 @@ function Installed-WebViewVersion {
 try{
  Log 'Offline initialization started'
  $rt=Join-Path $InstallRoot 'runtime'
- Remove-Item "$rt\ready.json" -Force -ErrorAction SilentlyContinue
+ # Only invalidate readiness metadata, never installed business data.
+ if(Test-Path -LiteralPath "$rt\ready.json"){Remove-Item -LiteralPath "$rt\ready.json" -Force -ErrorAction Stop}
+ if(Test-Path -LiteralPath "$rt\ready.pending.json"){Remove-Item -LiteralPath "$rt\ready.pending.json" -Force -ErrorAction Stop}
+ if(Test-Path -LiteralPath "$InstallRoot\offline-setup-error.txt"){Remove-Item -LiteralPath "$InstallRoot\offline-setup-error.txt" -Force -ErrorAction Stop}
  $vc=Join-Path $rt 'prerequisites\vc_redist.x64.exe'
  $vcMeta=Join-Path $rt 'prerequisites\vc-redist.json'
  $vcBundled=$false;$vcExit=$null
@@ -42,7 +47,7 @@ try{
  if((Test-Path $vc) -or (Test-Path $vcMeta)){
   if(!(Test-Path $vc -PathType Leaf) -or !(Test-Path $vcMeta -PathType Leaf)){throw 'Incomplete Visual C++ prerequisite'}
   $m=Get-Content -Raw -Encoding UTF8 $vcMeta|ConvertFrom-Json
-  if($m.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash $vc -Algorithm SHA256).Hash -ne $m.sha256){throw 'Visual C++ prerequisite SHA-256 mismatch'}
+  if($m.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or (Get-MrasimRuntimeFileSha256 -LiteralPath $vc) -ne $m.sha256){throw 'Visual C++ prerequisite SHA-256 mismatch'}
   Log 'Installing locally bundled Microsoft Visual C++ redistributable'
   $vcLog=Join-Path $InstallRoot 'vc-redist-install.log'
   $proc=Start-Process $vc -ArgumentList @('/install','/quiet','/norestart','/log',('"' + $vcLog + '"')) -PassThru
@@ -60,8 +65,8 @@ try{
  $webview=Join-Path $rt 'prerequisites\webview2-x64.exe'
  if(Test-Path $webview -PathType Leaf){
   $meta=Get-Content -Raw -Encoding UTF8 (Join-Path $rt 'prerequisites\webview2-x64.json')|ConvertFrom-Json
-  if($meta.sha256 -ne (Get-FileHash $webview -Algorithm SHA256).Hash){throw 'WebView2 prerequisite digest mismatch'}
-  $signature=Get-AuthenticodeSignature $webview
+  if($meta.sha256 -ne (Get-MrasimRuntimeFileSha256 -LiteralPath $webview)){throw 'WebView2 prerequisite digest mismatch'}
+  $signature=Get-MrasimTrustedAuthenticodeSignature -LiteralPath $webview
   if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation'){throw 'WebView2 prerequisite signature invalid'}
   $installedWebView=Installed-WebViewVersion
   if($installedWebView){Log "Using installed WebView2 runtime $installedWebView"}
@@ -82,7 +87,7 @@ try{
  Log 'MRASIM_STAGE|android|RUNNING'
  foreach($p in @('android\android.jar','android\build-tools\aapt2.exe','android\build-tools\d8.bat','android\build-tools\zipalign.exe','android\build-tools\apksigner.bat')){if(!(Test-Path (Join-Path $rt $p) -PathType Leaf)){throw "Missing $p"}}
  Log 'MRASIM_STAGE|android|DONE'
- @{source='bundled offline QA runtime';installedAt=[DateTime]::UtcNow.ToString('o');networkDownload=$false;vcRuntimeBundled=$vcBundled;vcInstallerExitCode=$vcExit;restartRequested=($vcExit -eq 3010)}|ConvertTo-Json|Set-Content -Encoding UTF8 "$rt\ready.pending.json"
+ @{source='bundled offline QA runtime';installedAt=[DateTime]::UtcNow.ToString('o');networkDownload=$false;vcRuntimeBundled=$vcBundled;vcInstallerExitCode=$vcExit;restartRequested=($vcExit -eq 3010);attemptId=$AttemptId}|ConvertTo-Json|Set-Content -Encoding UTF8 "$rt\ready.pending.json"
  Move-Item "$rt\ready.pending.json" "$rt\ready.json" -Force
  Log 'Offline initialization complete'
  exit 0

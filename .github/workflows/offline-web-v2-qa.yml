@@ -1,7 +1,7 @@
 name: MRASIM Offline Web V2 QA
 on:
   push:
-    branches: [development/offline-web-v2, development/unified-installer, fix/windows-installer-webview-cs1985, fix/windows-installer-ux-progress, fix/installer-admin-acceptance, feature/per-venue-android, fix/per-venue-android-atomic-identity, fix/ui-only-acceptance-b36, release/mrasim-independent-final]
+    branches: [development/offline-web-v2, development/unified-installer, fix/windows-installer-webview-cs1985, fix/windows-installer-ux-progress, fix/installer-admin-acceptance, feature/per-venue-android, fix/per-venue-android-atomic-identity, fix/ui-only-acceptance-b36, release/mrasim-independent-final, release/mrasim-corrected-final]
     # Adding recording-only files must not start a build or QA rerun.
     paths-ignore:
       - '.github/workflows/record-existing-windows-installer.yml'
@@ -32,6 +32,11 @@ jobs:
         env:
           MRASIM_RELEASE_ACTIONS_TOKEN: ${{ github.token }}
         run: python qa/final-ui/release_build_guard.py
+      - name: Verify newly authorized corrected release and exact engineering preflight
+        if: github.ref == 'refs/heads/release/mrasim-corrected-final'
+        env:
+          MRASIM_RELEASE_ACTIONS_TOKEN: ${{ github.token }}
+        run: python qa/final-ui/corrected_release_build_guard.py
       - run: python -m pip install playwright
       - run: python -m playwright install --with-deps chromium
       - run: python qa/test-windows-setup-ui.py
@@ -233,6 +238,13 @@ jobs:
         run: |
           python qa/final-ui/release_build_guard.py
           if($LASTEXITCODE -ne 0){throw 'Final release build authorization failed'}
+      - name: Recheck corrected release pin before entering installer construction
+        if: github.ref == 'refs/heads/release/mrasim-corrected-final'
+        env:
+          MRASIM_RELEASE_ACTIONS_TOKEN: ${{ github.token }}
+        run: |
+          python qa/final-ui/corrected_release_build_guard.py
+          if($LASTEXITCODE -ne 0){throw 'Corrected release authorization failed'}
       - name: Build and test Windows offline package
         if: env.HAS_SOURCE == 'true'
         run: |
@@ -424,7 +436,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
   delivery-verification:
-    if: always() && needs.windows.result == 'success' && (github.ref == 'refs/heads/release/mrasim-independent-final' || (github.ref == 'refs/heads/feature/per-venue-android' && needs.android-identity-runtime.result == 'success') || needs.record-updated-installer.result == 'success')
+    if: always() && needs.windows.result == 'success' && (github.ref == 'refs/heads/release/mrasim-independent-final' || github.ref == 'refs/heads/release/mrasim-corrected-final' || (github.ref == 'refs/heads/feature/per-venue-android' && needs.android-identity-runtime.result == 'success') || needs.record-updated-installer.result == 'success')
     needs: [windows, record-updated-installer, android-identity-runtime]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -450,7 +462,7 @@ jobs:
           assert build['commit']==os.environ['GITHUB_SHA'] and str(build['runId'])==os.environ['GITHUB_RUN_ID']
           assert build['ref']==os.environ['GITHUB_REF'] and str(build['runAttempt'])==os.environ['GITHUB_RUN_ATTEMPT']
           assert not build['published'] and not build['distributionApproved']
-          if os.environ['GITHUB_REF']=='refs/heads/release/mrasim-independent-final':
+          if os.environ['GITHUB_REF'] in ('refs/heads/release/mrasim-independent-final','refs/heads/release/mrasim-corrected-final'):
               assert os.environ['GITHUB_RUN_ATTEMPT']=='1' and os.environ['GITHUB_EVENT_NAME']=='push'
           assert build['tree']==subprocess.check_output(['git','rev-parse','HEAD^{tree}'],text=True).strip()
           assert os.environ['PACKAGE_ID'].isdigit() and re.fullmatch(r'[a-f0-9]{64}',os.environ['PACKAGE_SHA256'])
