@@ -13,6 +13,7 @@ public static class UiWin {
 '@
 $checks=[ordered]@{}
 $script:managementPid=$null
+$script:excludedManagerPids=@()
 $script:managementHwnd=[IntPtr]::Zero
 $script:matchedHostPid=$null
 $script:matchedHostHwnd=[IntPtr]::Zero
@@ -25,7 +26,7 @@ function Check([string]$name,[scriptblock]$fn) {
  finally{$checks[$name]['utc_start']=$started;$checks[$name]['utc_end']=[DateTime]::UtcNow.ToString('o');CaptureScreen ('management-'+$name+'-after.png');if($checks[$name].status -eq 'FAIL'){CaptureManagementFailure $name};Save;Write-Host "VISIBLE MANAGEMENT $name $($checks[$name].status)"}
 }
 function Find([string]$kind,[string]$pattern,[switch]$AllowOffscreen) {
- foreach($p in @(Get-Process -Name 'MRASIM.Desktop' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and (!$script:managementPid -or $_.Id -eq $script:managementPid) } | Sort-Object StartTime -Descending)){
+ foreach($p in @(Get-Process -Name 'MRASIM.Desktop' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and (!$script:managementPid -or $_.Id -eq $script:managementPid) -and $_.Id -notin $script:excludedManagerPids } | Sort-Object StartTime -Descending)){
   try{
    $root=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
    if(!$root){continue}
@@ -134,8 +135,13 @@ Check 'open_actual_control_center' {
  if(!$EngineeringSourceExportOnly -and !$shortcut){throw 'Installed user-facing shortcut not found'}
  if($EngineeringSourceExportOnly){
   if(!$NativeHost -or !(Test-Path -LiteralPath $NativeHost -PathType Leaf)){throw 'Source native host missing'}
-  Start-Process -FilePath $NativeHost -ArgumentList '--manage'
- }else{Start-Process -FilePath $shortcut.FullName}
+  $newCenter=Start-Process -FilePath $NativeHost -ArgumentList '--manage' -PassThru
+  $script:managementPid=$newCenter.Id
+  Write-Host ('Explicit new native source maintenance PID: '+$newCenter.Id)
+ }else{
+  $script:excludedManagerPids=@(Get-Process -Name 'MRASIM.Desktop' -ErrorAction SilentlyContinue|ForEach-Object Id)
+  Start-Process -FilePath $shortcut.FullName
+ }
  $center=Later 'Button' '^إنشاء نسخة احتياطية مشفرة$' 90 -AllowOffscreen
  $script:managementPid=$script:matchedHostPid
  $script:managementHwnd=$script:matchedHostHwnd
@@ -145,18 +151,43 @@ Check 'open_actual_control_center' {
 }
 if($checks.open_actual_control_center.status -ne 'PASS'){exit 2}
 
-function SelectTarget([string]$name) {
- $e=Later 'ComboBox' '^هوية التطبيق' 30 -AllowOffscreen;Reveal $e
- $e.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
- Start-Sleep -Milliseconds 300
- $item=Later 'ListItem' ('^'+[regex]::Escape($name)+'$') 15 -AllowOffscreen
- $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
- Start-Sleep -Milliseconds 400
+function ReadVisibleTarget($e) {
+ $values=New-Object System.Collections.Generic.List[string]
  $selection=$null
- if($e.TryGetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern,[ref]$selection)){
-  $selected=@($selection.Current.GetSelection())|Select-Object -First 1
-  if(!$selected -or $selected.Current.Name.Trim() -ne $name){throw 'Visible selection mismatch'}
+ try {
+  if($e.TryGetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern,[ref]$selection)){
+   foreach($selected in @($selection.Current.GetSelection())){if($selected -and $selected.Current.Name){$values.Add($selected.Current.Name.Trim())}}
+  }
+ }catch{}
+ $value=$null
+ try{if($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$value) -and $value.Current.Value){$values.Add($value.Current.Value.Trim())}}catch{}
+ try{
+  $id=[System.Windows.Automation.AutomationPattern]::LookupById(10018)
+  $legacy=$null
+  if($id -and $e.TryGetCurrentPattern($id,[ref]$legacy) -and $legacy.Current.Value){$values.Add(([string]$legacy.Current.Value).Trim())}
+ }catch{}
+ return @($values | Select-Object -Unique)
+}
+function SelectTarget([string]$name) {
+ # WebView2 native select popup is not reliably a descendant ListItem.
+ # Use the visible focused combo's actual keyboard navigation, then verify
+ # the exact selected visible text, never an option index or hidden bridge.
+ $e=Later 'ComboBox' '^هوية التطبيق' 30 -AllowOffscreen;Reveal $e
+ $expanded=$null
+ if($e.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$expanded) -and $expanded.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded){$expanded.Collapse()}
+ Reveal $e
+ if(!$e.Current.HasKeyboardFocus){throw 'Visible target combo does not have keyboard focus'}
+ [Windows.Forms.SendKeys]::SendWait('{HOME}');Start-Sleep -Milliseconds 350
+ for($i=0;$i -lt 20;$i++){
+  $e=Later 'ComboBox' '^هوية التطبيق' 5 -AllowOffscreen
+  $selected=@(ReadVisibleTarget $e)
+  Write-Host ('Visible target selection '+$i+': '+($selected -join ' | '))
+  if($selected -contains $name){CaptureScreen ('selected-target-'+[guid]::NewGuid().ToString('N')+'.png');return}
+  if(!$e.Current.HasKeyboardFocus){Reveal $e}
+  if(!$e.Current.HasKeyboardFocus){throw 'Target keyboard focus lost'}
+  [Windows.Forms.SendKeys]::SendWait('{DOWN}');Start-Sleep -Milliseconds 300
  }
+ throw ('Exact visible target name not selected: '+$name)
 }
 function ExportVisible([string]$name,[string]$label) {
  $apkDest=Join-Path $env:RUNNER_TEMP ('mrasim-final-apk-'+$label+'-'+[guid]::NewGuid().ToString('N'))
