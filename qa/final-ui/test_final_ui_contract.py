@@ -74,9 +74,25 @@ class Contract(unittest.TestCase):
     ref=lambda p:{'path':p.relative_to(evidence).as_posix(),'sha256':sha(p.read_bytes()),'bytes':p.stat().st_size}
     cases.append({'case_id':c['id'],'status':'PASS','mutation_origin':'visible_ui','actions':[{'method':'uia_click','visible_control':'synthetic visible control'}],
                   'visible_result':'synthetic visible result','before':ref(before),'after':ref(after),'video_start_seconds':j+0.1,'video_end_seconds':j+0.9})
-   lanes.append({'v':1,'pin_id':pin_id(self.pin),'candidate':self.pin['candidate'],'recorder_commit':self.pin['recorder_commit'],'source_scope':'FINAL_INSTALLER_UI','lane_id':l['id'],'session_id':'session-'+str(i),'run_id':100+i,'environment':l['environment'][0],
+   src=d/'source-identity.json';write_json(src,{'v':1,'pin_id':pin_id(self.pin),'candidate':self.pin['candidate'],'recorder_commit':self.pin['recorder_commit'],'verified':True,'scope':'FINAL_INSTALLER_UI'})
+   src_ref={'path':src.relative_to(evidence).as_posix(),'sha256':sha(src.read_bytes()),'bytes':src.stat().st_size}
+   lanes.append({'source_identity':src_ref,'v':1,'pin_id':pin_id(self.pin),'candidate':self.pin['candidate'],'recorder_commit':self.pin['recorder_commit'],'source_scope':'FINAL_INSTALLER_UI','lane_id':l['id'],'session_id':'session-'+str(i),'run_id':100+i,'environment':l['environment'][0],
                  'started_utc':'2026-12-26T00:00:00Z','ended_utc':'2026-12-26T00:20:00Z','video':{'path':video.relative_to(evidence).as_posix(),'sha256':sha(video.read_bytes()),'bytes':video.stat().st_size,'duration_seconds':1000,'continuous':True},
                  'cases':cases})
+   if l['id']=='windows-core':
+    lanes[-1]['registered_actions']=self.plan['legacy_admin_actions']+self.plan['known_new_admin_actions'];lanes[-1]['registry_source']='installed-js-read-only'
+    pdf=d/'fixture.pdf';pdf.write_bytes(b'%PDF-1.4 synthetic contract fixture');lanes[-1]['pdf_output']={'path':pdf.relative_to(evidence).as_posix(),'sha256':sha(pdf.read_bytes()),'bytes':pdf.stat().st_size}
+    exports=[]
+    for k,package,version,signer in [('venue-a-first','qa.venue.a',1,'1'*64),('venue-a-update','qa.venue.a',2,'1'*64),('venue-b-first','qa.venue.b',1,'2'*64)]:
+     apk=d/(k+'.apk')
+     with zipfile.ZipFile(apk,'w') as z:z.writestr('AndroidManifest.xml',k);z.writestr('classes.dex','synthetic')
+     exports.append({'id':k,'path':apk.relative_to(evidence).as_posix(),'sha256':sha(apk.read_bytes()),'bytes':apk.stat().st_size,'package_id':package,'version_code':version,'signer_sha256':signer,'endpoint_leaf_sha256':'3'*64,'provenance':'native_ui_export'})
+    lanes[-1]['apk_exports']=exports
+   if l['id'] in ('branch-activation','branch-sync'):
+    lanes[-1]['hosts']=[{'role':role,'host_id':role,'server_uuid_sha256':str(index+1)*64,'installer_sha256':self.pin['candidate']['exe_sha256']} for index,role in enumerate(('center','branch-a','branch-b'))]
+   if l['id']=='android-lan':
+    lanes[-1]['network_scope']='emulator-actual-private-endpoint';lanes[-1]['endpoint_scheme']='https';lanes[-1]['pinned_leaf_sha256']='3'*64
+    lanes[-1]['apk_inputs']=[{k:x[k] for k in ('id','sha256','package_id','version_code','signer_sha256','endpoint_leaf_sha256')} for x in exports]
   return evidence,lanes
  def test_stale_mixed_or_source_only_evidence_cannot_count(self):
   root,lanes=self.fixture_evidence();lanes[0]['pin_id']='0'*64
