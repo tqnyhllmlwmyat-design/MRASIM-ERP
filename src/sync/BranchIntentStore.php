@@ -82,6 +82,8 @@ final class BranchIntentStore
     private static function checkShape(string $clause):string{
         // MySQL adds identifier quotes, character introducers and parentheses
         // when reporting the exact CHECK expression; literal values remain exact.
+        // MySQL 8.4 CHECK_CONSTRAINTS reports quoted strings as backslash-escaped delimiters.
+        $clause=str_replace("\\'","'",$clause);
         $parts=preg_split("/('[^']*')/",$clause,-1,PREG_SPLIT_DELIM_CAPTURE);
         foreach($parts as &$part)if($part===''||$part[0]!=="'"){
             $part=str_replace(['_ascii','_utf8mb4'],'',strtolower($part));

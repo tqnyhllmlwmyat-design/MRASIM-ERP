@@ -52,4 +52,15 @@ deny(fn()=>BranchIntentCodec::makePull($scope,hex(newId()),$now,[$maxWire],$bran
 deny(fn()=>BranchIntentCodec::reply(str_repeat('x',131073),$scope,pub($center),$pr['nonce'],hash('sha256',$pull),$now),'typed reply beyond dedicated bound rejected');
 deny(fn()=>BranchIntentCodec::intent(str_repeat('x',65537),$scope,pub($center)),'typed inner intent beyond dedicated bound rejected');
 
+$worst=$maxRequest;$worst['requirements']=implode("\n",array_merge(array_fill(0,5,str_repeat('🎊',499)),[str_repeat('🎊',500)]));
+$worst['customer_name']=str_repeat('🎊',160);$worst['phone']=str_repeat('🎊',48);
+$worst['email']=str_repeat('a',64).'@'.str_repeat('b',63).'.'.str_repeat('c',63).'.'.str_repeat('d',56).'.test';
+$worst['event_type']=str_repeat('A',40);$worst['extras']=array_map(fn($x)=>['item_id'=>$x['item_id'],'quantity'=>'999999999.999'],$worst['extras']);
+$worstWire=BranchIntentCodec::makeIntent($scope,hex(newId()),'PENDING_REQUEST',3,$now,$now+86400,$worst,$center,pub($branch));
+$worstReply=BranchIntentCodec::makeReply($scope,$pr['nonce'],hash('sha256',$pull),$now,'PENDING_REQUEST',3,[$worstWire],array_map(fn($i)=>hash('sha256','ack'.$i),range(1,4)),$center);
+$decodedWorst=BranchIntentCodec::reply($worstReply,$scope,pub($center),$pr['nonce'],hash('sha256',$pull),$now);
+ck(BranchIntentCodec::openIntent($decodedWorst['intents'][0],$scope,pub($center),$branch)===$worst&&strlen($worstWire)<=65536&&strlen($worstReply)<=131072,'all max four-byte Unicode fields and 4 ack digests roundtrip exact bounded wire');
+echo 'SYNTHETIC max-four-byte packet lengths inner='.strlen($worstWire).' reply='.strlen($worstReply)."\n";
+$rare=$worst;$rare['note']=str_repeat("\u{2028}",4000);
+deny(fn()=>BranchIntentCodec::makeIntent($scope,hex(newId()),'PENDING_REQUEST',3,$now,$now+86400,$rare,$center,pub($branch)),'exceptional escaped Unicode over byte budget denied before any queue insertion');
 echo "Typed intent codec engineering contract only; no booking write or deployment.\n";

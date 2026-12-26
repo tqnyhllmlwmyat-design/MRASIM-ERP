@@ -49,6 +49,13 @@ $a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 MODIFY review_expires_at BI
 ck(!BranchIntentStore::installed($a),'undeclared generated column rejected despite same declared type');
 $a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 MODIFY review_expires_at BIGINT UNSIGNED NULL');
 ck(BranchIntentStore::installed($a),'exact non-generated constraint shape restored');
+$checkName=$a->one("SELECT CONSTRAINT_NAME n FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND CHECK_CLAUSE LIKE '%STOP_WHEN_UNVERIFIED%'")['n'];
+if(!is_string($checkName)||!preg_match('/\A[a-zA-Z0-9_]{1,64}\z/D',$checkName))throw new RuntimeException('Synthetic exact check name missing.');
+$a->pdo->exec("ALTER TABLE mrasim_booking_intents_v1 DROP CHECK ".$checkName.", ADD CONSTRAINT ".$checkName." CHECK (mode IN ('PENDING_REQUEST','STOP_WHEN_UNVERIFIED '))");
+ck(!BranchIntentStore::installed($a),'same-name same-count check changed literal rejected');
+$a->pdo->exec("ALTER TABLE mrasim_booking_intents_v1 DROP CHECK ".$checkName.", ADD CONSTRAINT ".$checkName." CHECK (mode IN ('PENDING_REQUEST','STOP_WHEN_UNVERIFIED'))");
+ck(BranchIntentStore::installed($a),'exact check literal restored');
+
 
 
 $b->pdo->exec('DROP TABLE mrasim_booking_peer_heartbeat_v1'); // empty disposable table, simulate interrupted additive migration
