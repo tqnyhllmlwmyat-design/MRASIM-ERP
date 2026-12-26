@@ -173,4 +173,14 @@ ck($ran&&$centerDb->get('catalog_items',$next['id'])===null&&$outbox->pending()=
 ck($call('POST','application/json','/branch-sync.php',$nextWire)['status']===403,'new signed batch refused after lease expiry');
 ck($call('POST','application/json','/branch-sync.php',$wire)['status']===403,'prior receipt replay refused after lease expiry');
 ck($call('POST','application/json','/branch-attachment/publish',$publish)['status']===403,'attachment publication refused after lease expiry');
+$renewed=BranchOfflineLeaseIssuer::renew($centerCtx,$root,$runtime,$receiptWire,$result['sha256'],30);
+$successor=unpackJson(base64_decode(unpackJson($renewed['wire'])['body']));
+ck(($successor['sequence']??0)===2&&$successor['previous_lease_sha256']===$result['sha256'],'owner issued exact root-signed successor after expiry');
+ck($net->flush(1)===['delivered'=>1,'retry'=>0,'pending'=>0]&&$centerDb->get('catalog_items',$next['id'])['name']==='Expiry gate hall','fresh TLS runtime accepts latest verified successor and exact pending batch');
+$renewEvent=$centerDb->one("SELECT * FROM audit_events WHERE result_code='BRANCH_OFFLINE_LEASE_RENEWED_V1'");
+$oldRenew=$renewEvent['event_details'];$badRenew=unpackJson($oldRenew);$badRenew['previous_lease_sha256']=str_repeat('1',64);
+$edit->bindValue(1,packJson($badRenew));$edit->bindValue(2,$renewEvent['id'],PDO::PARAM_LOB);$edit->execute();
+ck($call('POST','application/json','/branch-sync.php',$nextWire)['status']===403,'tampered successor never falls back to initial lease');
+$edit->bindValue(1,$oldRenew);$edit->execute();
+ck($call('POST','application/json','/branch-sync.php',$nextWire)['status']===200,'verified successor replay works after restoring exact marker');
 echo "CENTRAL LEASE RECEIVER CONTRACT PASSED\n";

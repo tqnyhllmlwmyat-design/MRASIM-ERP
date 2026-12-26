@@ -8,7 +8,6 @@ require_once __DIR__.'/BranchOfflineLeaseIssuer.php';
  * current grant and central staff policy for each request and before commit. */
 final class BranchCenterLeaseGate
 {
-    private const RESULT='BRANCH_OFFLINE_LEASE_ISSUED_V1';
     private const GRANT='BRANCH_CENTER_GRANT_ISSUED_V1';
     private const COMMIT_MARGIN=2;
     private readonly string $fenceSha;
@@ -69,15 +68,9 @@ final class BranchCenterLeaseGate
         $d=DateTimeImmutable::createFromFormat('!Y-m-d H:i:s.u',$s,new DateTimeZone('UTC'));
         if(!$d||$d->format('Y-m-d H:i:s.u')!==$s)self::fail();return $d->getTimestamp();
     }
-    private function event(string $code,string $org,string $node,string $key,bool $permitRenewal=false):array{
-        // Exact dedupe lookup and competing marker detection; a future
-        // successor cannot silently fall back to a stale initial lease.
-        $query="SELECT * FROM audit_events WHERE dedupe_key=? OR (org_id=? AND entity_id=? AND result_code=?";
-        $args=[bytes($key),bytes(requireId($org)),bytes(requireId($node)),$code];
-        if($permitRenewal)$query.=" OR org_id=? AND entity_id=? AND result_code='BRANCH_OFFLINE_LEASE_RENEWED_V1'";
-        if($permitRenewal){$args[]=bytes(requireId($org));$args[]=bytes(requireId($node));}
-        $query.=") LIMIT 2";
-        $rows=$this->db->all($query,$args);if(count($rows)!==1)self::fail();return $rows[0];
+    private function event(string $code,string $org,string $node,string $key):array{
+        $rows=$this->db->all("SELECT * FROM audit_events WHERE dedupe_key=? OR (org_id=? AND entity_id=? AND result_code=?) LIMIT 2",
+            [bytes($key),bytes(requireId($org)),bytes(requireId($node)),$code]);if(count($rows)!==1)self::fail();return $rows[0];
     }
     private static function integrity(array $r,array $details,string $org,string $branch,string $entity,string $code,string $kind,string $key):void{
         $actual=unpackJson($r['event_details']);$expected=$details;ksort($actual);ksort($expected);
@@ -122,27 +115,17 @@ final class BranchCenterLeaseGate
             if(!$entry||($entry['profile']??null)!==$p||!is_string($entry['wire_sha256']??null)||
                 !$p->isReceiverFor($this->authority,$this->identity->node(),$this->identity->nodePublic())||
                 ($insideTransaction&&(!$this->db->inManagedTransaction()||!$this->db->pdo->inTransaction())))self::fail();
-            $org=$this->identity->organization();$node=$p->sender();$key=hash('sha256',packJson(['MRASIM:branch-offline-lease:v1',$org,$node]),true);
-            $r=$this->event(self::RESULT,$org,$node,$key,true);$d=unpackJson($r['event_details']);
-            self::fields($d,['v','org','branch','node','receipt_sha256','lease_sha256','lease_wire','authorization_sha256','permission_snapshot_sha256','issued_at','expires_at','lease_id']);
-            if(!is_string($d['lease_wire'])||$d['lease_sha256']!==hash('sha256',$d['lease_wire']))self::fail();
-            $l=$this->signed($d['lease_wire']);
-            self::fields($l,['v','purpose','org','partition','node','revision','epoch','manifest_sha256','receipt_sha256','seed_sha256','grant_sha256','center_fence_sha256','profile_sha256',
-                'server_uuid','database_name','user','role_ids','grant_ids','issued_at','expires_at','lease_id']);
-            foreach(['manifest_sha256','receipt_sha256','seed_sha256','grant_sha256','center_fence_sha256','profile_sha256'] as $k)self::digest($l[$k]);
-            self::id($l['user']);self::id($l['lease_id']);self::ids($l['role_ids']);self::ids($l['grant_ids']);
-            $now=time();$eventTime=self::timestamp($r['occurred_at']);$center=$this->db->one('SELECT @@server_uuid u');
-            if($l['v']!==1||$l['purpose']!=='MRASIM_BRANCH_OFFLINE_LEASE'||$l['org']!==$org||$l['node']!==$node||$l['partition']!==$p->partition()||
+            $org=$this->identity->organization();$node=$p->sender();
+            // Verify the immutable initial lease plus any exact root-signed
+            // successors. Only the latest head can authorize current traffic.
+            $chain=BranchOfflineLeaseIssuer::verifiedLeaseChain($this->db,$org,$p->partition(),$node,$this->identity->rootPublic());
+            $head=$chain[count($chain)-1];$l=$head['lease'];$d=$head['marker'];
+            $now=time();$center=$this->db->one('SELECT @@server_uuid u');
+            if($l['org']!==$org||$l['node']!==$node||$l['partition']!==$p->partition()||
                 $l['revision']!==$this->authority->revision()||$l['epoch']!==$p->epoch()||$l['manifest_sha256']!==$this->authority->wireSha256()||
                 $l['center_fence_sha256']!==$this->fenceSha||$l['profile_sha256']!==$entry['wire_sha256']||
-                !is_string($l['server_uuid'])||!preg_match('/\A[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\z/D',$l['server_uuid'])||
-                $l['server_uuid']===($center['u']??null)||!is_string($l['database_name'])||!preg_match('/\A[a-zA-Z0-9_]{1,64}\z/D',$l['database_name'])||
-                !is_int($l['issued_at'])||!is_int($l['expires_at'])||$l['issued_at']>$eventTime||$eventTime>$now||
-                $l['issued_at']<1||$l['expires_at']<=$now+self::COMMIT_MARGIN||$l['expires_at']-$l['issued_at']>86400)self::fail();
+                $l['server_uuid']===($center['u']??null)||$l['issued_at']>$now||$l['expires_at']<=$now+self::COMMIT_MARGIN)self::fail();
             $authSha=self::digest($d['authorization_sha256']);$permSha=self::digest($d['permission_snapshot_sha256']);
-            self::integrity($r,['v'=>1,'org'=>$org,'branch'=>$l['partition'],'node'=>$node,'receipt_sha256'=>$l['receipt_sha256'],
-                'lease_sha256'=>hash('sha256',$d['lease_wire']),'lease_wire'=>$d['lease_wire'],'authorization_sha256'=>$authSha,'permission_snapshot_sha256'=>$permSha,
-                'issued_at'=>$l['issued_at'],'expires_at'=>$l['expires_at'],'lease_id'=>$l['lease_id']],$org,$l['partition'],$node,self::RESULT,'DOMAIN_ACTION',$key);
             $this->registration($l,$p);$this->grant($l);
             $cap=BranchOfflineLeaseIssuer::assertCurrentPolicy($this->db,$l,$this->identity->rootPublic(),$authSha,$permSha);
             if($l['expires_at']>$cap||$l['expires_at']<=time()+self::COMMIT_MARGIN)self::fail();
