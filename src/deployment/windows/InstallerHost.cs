@@ -30,6 +30,14 @@ internal static class InstallerEntry {
         Directory.CreateDirectory(logs);
         return logs;
     }
+    // Child-only environment: never inherit PowerShell 7/user module discovery
+    // into native Windows PowerShell 5.1. Product scripts repeat the trust guard.
+    internal static ProcessStartInfo NativePowerShellStartInfo() {
+        string native = Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0");
+        var start = new ProcessStartInfo(Path.Combine(native,"powershell.exe")) { UseShellExecute=false, CreateNoWindow=true };
+        start.EnvironmentVariables["PSModulePath"]=Path.Combine(native,"Modules");
+        return start;
+    }
     internal static string Quote(string value) {
         var output=new StringBuilder("\"");int slashes=0;
         foreach(char ch in value) {
@@ -255,7 +263,7 @@ internal sealed class InstallerWindow : Form {
             if(command=="open") {
                 if(installed==null||installedAttempt==null)throw new InvalidOperationException("لم يكتمل تثبيت جاهز في هذه المحاولة.");
                 InstallerReadiness.RequireReady(installed,installedAttempt,installedStartedUtc,installedEngineExit);
-                var startApp=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe"));
+                var startApp=InstallerEntry.NativePowerShellStartInfo();
                 startApp.Arguments="-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "+InstallerEntry.Quote(Path.Combine(installed,"deployment","windows","Launch.ps1"));
                 startApp.UseShellExecute=false;startApp.CreateNoWindow=true;Process.Start(startApp);Close();return;
             }

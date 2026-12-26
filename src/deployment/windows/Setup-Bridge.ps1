@@ -1,5 +1,6 @@
 ﻿param([ValidateSet('status','provision','prepare-branch','preflight-branch-seed','import-branch-seed','staged-branch-status','credential-prepare','credential-inspect','credential-stage','binding-stage','grant-stage','physical-binding-request','acceptance-stage','acceptance-current','activation-preflight','activation-commit','activation-status','release-preflight','release-commit')][string]$Action='status',[string]$DataRoot)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $root=(Resolve-Path "$PSScriptRoot\..\..").Path

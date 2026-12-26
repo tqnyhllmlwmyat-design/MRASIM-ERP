@@ -242,7 +242,7 @@ internal sealed class DesktopHost : Form {
             if(command == "open") {
                 if(provisioning) { Send(new {id=id,ok=false,error="التهيئة قيد التنفيذ."}); return; }
                 // The URL comes only from the installed configuration, never from web content.
-                var startup = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe"));
+                var startup = NativePowerShellStartInfo();
                 startup.Arguments = "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File \""+Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Launch.ps1")+"\"";
                 startup.UseShellExecute = false;
                 startup.CreateNoWindow = true;
@@ -272,8 +272,16 @@ internal sealed class DesktopHost : Form {
         // Public wire remains in the native host until the user chooses a save location.
         data.Remove(wireField);
     }
+    // Child-only environment: never inherit PowerShell 7/user module discovery
+    // into native Windows PowerShell 5.1. Product scripts repeat the trust guard.
+    internal static ProcessStartInfo NativePowerShellStartInfo() {
+        string native = Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0");
+        var start = new ProcessStartInfo(Path.Combine(native,"powershell.exe")) { UseShellExecute=false, CreateNoWindow=true };
+        start.EnvironmentVariables["PSModulePath"]=Path.Combine(native,"Modules");
+        return start;
+    }
     async Task RunBridge(string id,string command,string payload) {
-        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe"));
+        var start = NativePowerShellStartInfo();
         start.Arguments = "-NoProfile -STA -ExecutionPolicy RemoteSigned -File \""+Path.Combine(AppDomain.CurrentDomain.BaseDirectory,management ? "Management-Bridge.ps1" : "Setup-Bridge.ps1")+"\" -Action "+command;
         start.UseShellExecute = false;
         start.CreateNoWindow = true;
@@ -322,7 +330,7 @@ internal sealed class DesktopHost : Form {
         foreach(string key in new [] {"MRASIM_DB_PASSWORD","MYSQL_PWD","MRASIM_APP_KEY","GITHUB_TOKEN","GH_TOKEN","MRASIM_GITHUB_TOKEN"})
             Environment.SetEnvironmentVariable(key,null);
         if(args.Length == 1 && args[0] == "--launch") {
-            var startup = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe"));
+            var startup = NativePowerShellStartInfo();
             startup.Arguments = "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File \"" + Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Launch.ps1") + "\"";
             startup.UseShellExecute = false;
             startup.CreateNoWindow = true;

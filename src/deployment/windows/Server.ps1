@@ -1,5 +1,6 @@
 ﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[Parameter(Mandatory=$true)][string]$DataRoot,[switch]$Initialize,[switch]$DatabaseOnly,[switch]$CompleteBranchRelease)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 if(!$DatabaseOnly -and (Test-Path "$DataRoot\branch-seed.pending")){throw 'Staged branch seed remains quarantined; web services must not start.'}
 if(!$DatabaseOnly){
  . "$PSScriptRoot\Branch-Release-Guard.ps1"

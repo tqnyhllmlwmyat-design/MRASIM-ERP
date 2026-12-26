@@ -1,5 +1,6 @@
 ﻿param([ValidateSet('status','export','backup','extract','schedule','disable','stop','renew-branch')][string]$Action='status',[string]$DataRoot)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 . "$PSScriptRoot\Runtime-FileSha256.ps1"
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)

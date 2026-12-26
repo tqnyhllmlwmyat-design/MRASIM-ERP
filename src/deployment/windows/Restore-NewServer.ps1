@@ -7,6 +7,7 @@ param(
  [switch]$OriginalServerRetired
 )
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 if(!$OriginalServerRetired){throw 'Retire or isolate the original server first. Never run two authorities for the same organization.'}
 $addr=$null
 if(![Net.IPAddress]::TryParse($LanIPv4,[ref]$addr) -or $addr.AddressFamily -ne 'InterNetwork'){throw 'Invalid IPv4 address'}

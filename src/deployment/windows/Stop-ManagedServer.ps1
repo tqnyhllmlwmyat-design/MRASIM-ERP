@@ -1,5 +1,6 @@
 ﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[Parameter(Mandatory=$true)][string]$DataRoot)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime-NativePowerShell.ps1"
 $root=(Resolve-Path $InstallRoot).Path.TrimEnd('\')
 . "$PSScriptRoot\Branch-Sync-Lifecycle.ps1"
 $branchLifecycle=Open-BranchSyncLifecycle $DataRoot
