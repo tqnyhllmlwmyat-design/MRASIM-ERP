@@ -64,7 +64,12 @@ $tasks=@(Get-ScheduledTask -ErrorAction Stop)
 if(!$tasks.Count){throw 'Native ScheduledTasks query failed'}
 foreach($cmd in @('ConvertTo-SecureString','ConvertFrom-SecureString','Get-Acl','Set-Acl','Get-AuthenticodeSignature','Get-FileHash','Get-NetIPAddress','Get-NetTCPConnection','Get-NetUDPEndpoint','Get-CimInstance','Get-ScheduledTask')){
  $resolved=Get-Command $cmd -ErrorAction Stop
- if(!$resolved.Module -or !$resolved.Module.Path.StartsWith($nativeModules+'\',[StringComparison]::OrdinalIgnoreCase)){throw "Non-native command resolution: $cmd"}
+ if(!$resolved.Module -or !$resolved.Module.Path.StartsWith($nativeModules+'\',[StringComparison]::OrdinalIgnoreCase)){
+  $osPath=[bool]($resolved.Module -and $resolved.Module.Path -and $resolved.Module.Path.StartsWith($windowsRoot+'\',[StringComparison]::OrdinalIgnoreCase))
+  $display=if($osPath){$resolved.Module.Path}else{'[NON_OS_PATH_OR_MODULE_OMITTED]'}
+  [Console]::WriteLine("COMMAND_PROVENANCE $cmd module=$($resolved.Module.Name) path=$display")
+  throw "Non-native command resolution: $cmd"
+ }
 }
 Write-Host 'PASS actual native NetTCPIP/CimCmdlets/ScheduledTasks operations and system module provenance'
 exit 0

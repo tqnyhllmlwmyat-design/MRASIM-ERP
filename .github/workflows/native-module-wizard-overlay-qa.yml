@@ -1,0 +1,46 @@
+name: Exact Build42 runtime native wizard engineering overlay (no package)
+on:
+  push:
+    branches: [qa/native-powershell-module-boundary-v1]
+    paths: ['qa/test-native-module-wizard-overlay.ps1','qa/test-native-source-wizard.ps1','src/deployment/windows/Runtime-NativePowerShell.ps1','src/deployment/windows/DesktopHost.cs','src/deployment/windows/InstallerHost.cs']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual-native-wizard-source:
+    runs-on: windows-2025
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and download exact immutable original Build42 runtime
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $zip=Join-Path $env:RUNNER_TEMP 'build42-official.zip'
+          curl.exe -fsSL --retry 3 --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $env:GH_TOKEN" -H 'Accept: application/vnd.github+json' -o $zip 'https://api.github.com/repos/tqnyhllmlwmyat-design/MRASIM-ERP/actions/artifacts/17905678207/zip'
+          if($LASTEXITCODE -ne 0){throw 'Official Build42 artifact download failed'}
+          if((Get-Item $zip).Length -ne 1195530699 -or (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'cfb37a7352bfd136890114fe25aff88cea871b63d2a020413afa7180bda2cb11'){throw 'Official Build42 ZIP mismatch'}
+          $dir=Join-Path $env:RUNNER_TEMP 'build42-overlay-test'
+          New-Item -ItemType Directory $dir|Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $reader=[IO.Compression.ZipFile]::OpenRead($zip)
+          try{
+            $entry=$reader.GetEntry('offline-review/MRASIM_Setup_Offline_QA.exe')
+            if(!$entry -or $entry.Length -ne 1149457408){throw 'Expected exact EXE absent'}
+            $exe=Join-Path $dir 'MRASIM_Setup_Offline_QA.exe'
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$exe,$false)
+          }finally{$reader.Dispose()}
+          if((Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'eeaabe91e5d565f07b6287a329223d03f477f72c74d7b276419f78febf94743a'){throw 'Official Build42 EXE mismatch'}
+          "BUILD42_OVERLAY_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Actual native source overlay wizard and safe original partial-data refusal
+        shell: pwsh
+        run: .\qa\test-native-module-wizard-overlay.ps1 -Installer $env:BUILD42_OVERLAY_EXE -Evidence (Join-Path $PWD 'source-wizard-evidence')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-source-overlay-wizard-engineering-only
+          path: source-wizard-evidence/
+          if-no-files-found: warn
+          retention-days: 7
