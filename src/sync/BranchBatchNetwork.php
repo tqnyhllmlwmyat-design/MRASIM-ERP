@@ -10,8 +10,10 @@ require_once __DIR__.'/BranchBatchOutbox.php';
  */
 final class BranchBatchNetwork
 {
+    private readonly ?Closure $beforeDelivery;
     public function __construct(private readonly BranchBatchOutbox $outbox,private readonly string $url,
-        private readonly string $pin,private readonly ?string $caFile,private readonly string $recipientKey){
+        private readonly string $pin,private readonly ?string $caFile,private readonly string $recipientKey,?callable $beforeDelivery=null){
+        $this->beforeDelivery=$beforeDelivery===null?null:Closure::fromCallable($beforeDelivery);
         $p=parse_url($url);
         if(!$p||($p['scheme']??null)!=='https'||!is_string($p['host']??null)||$p['host']===''||
            isset($p['user'])||isset($p['pass'])||isset($p['fragment'])||isset($p['query'])||
@@ -42,7 +44,17 @@ final class BranchBatchNetwork
         if($limit<1||$limit>100)throw new InvalidArgumentException('Invalid branch delivery batch limit');
         $sent=0;$retry=0;
         foreach($this->outbox->pending($limit) as $wire){
-            try{$receipt=$this->deliver($wire);$this->outbox->acknowledge($receipt,$this->recipientKey);$sent++;}
+            try{
+                // The outbox has already reverified the exact encrypted
+                // stored packet and signer. Parse only to detect attachment
+                // references; never bypass receiver signature validation.
+                $envelope=json_decode($wire,true,12,JSON_THROW_ON_ERROR);
+                $body=json_decode(base64_decode($envelope['body'],true),true,32,JSON_THROW_ON_ERROR);
+                $hasAttachments=(bool)array_filter($body['changes'],fn($c)=>($c['table']??null)==='attachments');
+                if($hasAttachments&&$this->beforeDelivery===null)throw new RuntimeException('Attachment delivery not configured');
+                if($this->beforeDelivery!==null)($this->beforeDelivery)($wire);
+                $receipt=$this->deliver($wire);$this->outbox->acknowledge($receipt,$this->recipientKey);$sent++;
+            }
             catch(Throwable $e){$retry++;break;} // preserve sequence and retry later
         }
         return ['delivered'=>$sent,'retry'=>$retry,'pending'=>count($this->outbox->pending(1000))];

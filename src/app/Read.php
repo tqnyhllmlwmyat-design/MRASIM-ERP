@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/BranchSyncStatus.php';
 
 const MRASIM_APPROVAL_READ = ['approve','operations','inspect','finance','roles','audit','confirm','documents'];
 
@@ -320,9 +321,10 @@ function stateFor(Context $ctx): array
         'grants'=>array_map(fn ($r) => safeRow('role_grants', $r), tableRows($ctx, 'role_grants', ['roles','users','audit'])),
         'attachments'=>$attachments, 'notifications'=>array_map(fn ($r) => safeRow('notifications', $r), $noticeRows),
         'deliveries'=>array_map(fn ($r) => safeRow('notifications', $r), $deliveryRows),
-        'audit'=>array_map(fn ($r) => safeRow('audit_events', $r), $auditRows), 'authRecords'=>$authRecords,
+        'audit'=>array_map(fn ($r) => branchSyncSafeAudit($r), $auditRows), 'authRecords'=>$authRecords,
         'permissionCatalog'=>['org','users','roles','catalog','bookings','confirm','documents','operations','inspect','suppliers','finance','approve','pay','reports','audit','settings','portal'],
         'deployment'=>$ctx->can('*',$root)?deploymentStatus($ctx):null,
+        'branch_sync'=>branchSyncStatus($ctx),
         'server_utc'=>$now,
         'platform'=>['database'=>$ctx->db->mysql ? 'MySQL' : 'SQLite','pwa'=>true,'mail'=>$ctx->db->config['mail_enabled'] ?? false],
     ];

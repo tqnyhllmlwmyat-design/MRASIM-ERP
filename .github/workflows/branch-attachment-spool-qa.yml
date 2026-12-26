@@ -1,0 +1,99 @@
+name: MRASIM Attachment Spool Development (no packaging)
+on:
+  push:
+    branches: [feature/branch-attachment-spool-qa, feature/independent-branch-sync]
+    paths:
+      - 'src/sync/**'
+      - 'src/app/Core.php'
+      - 'src/app/Booking.php'
+      - 'src/app/Operations.php'
+      - '.github/workflows/branch-attachment-spool-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  manifest-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify authority manifest contract
+        env:
+          ATTACHMENT_TLS_QA: '1'
+        run: |
+          php -v
+          php -r 'exit(extension_loaded("sodium") ? 0 : 1);'
+          php -l src/sync/test-branch-authority-manifest.php
+          php src/sync/test-branch-authority-manifest.php
+          php -l src/sync/test-branch-ownership.php
+          php src/sync/test-branch-ownership.php
+          php -l src/sync/test-branch-write-fence.php
+          php src/sync/test-branch-write-fence.php
+          php -l src/app/Core.php
+          php -l src/app/Booking.php
+          php -l src/app/Operations.php
+          php -l src/sync/test-branch-database-fence.php
+          php src/sync/test-branch-database-fence.php
+          php -l src/sync/test-branch-change-batch.php
+          php src/sync/test-branch-change-batch.php
+          php -l src/sync/test-branch-batch-inbox.php
+          php src/sync/test-branch-batch-inbox.php
+          php -l src/sync/test-branch-batch-outbox.php
+          php src/sync/test-branch-batch-outbox.php
+          php -l src/sync/test-branch-contact-seal.php
+          php src/sync/test-branch-contact-seal.php
+          php -l src/sync/test-branch-attachment-transfer.php
+          php src/sync/test-branch-attachment-transfer.php
+          php src/sync/test-branch-attachment-spool.php
+          php -l src/sync/test-branch-outbox-confidentiality.php
+          php src/sync/test-branch-outbox-confidentiality.php
+
+  independent-mysql-fence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      branch-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+      branch-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate ownership and rollback on two real MySQL stores
+        env:
+          SYNC_QA_PASSWORD: qa-transport-only
+          SYNC_QA_PORT_A: ${{ job.services['branch-a'].ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
+        run: |
+          php -r 'exit(extension_loaded("pdo_mysql") && extension_loaded("sodium") ? 0 : 1);'
+          php -l src/sync/test-branch-independent-fence.php
+          php src/sync/test-branch-independent-fence.php
+          php -l src/sync/test-branch-catalog-replica.php
+          php src/sync/test-branch-catalog-replica.php
+          php -l src/sync/test-branch-booking-replica.php
+          php src/sync/test-branch-booking-replica.php
+          php src/sync/test-branch-attachment-transfer.php
+          php src/sync/test-branch-attachment-spool.php
+          php -l src/sync/test-branch-mutation-journal.php
+          php src/sync/test-branch-mutation-journal.php
