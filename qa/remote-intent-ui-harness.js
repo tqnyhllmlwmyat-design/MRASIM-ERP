@@ -4,7 +4,7 @@ import {renderPublic} from '../src/public/js/portal-public.js';
 import {renderPrivate,privateMasthead} from '../src/public/js/portal-private.js';
 import {renderIdentity} from '../src/public/js/portal-identity.js';
 import {renderAdmin} from '../src/public/js/admin.js';
-import '../src/public/js/portals.js';
+import {renderPortal} from '../src/public/js/portals.js';
 const ids={org:'1'.repeat(32),local:'2'.repeat(32),remote:'3'.repeat(32),localHall:'4'.repeat(32),remoteHall:'5'.repeat(32),user:'6'.repeat(32)};
 window.fixtureIds=ids;
 function seed({mode='PENDING_REQUEST',freshness='STALE',canSubmit=true,online=true,context='CENTER',staff=false,enroll=false,guest=false,external=false,modules={customers:true,suppliers:true}}={}){
@@ -22,7 +22,5 @@ window.renderRemoteFixture=({name='catalog',id='',query='',...options}={})=>{
  const route={name,id,query:new URLSearchParams(query)};state.route=route;
  const app=document.getElementById('app');
  if(['branch-edit','branch-intents','branch-external-access'].includes(name))app.innerHTML=renderAdmin(route);
- else if(['login','signup','branch-external-redeem','profile','security'].includes(name))app.innerHTML=renderIdentity(route);
- else if(name.startsWith('client'))app.innerHTML=privateMasthead(name,false)+renderPrivate(route,false);
- else app.innerHTML=renderPublic(route);
+ else app.innerHTML=renderPortal(route);
 };

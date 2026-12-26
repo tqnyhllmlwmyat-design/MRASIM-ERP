@@ -53,6 +53,6 @@ with sync_playwright() as pw:
  expect(p.locator('form[data-p-form=profile]')).to_have_count(0)
  show('security',context='BRANCH',enroll=True,external=True)
  expect(p.locator('form[data-p-form=password]')).to_have_count(0)
- expect(p.get_by_text('أمان الحساب',exact=True)).to_be_visible()
+ expect(p.get_by_role('heading',name='أمان الحساب',exact=True)).to_be_visible()
  browser.close()
  print('PASS visible engineering rendering for remote/standalone modes, role-gated UI; no transport claimed')
