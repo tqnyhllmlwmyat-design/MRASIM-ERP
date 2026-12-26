@@ -1,0 +1,40 @@
+name: Build46 installed organization branding recorder static QA (no installer)
+on:
+  push:
+    branches: [qa/final-installed-attachment-org-branding]
+    paths: ['qa/final-installed-org46/**','.github/workflows/final-installed-org46*.yml']
+permissions:
+  contents: read
+jobs:
+  recorder-contract:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exact source and Build46 pin positive/old negative
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $base='5509c4d65bddb174127dcc218ff0dd174cb6332c'
+          if((git rev-parse "$base^{tree}").Trim() -cne '82b90273e843d6ed0eb4555abd1d39ea1b9edc78'){throw 'Exact Build46 source tree differs'}
+          git diff --exit-code $base HEAD -- src
+          if($LASTEXITCODE -ne 0){throw 'QA overlay modified product source'}
+          python -m unittest discover -s qa/final-installed-org46 -p 'test_*.py' -v
+          if($LASTEXITCODE -ne 0){throw 'Org46 exact guard tests failed'}
+          python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
+          if($LASTEXITCODE -ne 0){throw 'Historical full contract failed'}
+          Get-ChildItem qa/final-installed-org46 -Filter '*.py' | ForEach-Object {python -m py_compile $_.FullName;if($LASTEXITCODE -ne 0){throw "Python parse failed: $($_.Name)"}}
+          Get-ChildItem qa/final-installed-org46 -Filter '*.ps1' | ForEach-Object {
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if($errors.Count){$errors|ForEach-Object{Write-Host $_.Message};throw "PowerShell parse failed: $($_.Name)"}
+          }
+          python -c "import subprocess,hashlib; d=hashlib.sha256(subprocess.check_output(['git','show','HEAD:qa/final-ui/acceptance-plan.json'])).hexdigest(); print('Exact raw plan SHA '+d); assert d=='81585073e679ba0b720d114ad818b6f6bc0fa1410db6414ba06d632b195452ef'"
+          if($LASTEXITCODE -ne 0){throw 'Exact raw plan changed'}
+          Write-Host 'PASS static recorder and exact Build46 positive/older candidate & receipt negative; no APK/installer launched'

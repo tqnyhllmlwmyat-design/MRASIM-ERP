@@ -1,0 +1,110 @@
+name: MRASIM Build46 actual installed organization branding APK exports
+on:
+  push:
+    branches: [qa/final-installed-attachment-org-branding]
+    paths: ['qa/final-ui/candidate-pin.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mrasim-build46-installed-org-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  actual-installed-organization:
+    strategy:
+      fail-fast: false
+      matrix:
+        org: [A, B]
+    runs-on: windows-2025
+    timeout-minutes: 100
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      MRASIM_VIDEO_NAME: MRASIM_Build46_Installed_Org_${{ matrix.org }}.mp4
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate exact recorder before any archive download
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m pip install --disable-pip-version-check imageio-ffmpeg==0.6.0 requests==2.32.5 pillow==11.2.1
+          if($LASTEXITCODE -ne 0){throw 'QA dependencies failed'}
+          python -m unittest discover -s qa/final-installed-org46 -p 'test_*.py' -v
+          if($LASTEXITCODE -ne 0){throw 'Exact Build46 recorder guard failed'}
+          Get-ChildItem qa/final-installed-org46 -Filter '*.py' | ForEach-Object {python -m py_compile $_.FullName;if($LASTEXITCODE -ne 0){throw "Python parse failed: $($_.Name)"}}
+          Get-ChildItem qa/final-installed-org46 -Filter '*.ps1' | ForEach-Object {
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if($errors.Count){$errors|ForEach-Object{Write-Host $_.Message};throw "PowerShell parse failed: $($_.Name)"}
+          }
+      - name: Verify exact official Build46 ZIP, EXE and independent delivery receipt
+        env:
+          MRASIM_ARTIFACT_TOKEN: ${{ github.token }}
+        run: |
+          python -u qa/final-installed-org46/pin_fetch.py verified-candidate
+          if($LASTEXITCODE -ne 0){throw 'Exact Build46 provenance failed; no installer launched'}
+      - name: Actual continuous GUI installer, native wizard and organization APK exports
+        run: |
+          python -u qa/final-installed-org46/record.py verified-candidate ui-evidence '${{ matrix.org }}'
+          if($LASTEXITCODE -ne 0){throw 'Actual visible organization acceptance incomplete; preserve evidence'}
+      - name: Finalize original continuous recording
+        if: always()
+        run: |
+          if(Test-Path ui-evidence/capture-events.jsonl){python -u qa/final-installed-org46/capture.py finalize ui-evidence;if($LASTEXITCODE -ne 0){throw 'Recording incomplete'}}
+      - name: Seal exact actual organization evidence without full-release claim
+        if: always()
+        run: |
+          python -c "import sys,json;sys.path.insert(0,'qa/final-installed-org46');from org46_contract import seal;print(json.dumps(seal('ui-evidence'),ensure_ascii=False))"
+          if($LASTEXITCODE -ne 0){throw 'Actual organization segment incomplete or evidence unverifiable'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MRASIM-Build46-Installed-Org-${{ matrix.org }}
+          path: |
+            ui-evidence/**
+            !ui-evidence/**/*.mrasim.enc
+            !ui-evidence/**/*.sql
+            !ui-evidence/**/*.p12
+            !ui-evidence/**/*.key
+            !ui-evidence/**/*.dpapi
+            !ui-evidence/**/capture.stop
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: warn
+  compare-actual-organization-identities:
+    needs: actual-installed-organization
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: MRASIM-Build46-Installed-Org-*
+          path: proof
+      - name: Exact actual A1/A2 update and independent B1 proof
+        run: |
+          python - <<'PY'
+          import sys,json,pathlib
+          sys.path.insert(0,'qa/final-installed-org46')
+          from org46_contract import compare,read
+          a=read(pathlib.Path('proof/MRASIM-Build46-Installed-Org-A/org46-evidence.json'))
+          b=read(pathlib.Path('proof/MRASIM-Build46-Installed-Org-B/org46-evidence.json'))
+          r=compare(a,b)
+          pathlib.Path('org46-matrix.json').write_text(json.dumps(r,indent=2))
+          print(json.dumps(r))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-Build46-Org-Identity-Matrix
+          path: org46-matrix.json
+          retention-days: 14
