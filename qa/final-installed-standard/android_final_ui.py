@@ -379,13 +379,35 @@ class Android:
         self.edit(pwd[0],password)
         self.tap('تسجيل الدخول',exact=True,seconds=20)
         self.tap('حجوزاتي',seconds=45)
+    def settings_airplane_row(self):
+        # Settings resumes its prior submenu when relaunched. Locate the
+        # actual exact preference, never descriptive "Airplane mode is on".
+        # If in Internet or another subpage, use visible Navigate up.
+        for _ in range(6):
+            nodes=self.nodes()
+            def exact(n,label):
+                return self.visible(n) and label in (self.desc(n),n.get('text','').strip(),n.get('content-desc','').strip())
+            rows=[n for n in nodes if exact(n,'Airplane mode')]
+            if rows:
+                rows.sort(key=lambda n:(n.get('clickable')!='true',n.get('class')!='android.widget.Switch',
+                    (self.bounds(n)[2]-self.bounds(n)[0])*(self.bounds(n)[3]-self.bounds(n)[1])))
+                return rows[0]
+            up=[n for n in nodes if exact(n,'Navigate up') and n.get('clickable')=='true']
+            if up:
+                self.tap_node(up[0]);time.sleep(2);continue
+            net=[n for n in nodes if exact(n,'Network & internet')]
+            if net:
+                net.sort(key=lambda n:n.get('clickable')!='true')
+                self.tap_node(net[0]);time.sleep(2);continue
+            # Root may be scrolled. Move only the actual Settings screen.
+            require(any(n.get('package')=='com.android.settings' for n in nodes),'Actual Settings app is not foreground')
+            self.adb('shell','input','swipe','500','600','500','1600','500');time.sleep(2)
+        raise AssertionError('Visible exact Android airplane preference unavailable')
     def quick_airplane(self,enabled,host,app=None):
-        # Actual Windows-hosted notification shade repeatedly failed fresh
-        # accessibility idle. Ordinary visible Android Settings provides the
-        # same OS toggle without any command that changes network state.
+        # Ordinary visible Android Settings provides the OS toggle without
+        # any command that changes network state.
         self.launcher_open('Settings')
-        self.tap('Network & internet',exact=True,seconds=60,scroll=True)
-        before=self.find('Airplane mode',seconds=50,scroll=True)
+        before=self.settings_airplane_row()
         state=self.adb('shell','settings','get','global','airplane_mode_on').strip()
         want='1' if enabled else '0'
         self.snap('os-airplane-before-'+('on' if enabled else 'off'))
@@ -396,13 +418,11 @@ class Android:
                 if self.adb('shell','settings','get','global','airplane_mode_on').strip()==want:break
                 time.sleep(2)
             else:
-                nodes=self.nodes()
-                switches=[n for n in nodes if self.visible(n) and n.get('class')=='android.widget.Switch' and 'Airplane mode' in self.desc(n)]
-                require(len(switches)==1,'Visible Android airplane switch unavailable')
-                # Retry only after read-only proof that the desired setting
-                # did not change, not an ambiguous repeated toggle.
+                # Normalize via visible back and check the exact row again.
+                # Retry only when read-only state proves no toggle occurred.
+                row=self.settings_airplane_row()
                 require(self.adb('shell','settings','get','global','airplane_mode_on').strip()!=want,'Airplane state already changed')
-                self.tap_node(switches[0])
+                self.tap_node(row)
         limit=time.monotonic()+30
         while time.monotonic()<limit:
             if self.adb('shell','settings','get','global','airplane_mode_on').strip()==want:break
@@ -415,7 +435,9 @@ class Android:
         while time.monotonic()<limit:
             route=self.adb('shell','ip','route','get',host,ok=False)
             has='dev wlan0' in route or ' via ' in route
-            if has!=enabled:return
+            if has!=enabled:
+                self.e.check('actual_visible_os_airplane_'+('on' if enabled else 'off'),{'system_state':want,'private_route_reachable':has})
+                return
             time.sleep(3)
         raise AssertionError('Visible OS network toggle did not change real private route')
     def choose_near_date(self):
