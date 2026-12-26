@@ -67,7 +67,8 @@ export function renderIntentList(result,context) {
     if(!authorized)return '<p class="p-note">عرض الطلبات غير متاح لهذا الحساب.</p>';
     const items=Array.isArray(result.items)?result.items:[];
     if(!items.length)return '<p class="p-note">لا توجد طلبات متاحة في هذه المساحة.</p>';
-    return `<div class="remote-intent-list" aria-live="polite">${items.map(row=>{
+    const truncated=result?.truncated===true?`<p class="p-note">تُعرض أحدث ${items.length} طلبات من أصل ${Number.isInteger(result.total)?result.total:'عدد أكبر'}.</p>`:'';
+    return `${truncated}<div class="remote-intent-list" aria-live="polite">${items.map(row=>{
         const decisions=scope==='BRANCH_STAFF'&&intentDecisionAllowed(row,context)?`<div class="remote-intent-actions">
           ${intentDecisionAllowed(row,context,'ACCEPT')?`<button type="button" class="btn primary" data-erp-do="remote-intent-decision" data-remote-intent-decision="ACCEPT" data-remote-intent-id="${esc(row.id)}">قبول الطلب للمراجعة</button>`:'<p class="p-muted">تعذر التحقق من سياسة الفرع الحالية؛ قبول الطلب غير متاح الآن.</p>'}
           <button type="button" class="btn secondary" data-erp-do="remote-intent-decision" data-remote-intent-decision="REJECT" data-remote-intent-id="${esc(row.id)}">رفض الطلب</button></div>`:'';
@@ -87,7 +88,7 @@ export function renderRemoteOwnerMode(branch,context){
     if(!r || context?.mode!=='CENTER'||context.can_manage_mode!==true||!r.can_manage_mode)return '';
     return `<section class="erp-panel remote-intent-owner"><h2>وضع استقبال طلبات الفرع المستقل</h2>${renderRemoteNotice(branch)}
     <button type="button" class="erp-btn erp-primary" data-erp-do="branch-remote-mode" data-id="${esc(branch.id)}">تغيير وضع استقبال طلبات الفرع</button>
-    <a class="erp-btn erp-subtle" href="#/branch-external-access/${esc(branch.id)}">إدارة إذن الوصول المحلي</a></section>`;
+    </section>`;
 }
 export function renderIntentRegion(){
     return '<div class="remote-intent-region" data-remote-intent-region aria-live="polite">جارٍ تحميل حالة الطلبات…</div>';

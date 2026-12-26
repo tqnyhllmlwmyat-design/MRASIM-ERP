@@ -1,7 +1,7 @@
 import { esc, fmtMoney, num, dt, icon, act, state, go, link, notify, formDialog, formCommandId } from './shared.js';
 import { governanceScreens, governanceActions, hydrateGovernance } from './admin-governance.js';
 import {remoteBranchInfo,remoteModeLabel,renderRemoteOwnerMode,renderIntentRegion,loadIntentRegion,intentDecisionAllowed,intentStateLabel} from './remote-booking-ui.js';
-import {renderExternalAccessRegion,loadExternalOptions,externalAccessAction} from './branch-external-ui.js';
+import {externalOwnerAllowed,renderExternalOwnerLink,renderExternalAccessRegion,loadExternalOptions,externalAccessAction} from './branch-external-ui.js';
 
 export const data = () => state.data || {};
 export const session = () => state.session || {};
@@ -411,7 +411,7 @@ function branchEdit(route) {
     (row ? panel('بيانات الفرع',details([['رمز الفرع',ident(row.unit_code)],['يتبع',esc(branchName(row.parent_id))],['هاتف التواصل',ident(contact.display_phone || contact.phone)],
       ['العنوان',esc(contact.address_text || contact.address || '—')],['النشر',badge(row.public_listing?'ACTIVE':'INACTIVE',row.public_listing?'منشور':'غير منشور')],
       ['القاعات المسجلة',count(linked.length)]]))+
-      renderRemoteOwnerMode(row,session().remote_booking_context)+
+      renderRemoteOwnerMode(row,session().remote_booking_context)+renderExternalOwnerLink(row,session())+
       panel('القاعات التابعة',table(['القاعة','السعة','الحالة'],linked.map(item=>[textLink('resource-edit',item.id,item.name),count(item.capacity),badge(item.state)]),{empty:'لا توجد قاعات في هذا الفرع'})) :
       panel('بيانات الفرع الجديد',empty('أدخل اسم الفرع ورمزه والوحدة التي يتبع لها','','building',action('branch-save','إدخال بيانات الفرع','','plus','erp-primary'))));
 }
@@ -421,7 +421,7 @@ function branchIntents(route) {
 }
 function externalAccess(route) {
     const row=get('branches',route.id);
-    if(!row || !remoteBranchInfo(row)?.can_manage_mode)return missing(['branches-tree','هيكل الفروع']);
+    if(!row || !externalOwnerAllowed(session(),row.id))return missing(['branches-tree','هيكل الفروع']);
     return pageHead('إذن الوصول المحلي',{back:['branch-edit','بيانات الفرع',row.id],desc:row.display_name})+
       panel('إذن موقّع للعميل أو المورد',renderExternalAccessRegion());
 }

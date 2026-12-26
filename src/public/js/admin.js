@@ -35,7 +35,7 @@ for (const [name,title,...permissions] of [...bookingRoutes,...documentRoutes]) 
 const routes = {...localScreens,...adminScreens};
 export const adminRoutes = Object.keys(routes);
 const supplierRoutesHidden=new Set(['suppliers','supplier','beneficiaries','work-orders','work-receive','supplier-accruals','report-suppliers']);
-const allowed = name => !(name==='branch-intents'&&!(session().remote_booking_context?.mode==='BRANCH'&&session().remote_booking_context?.can_review)) && !(name==='branch-external-access'&&!(session().remote_booking_context?.mode==='CENTER'&&session().remote_booking_context?.can_manage_mode)) && !(name==='booking-client' && !session().modules?.customers) && !(supplierRoutesHidden.has(name) && !session().modules?.suppliers && !(['supplier-accruals','report-suppliers'].includes(name)&&list('operations').some(x=>x.supplier_id))) && !!routes[name] && (!routes[name][1].length || can(...routes[name][1]));
+const allowed = name => !(name==='branch-intents'&&!(session().remote_booking_context?.mode==='BRANCH'&&session().remote_booking_context?.can_review)) && !(name==='branch-external-access'&&session().branchExternalIssuer!==true) && !(name==='booking-client' && !session().modules?.customers) && !(supplierRoutesHidden.has(name) && !session().modules?.suppliers && !(['supplier-accruals','report-suppliers'].includes(name)&&list('operations').some(x=>x.supplier_id))) && !!routes[name] && (!routes[name][1].length || can(...routes[name][1]));
 const rowTitle = row => row.customer_name || row.booking_ref;
 const eventTitle = value => eventTypes[value] || value || '—';
 const currency = row => row.currency_code || row.settlement_currency || row.source_currency || org().default_currency;

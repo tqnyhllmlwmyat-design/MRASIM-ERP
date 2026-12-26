@@ -5,10 +5,25 @@ const hex64=/^[a-f0-9]{64}$/;
 const roles=new Set(['CUSTOMER','SUPPLIER']);
 let optionCache=null,proof=null;
 const ownerKey=()=>[state.session.user?.id,state.session.org?.id,state.route?.id].join(':');
-const allowed=()=>state.session.remote_booking_context?.mode==='CENTER'&&state.session.remote_booking_context.can_manage_mode===true;
+export const externalOwnerAllowed=(session,branch)=>session?.branchExternalIssuer===true&&Array.isArray(session.branchExternalBranches)&&session.branchExternalBranches.includes(branch);
+const allowed=()=>externalOwnerAllowed(state.session,state.route?.id);
 const stateLabel=value=>({ISSUED:'صدر الإذن؛ لم يُثبت استيراده في الفرع',EXPIRED:'انتهت مدة الإذن',REVOKE_ISSUED:'صدر إذن الإلغاء؛ لم يُثبت تطبيقه في الفرع'})[value]||'حالة غير معروفة';
 const roleLabel=value=>value==='CUSTOMER'?'عميل':value==='SUPPLIER'?'مورد':'غير معروف';
-const time=value=>value?dt(value,true):'غير مسجل';
+export const externalInstantLabel=value=>Number.isInteger(value)&&value>0?dt(new Date(value*1000),true):value?dt(value,true):'غير مسجل';
+const time=externalInstantLabel;
+export function externalActionPolicy(row,item=null,now=Math.floor(Date.now()/1000)){
+    const live=['ELIGIBLE','LEASE_PRESENT'].includes(row?.state)&&Number.isInteger(row?.lease_expires_at)&&row.lease_expires_at>now;
+    const eligible=live&&row.state==='ELIGIBLE';
+    const matches=eligible&&Array.isArray(row.eligible)&&row.eligible.some(x=>x.user===item?.user&&x.audience===item?.audience);
+    const revoked=item?.state==='REVOKE_ISSUED';
+    return {enroll:eligible&&Array.isArray(row.eligible)&&row.eligible.length>0,
+        renew:!!item&&matches&&!revoked,revoke:!!item&&live&&!revoked,
+        reexport:!!item&&live&&Number.isInteger(item.redeem_by)&&item.redeem_by>now&&(revoked||matches)};
+}
+export function renderExternalOwnerLink(branch,session){
+    if(!branch||!externalOwnerAllowed(session,branch.id))return '';
+    return `<section class="erp-panel branch-external-ui"><h2>الوصول المحلي الموقّع</h2><p>تُدار أذونات العميل والمورد المحددة لهذا الفرع بصورة مستقلة عن وضع الحجز البعيد.</p><a class="erp-btn erp-subtle" href="#/branch-external-access/${esc(branch.id)}">إدارة إذن الوصول المحلي</a></section>`;
+}
 const button=(action,text,extra='')=>`<button type="button" class="erp-btn erp-subtle" data-erp-do="external-access-${action}" ${extra}>${esc(text)}</button>`;
 export function renderExternalAccessRegion(){
     return `<div class="branch-external-ui"><p>يصدر إذن موقّع محدود للفرع والحساب. لا يعني الإصدار أن الحساب أصبح متاحًا في الفرع. يُنشئ المستلم كلمة المرور المحلية عند الاستيراد الأول فقط.</p>
@@ -23,7 +38,7 @@ function proofPanel(){
     if(!proof||proof.key!==ownerKey()){region.hidden=true;region.textContent='';return;}
     region.hidden=false;
     region.innerHTML=`<p><strong>صدر ملف الإذن الموقّع</strong> · ${esc(proof.filename)} · صالح للاستيراد حتى ${esc(time(proof.redeem_by))}</p>
-      <p>احفظ الملف وسلّمه للمستلم المقصود فقط. لا يعدّ صدوره قبولًا لدى الفرع.</p>${button('download','حفظ ملف الإذن الموقّع')}`;
+      <p>احفظ الملف وسلّمه للمستلم المقصود فقط. لا يعدّ صدوره قبولًا لدى الفرع.</p>${proof.redeem_by>Math.floor(Date.now()/1000)?button('download','حفظ ملف الإذن الموقّع'):'<p>انتهت مهلة استيراد هذا الملف.</p>'}`;
 }
 function safeBranch(result,branch){
     if(result?.state!=='CENTER_EXTERNAL_ACCESS_OPTIONS'||result.org!==state.session.org.id||!Array.isArray(result.branches))throw new Error('تعذر التحقق من قائمة الأذونات.');
@@ -34,14 +49,17 @@ function safeBranch(result,branch){
     return {branch:row.branch,node:row.node,name:row.display_name,lease_expires_at:row.lease_expires_at,state:row.state,eligible,issued,truncated:result.truncated===true};
 }
 function renderOptions(row){
+    const actions=externalActionPolicy(row);
     const issued=row.issued.map(item=>{
+        const policy=externalActionPolicy(row,item);
         const attrs=`data-external-user="${esc(item.user)}" data-external-audience="${esc(item.audience)}"`;
         return `<article class="remote-intent-row"><h3>${esc(item.username)} · ${esc(roleLabel(item.audience))}</h3><p>${esc(stateLabel(item.state))}</p><p>تنتهي صلاحية الاستيراد: ${esc(time(item.redeem_by))} · انتهاء الإذن: ${esc(time(item.expires_at))}</p><div class="erp-actions">
-        ${item.state!=='REVOKE_ISSUED'?button('renew','تجديد الإذن',attrs)+button('revoke','إلغاء الإذن',attrs):''}${button('reexport','إعادة حفظ نفس الإذن',attrs)}</div></article>`;
+        ${policy.renew?button('renew','تجديد الإذن',attrs):''}${policy.revoke?button('revoke','إلغاء الإذن',attrs):''}${policy.reexport?button('reexport','إعادة حفظ نفس الإذن',attrs):''}${!policy.renew&&!policy.revoke&&!policy.reexport?'<p>لا تتوفر إجراءات لهذا الإذن وفق حالة الفرع والمهلة الحالية.</p>':''}</div></article>`;
     }).join('');
     return `<p>الفرع: <strong>${esc(row.name)}</strong> · انتهاء صلاحية الفرع الموثقة: ${esc(time(row.lease_expires_at))}</p>
       ${row.truncated?'<p class="erp-alert">القائمة جزئية؛ ليست جميع الحسابات معروضة.</p>':''}
-      ${row.eligible.length?button('enroll','إصدار إذن جديد'):'<p>لا توجد حسابات مؤهلة. للمورد، عرّف دور مورد مخصصًا لهذا الفرع فقط بإذن بوابة المورد وإسناد وحدة واحدة لمورد نشط. لا توسّع الصلاحيات تلقائيًا.</p>'}
+      ${row.state!=='ELIGIBLE'?'<p>الفرع لا يسمح بإصدار أو تجديد إذن حاليًا. قد تبقى الأذونات السابقة سارية محليًا حتى انتهاء مهلتها؛ لا يعد الإلغاء مؤكدًا دون استيراده.</p>':''}
+      ${actions.enroll?button('enroll','إصدار إذن جديد'):'<p>لا توجد حسابات مؤهلة. للمورد، عرّف دور مورد مخصصًا لهذا الفرع فقط بإذن بوابة المورد وإسناد وحدة واحدة لمورد نشط. لا توسّع الصلاحيات تلقائيًا.</p>'}
       <h3>الأذونات الصادرة</h3><div class="remote-intent-list">${issued||'<p>لا توجد أذونات صادرة لعرضها.</p>'}</div>`;
 }
 export async function loadExternalOptions(branch=state.route?.id){
@@ -58,10 +76,10 @@ export async function loadExternalOptions(branch=state.route?.id){
         region.innerHTML=renderOptions(row);proofPanel();
     }catch(error){if(region.isConnected&&ownerKey()===key)region.textContent=error.message||'تعذر تحميل خيارات الإذن.';}
 }
-async function acceptWire(result,requested,key,reexport=false){
+async function acceptWire(result,requested,key,reexport=false,expectedBranch=state.route?.id){
     if(ownerKey()!==key||!allowed())throw new Error('تغير الحساب قبل حفظ الإذن.');
-    if(result?.state!=='EXTERNAL_ACCESS_AUTHORIZED'||result.org!==state.session.org.id||result.node!==requested.node||result.user!==requested.user||
-      (!reexport&&(result.action!==requested.action||result.audience!==requested.audience))||
+    if(result?.state!=='EXTERNAL_ACCESS_AUTHORIZED'||result.org!==state.session.org.id||result.branch!==expectedBranch||result.node!==requested.node||result.user!==requested.user||
+      (!reexport&&(result.action!==requested.action||result.audience!==requested.audience||result.username!==requested.username))||
       typeof result.wire!=='string'||!hex64.test(result.sha256||'')||typeof result.filename!=='string'||
       !/^[^/\\:\x00-\x1f]+\.mrasimaccess$/.test(result.filename)||result.filename.length>180||result.filename.includes('..'))throw new Error('تعذر التحقق من ملف الإذن الصادر.');
     const bytes=new TextEncoder().encode(result.wire);
@@ -80,7 +98,7 @@ export async function externalAccessAction(source){
     guard();
     const key=ownerKey();
     if(action==='download'){
-        if(!proof||proof.key!==key)throw new Error('لا يوجد ملف إذن متاح للحفظ.');
+        if(!proof||proof.key!==key||proof.redeem_by<=Math.floor(Date.now()/1000))throw new Error('لا يوجد ملف إذن ساري المهلة للحفظ.');
         const url=URL.createObjectURL(new Blob([proof.bytes],{type:'application/octet-stream'}));
         const anchor=document.createElement('a');anchor.href=url;anchor.download=proof.filename;document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
         notify('طُلب حفظ الملف؛ تحقق من موقع حفظه قبل تسليمه.','info');return;
@@ -90,6 +108,7 @@ export async function externalAccessAction(source){
     if(!row)throw new Error('خيارات الإذن غير متاحة أو تغيرت.');
     const previous=action==='enroll'?null:exactIssued(row,source);
     if(action!=='enroll'&&!previous)throw new Error('لم يعد هذا الإذن متاحًا. حدّث القائمة.');
+    if(!externalActionPolicy(row,previous)[action])throw new Error('الإجراء غير متاح وفق حالة الفرع والمهلة الحالية. حدّث القائمة.');
     if(action==='reexport'){
         return formDialog({title:'إعادة حفظ نفس الإذن',body:'<p>لا يُنشأ إذن جديد. يتطلب ذلك بقاء مهلة الاستيراد سارية.</p><label><input type="checkbox" name="confirm" value="1" required> أؤكد إعادة تصدير الملف نفسه.</label>',submitLabel:'إعادة الحفظ',
         onSubmit:async values=>{
