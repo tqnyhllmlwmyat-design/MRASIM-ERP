@@ -1,0 +1,19 @@
+name: Mobile native file SAF source and policy QA (no installer)
+on:
+  push:
+    branches: [feature/org-mobile-saf-build44]
+    paths: ['qa/test-mobile-saf-contract.py','qa/MobileFilePolicyTest.java','.github/workflows/mobile-saf-qa.yml','src/deployment/android/**','src/public/js/native-files.js','src/deployment/windows/Export-Android.ps1']
+permissions:
+  contents: read
+jobs:
+  source-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python qa/test-mobile-saf-contract.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: mkdir -p /tmp/mrasim-saf && javac -d /tmp/mrasim-saf src/deployment/android/src/org/mrasim/app/MobileFilePolicy.java qa/MobileFilePolicyTest.java && java -cp /tmp/mrasim-saf org.mrasim.app.MobileFilePolicyTest
