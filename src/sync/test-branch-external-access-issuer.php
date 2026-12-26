@@ -132,6 +132,7 @@ $centerDb->tx($org,function()use($centerDb,$org,$branch,$supplierId,$supplierUse
 
 ck(is_file(__DIR__.'/BranchExternalAccessIssuer.php'),'central external issuer implemented');
 require_once __DIR__.'/BranchExternalAccessIssuer.php';
+$csrf=$_SESSION['csrf']; // authActivateSession above intentionally rotates owner CSRF
 $opts=BranchSeedExport::externalAccessOptions($cc,$o,$csrf);
 ck($opts['org']===$o&&count($opts['branches'])===1&&$opts['branches'][0]['node']===$bn,'owner projection only lists verified branch');
 $eligible=array_column($opts['branches'][0]['eligible'],'audience','user');
@@ -142,6 +143,13 @@ $invoke=fn(array $candidate)=>BranchExternalAccessIssuer::issue($centerCtx,$root
 deny(fn()=>$invoke(array_replace($input,['user'=>hex($staff)])),'staff cannot obtain external invitation');
 deny(fn()=>$invoke(array_replace($input,['node'=>$cn])),'central node not an external branch');
 deny(fn()=>$invoke(array_replace($input,['username'=>'admin@invalid'])),'malformed local alias refused');
+$centerDb->tx($org,fn()=>$centerDb->update('org_units',$centerDb->get('org_units',$org),['booking_policy'=>['modules'=>['customers'=>false,'suppliers'=>true]]],'fixture'));
+deny(fn()=>$invoke($input),'disabled customer portal cannot issue invitation');
+$centerDb->tx($org,fn()=>$centerDb->update('org_units',$centerDb->get('org_units',$org),['booking_policy'=>['modules'=>['customers'=>true,'suppliers'=>true]]],'fixture'));
+$staffSession=authCreateSession($centerDb,$centerDb->get('users',$staff),false);authActivateSession($staffSession);
+deny(fn()=>BranchSeedExport::externalAccessOptions($cc,$o,$_SESSION['csrf']),'staff cannot list owner external authorization options');
+deny(fn()=>BranchSeedExport::authorizeExternalAccess($cc,$input+['org'=>$o,'confirm_external_access'=>true],$_SESSION['csrf']),'staff cannot issue signed external access');
+authActivateSession($ownerSession);$csrf=$_SESSION['csrf'];
 deny(fn()=>BranchSeedExport::authorizeExternalAccess($cc,$input+['org'=>$o,'confirm_external_access'=>true],'invalid-csrf'),'owner CSRF enforced before signing');
 deny(fn()=>BranchSeedExport::authorizeExternalAccess($cc,$input+['org'=>$o,'confirm_external_access'=>false],$csrf),'explicit owner confirmation required');
 $enroll=BranchSeedExport::authorizeExternalAccess($cc,$input+['org'=>$o,'confirm_external_access'=>true],$csrf);$body=unpackJson(base64_decode(unpackJson($enroll['wire'])['body']));
@@ -169,6 +177,8 @@ deny(fn()=>$invoke(array_replace($input,['action'=>'RENEW','previous_sha256'=>$r
 $done=BranchSeedExport::externalAccessOptions($cc,$o,$csrf);
 $issued=array_column($done['branches'][0]['issued'],'state','user');
 ck(($issued[hex($supplierUser)]??null)==='REVOKE_ISSUED'&&($issued[hex($customer)]??null)==='REVOKE_ISSUED'&&!str_contains(packJson($done),'authorization_wire')&&!str_contains(packJson($done),$enroll['wire']),'owner projection preserves actual issued revocation state without bearer wire');
-$marker=$centerDb->one("SELECT * FROM audit_events WHERE result_code='BRANCH_EXTERNAL_ACCESS_AUTHORIZED_V1' LIMIT 1");
-ck($marker!==null&&!isset(safeRow('audit_events',$marker)['event_details']['authorization_wire']),'audit projection excludes bearer invitation');
+$marker=$centerDb->one("SELECT * FROM audit_events WHERE result_code='BRANCH_EXTERNAL_ACCESS_AUTHORIZED_V1' AND entity_id=? AND JSON_EXTRACT(event_details,'$.sequence')=1",[bytes($customer)]);
+$private=unpackJson($marker['event_details']);
+ck(!isset($private['authorization_wire'])&&!isset($private['username'])&&is_string($private['authorization_ciphertext']??null)&&decryptLocal($cc,base64_decode($private['authorization_ciphertext']))===$enroll['wire'],'bearer invitation encrypted at rest, exact authorized wire recoverable only with center local key');
+ck(!isset(safeRow('audit_events',$marker)['event_details']['authorization_ciphertext']),'audit projection excludes bearer ciphertext');
 echo "EXTERNAL ISSUER CONTRACT PASSED\n";

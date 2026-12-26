@@ -89,11 +89,11 @@ final class BranchExternalAccessIssuer
     private static function key(string $org,string $node,string $user,int $sequence):string{
         return hash('sha256',packJson(['MRASIM:branch-external-access:v1',$org,$node,$user,$sequence]),true);
     }
-    private static function details(array $b,string $wire):array{
+    private static function details(array $b,string $wire,string $ciphertext):array{
         return ['v'=>1,'org'=>$b['org'],'branch'=>$b['partition'],'node'=>$b['node'],'user'=>$b['user'],
             'sequence'=>$b['sequence'],'action'=>$b['action'],'audience'=>$b['audience'],
             'alias_sha256'=>hash('sha256',$b['username']),'authorization_sha256'=>hash('sha256',$wire),
-            'authorization_wire'=>$wire,'issued_at'=>$b['issued_at'],'redeem_by'=>$b['redeem_by'],'expires_at'=>$b['expires_at']];
+            'authorization_ciphertext'=>$ciphertext,'issued_at'=>$b['issued_at'],'redeem_by'=>$b['redeem_by'],'expires_at'=>$b['expires_at']];
     }
     private static function same(array $a,array $b):bool{ksort($a);ksort($b);return $a===$b;}
     private static function auditIntegrity(array $row,array $expected,array $body):void{
@@ -116,20 +116,22 @@ final class BranchExternalAccessIssuer
         $entries=[];foreach($leases as $entry)$entries[$entry['marker']['lease_sha256']]=$entry['lease'];
         $rows=$db->all("SELECT * FROM audit_events WHERE dedupe_key=? OR (org_id=? AND unit_id=? AND entity_id=? AND result_code=?)
             OR (org_id=? AND JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.node'))=? AND JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.user'))=?
-            AND JSON_EXTRACT(event_details,'$.authorization_wire') IS NOT NULL) LIMIT ".(self::MAX_HISTORY+1),
+            AND JSON_EXTRACT(event_details,'$.authorization_ciphertext') IS NOT NULL) LIMIT ".(self::MAX_HISTORY+1),
             [bytes(self::key($org,$node,$user,1)),bytes(requireId($org)),bytes(requireId($branch)),bytes(requireId($user)),self::RESULT,bytes(requireId($org)),$node,$user]);
         if(count($rows)>self::MAX_HISTORY)self::fail('External authorization history limit reached.');
         $out=[];$invitations=[];
         foreach($rows as $row){
-            $d=unpackJson($row['event_details']);$wire=$d['authorization_wire']??null;
-            if(!is_string($wire))self::fail('External authorization journal wire missing.');
+            $d=unpackJson($row['event_details']);$ciphertext=$d['authorization_ciphertext']??null;
+            if(!is_string($ciphertext)||strlen($ciphertext)>65536)self::fail('External authorization journal ciphertext missing.');
+            try{$wire=decryptLocal($db->config,self::base64($ciphertext));}
+            catch(Throwable){self::fail('External authorization journal encryption authentication refused.');}
             $b=self::parse($wire,$root);$lease=$entries[$b['lease_sha256']]??null;
             if($b['org']!==$org||$b['partition']!==$branch||$b['node']!==$node||$b['user']!==$user||
                 isset($out[$b['sequence']])||isset($invitations[$b['invitation']])||!$lease||
                 $lease['revision']!==$b['revision']||$lease['epoch']!==$b['epoch']||$lease['expires_at']!==$b['lease_expires_at']||
                 $b['issued_at']<$lease['issued_at'])
                 self::fail('External authorization history scope refused.');
-            $expected=self::details($b,$wire);self::auditIntegrity($row,$expected,$b);
+            $expected=self::details($b,$wire,$ciphertext);self::auditIntegrity($row,$expected,$b);
             $out[$b['sequence']]=['body'=>$b,'sha256'=>$expected['authorization_sha256']];$invitations[$b['invitation']]=true;
         }
         ksort($out,SORT_NUMERIC);$n=1;$prior=null;
@@ -232,7 +234,7 @@ final class BranchExternalAccessIssuer
             if($prior!==null&&self::binding($body)!==self::binding($prior['body']))self::fail('External actor binding changed; explicit revoke required.');
             $raw=packJson($body);$wire=packJson(['body'=>base64_encode($raw),'sig'=>base64_encode(sodium_crypto_sign_detached($raw,$rootSecret))]);
             if(self::parse($wire,$id->rootPublic())!==$body)self::fail('Generated external authorization failed verification.');
-            $details=self::details($body,$wire);
+            $details=self::details($body,$wire,base64_encode(encryptLocal($db->config,$wire)));
             audit($db,'DOMAIN_ACTION',requireId($org),requireId($branch),$ctx->actor,$details,
                 ['entity_id'=>requireId($user),'result_code'=>self::RESULT,'dedupe_key'=>self::key($org,$node,$user,$seq)]);
             if(time()>=$body['redeem_by'])self::fail('External authorization expired before publication.');
