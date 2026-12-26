@@ -1,0 +1,52 @@
+# Exact-source release preflight: coordinated engineering-only QA.
+name: MRASIM Branch Intent Signed HTTPS Dual MySQL QA (no packaging)
+on:
+  push:
+    branches: [feature/branch-booking-intents-qa]
+    paths: ['qa/test-branch-intent-network.php','src/sync/BranchIntentExchange.php','src/app/BranchIntentApplication.php','src/sync/BranchRuntimeSender.php','src/sync/BranchRuntimeReceiver.php','src/app/bootstrap.php','.github/workflows/branch-intent-network-qa.yml']
+permissions:
+  contents: read
+jobs:
+  intent-network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: fixture-root-QA
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: fixture-dual-QA
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pfixture-root-QA"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      mysql-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: fixture-root-QA
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: fixture-dual-QA
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pfixture-root-QA"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, sodium, openssl
+          coverage: none
+      - name: Verify real signed typed intent exchange over existing pinned TLS and actual guarded MySQL stores
+        env:
+          SYNC_QA_PASSWORD: fixture-dual-QA
+          SYNC_QA_PORT_A: ${{ job.services.mysql-a.ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services.mysql-b.ports[3306] }}
+        run: php qa/test-branch-intent-network.php
