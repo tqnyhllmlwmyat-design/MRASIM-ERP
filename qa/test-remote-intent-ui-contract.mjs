@@ -48,13 +48,13 @@ const own=renderIntentList({scope:'CENTER_CUSTOMER',items:[row]},center);assert.
 assert.ok(!renderIntentList({scope:'BRANCH_STAFF',items:[row]},center).includes('قبول الطلب للمراجعة'));
 console.log('PASS remote intent frontend contract: all states, scopes, exact data and explicit no confirmation');
 
-const detail={event_type:'WEDDING',expected_guests:20,package:{id:offer,name:'باقة <script>اختبار'},extras:[{id:resource,name:'خدمة ضيافة',quantity:2}],requirements:'متطلبات الحجز',note:'ملاحظة محمية',customer_name:'عميل تجريبي',phone:'555-TEST',email:'private@example.invalid'};
+const detail={event_type:'WEDDING',expected_guests:20,package:{id:offer,name:'باقة <script>اختبار'},resources:[{id:resource,name:'قاعة اختبار مختارة'}],extras:[{id:resource,name:'خدمة ضيافة',quantity:2}],requirements:'متطلبات الحجز',note:'ملاحظة محمية',customer_name:'عميل تجريبي',phone:'555-TEST',email:'private@example.invalid'};
 const detailedRow={...row,request_detail:detail,event_type:'WEDDING',expected_guests:20};
 const staffDetail=renderIntentList({scope:'BRANCH_STAFF',items:[detailedRow]},branch);
-for(const visible of ['باقة &lt;script&gt;اختبار','خدمة ضيافة','متطلبات الحجز','ملاحظة محمية','عميل تجريبي','555-TEST','private@example.invalid'])assert.ok(staffDetail.includes(visible),'missing staff detail '+visible);
+for(const visible of ['باقة &lt;script&gt;اختبار','قاعة اختبار مختارة','خدمة ضيافة','متطلبات الحجز','ملاحظة محمية','عميل تجريبي','555-TEST','private@example.invalid'])assert.ok(staffDetail.includes(visible),'missing staff detail '+visible);
 assert.ok(!staffDetail.includes('<script>'));assert.ok(!staffDetail.includes(digest));
 const centerDetail=renderIntentList({scope:'CENTER_CUSTOMER',items:[detailedRow]},center);
 assert.match(centerDetail,/20/);assert.match(centerDetail,/WEDDING|زفاف/);
-for(const forbidden of ['باقة','خدمة ضيافة','متطلبات الحجز','ملاحظة محمية','عميل تجريبي','555-TEST','private@example.invalid'])assert.ok(!centerDetail.includes(forbidden),'center leaked staff detail');
+for(const forbidden of ['باقة','قاعة اختبار مختارة','خدمة ضيافة','متطلبات الحجز','ملاحظة محمية','عميل تجريبي','555-TEST','private@example.invalid'])assert.ok(!centerDetail.includes(forbidden),'center leaked staff detail');
 assert.ok(!renderIntentList({scope:'BRANCH_STAFF',items:[{...detailedRow,state:'UNDER_REVIEW'}]},branch).includes('555-TEST'));
 console.log('PASS staff scoped detail and center safe summary; no contact or sealed request leakage');
