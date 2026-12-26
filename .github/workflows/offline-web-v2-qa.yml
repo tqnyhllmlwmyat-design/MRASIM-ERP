@@ -501,7 +501,7 @@ jobs:
           with exe.open('rb') as f: digest=hashlib.file_digest(f,'sha256').hexdigest()
           assert digest==build['sha256'].lower()
           smoke=json.loads((root/'windows-offline-smoke.json').read_text(encoding='utf-8-sig'))
-          assert smoke['tableCount']==21 and smoke['installedUiOperations'] and smoke['managementBridge']
+          assert smoke['tableCount']==21 and smoke['physicalTableCount']==24 and smoke['technicalSchemaVerified'] is True and smoke['restoredPhysicalTableCount']==24 and smoke['restoredTechnicalSchemaVerified'] is True and smoke['replacementPhysicalTableCount']==24 and smoke['replacementTechnicalSchemaVerified'] is True and smoke['restoreIsolatedSchema'] and smoke['replacementServerRecovery'] and smoke['installedUiOperations'] and smoke['managementBridge']
           assert all(value for value in smoke.values() if isinstance(value,bool)),smoke
           operations=json.loads((root/'admin-operations/functional-audit.json').read_text(encoding='utf-8'))
           assert operations['acceptancePassed'] and not operations.get('fixtureBypassUi')

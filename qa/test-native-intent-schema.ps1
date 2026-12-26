@@ -13,6 +13,17 @@ function AppSql([string]$sql){
  $env:MYSQL_PWD=$env:MRASIM_DB_PASSWORD
  try{$v=@(& $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u mrasim_app -D mrasim -N -B -e $sql);if($LASTEXITCODE){throw 'Fixture application query failed'};return $v}finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
 }
+# Import only the actual packaging harness's pure read-only function, never its installer entry point.
+$install=$root
+$tokens=$null;$errors=$null
+$ast=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $win 'Test-Windows.ps1'),[ref]$tokens,[ref]$errors)
+if($errors.Count){throw 'Installer acceptance source parse failure'}
+$probeFunction=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Assert-InstalledIntentSchema'},$true)
+if(!$probeFunction){throw 'Actual installer schema acceptance probe missing'}
+. ([scriptblock]::Create($probeFunction.Extent.Text))
+function ProbeRejects([string]$schema,[string]$journal=''){
+ try{Assert-InstalledIntentSchema $schema $journal|Out-Null;return $false}catch{return $true}
+}
 try{
  if(Get-NetTCPConnection -LocalPort 43306 -State Listen -ErrorAction SilentlyContinue){throw 'Isolated fixture port occupied'}
  & "$win\Server.ps1" -InstallRoot $root -DataRoot $data -Initialize -DatabaseOnly
@@ -26,11 +37,14 @@ try{
  . "$win\Invoke-IntentSchemaMaintenance.ps1"
  $status=Invoke-IntentSchemaPhp $root $data 'inspect'
  Check ($status -ceq 'INTENT_SCHEMA_CURRENT') 'fresh provision exact technical schema under restricted app'
+ $probe=Assert-InstalledIntentSchema 'mrasim'
+ Check ($probe.business -eq 21 -and $probe.physical -eq 24 -and $probe.technicalSchemaVerified -eq $true) 'actual packaging probe accepts exact business21 and technical3 with restricted DML login'
  $grantsBefore=(RootSql "SHOW GRANTS FOR 'mrasim_app'@'localhost';") -join "`n"
  Check ($grantsBefore -notmatch '\b(CREATE|ALTER|INDEX|REFERENCES|LOCK TABLES|ALL PRIVILEGES)\b') 'actual runtime application DDL revoked'
  $ownerBefore=(AppSql "SELECT HEX(id),row_version FROM users ORDER BY id;") -join "`n"
  $null=RootSql 'DROP TABLE mrasim_booking_intents_v1,mrasim_booking_intent_receipts_v1,mrasim_booking_peer_heartbeat_v1;' # isolated legacy fixture only
  Check ((Invoke-IntentSchemaPhp $root $data 'inspect') -ceq 'INTENT_SCHEMA_MIGRATION_REQUIRED') 'legacy 21 app read-only probe'
+ Check (ProbeRejects 'mrasim') 'actual package gate rejects legacy21 without exact technical3'
  $denied=$false;try{Ensure-IntentJournalSchema -InstallRoot $root -DataRoot $data -NoUpgrade}catch{$denied=$true}
  Check $denied 'staged release cannot run privileged upgrade'
  Ensure-IntentJournalSchema -InstallRoot $root -DataRoot $data
@@ -52,7 +66,26 @@ try{
  Check ($evidence.state -ceq 'CURRENT' -and $evidence.tables.mrasim_booking_peer_heartbeat_v1.rows -eq 1 -and $evidence.tables.mrasim_booking_peer_heartbeat_v1.sha256 -match '^[a-f0-9]{64}$') 'actual encrypted archive contains exact journal row-count and SHA metadata'
  $dump=Get-Content -Raw -Encoding UTF8 "$data\restore-intent-fixture\database.sql"
  Check ($dump.Contains('mrasim_booking_intents_v1') -and $dump.Contains('mrasim_booking_intent_receipts_v1') -and $dump.Contains('mrasim_booking_peer_heartbeat_v1') -and $dump.Contains('synthetic-pull')) 'actual full SQL dump retains all three technical tables and row'
- $null=RootSql 'DROP TABLE mrasim_booking_intent_receipts_v1,mrasim_booking_peer_heartbeat_v1; ALTER TABLE mrasim_booking_intents_v1 ADD COLUMN invalid_shape INT;'
+ $journal=Join-Path $data 'restore-intent-fixture\intent-journal.json'
+ $probe=Assert-InstalledIntentSchema 'mrasim' $journal
+ Check ($probe.physical -eq 24) 'actual package gate validates authenticated encrypted backup journal'
+ $env:MYSQL_PWD=[Net.NetworkCredential]::new('',(Get-Content -LiteralPath "$data\root.dpapi"|ConvertTo-SecureString)).Password
+ try{
+  & $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -e 'CREATE DATABASE mrasim_qa_restore CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci'
+  if($LASTEXITCODE){throw 'QA isolated import database failed'}
+  $p=Start-Process $mysql -ArgumentList '--protocol=TCP -h 127.0.0.1 -P 43306 -u root --binary-mode --local-infile=0 mrasim_qa_restore' -RedirectStandardInput "$data\restore-intent-fixture\database.sql" -RedirectStandardOutput "$data\roundtrip-out.txt" -RedirectStandardError "$data\roundtrip-err.txt" -Wait -PassThru
+  if($p.ExitCode){throw 'QA isolated full import failed'}
+  $probe=Assert-InstalledIntentSchema 'mrasim_qa_restore' $journal
+  Check ($probe.business -eq 21 -and $probe.physical -eq 24) 'actual packaging restore root probe exact row-count digest matches'
+  & $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -D mrasim_qa_restore -e 'UPDATE mrasim_booking_peer_heartbeat_v1 SET seen_at=102'
+  if($LASTEXITCODE){throw 'QA altered journal fixture failed'}
+  Check (ProbeRejects 'mrasim_qa_restore' $journal) 'actual packaging gate rejects changed journal with same count and shape'
+ }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
+ $null=RootSql 'CREATE TABLE unexpected_qa_gate (id INT PRIMARY KEY) ENGINE=InnoDB'
+ Check (ProbeRejects 'mrasim') 'actual package gate rejects unexpected physical table'
+ $null=RootSql 'DROP TABLE unexpected_qa_gate'
+ $null=RootSql 'DROP TABLE mrasim_booking_intent_receipts_v1,mrasim_booking_peer_heartbeat_v1; ALTER TABLE mrasim_booking_intents_v1 ADD COLUMN invalid_shape INT;' 
+ Check (ProbeRejects 'mrasim') 'actual package gate rejects malformed technical schema'
  $denied=$false;try{Ensure-IntentJournalSchema -InstallRoot $root -DataRoot $data}catch{$denied=$true}
  Check $denied 'malformed partial schema fails closed before root migration'
  Check (((RootSql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mrasim' AND table_name='mrasim_booking_intent_receipts_v1';") -join '') -eq '0') 'malformed partial migration creates no missing tables'

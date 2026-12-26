@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 $install=Join-Path $env:RUNNER_TEMP ('mrasim-clean-install'+$TestSuffix)
 $data=Join-Path $env:RUNNER_TEMP ('mrasim-clean-data'+$TestSuffix)
-$checks=[ordered]@{syntheticData=$true;installer=$false;mysqlProvision=$false;tableCount=0;guestSession=$false;ownerLogin=$false;unauthorizedActionRejected=$false;organizationVerified=$false;installedApkExport=$false;localDraftIdempotency=$false;requestMismatchRejected=$false;encryptedBackup=$false;wrongPassphraseRejected=$false;restoreIsolatedSchema=$false;signingKeyRecovered=$false;sharedServerBranchIsolation=$false;overlapRejected=$false;mixedBranchRejected=$false;localDiscovery=$false;ddlRejected=$false;replacementServerRecovery=$false;replacementOwnerLogin=$false;replacementApkSigning=$false;scheduledBackupRegistration=$false;scheduledBackupRun=$false}
+$checks=[ordered]@{syntheticData=$true;installer=$false;mysqlProvision=$false;tableCount=0;physicalTableCount=0;technicalSchemaVerified=$false;restoredPhysicalTableCount=0;restoredTechnicalSchemaVerified=$false;replacementPhysicalTableCount=0;replacementTechnicalSchemaVerified=$false;guestSession=$false;ownerLogin=$false;unauthorizedActionRejected=$false;organizationVerified=$false;installedApkExport=$false;localDraftIdempotency=$false;requestMismatchRejected=$false;encryptedBackup=$false;wrongPassphraseRejected=$false;restoreIsolatedSchema=$false;signingKeyRecovered=$false;sharedServerBranchIsolation=$false;overlapRejected=$false;mixedBranchRejected=$false;localDiscovery=$false;ddlRejected=$false;replacementServerRecovery=$false;replacementOwnerLogin=$false;replacementApkSigning=$false;scheduledBackupRegistration=$false;scheduledBackupRun=$false}
 # Microsoft MS-SHLLINK StringData and IconEnvironmentDataBlock.
 function Get-ShellLinkIconPath([string]$Path) {
  $data = [IO.File]::ReadAllBytes($Path)
@@ -38,6 +38,42 @@ function Get-ShellLinkIconPath([string]$Path) {
  }
  if (!$iconPath) { throw "Shortcut stores no icon path: $Path (link flags $flags)" }
  return $iconPath
+}
+# QA-only read-only exact schema and authenticated backup journal verifier.
+function Assert-InstalledIntentSchema([string]$Schema,[string]$Journal='') {
+ if($Schema -cnotin @('mrasim','mrasim_qa_restore')){throw 'Unexpected QA schema'}
+ $probe=Join-Path $env:RUNNER_TEMP ('intent-schema-qa-'+[guid]::NewGuid().ToString('N')+'.php')
+ try{
+  $source=@'
+<?php
+require_once $argv[1].'/app/Core.php';
+require_once $argv[1].'/sync/BranchIntentSchema.php';
+try {
+    $cfg=require $argv[1].'/app/config.php';
+    if($argv[2]==='mrasim_qa_restore'){
+        $cfg['db_dsn']='mysql:host=127.0.0.1;port=43306;dbname=mrasim_qa_restore;charset=utf8mb4';
+        $cfg['db_user']='root';
+        $cfg['db_password']=getenv('MYSQL_PWD');
+    }
+    $expectedUser=$argv[2]==='mrasim_qa_restore'?'root':'mrasim_app';
+    if($cfg['db_dsn']!=='mysql:host=127.0.0.1;port=43306;dbname='.$argv[2].';charset=utf8mb4'||$cfg['db_user']!==$expectedUser)throw new RuntimeException();
+    $db=new Database($cfg);
+    $actual=$db->one('SELECT DATABASE() AS db,@@port AS port,CURRENT_USER() AS account');
+    if(!$db->mysql||$actual['db']!==$argv[2]||(int)$actual['port']!==43306||$actual['account']!==$expectedUser.'@localhost')throw new RuntimeException();
+    $snap=BranchIntentSchema::snapshot($db);
+    if($snap['state']!=='CURRENT'||count($snap['tables'])!==3||count(MRASIM_ENTITIES)!==21)throw new RuntimeException();
+    if(isset($argv[3])&&$snap!==json_decode(file_get_contents($argv[3]),true,12,JSON_THROW_ON_ERROR))throw new RuntimeException();
+    echo json_encode(['business'=>count(MRASIM_ENTITIES),'physical'=>count(MRASIM_ENTITIES)+count($snap['tables']),'technicalSchemaVerified'=>true]);
+} catch(Throwable $e){fwrite(STDERR,'Exact technical journal verification failed.');exit(1);}
+'@
+  [IO.File]::WriteAllText($probe,$source,[Text.UTF8Encoding]::new($false))
+  $probeArgs=@($probe,$install,$Schema);if($Journal){$probeArgs+=@($Journal)}
+  $raw=& "$install\runtime\php\php.exe" @probeArgs
+  if($LASTEXITCODE -ne 0){throw 'Exact technical schema verification failed'}
+  $result=($raw -join "`n")|ConvertFrom-Json
+  if($result.business -ne 21 -or $result.physical -ne 24 -or $result.technicalSchemaVerified -ne $true){throw 'Exact physical schema evidence invalid'}
+  return $result
+ }finally{Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue}
 }
 try {
  $setupLog=Join-Path (Split-Path $Report) ('installer'+$TestSuffix+'.log')
@@ -137,9 +173,10 @@ try {
  $retry=$null
  $env:MYSQL_PWD=$env:MRASIM_DB_PASSWORD
  try{
- $count=& "$install\runtime\mysql\bin\mysql.exe" --protocol=TCP -h 127.0.0.1 -P 43306 -u mrasim_app -D mrasim -N -B -e 'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()'
- if($LASTEXITCODE -ne 0 -or [int]$count -ne 21){throw "Unexpected table count: $count"}
- $checks.tableCount=[int]$count
+ $schemaEvidence=Assert-InstalledIntentSchema 'mrasim'
+ $checks.tableCount=[int]$schemaEvidence.business
+ $checks.physicalTableCount=[int]$schemaEvidence.physical
+ $checks.technicalSchemaVerified=$true
  }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
  $sessionUrl='http://127.0.0.1:43789/api.php?r=session'
  $actionUrl='http://127.0.0.1:43789/api.php?r=action'
@@ -362,6 +399,8 @@ try {
  $checks.wrongPassphraseRejected=$true
  & $script -InstallRoot $install -DataRoot $data -Action Extract -BackupFile $backup -RestoreName 'restore-qa' -Passphrase $recovery
  $restored="$data\restore-qa"
+ $journalPath=Join-Path $restored 'intent-journal.json'
+ if(!(Test-Path -LiteralPath $journalPath -PathType Leaf)){throw 'Technical journal evidence missing'}
  if(!(Test-Path "$restored\database.sql") -or !(Test-Path "$restored\signing\password.dpapi") -or (Test-Path "$restored\signing\recovery.txt")){throw 'Restore inventory incomplete'}
  if((Get-FileHash "$data\signing\release.p12").Hash -ne (Get-FileHash "$restored\signing\release.p12").Hash){throw 'Restored signing key mismatch'}
  $original=[Net.NetworkCredential]::new('',(Get-Content "$data\signing\password.dpapi"|ConvertTo-SecureString)).Password
@@ -375,10 +414,12 @@ try {
   if($LASTEXITCODE -ne 0){throw 'Could not create isolated restore database'}
   $p=Start-Process $mysql -ArgumentList '--protocol=TCP -h 127.0.0.1 -P 43306 -u root --binary-mode --local-infile=0 mrasim_qa_restore' -RedirectStandardInput "$restored\database.sql" -RedirectStandardOutput "$restored\restore-out.txt" -RedirectStandardError "$restored\restore-err.txt" -Wait -PassThru
   if($p.ExitCode -ne 0){throw 'MySQL isolated restore failed'}
-  $count=& $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -D mrasim_qa_restore -N -B -e 'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()'
+  $schemaEvidence=Assert-InstalledIntentSchema 'mrasim_qa_restore' $journalPath
   $org=& $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -D mrasim_qa_restore -N -B -e "SELECT LOWER(HEX(id)) FROM org_units WHERE unit_kind='ORG'"
   $drafts=& $mysql --protocol=TCP -h 127.0.0.1 -P 43306 -u root -D mrasim_qa_restore -N -B -e 'SELECT COUNT(*) FROM bookings'
-  if([int]$count -ne 21 -or $org -ne $id -or [long]$drafts -ne $expectedBookingCount){throw 'Restored data validation failed'}
+  if($org -ne $id -or [long]$drafts -ne $expectedBookingCount){throw 'Restored data validation failed'}
+  $checks.restoredPhysicalTableCount=[int]$schemaEvidence.physical
+  $checks.restoredTechnicalSchemaVerified=$true
   $checks.restoreIsolatedSchema=$true
  }finally{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
 
@@ -414,6 +455,9 @@ try {
  if($newSettings.orgId -ne $id -or $newSettings.pin -ne $pin -or (Test-Path "$replacement\recovery.pending")){throw 'Replacement identity mismatch'}
  $checks.replacementServerRecovery=$true
  & "$install\deployment\windows\Server.ps1" -InstallRoot $install -DataRoot $replacement
+ $schemaEvidence=Assert-InstalledIntentSchema 'mrasim' $journalPath
+ $checks.replacementPhysicalTableCount=[int]$schemaEvidence.physical
+ $checks.replacementTechnicalSchemaVerified=$true
  $guest=Invoke-RestMethod $sessionUrl -SessionVariable recoveredCookie
  $r=Invoke-RestMethod $actionUrl -Method Post -WebSession $recoveredCookie -Headers @{'X-CSRF-Token'=$guest.data.csrf} -ContentType 'application/json' -Body $login
  $recovered=Invoke-RestMethod $sessionUrl -WebSession $recoveredCookie
