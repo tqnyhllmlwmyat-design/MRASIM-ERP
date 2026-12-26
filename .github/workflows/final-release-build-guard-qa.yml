@@ -2,17 +2,24 @@
 name: Final release build guard contract (no packaging)
 on:
   push:
-    branches: [qa/final-release-build-guard, feature/independent-branch-sync]
+    branches: [qa/final-release-build-guard, feature/independent-branch-sync, qa/controlled-release-recovery-encoding-v3]
     paths: ['qa/final-ui/**','.github/workflows/offline-web-v2-qa.yml','.github/workflows/final-release-build-guard-qa.yml']
 permissions:
   contents: read
+  actions: read
 jobs:
   contract-only:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
+      - name: Verify actual failed release evidence and exact corrective source without packaging
+        env:
+          MRASIM_RELEASE_ACTIONS_TOKEN: ${{ github.token }}
+        run: python qa/final-ui/recovery_official_preflight.py

@@ -2,12 +2,14 @@
 name: MRASIM installer source inventory preflight (no packaging)
 on:
   push:
-    branches: [feature/installer-source-inventory-qa, feature/independent-branch-sync]
+    branches: [feature/installer-source-inventory-qa, feature/independent-branch-sync, qa/controlled-release-recovery-encoding-v3]
     paths:
       - 'src/**'
       - '!src/sync/test-*'
       - '!src/tests/**'
       - 'qa/test-installer-source-inventory.ps1'
+      - 'qa/test-windows-script-encoding.ps1'
+      - 'qa/test-windows-script-encoding-regression.ps1'
       - '.github/workflows/windows-ci.yml'
       - '.github/workflows/installer-source-inventory-qa.yml'
   workflow_dispatch:
@@ -19,6 +21,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Reject invalid encoding and syntax in every tracked Windows script
+        shell: powershell
+        run: .\qa\test-windows-script-encoding.ps1
+      - name: Reproduce and reject missing UTF-8 BOM in disposable fixture
+        shell: powershell
+        run: .\qa\test-windows-script-encoding-regression.ps1
       - name: Compile native runtime only from existing pinned desktop SDK
         shell: powershell
         run: |
