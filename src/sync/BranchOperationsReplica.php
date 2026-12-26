@@ -113,6 +113,7 @@ final class BranchOperationsReplica
             }elseif($old['state']==='ISSUED'){
                 if(!in_array($r['doc_kind'],['BOOKING_ACK','QUOTE','CONTRACT'],true)||!in_array($r['state'],['SUPERSEDED','VOIDED'],true))self::fail();
                 self::unchanged($old,$r,['state',...self::META]);
+                if($this->db->one("SELECT id FROM documents WHERE related_doc_id=? AND state='ISSUED' LIMIT 1",[bytes($r['id'])]))self::fail();
                 if($r['state']==='SUPERSEDED'&&!$this->db->one("SELECT id FROM documents WHERE previous_doc_id=? AND state='ISSUED' AND series_id=? LIMIT 1",[bytes($r['id']),bytes($r['series_id'])]))self::fail();
             }else self::fail();
         }elseif(in_array($r['doc_kind'],$bookingKinds,true)?$r['state']!=='DRAFT':$r['state']!=='ISSUED')self::fail();
@@ -125,6 +126,15 @@ final class BranchOperationsReplica
         }elseif($r['state']==='ISSUED'){
             $prefix=['BOOKING_ACK'=>'ACK','QUOTE'=>'QT','CONTRACT'=>'CT','INVOICE'=>'INV','CREDIT_NOTE'=>'CN','PAYMENT_RECEIPT'=>'RC','DEPOSIT_RECEIPT'=>'DR','REFUND_VOUCHER'=>'RV','SUPPLIER_VOUCHER'=>'SV','EXPENSE_VOUCHER'=>'EV','CASH_STATEMENT'=>'CS'][$r['doc_kind']]??null;
             $unit=$this->parent('org_units',$r['unit_id']);
+            if(in_array($r['doc_kind'],$bookingKinds,true)){
+                $lines=$this->db->all('SELECT * FROM document_lines WHERE document_id=? ORDER BY line_no',[bytes($r['id'])]);
+                if(!$lines)self::fail();
+                $total=0;
+                foreach($lines as $line)$total+=finMoney($line['net_amount'],true);
+                if($total>FIN_MONEY_MAX||$r['total_amount']!==finFormat($total))self::fail();
+            }
+            $max=$this->db->one('SELECT MAX(number_seq) n FROM documents WHERE org_id=? AND unit_id=? AND doc_kind=? AND issuer_year=?',[bytes($r['org_id']),bytes($r['unit_id']),$r['doc_kind'],$r['issuer_year']]);
+            if($r['number_seq']!==(int)($max['n']??0)+1)self::fail();
             if($prefix===null||$r['number_seq']===null||$r['issuer_year']===null||$r['issued_at']===null||$r['content_digest']===null||
                 $r['document_no']!==sprintf('%s-%s-%d-%06d',$prefix,$unit['unit_code'],$r['issuer_year'],$r['number_seq']))self::fail();
         }
@@ -171,7 +181,7 @@ final class BranchOperationsReplica
         }else{
             if($r['decided_at']===null)self::fail();
             if($r['state']!=='INVALIDATED'){
-                if($r['decided_by_user_id']===null||($r['assigned_reviewer_id']!==null&&$r['assigned_reviewer_id']!==$r['decided_by_user_id']))self::fail();
+                if($r['decided_by_user_id']===null||($target!=='target_document_id'&&$r['requested_by_user_id']===$r['decided_by_user_id'])||($r['assigned_reviewer_id']!==null&&$r['assigned_reviewer_id']!==$r['decided_by_user_id']))self::fail();
                 foreach(['independent_receiver','independent_inspector','independent_reviewer','separate_maker','separate_maker_reviewer_executor','independent'] as $rule)
                     if(!empty($policy[$rule])&&$r['requested_by_user_id']===$r['decided_by_user_id'])self::fail();
             }else return;
@@ -191,7 +201,9 @@ final class BranchOperationsReplica
             if($kind==='DELIVERY_ACCEPT'){
                 if($p['state']!=='SUBMITTED'||$r['submitted_quantity']===null||finQuantity($r['submitted_quantity'])!==finQuantity($summary['quantity']??null))self::fail();
                 $sum=$this->db->one("SELECT COALESCE(SUM(accepted_quantity),0) qty FROM approvals WHERE target_line_id=? AND decision_kind='DELIVERY_ACCEPT' AND state IN ('APPROVED','PARTIAL') AND is_final_step=1",[bytes($p['id'])]);
-                if(finQuantity($sum['qty'],true)+($r['accepted_quantity']===null?0:finQuantity($r['accepted_quantity']))>finQuantity($p['quantity_ordered']))self::fail();
+                if(finQuantity($sum['qty'],true)+finQuantity($r['submitted_quantity'])>finQuantity($p['quantity_ordered']))self::fail();
+                if(($summary['work_order_id']??null)!==hex($order['id'])||($summary['order_no']??null)!==$order['order_no']||
+                    ($summary['title']??null)!==$p['description']||($summary['delivered_at']??null)!==$r['evidence_delivered_at'])self::fail();
                 if(in_array($r['state'],['APPROVED','PARTIAL'],true)){
                     if($r['accepted_quantity']===null||($r['state']==='APPROVED')!==($r['accepted_quantity']===$r['submitted_quantity']))self::fail();
                     if($order['supplier_id']!==null&&empty($summary['proofs']))self::fail();
@@ -225,7 +237,11 @@ final class BranchOperationsReplica
                 break;
             case 'documents':$this->validateDocument($old,$r);break;
             case 'document_lines':
-                if($old!==null)self::fail();$this->editableLine($table,$r,false);break;
+                if($old!==null)self::fail();$this->editableLine($table,$r,false);
+                $gross=finProduct(finQuantity($r['quantity']),finMoney($r['unit_price'],true));
+                $discount=finMoney($r['discount_amount'],true);$addition=finMoney($r['additional_amount'],true);
+                if($discount>$gross)self::fail();
+                break;
             case 'work_orders':$this->validateWork($old,$r);break;
             case 'work_order_lines':
                 if($old===null){$this->editableLine($table,$r,false);break;}

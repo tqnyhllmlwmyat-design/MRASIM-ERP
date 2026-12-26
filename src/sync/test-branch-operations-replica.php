@@ -113,6 +113,8 @@ check($to->get('work_orders',$work)['state']==='SUBMITTED'&&$to->get('approvals'
 $v4=BranchChangeBatch::verify($w4,$sourcePk,$m,$central,$na);$p=$to->get('approvals',$delivery);$wire=BranchOperationsReplica::publicRow('approvals',$p);$wire['state']='APPROVED';$wire['decided_by_user_id']=hex($requester);$wire['decided_at']=$issued;$wire['row_version']=2;
 $bad=['table'=>'approvals','id'=>hex($delivery),'op'=>'UPDATE','before_version'=>1,'after_version'=>2,'row'=>$wire];
 rejected(fn()=>$in->accept(forged($v4,$w4,[$bad],$source),$sourcePk,$na,$applier->apply(...)),'self-approved independent work inspection rejected');
+$bad=$v4['changes'][2];$bad['id']=hex(newId());$bad['row']['id']=$bad['id'];$bad['row']['chain_id']=hex(newId());$bad['row']['state']='APPROVED';$bad['row']['policy_snapshot']='{"version": 1}';$bad['row']['decided_by_user_id']=hex($requester);$bad['row']['decided_at']=$issued;
+rejected(fn()=>$in->accept(forged($v4,$w4,[$bad],$source),$sourcePk,$na,$applier->apply(...)),'direct manufactured delivery decision rejected');
 check($out->pending()===[]&&$to->get('approvals',$delivery)['state']==='PENDING','all legitimate batches acknowledged and failed packets make no change');
 $cashApproval=newId();
 $w5=$from->tx($org,function()use($from,$out,$org,$a,$work,$newTask,$delivery,$reviewer,$cash,$cashApproval,$requester,$actor,$issued){
@@ -137,4 +139,10 @@ $old=$to->get('work_orders',$work);$wire=BranchOperationsReplica::publicRow('wor
 $bad=['table'=>'work_orders','id'=>hex($work),'op'=>'UPDATE','before_version'=>(int)$old['row_version'],'after_version'=>$wire['row_version'],'row'=>$wire];
 rejected(fn()=>$in->accept(forged($v5,$w5,[$bad],$source),$sourcePk,$na,$applier->apply(...)),'closed work order tampering refused');
 
+$draft=$to->get('documents',$doc);$new=BranchOperationsReplica::publicRow('documents',$draft);$new['id']=hex(newId());$new['series_id']=hex(newId());$new['row_version']=1;$new['state']='DRAFT';foreach(['issuer_year','number_seq','document_no','issued_at','content_digest'] as $key)$new[$key]=null;
+$bad1=['table'=>'documents','id'=>$new['id'],'op'=>'INSERT','before_version'=>0,'after_version'=>1,'row'=>$new];
+$new['state']='ISSUED';$new['issuer_year']=2026;$new['number_seq']=99;$new['document_no']='QT-A-2026-000099';$new['issued_at']=$issued;$new['content_digest']=str_repeat('3',64);$new['row_version']=2;
+$bad2=['table'=>'documents','id'=>$new['id'],'op'=>'UPDATE','before_version'=>1,'after_version'=>2,'row'=>$new];
+rejected(fn()=>$in->accept(forged($v5,$w5,[$bad1,$bad2],$source),$sourcePk,$na,$applier->apply(...)),'empty fabricated issued document and numbering gap rejected atomically');
+check($to->get('documents',requireId($new['id']))===null,'rejected issue rolls back preceding draft insertion');
 echo "Actual MySQL operations replica fixture passed; no UI or network activation claim.\n";
