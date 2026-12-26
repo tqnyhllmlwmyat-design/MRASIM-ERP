@@ -23,6 +23,13 @@ def proof(path,evidence): return {'path':path.relative_to(evidence).as_posix(),'
 def write_bytes(path,value):
     with path.open('xb') as f:f.write(value.encode('utf-8') if isinstance(value,str) else value)
 def read_json(path):return json.loads(path.read_text(encoding='utf-8-sig'))
+def screenshot_name(name):
+    # A colon denotes an alternate data stream on NTFS, not a normal file.
+    # Case IDs intentionally retain colons; artifact paths must not.
+    safe=name.replace(':','-')
+    if not safe or not __import__('re').fullmatch(r'[A-Za-z0-9_-]+',safe):
+        raise ValueError('Unsafe screenshot filename')
+    return safe+'.png'
 def foreground_maximize(r,mode):
     # Identify actual installed process and visible native top-level window,
     # not a same-title management window or background WebView target.
@@ -73,7 +80,9 @@ class Recorder:
     def sec(self):return round(max(0,(utc()-self.capture_start).total_seconds()),3)
     def flush(self):dump(self.evidence/'local-branch-actions.json',{'scope':SCOPE,'cases':self.cases,'public_file_digests':self.files,'events':self.events,'full_branch_lane':'BLOCKED_ONE_HOST_SYNTHETIC_EXTERNAL_OWNER'})
     def shot(self,name):
-        dest=self.evidence/(name+'.png');ImageGrab.grab(all_screens=True).save(dest);return proof(dest,self.evidence)
+        dest=self.evidence/screenshot_name(name)
+        if dest.exists():raise RuntimeError('Duplicate screenshot filename')
+        ImageGrab.grab(all_screens=True).save(dest);return proof(dest,self.evidence)
     def action(self,method,visible_control):
         if self.current is None:raise RuntimeError('Visible action outside recorded case')
         self.current['actions'].append({'method':method,'visible_control':visible_control});time.sleep(.35)

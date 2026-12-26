@@ -1,0 +1,43 @@
+name: Installer diagnostics isolation - actual source wizard regression (no package)
+on:
+  push:
+    branches: [qa/installer-log-isolation-regression]
+permissions:
+  contents: read
+jobs:
+  source-isolation:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Inspect source references, exact recorder screenshot path regression, no product build
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          git grep -n -i -e 'installer-logs' -e 'MRASIM-InstallerLogs' -- src
+          if($LASTEXITCODE -ne 0){throw 'No installer log path source found'}
+          $matches=@(git grep -l -i -e 'installer-logs' -e 'MRASIM-InstallerLogs' -- src)
+          if($matches.Count -ne 1 -or $matches[0] -cne 'src/deployment/windows/InstallerHost.cs'){throw 'Unexpected installer log source reader/writer; inspect before migration'}
+          python -c "import ast,pathlib; p=pathlib.Path('qa/final-ui/record-independent-branch.py'); t=ast.parse(p.read_text(encoding='utf-8')); n=next(x for x in t.body if isinstance(x,ast.FunctionDef) and x.name=='screenshot_name'); s={}; exec(compile(ast.Module(body=[n],type_ignores=[]),str(p),'exec'),s); assert s['screenshot_name']('local:identity-before')=='local-identity-before.png'; assert s['screenshot_name']('local:renewal-expired-after')=='local-renewal-expired-after.png'; print('PASS Windows-safe screenshot path leaves case IDs unchanged')"
+          if($LASTEXITCODE -ne 0){throw 'Screenshot path regression failed'}
+      - name: Compile source hosts only and exercise actual visible first-run stage
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $sdkZip=Join-Path $env:RUNNER_TEMP 'webview2-source-only-sdk.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $sdkZip 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg'
+          if($LASTEXITCODE -ne 0){throw 'Pinned WebView2 SDK unavailable'}
+          $sdk=Join-Path $env:RUNNER_TEMP 'webview2-source-only-sdk';Expand-Archive $sdkZip $sdk
+          & .\qa\test-installer-log-isolation.ps1 -SdkDirectory $sdk -Evidence 'installer-log-isolation-evidence'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MRASIM-installer-log-isolation-source-regression
+          path: installer-log-isolation-evidence
+          if-no-files-found: warn
+          retention-days: 7
