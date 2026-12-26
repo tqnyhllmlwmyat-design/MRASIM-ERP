@@ -1,7 +1,7 @@
 name: Final local independent branch recorder source preflight only
 on:
   push:
-    branches: [qa/final-independent-branch-ui-v4]
+    branches: [qa/final-independent-branch-ui-v5]
     paths: ['**','!qa/final-ui/independent-local-candidate-pin.json']
 permissions:
   actions: read
@@ -20,7 +20,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: sodium
+          extensions: sodium, pdo_mysql
           coverage: none
       - name: Verify actual Windows checkout plan bytes against exact immutable Git blob
         shell: powershell
@@ -103,7 +103,7 @@ jobs:
           }
   identity-source-smoke:
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
         with:
@@ -114,9 +114,9 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: sodium
+          extensions: sodium, pdo_mysql
           coverage: none
-      - name: Actual native source wizard independent identity UI only (no package or DB)
+      - name: Actual native source wizard identity, quarantined seed and credential UI (no installer)
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'

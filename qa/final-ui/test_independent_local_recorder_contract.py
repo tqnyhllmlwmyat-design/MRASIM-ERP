@@ -40,6 +40,11 @@ class IndependentRecorderContract(unittest.TestCase):
             self.assertIn(x,helper)
         self.assertNotIn('.SetValue(',helper)
         self.assertIn("if(!$Password){Confirm-TypedVisibleEdit $value}",helper)
+    def test_visible_combo_and_checkbox_have_selection_readback(self):
+        helper=(ROOT/'qa/final-ui/independent-setup-uia.ps1').read_text(encoding='utf-8-sig')
+        for x in ('Select-VisibleCombo','Selected-ComboCaption','{HOME}','{DOWN}','{ENTER}','Actual visible combo selected option readback mismatch','Confirm-VisibleCheckbox','ToggleState'):
+            self.assertIn(x,helper)
+        self.assertNotIn('ClickVisible $chosen',helper)
     def test_recording_is_first_exact_pin_push_only(self):
         wf=(ROOT/'.github/workflows/final-independent-branch-ui.yml').read_text(encoding='utf-8')
         for x in ("github.event_name == 'push'",'independent-local-candidate-pin.json','independent_pin_push_guard.py','persist-credentials: false'):

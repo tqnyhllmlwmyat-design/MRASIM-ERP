@@ -110,6 +110,74 @@ function Confirm-TypedVisibleEdit([string]$expectedValue){
  # and this is never called for a masked password.
  if($pattern.Current.Value -cne $expectedValue){throw 'Visible Edit readback differs from pasted value'}
 }
+function Visible-ListItems($owner){
+ @(Descendants $owner|Where-Object {try{$q=$_.Current;!$q.IsOffscreen -and $q.IsEnabled -and $q.ControlType -eq [System.Windows.Automation.ControlType]::ListItem -and $q.Name}catch{$false}})
+}
+function Selection-Container($item){
+ $pat=$null
+ if($item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pat)){return $pat.Current.SelectionContainer}
+ return $null
+}
+function Selected-ComboCaption($combo,[string]$caption){
+ try{
+  $q=$combo.Current
+  if($q.AutomationId -cne $AutomationId -or $q.ControlType -ne [System.Windows.Automation.ControlType]::ComboBox -or $q.IsOffscreen){return $false}
+  $pat=$null
+  if($combo.TryGetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern,[ref]$pat)){
+   $selected=@($pat.Current.GetSelection())
+   if($selected.Count -eq 1 -and $selected[0].Current.Name -ceq $caption){return $true}
+  }
+  $pat=$null
+  if($combo.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pat) -and $pat.Current.Value -ceq $caption){return $true}
+  if($q.Name -ceq $caption){return $true}
+  foreach($child in (Descendants $combo)){
+   $pat=$null
+   if($child.Current.Name -ceq $caption -and $child.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pat) -and $pat.Current.IsSelected){return $true}
+  }
+ }catch{}
+ return $false
+}
+function Select-VisibleCombo($combo){
+ if(!$AutomationId -or !$OptionPattern){throw 'Visible select identity or option pattern missing'}
+ ClickVisible $combo
+ Start-Sleep -Milliseconds 500
+ $root=Foreground
+ # Prefer options scoped to the exact expanded combo. If its popup is a
+ # sibling accessibility tree, scope all items to the exact target item's
+ # SelectionContainer instead of using unrelated sidebar list items.
+ $ordered=@(Visible-ListItems $combo)
+ $matches=@($ordered|Where-Object {$_.Current.Name -match $OptionPattern})
+ if(!$matches.Count){
+  $all=@(Visible-ListItems $root)
+  $matches=@($all|Where-Object {$_.Current.Name -match $OptionPattern})
+  if(!$matches.Count){throw 'Expected actual visible select option absent'}
+  if($matches.Count -gt 1 -and !$FirstOption){throw 'Select option ambiguous'}
+  $container=Selection-Container $matches[0]
+  if(!$container){throw 'Exact visible select popup container unavailable'}
+  $ordered=@($all|Where-Object {try{$c=Selection-Container $_;$c -and [System.Windows.Automation.Automation]::Compare($c,$container)}catch{$false}})
+  $matches=@($ordered|Where-Object {$_.Current.Name -match $OptionPattern})
+ }
+ if(!$matches.Count -or ($matches.Count -gt 1 -and !$FirstOption)){throw 'Exact visible select option absent or ambiguous'}
+ $caption=$matches[0].Current.Name
+ $positions=@(for($i=0;$i -lt $ordered.Count;$i++){if($ordered[$i].Current.Name -ceq $caption){$i}})
+ if($positions.Count -ne 1 -or $ordered.Count -gt 100){throw 'Exact visible select option index unavailable'}
+ # Native dropdown keyboard navigation to the verified actual visible item,
+ # followed by Enter, never a DOM/SelectionItem setter or hidden field.
+ $null=Foreground
+ [Windows.Forms.SendKeys]::SendWait('{HOME}');Start-Sleep -Milliseconds 150
+ for($i=0;$i -lt $positions[0];$i++){[Windows.Forms.SendKeys]::SendWait('{DOWN}');Start-Sleep -Milliseconds 100}
+ [Windows.Forms.SendKeys]::SendWait('{ENTER}');Start-Sleep -Milliseconds 400
+ $end=[DateTime]::UtcNow.AddSeconds(8)
+ do{
+  try{$actual=Locate;if($actual -and (Selected-ComboCaption $actual $caption)){return $caption}}catch{}
+  Start-Sleep -Milliseconds 200
+ }while([DateTime]::UtcNow -lt $end)
+ throw 'Actual visible combo selected option readback mismatch'
+}
+function Confirm-VisibleCheckbox {
+ $el=VisibleTarget;$pattern=$null
+ if(!$el.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern,[ref]$pattern) -or $pattern.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On){throw 'Actual visible checkbox checked readback mismatch'}
+}
 $el=VisibleTarget;$v=$el.Current;$name=$v.Name
 if($Action -eq 'assert'){@{action=$Action;name=$name;visible=$true}|ConvertTo-Json -Compress;exit 0}
 if($Action -eq 'disabled'){if($v.IsEnabled){throw 'Expected visible control is enabled'};@{action=$Action;visible=$true;enabled=$false}|ConvertTo-Json -Compress;exit 0}
@@ -121,6 +189,7 @@ switch($Action){
    $pattern=$null;if($el.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pattern)){if(!$pattern.Current.IsSelected){$pattern.Select()}}else{ClickVisible $el}
   }else{
    $pattern=$null;if($el.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern,[ref]$pattern)){if($pattern.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On){$pattern.Toggle()}}else{ClickVisible $el}
+   Confirm-VisibleCheckbox
   }
  }
  'fill'{
@@ -145,19 +214,7 @@ switch($Action){
   finally{[Windows.Forms.Clipboard]::Clear()}
  }
  'select'{
-  if(!$OptionPattern){throw 'Visible select option pattern missing'}
-  ClickVisible $el
-  Start-Sleep -Milliseconds 400
-  $root=Foreground
-  $options=@(Descendants $root|Where-Object {try{$q=$_.Current;!$q.IsOffscreen -and $q.IsEnabled -and $q.ControlType -eq [System.Windows.Automation.ControlType]::ListItem -and $q.Name -match $OptionPattern}catch{$false}})
-  if(!$options.Count){
-   # Some WebView accessibility providers expose options only after the
-   # combo is expanded. Use its own selection item descendants.
-   $options=@(Descendants $el|Where-Object {try{$q=$_.Current;!$q.IsOffscreen -and $q.IsEnabled -and $q.Name -match $OptionPattern}catch{$false}})
-  }
-  if(!$options.Count){throw 'Expected actual visible select option absent'}
-  if($options.Count -gt 1 -and !$FirstOption){throw 'Select option ambiguous'}
-  $chosen=$options[0];$option=$chosen.Current.Name;ClickVisible $chosen
+  $option=Select-VisibleCombo $el
   @{action=$Action;value=$option;visible=$true}|ConvertTo-Json -Compress;exit 0
  }
 }

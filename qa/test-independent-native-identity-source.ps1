@@ -1,4 +1,4 @@
-﻿# Source-only regression. No installer construction, installation, database or branch identity mutation.
+﻿# Source-only regression. No installer construction or activation; disposable UI seed/credential data.
 param([Parameter(Mandatory=$true)][string]$SdkDirectory,[Parameter(Mandatory=$true)][string]$Evidence)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -125,6 +125,16 @@ $phpExe=Join-Path $phpTarget 'php.exe'
 if(!(Test-Path -LiteralPath $phpExe -PathType Leaf)){throw 'Source test PHP runtime unavailable'}
 & $phpExe -r "exit(extension_loaded('sodium') ? 0 : 1);"
 if($LASTEXITCODE -ne 0){throw 'Source fixture PHP sodium unavailable'}
+# Stage the exact pinned vendor runtime from the established source-only
+# Windows branch QA. No installer build. All actual seed/credential operations
+# below are initiated by real visible native wizard controls.
+$mysqlZip=Join-Path $env:RUNNER_TEMP 'mysql-fresh-seed-ui-source.zip'
+curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $mysqlZip 'https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip'
+if($LASTEXITCODE -ne 0 -or (Get-FileHash $mysqlZip -Algorithm MD5).Hash.ToLowerInvariant() -ne '7b94489d5524dea9b27097068bea25a8'){throw 'Pinned MySQL runtime download failed'}
+$expanded=Join-Path $env:RUNNER_TEMP 'mysql-fresh-seed-ui-source';Expand-Archive $mysqlZip $expanded
+Move-Item (Join-Path $expanded 'mysql-8.4.13-winx64') (Join-Path $runtime 'mysql')
 Test-Wizard 'corrected-fresh-real-identity' $true $true $true
-if((Test-Path -LiteralPath $root) -or !(Test-Path -LiteralPath $identity -PathType Container)){throw 'Native source identity should create only protected separate identity directory'}
-Write-Host 'PASS Actual source UI identity prepared in separate directory; operational DataRoot absent.'
+if(!(Test-Path -LiteralPath $identity -PathType Container) -or !(Test-Path -LiteralPath $root -PathType Container)){throw 'Actual source identity and quarantined MySQL data root missing'}
+if((Get-Content -LiteralPath (Join-Path $root 'branch-seed.pending') -Raw) -cne 'STAGED' -or (Get-Content -LiteralPath (Join-Path $root 'recovery.pending') -Raw) -cne 'BRANCH_SEED_STAGED'){throw 'Source seed quarantine markers changed'}
+if(Test-Path -LiteralPath (Join-Path $root 'installation.json')){throw 'Source UI request unexpectedly published local server'}
+Write-Host 'PASS Actual source UI credential request; exact seed quarantine remains, no published server.'

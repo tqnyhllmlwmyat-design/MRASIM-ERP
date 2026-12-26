@@ -2,7 +2,7 @@
 import hashlib,json,os,pathlib,re,subprocess,sys,zipfile
 from final_ui_contract import validate_pin
 PIN_PATH="qa/final-ui/independent-local-candidate-pin.json"
-REF="refs/heads/qa/final-independent-branch-ui-v4"
+REF="refs/heads/qa/final-independent-branch-ui-v5"
 RELEASE_REF="refs/heads/release/mrasim-corrected-final"
 SHA=re.compile(r"[a-f0-9]{40}\Z")
 def require(ok,message):

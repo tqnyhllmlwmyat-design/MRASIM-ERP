@@ -1,4 +1,4 @@
-"""Actual source-only native wizard UIA identity exercise, no DB/install."""
+"""Actual source-only native wizard UIA identity/seed/credential exercise with disposable MySQL; no installer."""
 from pathlib import Path
 import importlib.util,json,os,subprocess,sys,tempfile
 sys.stdout.reconfigure(encoding='utf-8')
@@ -42,4 +42,17 @@ def run():
         print("PASS actual native source seed wrong SHA entered/read back and visible denial; Import remains disabled",flush=True)
         ui.fill("seed-sha256",s["seedSha256"]);ui.click("seed-verify");ui.text(s["seedSha256"],120);ui.text(s["rootFingerprint"])
         print("PASS actual native source seed correct SHA and signer preview; no import or DB",flush=True)
+        assert not (Path(os.environ["LOCALAPPDATA"])/"MRASIM").exists(),"Preview unexpectedly created DataRoot"
+        ui.check("seed-confirm");ui.click("seed-import");ui.text("تم استيراد بيانات الفرع الأولية",180);ui.text(s["seedSha256"])
+        print("PASS actual native source seed import into disposable quarantined MySQL",flush=True)
+        ui.fill("staged-root-key",s["rootPublicKey"]);ui.click("staged-refresh");ui.text("MySQL UUID",120)
+        staff=ui.select("staged-staff",r"^Synthetic worker.*[a-f0-9]{32}$")
+        user=__import__("re").search(r"[a-f0-9]{32}$",staff).group()
+        ui.check(name="Synthetic branch role",kind="CheckBox")
+        ui.fill("staged-username","localqa");ui.click("credential-prepare")
+        ui.visible("credential-request",kind="Edit",timeout=120)
+        request=r.work/"credential-request.json";ui.copy_file("credential-request",request,"visible-node-signed-credential-request")
+        verified=subprocess.run([str(php),str(ROOT/"qa/final-ui/independent-owner-fixture.php"),"credential",str(public),str(request),s["seedSha256"],user],check=True,capture_output=True,text=True,timeout=20)
+        assert verified.stdout.strip()=="PUBLIC_CREDENTIAL_REQUEST_VERIFIED"
+        print("PASS actual native source selected staff exact visible readback, checked exact grant, signed public request independently verified; no credential activation",flush=True)
 if __name__=="__main__":run()
