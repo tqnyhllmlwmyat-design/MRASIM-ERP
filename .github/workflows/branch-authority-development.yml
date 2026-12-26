@@ -32,6 +32,8 @@ jobs:
           php -l src/app/Operations.php
           php -l src/sync/test-branch-database-fence.php
           php src/sync/test-branch-database-fence.php
+          php -l src/sync/test-branch-change-batch.php
+          php src/sync/test-branch-change-batch.php
 
   independent-mysql-fence:
     runs-on: ubuntu-latest
