@@ -143,7 +143,7 @@ class Android:
         require(r.returncode==0,'Disposable final AVD creation failed')
         run([self.adb_path,'start-server'])
         # Window intentionally visible to the standard host continuous desktop recorder.
-        flags=['-avd','mrasim_final_lan','-port','5554','-accel','on','-no-snapshot','-gpu','swiftshader_indirect','-noaudio','-no-boot-anim','-memory','3072','-cores','3','-no-metrics']
+        flags=['-avd','mrasim_final_lan','-port','5554','-accel','on','-no-snapshot','-gpu','swiftshader_indirect','-noaudio','-no-boot-anim','-memory','3072','-cores','2','-no-metrics']
         self.log=(self.temp/'emulator.log').open('wb')
         started=time.monotonic();self.proc=subprocess.Popen([str(self.emu),*flags],stdout=self.log,stderr=subprocess.STDOUT)
         self.e.phase('actual_visible_android_emulator_boot_started')
@@ -222,23 +222,36 @@ class Android:
         raw=self.adb('exec-out','screencap','-p',binary=True);require(raw.startswith(b'\x89PNG'),'Actual screenshot invalid')
         (self.e.root/(stage+'.png')).write_bytes(raw)
     def launcher_open(self,name,pkg=None):
-        # Ordinary visible Android launcher; no am start product shortcut.
-        self.adb('shell','input','keyevent','3');time.sleep(1)
-        self.adb('shell','input','swipe','520','2100','520','400','450');time.sleep(7)
-        # Cold Windows-hosted launcher accessibility can take >40s before
-        # the actual drawer icon becomes available. Do not swipe away from
-        # the current visible icon while the drawer is still loading.
-        try:self.tap(name,exact=True,seconds=75)
-        except AssertionError:self.tap(name,seconds=60,scroll=True)
-        if pkg:
-            deadline=time.monotonic()+20
+        # Actual user-visible app drawer only. Verify the exact expected
+        # Android package foreground, including system Files and Settings.
+        known={'Files':('com.google.android.documentsui','com.android.documentsui'),
+               'Settings':('com.android.settings',)}
+        expected=(pkg,) if pkg else known.get(name,())
+        require(bool(expected),'Exact Android launcher package required')
+        launchers=('com.google.android.apps.nexuslauncher','com.android.launcher3')
+        for attempt in range(2):
+            self.adb('shell','input','keyevent','3');time.sleep(3)
+            self.adb('shell','input','swipe','520','2100','520','400','450');time.sleep(8)
+            deadline=time.monotonic()+75;icon=None
             while time.monotonic()<deadline:
-                activities=self.adb('shell','dumpsys','activity','activities')
-                if any(pkg+'/' in line for line in activities.splitlines() if re.search(r'topResumedActivity|mResumedActivity|ResumedActivity',line)):return
-                window=self.adb('shell','dumpsys','window','windows')
-                if any(pkg+'/' in line for line in window.splitlines() if 'mCurrentFocus' in line):return
-                time.sleep(1)
-            raise AssertionError('Visible launcher did not open exact installed activity')
+                nodes=self.nodes()
+                choices=[n for n in self.visible_exact(nodes,name)
+                         if n.get('package') in launchers and
+                         n.get('clickable')=='true']
+                if choices:
+                    choices.sort(key=lambda n:(n.get('resource-id','').split('/')[-1]!='icon',
+                                               self.bounds(n)[1]))
+                    icon=choices[0];break
+                time.sleep(3)
+            require(icon is not None,'Actual exact visible launcher icon unavailable: '+name)
+            self.tap_node(icon)
+            deadline=time.monotonic()+30
+            while time.monotonic()<deadline:
+                if any(self.foreground_state(p)=='target' for p in expected):return
+                time.sleep(2)
+            # One ordinary visible Home/drawer retry, never a hidden intent.
+            self.snap('launcher-wrong-foreground-'+str(attempt+1))
+        raise AssertionError('Visible launcher did not open exact expected Android package: '+name)
     def foreground_state(self,pkg):
         activity=self.adb('shell','dumpsys','activity','activities',ok=False)
         window=self.adb('shell','dumpsys','window','windows',ok=False)
