@@ -112,6 +112,7 @@ public final class MainActivity extends Activity {
         if(target.matches("[a-f0-9]{32}")){
             if("HALL".equals(config.optString("targetKind")))start+="#/hall/"+target;
             else if("BRANCH".equals(config.optString("targetKind")))start+="#/branch/"+target;
+            else if("ORG".equals(config.optString("targetKind")))start+="#/home";
         }
         web.loadUrl(start);
     }catch(Exception e){android.widget.TextView t=new android.widget.TextView(this);t.setText("تعذر تهيئة تطبيق مراسيم.");setContentView(t);}}
