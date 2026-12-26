@@ -4,6 +4,16 @@ from playwright.sync_api import sync_playwright,expect
 import pathlib,time
 from urllib.parse import urlsplit,parse_qs
 
+def unique_visible_button(page,name,action=None):
+    # Names identify one user-visible control, not an ambiguous shared data
+    # attribute (new branch screen exposes two branch-save buttons).
+    target=page.get_by_role('button',name=name,exact=True)
+    expect(target).to_have_count(1,timeout=15000)
+    expect(target).to_be_visible(timeout=15000)
+    expect(target).to_be_enabled(timeout=15000)
+    if action is not None:assert target.get_attribute('data-erp-do')==action
+    return target
+
 def run_visible(env,out,owner,password,ops,mark):
     screenshots=out/'screenshots';screenshots.mkdir(exist_ok=True)
     base_local='https://localhost:18447/'
@@ -50,17 +60,19 @@ def run_visible(env,out,owner,password,ops,mark):
         finally:
             page.remove_listener('response',on_response)
     def submit(page,dialog,status=200):
+        control=dialog.locator('button[type=submit]');expect(control).to_have_count(1);expect(control).to_be_visible();expect(control).to_be_enabled()
         with page.expect_response(lambda r:'api.php?r=action' in r.url and r.request.method=='POST',timeout=45000) as observed:
-            dialog.locator('button[type=submit]').click()
+            control.click()
         assert observed.value.status==status,'Visible action returned unexpected status'
         if status==200:dialog.wait_for(state='hidden',timeout=30000)
         else:
             expect(dialog).to_be_visible(timeout=30000)
             alert=dialog.locator('.form-error')
             expect(alert).to_be_visible(timeout=30000);assert alert.inner_text().strip()
+            if status==503:expect(alert).to_contain_text('الخادم المحلي غير متصل')
     def plan(page,mode):
         go(page,base_local,'sync','[data-erp-do="gov-deployment"]')
-        page.locator('[data-erp-do="gov-deployment"]').click()
+        unique_visible_button(page,'تعديل خطة الربط','gov-deployment').click()
         d=page.locator('#dialog[open]');d.wait_for()
         d.locator('[name=mode]').select_option(mode)
         if mode=='HYBRID':d.locator('[name=cloud_url]').fill(base_cloud)
@@ -69,7 +81,7 @@ def run_visible(env,out,owner,password,ops,mark):
         expect(page.get_by_text('النمط المطلوب: '+mode,exact=False).first).to_be_visible(timeout=30000)
     def form(page,base,name,code):
         go(page,base,'branch-edit','[data-erp-do="branch-save"]')
-        page.locator('[data-erp-do="branch-save"]').click()
+        unique_visible_button(page,'إدخال بيانات الفرع','branch-save').click()
         d=page.locator('#dialog[open]');d.wait_for()
         parent=d.locator('select[name=parent_id]').input_value()
         assert parent and len(parent)==32
@@ -79,8 +91,11 @@ def run_visible(env,out,owner,password,ops,mark):
         return d
     def row(page,base,name,present=True):
         go(page,base,'branches-tree','.erp-tree-row')
-        page.reload();page.locator('.erp-tree-row').first.wait_for(state='visible',timeout=30000)
-        expect(page.locator('.erp-tree-row').filter(has_text=name)).to_have_count(1 if present else 0,timeout=30000)
+        # Refresh visible screen and observe its own fresh GET state response.
+        with page.expect_response(lambda r:'api.php?r=state' in r.url and r.request.method=='GET',timeout=45000) as changed:page.reload()
+        assert changed.value.status==200,'Visible readback state not fresh'
+        page.locator('.erp-tree-row').first.wait_for(state='visible',timeout=30000)
+        expect(page.locator('.erp-tree-row').filter(has=page.get_by_text(name,exact=True))).to_have_count(1 if present else 0,timeout=30000)
     def cloud_unavailable(page,shot):
         page.bring_to_front()
         with page.expect_response(lambda r:'api.php?' in r.url and r.status==503,timeout=45000):
@@ -88,6 +103,7 @@ def run_visible(env,out,owner,password,ops,mark):
             page.reload()
         page.wait_for_timeout(400)
         assert not page.locator('.erp-shell').is_visible(),'Cloud inactive unexpectedly exposed authenticated workspace'
+        expect(page.get_by_role('button',name='إعادة المحاولة',exact=True)).to_be_visible(timeout=30000)
         snap(page,shot)
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=False,args=['--window-size=1320,820'])
@@ -113,7 +129,7 @@ def run_visible(env,out,owner,password,ops,mark):
             submit(b,d,status=503)
             report(b,'PASS visible cloud write rejected with 503 and visible error while origin disconnected','09-cloud-visible-503')
             assert ops['count']('Hybrid QA DISCONNECTED')=={'local':0,'cloud':0}
-            d.locator('.cancel-dialog').click();d.wait_for(state='hidden')
+            cancel=d.get_by_role('button',name='إلغاء',exact=True);expect(cancel).to_have_count(1);cancel.click();d.wait_for(state='hidden')
             d=form(a,base_local,'Hybrid QA LOCAL-OFFLINE','HYBLOC');snap(a,'10-local-write-before');submit(a,d)
             row(a,base_local,'Hybrid QA LOCAL-OFFLINE');assert ops['count']('Hybrid QA LOCAL-OFFLINE')=={'local':1,'cloud':0}
             report(a,'PASS actual visible local write continues during cloud-origin loss','11-local-continues')

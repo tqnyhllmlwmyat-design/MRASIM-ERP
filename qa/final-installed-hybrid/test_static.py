@@ -3,7 +3,7 @@ HERE=pathlib.Path(__file__).resolve().parent;ROOT=HERE.parents[1]
 class HybridStatic(unittest.TestCase):
  def test_actual_pin_and_scope(self):
   w=(ROOT/'.github/workflows/final-installed-hybrid-supplement.yml').read_text()
-  self.assertIn('branches: [qa/final-installed-attachment-hybrid-retry]',w)
+  self.assertIn('branches: [qa/final-installed-attachment-hybrid-controls]',w)
   self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
   self.assertNotIn('Build-Installer',w);self.assertNotIn('workflow_dispatch:',w)
   p=(ROOT/'qa/final-installed-standard/pin_fetch.py').read_text()
@@ -51,4 +51,16 @@ class HybridStatic(unittest.TestCase):
   self.assertIn('retry_enabled_cloud(b)',u)
   self.assertIn('login(b,base_cloud,fresh_boot=True)',u)
   self.assertLess(u.index('retry_enabled_cloud(b)'),u.index('login(b,base_cloud,fresh_boot=True)'))
+ def test_source_exact_visible_selector_alignment(self):
+  screen=(ROOT/'src/public/js/admin-screens.js').read_text()
+  self.assertIn("action('branch-save',row ? 'تعديل الفرع' : 'إضافة فرع'",screen)
+  self.assertIn("action('branch-save','إدخال بيانات الفرع'",screen)
+  u=(HERE/'hybrid_visible.py').read_text()
+  self.assertIn("unique_visible_button(page,'إدخال بيانات الفرع','branch-save').click()",u)
+  self.assertIn("unique_visible_button(page,'تعديل خطة الربط','gov-deployment').click()",u)
+  self.assertIn("expect(target).to_have_count(1",u)
+  self.assertIn("control=dialog.locator('button[type=submit]');expect(control).to_have_count(1)",u)
+  self.assertIn("changed.value.status==200",u)
+  self.assertIn("page.get_by_text(name,exact=True)",u)
+  self.assertNotIn("page.locator('[data-erp-do=\"branch-save\"]').click()",u)
 if __name__=='__main__':unittest.main()

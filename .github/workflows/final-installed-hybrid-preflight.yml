@@ -1,7 +1,7 @@
 name: Installed Build46 hybrid private fixture recorder static (no package)
 on:
   push:
-    branches: [qa/final-installed-attachment-hybrid-retry]
+    branches: [qa/final-installed-attachment-hybrid-controls]
     paths: ['qa/final-installed-hybrid/**','qa/final-installed-standard/**','qa/final-ui/**','.github/workflows/final-installed-hybrid-preflight.yml','.github/workflows/final-installed-hybrid-supplement.yml','!qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
@@ -32,6 +32,11 @@ jobs:
           python qa/final-installed-hybrid/test_static.py
           python qa/final-ui/test_final_ui_contract.py
           for p in qa/final-installed-hybrid/*.php; do php -l "$p"; done
+      - name: Actual synthetic browser duplicate-control regression (no application or installer)
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+          python qa/final-installed-hybrid/test_duplicate_controls.py
       - name: Verify private synthetic TLS material only
         run: |
           d=$(mktemp -d)

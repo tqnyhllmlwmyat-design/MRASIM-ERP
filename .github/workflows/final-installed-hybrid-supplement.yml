@@ -1,7 +1,7 @@
 name: MRASIM Build46 installed hybrid private fixture visible supplemental recording
 on:
   push:
-    branches: [qa/final-installed-attachment-hybrid-retry]
+    branches: [qa/final-installed-attachment-hybrid-controls]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
