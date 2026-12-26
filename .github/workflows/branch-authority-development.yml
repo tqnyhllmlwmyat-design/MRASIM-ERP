@@ -80,3 +80,5 @@ jobs:
           php -r 'exit(extension_loaded("pdo_mysql") && extension_loaded("sodium") ? 0 : 1);'
           php -l src/sync/test-branch-independent-fence.php
           php src/sync/test-branch-independent-fence.php
+          php -l src/sync/test-branch-catalog-replica.php
+          php src/sync/test-branch-catalog-replica.php
