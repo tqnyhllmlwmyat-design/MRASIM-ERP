@@ -18,7 +18,7 @@ if r['lane']=='core':
     report['registered_actions']=b.get('registeredAdminActions',[])
     report['actual_native_apks']=read('apk-public-identity.json') if (p/'apk-public-identity.json').is_file() else []
     ok=ok and b.get('acceptancePassed') is True and len(c.get('verifiedStandard',[]))==64 and not c.get('missingStandard') and len(cases)==67 and all(x=='PASS' for x in cases.values()) and len(roles)==6 and all(x is True for x in roles.values()) and report['portal_sessions'].get('accepted') is True and report['native_pdf']=='VERIFIED_VIA_NATIVE_DIALOG' and len(report['actual_native_apks'])==3
-    report['remaining_combined_scope']=['Actual distinct independent branch activation and sync, including legacy gov-branch-node','Sibling four clean initial portal-state matrix recordings','Mixed-role UI-specific proof if not obtained; engineering result is not final UI acceptance','Visual review of original recordings and exact case evidence']
+    report['remaining_combined_scope']=['Actual distinct independent branch activation and sync, including legacy gov-branch-node','Sibling four clean initial portal-state matrix recordings','Mixed-role UI-specific proof required; engineering result is not final UI acceptance','Visual review of original recordings and exact case evidence']
 else:
     matrix=b.get('portalBranchMatrix',{})
     cycle=['00','01','11','10'];start=cycle.index(r['lane']);expected=[cycle[(start+i)%4] for i in range(5)]

@@ -101,6 +101,8 @@ def seal(root):
             name=key.removeprefix('session:')
             role_map={'create-customer-account':'العميل: إنشاء حساب وإضافة وتعديل وإلغاء حجز وحذف مسودة محلية وإرسال طلب','customer-booking-history':'العميل: إنشاء حساب وإضافة وتعديل وإلغاء حجز وحذف مسودة محلية وإرسال طلب','create-supplier-account':'المورد: قبول الدعوة وقبول التكليف وتحديث التقدم وإرسال التسليم بصورة إثبات','supplier-work-history':'المورد: قبول الدعوة وقبول التكليف وتحديث التقدم وإرسال التسليم بصورة إثبات'}
             if name in role_map:result=case_pass(key,rec_entry(find('role',role_map[name])),c['label'])
+            elif name=='staff-mixed-role-protection' and b.get('portalSessionLifecycle',{}).get('mixedRoleUI',{}).get('accepted') is True:
+                result=case_pass(key,rec_entry(find('portal-session','mixed-staff-supplier-policy-protection')),c['label'])
             else:
                 e=None
                 for mode in ('customer','supplier'):

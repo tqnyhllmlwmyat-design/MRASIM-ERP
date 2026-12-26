@@ -49,6 +49,52 @@ def run_lifecycle(g,fixture,customer_password,supplier_password):
         while not p.evaluate("async ([k,id])=>(await import('/js/shared.js')).state.data[k].some(r=>r.id===id)",[key,rid]):
             if time.monotonic()>deadline:raise AssertionError('Historical record unavailable in own portal')
             p.wait_for_timeout(200)
+    def mixed_staff_supplier():
+        # Actual extra STAFF grant to the same already-created supplier user.
+        owner.bring_to_front()
+        ev=visible_start(owner,out,'mixed-staff-supplier-policy-protection','portal-session')
+        account=next(u for u in g['rs']('users') if str(u.get('email_normalized','')).startswith('videosupplier@'))
+        role=g['row']('roles','role_code','DEMOREPORT');branch=g['row']('branches','unit_code','DEMOB')
+        before={x['id'] for x in g['rs']('grants')}
+        g['route']('grants');g['click']('grant-save');f=g['wait_dialog']()
+        for name,value in [('user_id',account['id']),('role_id',role['id']),('unit_id',branch['id']),('scope_mode','UNIT')]:
+            g['choose'](f,name,value)
+        g['submit'](f)
+        added=next(x for x in g['rs']('grants') if x['id'] not in before and x.get('user_id')==account['id'] and x.get('role_id')==role['id'])
+        def staff_login():
+            ctx=browser.new_context(viewport={'width':1440,'height':1000})
+            contexts.append(ctx);tab=ctx.new_page();tab.bring_to_front()
+            tab.goto(base+'/#/login?mode=staff',wait_until='domcontentloaded')
+            form=tab.locator('form[data-p-form=login]');form.wait_for(state='visible',timeout=30000)
+            form.locator('[name=email]').fill('videosupplier');form.locator('[name=password]').fill(supplier_password);form.locator('[type=submit]').click()
+            tab.locator('.erp-shell').wait_for(state='visible',timeout=30000)
+            assert session(tab).get('staff') is True
+            return ctx,tab
+        result={'accepted':False}
+        try:
+            mixed_ctx,mixed=staff_login()
+            assert session(mixed).get('supplier') is True,'Both audiences not present before toggle'
+            set_enabled('suppliers',False)
+            mixed.bring_to_front();mixed.reload(wait_until='domcontentloaded',timeout=30000)
+            mixed.locator('.erp-shell').wait_for(state='visible',timeout=30000)
+            current=session(mixed)
+            assert current.get('staff') is True and current.get('supplier') is False and current.get('user'),'Mixed STAFF authority must survive supplier disable'
+            assert not mixed.locator('a[href="#/supplier-orders"]:visible').count()
+            mixed.screenshot(path=str(out/'mixed-staff-supplier-disabled.png'))
+            fresh_ctx,fresh=staff_login();assert session(fresh).get('supplier') is False;fresh_ctx.close()
+            result.update({'staffSessionPreserved':True,'supplierAuthorityRemoved':True,'freshStaffLoginAllowed':True})
+            set_enabled('suppliers',True)
+            mixed.bring_to_front();mixed.reload(wait_until='domcontentloaded',timeout=30000);mixed.locator('.erp-shell').wait_for(state='visible',timeout=30000)
+            assert session(mixed).get('staff') is True and session(mixed).get('supplier') is True
+            result.update({'supplierAuthorityRestored':True,'accepted':True})
+            visible_end(mixed,out,ev,True,['grant-save','org-policy','visible-staff-login','reload'],{})
+            mixed_ctx.close()
+        finally:
+            owner.bring_to_front()
+            set_enabled('suppliers',True)
+            g['route']('grants');g['click']('grant-revoke',f'[data-id="{added["id"]}"]');g['submit']()
+            assert g['row']('grants','id',added['id'])['state']=='REVOKED'
+        return result
     try:
         for mode,mod,user,pwd in [('customer','customers','videocustomer',customer_password),('supplier','suppliers','videosupplier',supplier_password)]:
             r={'accepted':False};report['roles'][mode]=r
@@ -98,7 +144,7 @@ def run_lifecycle(g,fixture,customer_password,supplier_password):
             r['accepted']=all(r[k] is True for k in ('disabledPolicy','contactedSessionDenied','freshLoginDenied','reenabledPolicy','historyPreserved','staleSessionDeniedAfterReenable','otherPortalUnaffected','staffUnaffected'))
             g['write']()
             stale.close();current.close()
-        report['mixedRoleUI']='NOT_VERIFIED: no mixed-role account created by this visible journey';report['accepted']=len(report['roles'])==2 and all(r['accepted'] for r in report['roles'].values())
+        report['mixedRoleUI']=mixed_staff_supplier();report['accepted']=len(report['roles'])==2 and all(r['accepted'] for r in report['roles'].values()) and report['mixedRoleUI']['accepted'] is True
         return report
     finally:
         for ctx in contexts:
