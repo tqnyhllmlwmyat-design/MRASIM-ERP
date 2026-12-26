@@ -22,6 +22,14 @@ internal static class InstallerEntry {
         using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream(resource))
         using(var output=File.Create(destination)) input.CopyTo(output);
     }
+    // Installer diagnostics must never create the unconfigured application's
+    // DataRoot: independent branch preparation requires that root to be absent.
+    // Legacy installer logs are intentionally left untouched.
+    internal static string CreateInstallerLogDirectory() {
+        string logs=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MRASIM-InstallerLogs");
+        Directory.CreateDirectory(logs);
+        return logs;
+    }
     internal static string Quote(string value) {
         var output=new StringBuilder("\"");int slashes=0;
         foreach(char ch in value) {
@@ -259,7 +267,7 @@ internal sealed class InstallerWindow : Form {
             InstallerReadiness.RequireSafeDestination(destination);
             if(new DriveInfo(Path.GetPathRoot(destination)).AvailableFreeSpace<6L*1024*1024*1024)throw new InvalidOperationException("يلزم توفير 6 جيجابايت على الأقل.");
             busy=true;
-            string logs=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MRASIM","installer-logs");Directory.CreateDirectory(logs);
+            string logs=InstallerEntry.CreateInstallerLogDirectory();
             string attempt=Guid.NewGuid().ToString("N");
             string log=Path.Combine(logs,"setup-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+attempt+".log");
             lastLog=log;
