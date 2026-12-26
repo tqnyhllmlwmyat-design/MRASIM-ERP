@@ -1,0 +1,70 @@
+name: Expanded final installed remote same-host UI supplement (no packaging)
+on:
+  push:
+    branches: [qa/final-installed-expanded-remote-recovery]
+    paths: ['qa/final-ui/candidate-pin.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual-installed-remote-partial:
+    runs-on: windows-latest
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: intent
+            video: MRASIM_Final_Installed_Remote_Intent_Partial.mp4
+          - lane: external
+            video: MRASIM_Final_Installed_Remote_External_Partial.mp4
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      MRASIM_VIDEO_NAME: ${{ matrix.video }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Recorder-only dependencies
+        run: |
+          python -m pip install requests playwright==1.51.0 imageio-ffmpeg pillow
+          python -m playwright install chromium
+      - name: Verify exact successful official artifact, receipt and immutable product source
+        env:
+          MRASIM_ARTIFACT_TOKEN: ${{ github.token }}
+        run: python qa/final-installed-standard/pin_fetch.py verified-remote-candidate
+      - name: Actual installed visible remote journey, explicitly same-host engineering fixtures
+        run: python qa/final-installed-remote/record.py verified-remote-candidate remote-review ${{ matrix.lane }}
+      - name: Finalize actual continuous desktop capture
+        if: always()
+        shell: pwsh
+        run: |
+          if(Test-Path remote-review/capture-events.jsonl){
+            python qa/final-installed-standard/capture.py finalize remote-review
+            if($LASTEXITCODE -ne 0){throw 'Actual capture finalization failed'}
+            python qa/final-installed-remote/finalize.py remote-review
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MRASIM-Final-Installed-Remote-${{ matrix.lane }}-Partial-SameHostFixtures
+          path: |
+            remote-review/source-identity.json
+            remote-review/official-delivery-receipt.json
+            remote-review/remote-supplement-status.json
+            remote-review/native-events.jsonl
+            remote-review/native-install-destination.json
+            remote-review/native-install-readiness.json
+            remote-review/native-wizard.json
+            remote-review/native-*.png
+            remote-review/screenshots/*.png
+            remote-review/capture-events.jsonl
+            remote-review/video-summary.json
+            remote-review/${{ matrix.video }}
+            remote-review/segments/*.mkv
+          if-no-files-found: ignore
+          retention-days: 7
