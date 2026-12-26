@@ -2,6 +2,11 @@ name: Local acceptance and binding public export wizard QA
 on:
   push:
     branches: [feature/local-acceptance-wizard-qa]
+    paths-ignore:
+      - 'qa/test-staged-public-save.ps1'
+      - 'qa/StagedPublicSaveProbe.cs'
+      - '.github/workflows/native-public-writer-qa.yml'
+      - '.github/workflows/local-acceptance-wizard-qa.yml'
   workflow_dispatch:
 permissions:
   contents: read
