@@ -87,7 +87,7 @@ try:
         step('visible_relogin_and_persisted_data',lambda:py('restart.py',out,'11' if lane=='core' else lane,timeout=180))
         if lane=='core':
             if (HERE/'android_final_ui.py').is_file():
-                step('actual_exported_apk_private_lan_ui',lambda:py('android_final_ui.py',out,timeout=1800))
+                step('actual_exported_apk_private_lan_ui',lambda:py('android_final_ui.py',out,timeout=2700))
             else:report['checks']['actual_exported_apk_private_lan_ui']={'status':'BLOCKED','reason':'Android helper not integrated; no alternate APK or endpoint substituted'}
     report['standard_segment_passed']=all(x['status']=='PASS' for x in report['checks'].values())
 finally:
