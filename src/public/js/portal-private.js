@@ -141,7 +141,7 @@ function clientBooking(route) {
 }
 function useType(item) { return String(item.offering || '').toUpperCase(); }
 function matchingPackages(item,publicItems) {
-    return publicItems.filter(option=>['PACKAGE','OFFER'].includes(useType(option)) && (!item || [item.unit_id,org().id].includes(option.unit_id)));
+    return publicItems.filter(option=>option.item_kind==='SERVICE' && ['PACKAGE','OFFER'].includes(useType(option)) && (!item || [item.unit_id,org().id].includes(option.unit_id)));
 }
 function matchingExtras(item,publicItems) {
     return publicItems.filter(option=>['SERVICE','AMENITY'].includes(option.item_kind) && !['PACKAGE','OFFER'].includes(useType(option)) && (!item || [item.unit_id,org().id].includes(option.unit_id)));
@@ -171,13 +171,16 @@ function requestSource(route) {
     const expectedPackage=publicItem(packageId);
     const date=query.get('date') || '';
     const [start,end]=periodTimes(query.get('period'));
-    const allowedHalls=pub('items').filter(isHall);
+    const intendedOffer=!draft&&!saved&&Boolean(packageId);
+    const validOffer=expectedPackage && ['SERVICE','AMENITY'].includes(expectedPackage.item_kind);
+    const invalidOffer=intendedOffer&&!validOffer;
+    const allowedHalls=pub('items').filter(item=>isHall(item)&&(!intendedOffer||(validOffer&&[item.unit_id,org().id].includes(expectedPackage.unit_id))));
     const preSelected=payload.resource_id || draft?.resource_id || draft?.policy_snapshot?.primary_resource_id || route.id || '';
     const selected=lookup(allowedHalls,preSelected);
     const extras=payload.extras || draft?.policy_snapshot?.selected_extras || [];
     const extraSelection=Object.fromEntries(extras.map(line=>[line.item_id || line.id,Number(line.quantity || 1)]));
     if(expectedPackage && !['PACKAGE','OFFER'].includes(useType(expectedPackage))) extraSelection[expectedPackage.id]=1;
-    return {draft,saved,deviceId,allowedHalls,selected,packageId:payload.package_id || draft?.policy_snapshot?.selected_package?.id || (expectedPackage && ['PACKAGE','OFFER'].includes(useType(expectedPackage)) ? packageId : ''),extraSelection,
+    return {draft,saved,deviceId,allowedHalls,selected,invalidOffer,intendedOffer,expectedPackage,packageId:payload.package_id || draft?.policy_snapshot?.selected_package?.id || (expectedPackage && ['PACKAGE','OFFER'].includes(useType(expectedPackage)) ? packageId : ''),extraSelection,
         start:payload.start || zoneInput(draft?.event_start_at,draft?.display_timezone) || (date ? `${date}T${start}` : ''),
         end:payload.end || zoneInput(draft?.event_end_at,draft?.display_timezone) || (date ? `${date}T${end}` : ''),
         event:payload.event_type || draft?.event_type || 'WEDDING',guests:payload.expected_guests || draft?.expected_guests || query.get('guests') || '',
@@ -186,6 +189,7 @@ function requestSource(route) {
 function clientRequest(route) {
     const bits=requestSource(route);
     if (route.query.get('edit')==='1' && (!bits.draft || bits.draft.state!=='DRAFT')) return routeMissing('تعديل المسودة','client-bookings');
+    if(bits.invalidOffer || (bits.intendedOffer&&!bits.allowedHalls.length))return routeMissing('العنصر أو القاعة المتوافقة لم تعد منشورة','catalog');
     const online=isOnline();
     const onDevice=Boolean(bits.deviceId);
     const options=selectHalls(bits.allowedHalls);
@@ -196,7 +200,7 @@ function clientRequest(route) {
     const serverDraft=!onDevice ? `<button class="btn secondary" type="submit" data-mode="draft" data-server-online${connected}>${icon('file',17)}حفظ مسودة${bits.draft?' الحجز':''}</button>` : '';
     const inApp=`<form class="p-form" data-p-form="booking-request" data-id="${attr(bits.draft?.id || '')}" data-local="${attr(bits.deviceId || '')}"><div class="p-form-grid">${ws}</div><p class="p-form-message" data-p-message hidden role="status"></p><div class="p-form-actions">${availability}${localButton}${serverDraft}${onDevice ? '' : `<button class="btn primary" type="submit" data-mode="send" data-server-online${connected}>${icon('send',18)}إرسال الطلب</button>`}</div></form>`;
     const readState=`<p class="p-form-message" data-kind="info" data-server-offline${online ? ' hidden' : ''}>${bits.draft?'يمكن حفظ تعديلات هذه المسودة عند عودة الاتصال بالخادم.':'يمكنك حفظ المسودة على هذا الجهاز ثم مزامنتها عند عودة الاتصال.'}</p>`;
-    const scopeNote=!bits.allowedHalls.length ? empty('لا توجد قاعات منشورة للاختيار','calendar',routeBtn('halls','عرض القاعات')) : '';
+    const scopeNote=!bits.allowedHalls.length ? empty('لا توجد قاعات منشورة للاختيار','calendar',routeBtn('halls','عرض القاعات')) : bits.intendedOffer?`<p class="p-note">اختر قاعة متوافقة مع ${esc(bits.expectedPackage.name)} · ${esc(nameOf(unitOf(bits.expectedPackage))||orgName())}</p>`:'';
     const slotZone=bits.selected ? unitOf(bits.selected)?.timezone_name || org().timezone_name : org().timezone_name;
     const synchronize=`<span data-server-online${connected}>${actionBtn('sync-local','مزامنة المسودات','refresh-cw','secondary')}</span>`;
     const media=`<div class="p-panel-grid p-request-grid">${panel('بيانات المناسبة',`${readState}${scopeNote}${inApp}`,slotZone ? `<span class="p-badge" data-p-request-tz>${esc(slotZone==='Asia/Aden'?'توقيت اليمن':slotZone)}</span>` : '')}${panel('المسودات على هذا الجهاز','<div data-p-local-drafts aria-live="polite"><p class="p-muted">جارٍ تحميل المسودات…</p></div>',synchronize)}</div>`;

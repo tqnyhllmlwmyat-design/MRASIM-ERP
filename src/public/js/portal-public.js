@@ -6,22 +6,22 @@ import {
 
 const deck = [
     {label:'خطّط لمناسبتك',glyph:'sparkles',slides:[
-        ['صالة اللؤلؤة للمناسبات','في صالة اللؤلؤة','نحتفل معكم','قاعات بأجواء مختلفة، وباقات تختار تفاصيلها معنا. ابدأ بالموعد، ودع فريقنا ينسّق بقية المناسبة.','hall','ابدأ التخطيط','search'],
+        ['{org} للمناسبات','في {org}','نحتفل معكم','قاعات بأجواء مختلفة، وباقات تختار تفاصيلها معنا. ابدأ بالموعد، ودع فريقنا ينسّق بقية المناسبة.','hall','ابدأ التخطيط','search'],
         ['الصور والسعة والتجهيزات','اختر المساحة','التي تناسب ضيوفك','قارن بين قاعاتنا واطّلع على الصور والسعة قبل طلب الحجز.','banquet','استكشف القاعات','halls'],
         ['متابعة الحجز','تفاصيل مناسبتك','في طلب واحد','راجع القاعة والباقة، وتابع عرض السعر وحالة التأكيد من حسابك.','romance','تابع طلبك','client-bookings']
     ]},
     {label:'القاعات والفروع',glyph:'building',slides:[
         ['قاعات المناسبات','قاعات ملكية','لاحتفال يليق بفرحتك','مساحات أنيقة بإضاءة دافئة، ومنصة رئيسية وترتيبات استقبال تناسب يومك.','royal','تصفّح القاعات','halls'],
         ['المناسبات العائلية','احتفال قريب','لأهل المناسبة','تعرّف على خيارات القاعات العائلية والضيافة والتنسيق.','reception','اعرض القاعات','halls'],
-        ['فروع صالة اللؤلؤة','اختر الفرع','الأقرب لضيوفك','تعرّف على مواقع فروعنا وشاهد القاعات التابعة لكل فرع.','banquet','اعرض الفروع','branches']
+        ['فروع {org}','اختر الفرع','الأقرب لضيوفك','تعرّف على مواقع فروعنا وشاهد القاعات التابعة لكل فرع.','banquet','اعرض الفروع','branches']
     ]},
     {label:'الباقات والإضافات',glyph:'gift',slides:[
-        ['باقات صالة اللؤلؤة','نسّق تفاصيلك','مع باقة تناسبك','اختر الباقة والضيافة والتجهيزات التي تحتاجها، وأضفها إلى طلب الحجز.','reception','استكشف الباقات','packages'],
+        ['باقات {org}','نسّق تفاصيلك','مع باقة تناسبك','اختر الباقة والضيافة والتجهيزات التي تحتاجها، وأضفها إلى طلب الحجز.','reception','استكشف الباقات','packages'],
         ['الضيافة','استقبال دافئ','لكل ضيف','اطّلع على خيارات الضيافة والتجهيزات المتاحة لقاعاتنا.','table','تصفّح الإضافات','packages'],
         ['التصوير والتنسيق','لحظات جميلة','تبقى معك','اختر تفاصيل التجهيز وأرسلها مع طلب مناسبتك.','romance','قارن الباقات','packages']
     ]},
     {label:'العروض',glyph:'tag',slides:[
-        ['عروض صالة اللؤلؤة','باقة مميزة','ليومك المنتظر','اطّلع على العروض الحالية والقاعات التي تتوفر فيها.','royal','اطّلع على العروض','offers'],
+        ['عروض {org}','باقة مميزة','ليومك المنتظر','اطّلع على العروض الحالية والقاعات التي تتوفر فيها.','royal','اطّلع على العروض','offers'],
         ['المناسبات المفتوحة','فرحة في الهواء','الطلق','استكشف المساحات المفتوحة وترتيبات الجلوس والضيافة.','ceremony','اعرض المساحات','halls'],
         ['الحجز حسب الموعد','اختر موعدًا','يناسب مناسبتك','تحقّق من الفترات قبل إرسال طلب الحجز.','garden','اختر الموعد','search']
     ]}
@@ -36,9 +36,9 @@ const categoryId = item => String(item?.category || '').trim();
 const categoryName = id => categoryNames[String(id || '').toUpperCase()] || (/[\u0600-\u06FF]/.test(id) ? id : 'قاعة مناسبات');
 const periods = {morning:['10:00','14:00','صباحية'],evening:['17:00','22:00','مسائية']};
 const hallItems = () => pub('items').filter(isHall);
-const offerItems = () => pub('items').filter(item => String(item.offering).toUpperCase()==='OFFER');
+const offerItems = () => pub('items').filter(item => !isHall(item) && String(item.offering).toUpperCase()==='OFFER');
 const catalogItems = () => pub('items').filter(item => !isHall(item) && String(item.offering).toUpperCase()!=='OFFER');
-const publicNav = [['home','الرئيسية','home'],['branches','الفروع','pin'],['halls','القاعات','building'],['packages','الباقات','gift'],['offers','العروض','tag'],['guide','دليل الحجز','book']];
+const publicNav = [['home','الرئيسية','home'],['catalog','دليل المنشأة','search'],['branches','الفروع','pin'],['halls','القاعات','building'],['packages','الباقات','gift'],['offers','العروض','tag'],['guide','دليل الحجز','book']];
 
 function favoriteKey() {
     return `mrasim-favorites:${org().id || org().public_slug || 'pearl'}`;
@@ -61,7 +61,7 @@ function inactiveFavoriteMark(extra='') {
 }
 
 export function brand() {
-    return `<a class="p-brand" href="${htmlLink('home')}" aria-label="${attr(orgName())}، الرئيسية"><span class="p-brand-mark" aria-hidden="true"><i></i></span><span><strong>${esc(orgName())}</strong><small>AL LULUA</small></span></a>`;
+    return `<a class="p-brand" href="${htmlLink('home')}" aria-label="${attr(orgName())}، الرئيسية"><span class="p-brand-mark" aria-hidden="true"><i></i></span><span><strong>${esc(orgName())}</strong><small>MRASIM</small></span></a>`;
 }
 
 export function publicHeader(active) {
@@ -72,7 +72,7 @@ export function publicHeader(active) {
     <header class="p-site-header"><div class="p-wrap p-header-inner">${iconBtn('drawer','القائمة','menu',{},'p-mobile-menu')}${brand()}<nav class="p-site-nav" aria-label="التنقل الرئيسي">${nav}</nav><div class="p-header-actions"><a class="p-icon-btn p-desktop-only" aria-label="المفضلة" title="المفضلة" href="${htmlLink('favorites')}">${icon('heart',20)}${inactiveFavoriteMark()}</a>${iconBtn('notifications','الإشعارات','bell',{},'p-mobile-only')}<a class="p-icon-btn p-account-icon" href="${attr(accountHref())}" aria-label="حسابي" title="حسابي">${icon('user',20)}</a><a class="btn primary p-header-book" href="${attr(bookingHref())}">خطّط لمناسبتك ${icon('arrow-left',17)}</a></div></div></header>`;
 }
 export function publicFooter() {
-    const links = [['branches','الفروع'],['packages','الباقات'],['guide','دليل الحجز']];
+    const links = [['catalog','دليل المنشأة'],['branches','الفروع'],['packages','الباقات'],['guide','دليل الحجز']];
     return `<footer class="p-footer"><div class="p-wrap p-footer-inner">${brand()}<nav aria-label="روابط الموقع">${links.map(([key,label])=>`<a href="${htmlLink(key)}">${label}</a>`).join('')}<a href="${attr(trackHref())}">متابعة طلب</a>${state.session.modules?.suppliers?`<a href="${htmlLink('login','',{mode:'supplier'})}">دخول الموردين</a>`:''}</nav>${phoneLink(contactPhone(org()))}</div></footer>`;
 }
 export function mobileNav(active) {
@@ -90,7 +90,7 @@ function bannerCta(action,label,primary=true) {
 function heroCopy(group,index) {
     const [tag,title,accent,description,,cta,action] = deck[group].slides[index];
     const target = group===2 || group===3 ? 'halls' : 'guide';
-    return `<div class="p-story-text"><p class="p-hero-eyebrow">${icon(deck[group].glyph,16)}${esc(group===0 && index===0 ? `${orgName()} للمناسبات` : tag)}</p><div class="p-hero-title" role="heading" aria-level="2">${esc(group===0 && index===0 ? `في ${orgName()}` : title)}<em>${esc(accent)}</em></div><p class="p-hero-description">${esc(description)}</p><div class="p-hero-ctas">${bannerCta(action,cta)}${bannerCta(target,target==='guide'?'دليل الحجز':'استكشف القاعات',false)}</div></div>`;
+    return `<div class="p-story-text"><p class="p-hero-eyebrow">${icon(deck[group].glyph,16)}${esc(group===0 && index===0 ? `${orgName()} للمناسبات` : tag.replace('{org}',orgName()))}</p><div class="p-hero-title" role="heading" aria-level="2">${esc(group===0 && index===0 ? `في ${orgName()}` : title)}<em>${esc(accent)}</em></div><p class="p-hero-description">${esc(description)}</p><div class="p-hero-ctas">${bannerCta(action,cta)}${bannerCta(target,target==='guide'?'دليل الحجز':'استكشف القاعات',false)}</div></div>`;
 }
 function storyControls(group,index) {
     const active=hero.group===group;
@@ -201,7 +201,7 @@ function ribbon(active='home') {
 }
 function quickChips() {
     const shortcuts=categories().slice(0,4).map(id=>['halls',categoryName(id),'sparkles',{category:id}]);
-    shortcuts.push(['packages','باقات المناسبات','gift',{}],['offers','العروض المتاحة','tag',{}]);
+    shortcuts.push(['catalog','كل القاعات والعروض والخدمات','search',{}],['packages','باقات المناسبات','gift',{}],['offers','العروض المتاحة','tag',{}]);
     return `<div class="p-quick-chips" aria-label="اختصارات البحث">${shortcuts.map(([route,label,glyph,query])=>`<a class="p-chip" href="${htmlLink(route,'',query)}">${icon(glyph,14)}${esc(label)}</a>`).join('')}</div>`;
 }
 function branchCard(branch) {
@@ -215,13 +215,14 @@ function favoriteButton(item) {
 function hallCard(item,{query=new URLSearchParams(),availability=false}={}) {
     const branch=unitOf(item);
     const details={date:query.get('date') || '',period:query.get('period') || '',guests:query.get('guests') || ''};
-    return `<article class="p-result-card" data-p-hall="${attr(item.id)}"><div class="p-result-media"><a href="${htmlLink('hall',item.id,details)}"><img src="${attr(itemPhoto(item))}" alt="${attr(item.name)}" loading="lazy" width="420" height="234"></a><span class="p-result-tag">${esc(categoryName(categoryId(item)))}</span>${favoriteButton(item)}</div><div class="p-result-body"><h3><a href="${htmlLink('hall',item.id,details)}">${esc(item.name)}</a></h3><div class="p-result-meta">${branch ? `<span>${icon('pin',15)}${esc(nameOf(branch))}</span>` : ''}${item.capacity ? `<span>${icon('users',15)}حتى ${num(item.capacity)} ضيفًا</span>` : ''}</div>${item.description ? `<p class="p-result-description">${esc(item.description)}</p>` : ''}${availability ? '<span class="p-availability" data-p-availability>جارٍ التحقق من الإتاحة…</span>' : ''}<div class="p-result-bottom">${item.base_price != null ? `<div><small>ابتداءً من</small><strong>${esc(asMoney(item.base_price,item.currency_code))}</strong></div>` : '<small>السعر حسب العرض</small>'}${routeBtn('hall','التفاصيل','chevron-left','secondary',item.id,details)}</div></div></article>`;
+    return `<article class="p-result-card" data-p-hall="${attr(item.id)}" data-p-catalog-item="${attr(item.id)}"><div class="p-result-media"><a href="${htmlLink('hall',item.id,details)}"><img src="${attr(itemPhoto(item))}" alt="${attr(item.name)}" loading="lazy" width="420" height="234"></a><span class="p-result-tag">${esc(categoryName(categoryId(item)))}</span>${favoriteButton(item)}</div><div class="p-result-body"><h3><a href="${htmlLink('hall',item.id,details)}">${esc(item.name)}</a></h3><div class="p-result-meta">${branch ? `<span>${icon('pin',15)}${esc(nameOf(branch))}</span>` : ''}${item.capacity ? `<span>${icon('users',15)}حتى ${num(item.capacity)} ضيفًا</span>` : ''}</div>${item.description ? `<p class="p-result-description">${esc(item.description)}</p>` : ''}${availability ? '<span class="p-availability" data-p-availability>جارٍ التحقق من الإتاحة…</span>' : ''}<div class="p-result-bottom">${item.base_price != null ? `<div><small>ابتداءً من</small><strong>${esc(asMoney(item.base_price,item.currency_code))}</strong></div>` : '<small>السعر حسب العرض</small>'}${routeBtn('hall','التفاصيل','chevron-left','secondary',item.id,details)}</div></div></article>`;
 }
-function offeringCard(item) {
+function offeringCard(item,{hall=''}={}) {
     const offer=String(item.offering).toUpperCase()==='OFFER';
-    const kind=offer ? 'عرض' : String(item.offering).toUpperCase()==='PACKAGE' ? 'باقة' : 'إضافة';
+    const kind=offer ? 'عرض' : String(item.offering).toUpperCase()==='PACKAGE' ? 'باقة' : item.item_kind==='AMENITY' ? 'إضافة' : item.item_kind==='EXCLUSIVE_ASSET' ? 'مورد حصري' : 'خدمة';
     const branch=unitOf(item);
-    return `<article class="p-result-card p-offering-card"><div class="p-result-media"><a href="${htmlLink('offer',item.id)}"><img src="${attr(itemPhoto(item))}" alt="${attr(item.name)}" loading="lazy" width="420" height="234"></a><span class="p-result-tag">${kind}</span></div><div class="p-result-body"><h3><a href="${htmlLink('offer',item.id)}">${esc(item.name)}</a></h3>${branch ? `<div class="p-result-meta"><span>${icon('pin',15)}${esc(nameOf(branch))}</span></div>` : ''}${item.description ? `<p class="p-result-description">${esc(item.description)}</p>` : ''}<div class="p-result-bottom">${item.base_price!=null ? `<strong>${esc(asMoney(item.base_price,item.currency_code))}</strong>` : '<small>السعر حسب العرض</small>'}${routeBtn('offer','التفاصيل','chevron-left','secondary',item.id)}</div></div></article>`;
+    const query=hall ? {hall} : {};
+    return `<article class="p-result-card p-offering-card" data-p-catalog-item="${attr(item.id)}"><div class="p-result-media"><a href="${htmlLink('offer',item.id,query)}"><img src="${attr(itemPhoto(item))}" alt="${attr(item.name)}" loading="lazy" width="420" height="234"></a><span class="p-result-tag">${kind}</span></div><div class="p-result-body"><h3><a href="${htmlLink('offer',item.id,query)}">${esc(item.name)}</a></h3>${branch ? `<div class="p-result-meta"><span>${icon('pin',15)}${esc(nameOf(branch))}</span></div>` : ''}${item.description ? `<p class="p-result-description">${esc(item.description)}</p>` : ''}<div class="p-result-bottom">${item.base_price!=null ? `<strong>${esc(asMoney(item.base_price,item.currency_code))}</strong>` : '<small>السعر حسب العرض</small>'}${routeBtn('offer','التفاصيل','chevron-left','secondary',item.id,query)}</div></div></article>`;
 }
 const cardGrid = (items, card, emptyLabel, cls='') => items.length ? `<div class="p-card-grid ${cls}">${items.map(card).join('')}</div>` : empty(emptyLabel,'building');
 const branchGrid = branches => branches.length ? `<div class="p-branch-grid">${branches.map(branchCard).join('')}</div>` : empty('لم تُنشر فروع بعد','pin');
@@ -230,11 +231,51 @@ const allLink = (route,label='عرض الكل') => `<a class="p-all" href="${htm
 function steps() {
     return `<ol class="p-steps"><li><i>${icon('calendar',21)}</i><div><h3>اختر القاعة والموعد</h3><p>حدّد الفرع والتاريخ والفترة المناسبة لضيوفك.</p></div></li><li><i>${icon('gift',21)}</i><div><h3>رتّب تفاصيل المناسبة</h3><p>أضف الباقة والتجهيزات التي تحتاجها، ثم أرسل طلبك.</p></div></li><li><i>${icon('file-check',21)}</i><div><h3>راجع العرض وتابع التأكيد</h3><p>ستجد عرض السعر والعقد والعربون في حسابك بعد مراجعة الإدارة.</p></div></li></ol>`;
 }
+// One public projection, one shared filter; existing hall-specific date/capacity search remains.
+const unifiedTypes=[['','الكل'],['HALL','القاعات'],['OFFER','العروض'],['PACKAGE','الباقات'],['SERVICE','الخدمات والإضافات']];
+const catalogType=item=>isHall(item)?'HALL':['OFFER','PACKAGE'].includes(String(item.offering).toUpperCase())?String(item.offering).toUpperCase():'SERVICE';
+const catalogTypeLabel=item=>unifiedTypes.find(([value])=>value===catalogType(item))?.[1] || '';
+const searchText=value=>String(value??'').normalize('NFKC').replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[إأآٱ]/g,'ا').toLocaleLowerCase('ar').trim();
+const catalogHallOptions=branch=>[['','جميع القاعات'],...hallItems().filter(item=>!branch||item.unit_id===branch).map(item=>[item.id,`${item.name} · ${nameOf(unitOf(item))}`])];
+function catalogFilter(query,scope='catalog') {
+    const branch=query.get('branch') || '';
+    const hallId=query.get('hall') || '';
+    const hall=hallId ? hallItems().find(item=>item.id===hallId) : null;
+    const type=scope==='offers'?'OFFER':query.get('type') || '';
+    const q=searchText(query.get('q'));
+    return pub('items').filter(item=>{
+        const kind=catalogType(item);
+        if(!unitOf(item) || (branch && item.unit_id!==branch) || (hallId && (!hall || item.unit_id!==hall.unit_id || (isHall(item)&&item.id!==hall.id))))return false;
+        if(scope==='packages' && !['PACKAGE','SERVICE'].includes(kind))return false;
+        if(type && kind!==type)return false;
+        return !q || searchText([item.name,item.description,nameOf(unitOf(item)),catalogTypeLabel(item),categoryName(categoryId(item))].filter(Boolean).join(' ')).includes(q);
+    });
+}
+function catalogControls(query,scope) {
+    const branch=query.get('branch')||'',hall=query.get('hall')||'',type=scope==='offers'?'OFFER':query.get('type')||'';
+    const typeChoices=scope==='offers'?unifiedTypes.filter(([id])=>id==='OFFER'):scope==='packages'?unifiedTypes.filter(([id])=>['','PACKAGE','SERVICE'].includes(id)):unifiedTypes;
+    const params={q:query.get('q')||'',branch,hall};
+    const tabs=unifiedTypes.map(([id,label])=>`<a class="p-chip" href="${htmlLink('catalog','',{...params,type:id})}"${scope==='catalog' && type===id?' aria-current="true"':''}>${esc(label)}</a>`).join('');
+    return `<details class="p-panel unified-catalog-controls" open><summary>البحث والفلاتر</summary><form class="p-form" data-p-form="catalog-search" data-catalog-route="${attr(scope)}"><div class="p-form-grid">
+      ${field('ابحث في جميع الفروع والعناصر','q',{type:'search',value:params.q,placeholder:'اسم القاعة أو العرض أو الخدمة',full:true})}
+      ${field('الفرع','branch',{options:searchOptions.branch(),value:branch})}${field('القاعة','hall',{options:catalogHallOptions(branch),value:hall})}${field('نوع العنصر','type',{options:typeChoices,value:type,full:true})}
+      </div><div class="p-form-actions"><button class="btn primary" type="submit">${icon('search',17)}بحث</button><a class="btn secondary" href="${htmlLink(scope)}">إعادة ضبط الفلاتر</a></div></form></details><div class="p-list-filters"><div class="p-filter-chips" aria-label="أقسام كتالوج المنشأة">${tabs}</div></div>`;
+}
+function catalogContent(query=new URLSearchParams(),scope='catalog') {
+    const items=catalogFilter(query,scope);
+    const hall=query.get('hall')||'';
+    const card=item=>isHall(item)?hallCard(item):offeringCard(item,{hall});
+    const grid=scope==='packages'
+        ?cardGrid(items.filter(item=>catalogType(item)==='PACKAGE'),card,'لم تُنشر باقات مطابقة')+ (items.some(item=>catalogType(item)==='SERVICE')?section('الإضافات والخدمات',cardGrid(items.filter(item=>catalogType(item)==='SERVICE'),card,'لا توجد خدمات')):'')
+        :cardGrid(items,card,'لا توجد نتائج مطابقة للفلاتر');
+    const notice=isOnline()?'تظهر البيانات المنشورة للفروع. لا تؤكد الإتاحة إلا بعد التحقق من الموعد لدى الخادم المخوّل.':'أنت دون اتصال؛ البيانات المحفوظة قد تكون قديمة، ولا يمكن تأكيد الإتاحة.';
+    return `<section class="unified-catalog" data-p-catalog aria-label="دليل المنشأة">${catalogControls(query,scope)}<p class="p-results-label" aria-live="polite">${num(items.length)} نتيجة · ${esc(notice)}</p>${grid}</section>`;
+}
+function catalog(query) {
+    return `<div class="p-wrap p-page">${pageHead(`دليل ${orgName()}`,{back:'home'})}${catalogContent(query)}</div>`;
+}
 function home() {
-    const featured=hallItems().slice(0,6);
-    const packages=catalogItems().filter(item=>String(item.offering).toUpperCase()==='PACKAGE');
-    const offers=offerItems();
-    return `${ribbon()}${watchHero()}<div class="p-wrap p-home-sections">${section(`فروع ${orgName()}`,branchGrid(pub('branches').slice(0,3)),allLink('branches'),'p-home-branches')}${section(`قاعات ${orgName()}`,cardGrid(featured,item=>hallCard(item),'لم تُنشر قاعات بعد','p-card-deck'),allLink('halls'),'p-home-halls')}${packages.length ? section('باقات المناسبات',cardGrid(packages.slice(0,3),offeringCard,'لا توجد باقات','p-card-deck'),allLink('packages'),'p-home-packages') : ''}${offers.length ? section('العروض المتاحة',cardGrid(offers.slice(0,3),offeringCard,'لا توجد عروض','p-card-deck'),allLink('offers'),'p-home-offers') : ''}${section('من التخطيط إلى تأكيد الحجز',steps(),allLink('guide','دليل الحجز'),'p-home-guide')}</div>`;
+    return `${ribbon()}${watchHero()}<div class="p-wrap p-home-sections">${section(`فروع ${orgName()}`,branchGrid(pub('branches')),allLink('branches'),'p-home-branches')}${section(`دليل ${orgName()}: القاعات والعروض والخدمات`,catalogContent(),allLink('catalog'),'p-home-halls')}${section('من التخطيط إلى تأكيد الحجز',steps(),allLink('guide','دليل الحجز'),'p-home-guide')}</div>`;
 }
 function branches() {
     return `<div class="p-wrap p-page">${pageHead(`فروع ${orgName()}`,{back:'home'})}${branchGrid(pub('branches'))}</div>`;
@@ -273,24 +314,24 @@ function hall(route) {
     const extras=catalogItems().filter(row=>row.unit_id===item.unit_id || row.unit_id===org().id).filter(row=>String(row.offering).toUpperCase()==='PACKAGE').slice(0,3);
     return `<div class="p-wrap p-page">${pageHead(item.name,{back:'halls',backLabel:'جميع القاعات',sub:branch ? nameOf(branch) : ''})}<div class="p-hall-detail"><div class="p-hall-image"><img src="${attr(itemPhoto(item))}" alt="${attr(item.name)}" width="900" height="560">${favoriteButton(item)}</div><section class="p-hall-details"><span class="p-chip">${esc(categoryName(categoryId(item)))}</span><h2>عن القاعة</h2>${item.description ? `<p>${esc(item.description)}</p>` : ''}<div class="p-hall-facts">${item.capacity ? `<span>${icon('users',21)}حتى ${num(item.capacity)} ضيفًا</span>` : ''}${branch ? `<a href="${htmlLink('branch',branch.id)}">${icon('pin',21)}${esc(nameOf(branch))}</a>` : ''}${item.location_label ? `<span>${icon('building',21)}${esc(item.location_label)}</span>` : ''}</div>${item.base_price!=null ? `<div class="p-hall-price"><small>ابتداءً من</small><strong>${esc(asMoney(item.base_price,item.currency_code))}</strong></div>` : ''}<div class="p-hall-actions"><a class="btn primary" href="${attr(bookingHref(booking))}">${icon('calendar',18)}اطلب حجز القاعة</a>${actionBtn('hall-check','تحقّق من الموعد','clock','secondary',{id:item.id})}</div>${date ? `<p class="p-hall-availability" data-p-hall-check="${attr(item.id)}" aria-live="polite">جارٍ التحقق من الإتاحة…</p>` : ''}</section></div>${extras.length ? section('باقات متاحة في الفرع',cardGrid(extras,offeringCard,'لا توجد باقات')) : ''}${siblings.length ? section('قاعات أخرى في الفرع',cardGrid(siblings,item=>hallCard(item),'لا توجد قاعات')) : ''}</div>`;
 }
-function packages() {
-    const items=catalogItems();
-    const bundles=items.filter(item=>String(item.offering).toUpperCase()==='PACKAGE');
-    const extras=items.filter(item=>String(item.offering).toUpperCase()!=='PACKAGE');
-    return `<div class="p-wrap p-page">${pageHead('باقات المناسبات',{back:'home'})}${cardGrid(bundles,offeringCard,'لم تُنشر باقات بعد')}${extras.length ? section('الإضافات الاختيارية',cardGrid(extras,offeringCard,'لا توجد إضافات')) : ''}</div>`;
+function packages(query) {
+    return `<div class="p-wrap p-page">${pageHead('باقات المناسبات',{back:'home'})}${catalogContent(query,'packages')}</div>`;
 }
-function offers() {
-    return `<div class="p-wrap p-page">${pageHead('العروض المتاحة',{back:'home'})}${cardGrid(offerItems(),offeringCard,'لا توجد عروض منشورة حاليًا')}</div>`;
+function offers(query) {
+    return `<div class="p-wrap p-page">${pageHead('العروض المتاحة',{back:'home'})}${catalogContent(query,'offers')}</div>`;
 }
 function offer(id) {
     const item=pub('items').find(item=>item.id===id && !isHall(item));
     if (!item) return routeMissing('تفاصيل العرض','offers');
     const type=String(item.offering).toUpperCase();
     const branch=unitOf(item);
-    const hallId=state.route?.query?.get('hall') || '';
     const linked=hallItems().filter(row=>row.unit_id===item.unit_id || org().id===item.unit_id);
+    const requestedHall=state.route?.query?.get('hall') || '';
+    const hallId=linked.some(row=>row.id===requestedHall)?requestedHall:'';
+    const bookable=['SERVICE','AMENITY'].includes(item.item_kind)&&linked.length>0;
+    const bookAction=bookable?`<a class="btn primary" href="${attr(bookingHref({item:hallId,packageId:item.id}))}">${icon('calendar',18)}أضف إلى طلب حجز</a>`:'<p class="p-muted">لا توجد قاعة منشورة متوافقة مع هذا العنصر حاليًا.</p>';
     const label=type==='OFFER' ? 'عرض' : type==='PACKAGE' ? 'باقة' : 'إضافة';
-    return `<div class="p-wrap p-page">${pageHead(item.name,{back:type==='OFFER'?'offers':'packages',sub:branch ? nameOf(branch) : ''})}<div class="p-hall-detail"><div class="p-hall-image"><img src="${attr(itemPhoto(item))}" alt="${attr(item.name)}" width="900" height="560"></div><section class="p-hall-details"><span class="p-chip">${label}</span><h2>تفاصيل ${type==='OFFER' ? 'العرض' : type==='PACKAGE' ? 'الباقة' : 'الإضافة'}</h2>${item.description ? `<p>${esc(item.description)}</p>` : ''}${item.base_price!=null ? `<div class="p-hall-price"><strong>${esc(asMoney(item.base_price,item.currency_code))}</strong></div>` : ''}<div class="p-hall-actions"><a class="btn primary" href="${attr(bookingHref({item:hallId,packageId:item.id}))}">${icon('calendar',18)}أضف إلى طلب حجز</a></div></section></div>${linked.length ? section('قاعات متاحة مع هذا الخيار',cardGrid(linked,item=>hallCard(item),'لا توجد قاعات')) : ''}</div>`;
+    return `<div class="p-wrap p-page">${pageHead(item.name,{back:type==='OFFER'?'offers':'packages',sub:branch ? nameOf(branch) : ''})}<div class="p-hall-detail"><div class="p-hall-image"><img src="${attr(itemPhoto(item))}" alt="${attr(item.name)}" width="900" height="560"></div><section class="p-hall-details"><span class="p-chip">${label}</span><h2>تفاصيل ${type==='OFFER' ? 'العرض' : type==='PACKAGE' ? 'الباقة' : 'الإضافة'}</h2>${item.description ? `<p>${esc(item.description)}</p>` : ''}${item.base_price!=null ? `<div class="p-hall-price"><strong>${esc(asMoney(item.base_price,item.currency_code))}</strong></div>` : ''}<div class="p-hall-actions">${bookAction}</div></section></div>${linked.length ? section('قاعات متاحة مع هذا الخيار',cardGrid(linked,item=>hallCard(item),'لا توجد قاعات')) : ''}</div>`;
 }
 function favoritesPage() {
     const ids=favorites();
@@ -302,7 +343,7 @@ function guide() {
     return `<div class="p-wrap p-page">${pageHead('دليل الحجز',{back:'home',side:routeBtn('halls','استكشف القاعات','search','primary')})}${section('من التخطيط إلى تأكيد الحجز',steps())}${section('أسئلة الحجز',`<div class="p-faq"><details><summary>متى يتأكد حجز القاعة؟</summary><p>تراجع الإدارة الإتاحة، ثم ترسل لك عرض السعر وشروط العربون والعقد حسب سياسة الفرع. ستظهر حالة التأكيد في حسابك بعد اكتمال المتطلبات.</p></details><details><summary>كيف أطلب تغيير الموعد؟</summary><p>افتح الحجز من حسابك واختر طلب تغيير الموعد. ستراجع إدارة الفرع الطلب وتبلغك بالنتيجة.</p></details><details><summary>أين أجد الفاتورة وسند القبض؟</summary><p>يمكنك عرض المستندات وطباعتها من حسابك بعد إصدارها. يظهر سند القبض بعد مطابقة الدفعة وترحيلها.</p></details></div>`,contact)}</div>`;
 }
 export function renderPublic(route) {
-    const views={home,branches,branch:()=>branch(route.id),halls:()=>halls(route.query),hall:()=>hall(route),packages,offers,offer:()=>offer(route.id),favorites:favoritesPage,guide};
+    const views={home,catalog:()=>catalog(route.query),branches,branch:()=>branch(route.id),halls:()=>halls(route.query),hall:()=>hall(route),packages:()=>packages(route.query),offers:()=>offers(route.query),offer:()=>offer(route.id),favorites:favoritesPage,guide};
     return (views[route.name] || home)();
 }
 
@@ -408,8 +449,13 @@ export function publicAction(action,button) {
     }
 }
 export const publicActions=new Set(['search','hero-group','hero-slide','hero-prev','hero-next','hero-pause','favorite','hall-check']);
-export const publicForms=new Set(['search','availability']);
+export const publicForms=new Set(['search','catalog-search','availability']);
 export async function publicSubmit(key,data,element) {
+    if (key==='catalog-search') {
+        const scope=['offers','packages'].includes(element.dataset.catalogRoute)?element.dataset.catalogRoute:'catalog';
+        go(scope,'',Object.fromEntries(Object.entries(data).filter(([,value])=>value)));
+        return;
+    }
     if (key==='search') {
         closeSheet();
         go('halls','',Object.fromEntries(Object.entries(data).filter(([,value])=>value)));
@@ -428,6 +474,12 @@ export async function publicSubmit(key,data,element) {
     } else element.querySelector('[data-p-availability-book]')?.remove();
 }
 export function publicChange(target) {
+    const form=target.closest('[data-p-form="catalog-search"]');
+    if(form && target.name==='branch'){
+        const hall=form.elements.hall,options=catalogHallOptions(target.value);
+        const previous=hall.value;
+        hall.innerHTML=optionHtml(options,options.some(([value])=>value===previous)?previous:'');
+    }
     if (target.dataset.pChange==='hall-sort') go('halls','',{...Object.fromEntries(state.route?.query || []),sort:target.value});
 }
 export function drawerBody() {

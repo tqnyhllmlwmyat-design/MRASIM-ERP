@@ -506,3 +506,16 @@ a.p-row-main:hover strong { text-decoration:underline; text-underline-offset:3px
 }
 
 .p-auth-photo.p-auth-internal{background:#123b31;display:grid;place-items:center;min-height:300px}.p-internal-identity{display:grid;justify-items:center;gap:18px;text-align:center;color:#fff;padding:24px}.p-internal-identity strong{font-size:1.5rem}.p-internal-identity small{font-size:1rem;color:#dbe9df}.p-auth-internal .p-internal-identity img{width:100px;height:100px;object-fit:contain;position:static}
+
+/* Organization catalog: scoped to the new catalog; existing cards/dialogs unchanged. */
+.unified-catalog{min-width:0;max-width:100%}
+.unified-catalog-controls{width:100%;min-width:0;margin:0 0 12px;box-sizing:border-box}
+.unified-catalog-controls summary{cursor:pointer;font-weight:850;color:var(--green);padding:6px 0;overflow-wrap:anywhere}
+.unified-catalog-controls[open] summary{margin-block-end:12px}
+.unified-catalog-controls .p-form-grid{min-width:0}
+.unified-catalog-controls .p-form-actions{flex-wrap:wrap}
+.unified-catalog .p-card-grid{min-width:0}
+@media(max-width:560px){
+  .unified-catalog-controls .p-form-grid{grid-template-columns:minmax(0,1fr)}
+  .unified-catalog-controls .p-form-actions>*{flex:1 1 130px}
+}

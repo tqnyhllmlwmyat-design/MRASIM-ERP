@@ -2,7 +2,7 @@ import {esc, fmtMoney, num, dt, localDateTime, icon, api, act, state, go, link, 
 
 export {esc, fmtMoney, num, dt, localDateTime, icon, api, act, state, go, link, notify, alertBox, formDialog, updateData};
 
-export const publicRoutes = ['home','branches','branch','halls','hall','packages','offers','offer','favorites','guide'];
+export const publicRoutes = ['home','catalog','branches','branch','halls','hall','packages','offers','offer','favorites','guide'];
 export const identityRoutes = ['login','signup','invites','invite','verify','forgot','reset','two-factor','context','profile','security','sessions','notification-prefs','offline-unlock','notifications'];
 export const clientRoutes = ['client','client-bookings','client-request','client-booking','client-change','client-docs','client-payments','client-pay','client-attempt','client-complaint'];
 export const supplierRoutes = ['supplier','supplier-orders','supplier-order','supplier-progress','supplier-statement'];
@@ -13,7 +13,7 @@ export const org = () => state.public?.org || state.session?.org || {};
 export const find = (key,id) => rows(key).find(row => row.id === id);
 export const publicItem = id => pub('items').find(item => item.id === id);
 export const nameOf = branch => branch?.display_name || '';
-export const orgName = () => nameOf(org()) || 'صالة اللؤلؤة';
+export const orgName = () => nameOf(org()) || 'مراسيم';
 export const currency = () => org().default_currency || 'YER-OLD';
 export const asMoney = (value,code) => fmtMoney(value,code || currency());
 export const currentUser = () => state.session?.user;
