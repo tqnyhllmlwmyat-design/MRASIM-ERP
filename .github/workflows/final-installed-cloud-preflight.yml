@@ -1,0 +1,36 @@
+name: Build46 cloud visible recorder static (no packaging)
+on:
+  push:
+    branches: [qa/final-installed-cloud-visible-b46]
+    paths: ['qa/final-installed-cloud/**','qa/final-installed-standard/pin_fetch.py','.github/workflows/final-installed-cloud-*.yml']
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exact immutable source and QA-only delta
+        run: |
+          test ! -e qa/final-ui/candidate-pin.json
+          test "$(git rev-parse HEAD:src)" = "6ffbf8db654c0bba91c3e460d68e1e92db7c5160"
+          changed=$(git diff --name-only 8fb1b7431d29a9230a5ba64e048d5699041e5cc1 HEAD)
+          for path in $changed; do case "$path" in qa/final-installed-cloud/*|qa/final-installed-standard/pin_fetch.py|.github/workflows/final-installed-cloud-*.yml) ;; *) echo "Unexpected path: $path"; exit 1;; esac; done
+          python qa/final-installed-standard/plan_blob.py 81585073e679ba0b720d114ad818b6f6bc0fa1410db6414ba06d632b195452ef
+          python -m py_compile qa/final-installed-cloud/*.py qa/final-installed-standard/pin_fetch.py
+          python qa/final-ui/test_final_ui_contract.py
+          python qa/final-installed-cloud/test_static.py
+      - name: Parse PowerShell recorder files (no actual installer)
+        shell: pwsh
+        run: |
+          foreach($p in Get-ChildItem qa/final-installed-cloud/*.ps1){
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($p.FullName,[ref]$tokens,[ref]$errors)
+            if($errors.Count){$errors|Out-String|Write-Host;throw 'PowerShell syntax rejected'}
+          }

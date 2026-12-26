@@ -1,0 +1,64 @@
+name: Build46 installed cloud and linked visible private fixture
+on:
+  push:
+    branches: [qa/final-installed-cloud-visible-b46]
+    paths: ['qa/final-ui/candidate-pin.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual-cloud-visible:
+    runs-on: windows-latest
+    timeout-minutes: 65
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      MRASIM_VIDEO_NAME: MRASIM_Build46_Cloud_Linked_PrivateFixture.mp4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Recorder-only dependencies
+        run: |
+          python -m pip install requests playwright==1.51.0 imageio-ffmpeg pillow
+          python -m playwright install chromium
+      - name: Exact official package and receipt, no substitute
+        env:
+          MRASIM_ARTIFACT_TOKEN: ${{ github.token }}
+        run: python qa/final-installed-standard/pin_fetch.py verified-cloud-candidate
+      - name: Installed native visible CLOUD-new and linked client (private synthetic test host)
+        run: python qa/final-installed-cloud/record.py verified-cloud-candidate cloud-review
+      - name: Finalize actual continuous desktop capture
+        if: always()
+        shell: pwsh
+        run: |
+          if(Test-Path cloud-review/capture-events.jsonl){
+            python qa/final-installed-standard/capture.py finalize cloud-review
+            if($LASTEXITCODE -ne 0){throw 'Capture finalization failed'}
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MRASIM-Build46-Cloud-Linked-PrivateFixture
+          path: |
+            cloud-review/source-identity.json
+            cloud-review/official-delivery-receipt.json
+            cloud-review/cloud-status.json
+            cloud-review/cloud-wizard.json
+            cloud-review/linked-wizard.json
+            cloud-review/cloud-wizard-*.png
+            cloud-review/linked-wizard-*.png
+            cloud-review/cloud-owner-active.png
+            cloud-review/native-events.jsonl
+            cloud-review/native-install-destination.json
+            cloud-review/native-install-readiness.json
+            cloud-review/native-*.png
+            cloud-review/capture-events.jsonl
+            cloud-review/video-summary.json
+            cloud-review/MRASIM_Build46_Cloud_Linked_PrivateFixture.mp4
+            cloud-review/segments/*.mkv
+          if-no-files-found: ignore
+          retention-days: 7
