@@ -4,6 +4,7 @@ require_once __DIR__.'/../app/Core.php';
 require_once __DIR__.'/BranchWriteFence.php';
 require_once __DIR__.'/BranchBatchInbox.php';
 require_once __DIR__.'/BranchBatchOutbox.php';
+require_once __DIR__.'/BranchCatalogReplica.php';
 if(!is_file(__DIR__.'/BranchFinanceReplica.php'))throw new RuntimeException('RED: strict finance replica applier not implemented');
 require_once __DIR__.'/BranchFinanceReplica.php';
 function check(bool $ok,string $label):void{if(!$ok)throw new RuntimeException($label);echo "PASS $label\n";}
@@ -12,7 +13,7 @@ function testKey():string{return sodium_crypto_sign_secretkey(sodium_crypto_sign
 function signed(array $body,string $sk):string{$raw=packJson($body);return packJson(['body'=>base64_encode($raw),'sig'=>base64_encode(sodium_crypto_sign_detached($raw,$sk))]);}
 function openDb(string $port):Database{
  if(!ctype_digit($port))throw new RuntimeException('MySQL test endpoint missing');
- return new Database(['db_dsn'=>"mysql:host=127.0.0.1;port=$port;dbname=transport;charset=utf8mb4",'db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD'),'app_key'=>random_bytes(32)]);
+ return new Database(['db_dsn'=>"mysql:host=127.0.0.1;port=$port;dbname=transport;charset=utf8mb4",'db_user'=>'qa','db_password'=>getenv('SYNC_QA_PASSWORD'),'secret'=>bin2hex(random_bytes(32))]);
 }
 $from=openDb((string)getenv('SYNC_QA_PORT_A'));$to=openDb((string)getenv('SYNC_QA_PORT_B'));
 check($from->one('SELECT @@server_uuid AS s')['s']!==$to->one('SELECT @@server_uuid AS s')['s'],'two distinct real MySQL servers');
@@ -71,6 +72,10 @@ function newPosting(string $id,array $op,array $l1,array $l2,array $post):array{
 $bad=newId();$evil=newPosting($bad,$insertOp,$line1,$line2,$post);$evil[2]['row']['amount']='90071992547.1233';
 rejected(fn()=>attempt($evil,$base,$source,$in,$sourcePk,$na,$applier),'one ten-thousandth imbalance rejected');
 check($to->get('financial_operations',$bad)===null&&countEntries($to,$bad)===0,'imbalance rolls back entire signed batch');
+$wrongTotal=newId();$evil=newPosting($wrongTotal,$insertOp,$line1,$line2,$post);
+$evil[1]['row']['amount']='90071992547.1233';$evil[2]['row']['amount']='90071992547.1233';
+rejected(fn()=>attempt($evil,$base,$source,$in,$sourcePk,$na,$applier),'balanced posting with wrong operation amount rejected');
+check($to->get('financial_operations',$wrongTotal)===null,'wrong total rolls back entire signed batch');
 $bad2=newId();$evil=newPosting($bad2,$insertOp,$line1,$line2,$post);unset($evil[2]);$evil=array_values($evil);
 rejected(fn()=>attempt($evil,$base,$source,$in,$sourcePk,$na,$applier),'partial POSTED operation without counterpart rejected');
 check($to->get('financial_operations',$bad2)===null,'partial posting rollback');
@@ -102,4 +107,41 @@ $w2=$from->tx($org,function()use($from,$out,$cash,$actor){
 });
 $r2=$in->accept($w2,$sourcePk,$na,$applier->apply(...));$out->acknowledge($r2,$receiverPk);
 check($to->get('financial_accounts',$cash)['account_name']==='Renamed cash'&&$out->pending()===[],'valid successor after rejected packets commits and acknowledges');
+// The actual source reversal uses opposite ledger directions and the same exact
+// account/amount references. Interleave a catalog mutation to exercise the
+// dispatch API without validating a partially constructed financial posting.
+$reversal=newId();$hall=newId();
+$w3=$from->tx($org,function()use($from,$out,$org,$a,$op,$reversal,$hall,$amount,$cash,$cost,$actor){
+ $o=$from->insert('financial_operations',['id'=>$reversal,'org_id'=>$org,'unit_id'=>$a,'op_kind'=>'REVERSAL','source_op_id'=>$op,
+   'state'=>'APPROVED','operation_key'=>'REVERSAL:'.hex($reversal),'channel'=>'INTERNAL','source_amount'=>$amount,'source_currency'=>'USD',
+   'settlement_amount'=>$amount,'settlement_currency'=>'USD','rounding_version'=>'DECIMAL4_HALF_UP_V1'],$actor);
+ $changes=[BranchFinanceReplica::change('financial_operations',null,$o)];
+ $first=$from->insert('ledger_entries',['org_id'=>$org,'operation_id'=>$reversal,'account_id'=>$cost,'line_no'=>1,'direction'=>'CREDIT','currency_code'=>'USD','amount'=>$amount],$actor);
+ $changes[]=BranchFinanceReplica::change('ledger_entries',null,$first);
+ $r=$from->insert('catalog_items',['id'=>$hall,'org_id'=>$org,'unit_id'=>$a,'item_kind'=>'HALL','item_code'=>'INTERLEAVED','name'=>'Interleaved fixture','state'=>'ACTIVE'],$actor);
+ $changes[]=BranchCatalogReplica::change(null,$r);
+ $second=$from->insert('ledger_entries',['org_id'=>$org,'operation_id'=>$reversal,'account_id'=>$cash,'line_no'=>2,'direction'=>'DEBIT','currency_code'=>'USD','amount'=>$amount],$actor);
+ $changes[]=BranchFinanceReplica::change('ledger_entries',null,$second);
+ $posted=$from->update('financial_operations',$o,['state'=>'POSTED','posted_at'=>utc()],$actor);
+ $changes[]=BranchFinanceReplica::change('financial_operations',$o,$posted);
+ return $out->enqueue(hex(newId()),$changes);
+});
+$catalog=new BranchCatalogReplica($to,$m,$central);
+$dispatch=function(array $batch)use($catalog,$applier):void{
+ foreach($batch['changes'] as $change){
+  if(BranchFinanceReplica::supports($change['table']))$applier->applyRow($batch,$change);
+  else{$part=$batch;$part['changes']=[$change];$catalog->apply($part);}
+ }
+ $applier->finishBatch($batch);
+};
+$r3=$in->accept($w3,$sourcePk,$na,$dispatch);$out->acknowledge($r3,$receiverPk);
+$reverseRow=$to->get('financial_operations',$reversal);
+check($reverseRow['reversal_of_unique']===$op&&$reverseRow['state']==='POSTED','derived reversal column computed by MySQL, not supplied to SQL');
+check(BranchFinanceReplica::encode('financial_operations',$reverseRow)===BranchFinanceReplica::encode('financial_operations',$from->get('financial_operations',$reversal)),'exact full reversal row including derived source binding');
+check(countEntries($to,$reversal)===2&&$to->get('catalog_items',$hall)!==null&&$out->pending()===[],'mixed dispatcher preserves ordering and defers balance check until complete batch');
+check($in->accept($w3,$sourcePk,$na,$dispatch)===$r3&&countEntries($to,$reversal)===2,'mixed reversal duplicate no additional entries');
+$notInPacket=$v['changes'][1];$notInPacket['op']='UPDATE';$notInPacket['before_version']=1;$notInPacket['after_version']=2;
+$notInPacket['row']['row_version']=2;$notInPacket['row']['account_name']='Unsigned dispatcher substitution';
+rejected(fn()=>$to->tx($org,fn()=>$applier->applyRow($v,$notInPacket)),'mixed dispatcher cannot apply a row absent from verified packet');
+check($to->get('financial_accounts',$cost)['account_name']==='EXP-QA','unsigned substitution has no effect');
 echo "Actual MySQL signed finance replica passed; engineering fixture only, no network/UI activation.\n";
