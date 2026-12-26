@@ -21,4 +21,22 @@ denied(fn()=>bookingSelections($ctx,$a,['extras'=>[['id'=>$ids['aoffer'],'quanti
 ok(bookingSelections($ctx,$a,['extras'=>[['id'=>$ids['alegacy'],'quantity'=>1]]],[],false)['selected_extras'][0]['id']===$ids['alegacy'],'legacy blank offering remains usable as service');
 ok(bookingSelections($ctx,$a,['package_id'=>$ids['alegacy']],['selected_package'=>['id'=>$ids['alegacy']]],false)['selected_package']['id']===$ids['alegacy'],'exact legacy package on existing booking preserved');
 denied(fn()=>bookingSelections($ctx,$a,['package_id'=>$ids['alegacy']],[],false),'legacy blank offering cannot create new package');
+// Separate real command transaction checks; no business write is substituted for visible UI.
+$_SESSION=[];$auth=new Context($db);
+authLogin($auth,['email'=>'customer@catalog.invalid','password'=>'CatalogQaCustomer-2026!']);
+$customerSession=$_SESSION;$customer=new Context($db);$_SERVER['HTTP_X_CSRF_TOKEN']=$_SESSION['csrf'];
+$counts=fn()=>[(int)$db->one('SELECT COUNT(*) AS n FROM bookings')['n'],(int)$db->one('SELECT COUNT(*) AS n FROM calendar_blocks')['n']];
+$before=$counts();$date=gmdate('Y-m-d',time()+3*86400);
+$payload=['resource_id'=>$ids['bhall1'],'package_id'=>$ids['aoffer'],'start'=>$date.'T17:00','end'=>$date.'T22:00','draft'=>true,'source_channel'=>'WEB'];
+denied(fn()=>runAction($customer,['action'=>'booking.create','requestId'=>bin2hex(random_bytes(16)),'data'=>$payload]),'actual command cross-branch booking rejected');
+$payload['resource_id']=$ids['ahall1'];$payload['package_id']=$ids['aservice'];
+denied(fn()=>runAction($customer,['action'=>'booking.create','requestId'=>bin2hex(random_bytes(16)),'data'=>$payload]),'actual command service-as-package rejected');
+$payload['package_id']='';$payload['resource_id']=$f['foreign'];
+denied(fn()=>runAction($customer,['action'=>'booking.create','requestId'=>bin2hex(random_bytes(16)),'data'=>$payload]),'actual command foreign organization booking rejected');
+ok($counts()===$before,'negative commands create no booking or calendar block');
+$_SESSION=[];authLogin(new Context($db),['email'=>'owner@catalog.invalid','password'=>'CatalogQaOwner-2026!']);$ownerSession=$_SESSION;
+$_SERVER['HTTP_X_CSRF_TOKEN']=$_SESSION['csrf'];runAction(new Context($db),['action'=>'org.update','requestId'=>bin2hex(random_bytes(16)),'data'=>['customers'=>false]]);
+$_SESSION=[];ok(publicState(new Context($db))['org']===null,'customer portal disabled removes entire public catalog');
+$_SESSION=$ownerSession;$_SERVER['HTTP_X_CSRF_TOKEN']=$_SESSION['csrf'];runAction(new Context($db),['action'=>'org.update','requestId'=>bin2hex(random_bytes(16)),'data'=>['customers'=>true]]);
+$_SESSION=[];ok(count(publicState(new Context($db))['items'])===count($f['all']),'customer portal reenable restores actual publication scope');
 echo "Verified $n catalog policy assertions\n";

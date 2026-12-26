@@ -353,10 +353,11 @@ async function availability(id,date,period) {
     const result=await Promise.allSettled(slots.map(slot=>api('availability',{query:{resource_id:id,start:`${date}T${slot[0]}`,end:`${date}T${slot[1]}`}})));
     const available=result.map((check,index)=>({check,slot:slots[index]})).filter(({check})=>check.status==='fulfilled' && check.value?.available===true);
     if (available.length) return {available:true,labels:available.map(({slot})=>slot[2])};
+    if (result.some(check=>check.status==='fulfilled'&&check.value?.authority_status==='REMOTE_UNVERIFIED'))return {available:false,authorityUnverified:true,labels:[]};
     if (result.every(check=>check.status==='fulfilled')) return {available:false,labels:[]};
     throw new Error('تعذّر التحقق من الإتاحة.');
 }
-const availabilityText = result => result?.available ? `متاحة للفترة ${result.labels.join(' أو ')}` : 'الموعد غير متاح';
+const availabilityText = result => result?.authorityUnverified?'الإتاحة غير مؤكدة؛ يتطلب التحقق الاتصال بفرع الحجز المختص.':result?.available ? `متاحة للفترة ${result.labels.join(' أو ')}` : 'الموعد غير متاح';
 async function refreshSearchAvailability(route) {
     const date=route.query.get('date');
     const period=route.query.get('period');
@@ -367,7 +368,7 @@ async function refreshSearchAvailability(route) {
             const result=await availability(detail.dataset.pHallCheck,date,period);
             if (!detail.isConnected || !result) return;
             detail.textContent=availabilityText(result);
-            detail.dataset.available=String(result.available);
+            detail.dataset.available=result.authorityUnverified?'unknown':String(result.available);
         } catch (error) { detail.textContent=error.message; }
         return;
     }
@@ -386,9 +387,10 @@ async function refreshSearchAvailability(route) {
                 const result=await availability(card.dataset.pHall,date,period);
                 if(!card.isConnected || !result) return;
                 text.textContent=availabilityText(result);
-                text.dataset.available=String(result.available);
-                card.hidden=!result.available;
-                if(!result.available) unavailable++;
+                text.dataset.available=result.authorityUnverified?'unknown':String(result.available);
+                card.hidden=!result.available&&!result.authorityUnverified;
+                if(result.authorityUnverified)unknown++;
+                else if(!result.available) unavailable++;
             } catch (error) {
                 unknown++;
                 text.textContent=error.message;

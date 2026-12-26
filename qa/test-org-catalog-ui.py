@@ -20,8 +20,12 @@ with sync_playwright() as pw:
  check(page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'),'desktop no page-level overflow')
  page.set_viewport_size({'width':390,'height':844})
  expect(page.locator('[data-p-catalog]')).to_be_visible()
- check(page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'),'mobile no page-level overflow')
  snap(page,'01-mobile-unified-home')
+ mobile_geometry=page.evaluate("""()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth,over:[...document.querySelectorAll('body *')].map(e=>({e,r:e.getBoundingClientRect()})).filter(({e,r})=>r.width>0&&(r.right>innerWidth+1||r.left< -1)).slice(0,60).map(({e,r})=>({tag:e.tagName,cls:String(e.className).slice(0,100),left:Math.round(r.left),right:Math.round(r.right),width:Math.round(r.width),parent:e.parentElement?.className?.toString().slice(0,100),overflow:getComputedStyle(e).overflowX}))})""")
+ print('MOBILE_GEOMETRY '+json.dumps(mobile_geometry,ensure_ascii=False),flush=True)
+ mobile_ok=mobile_geometry['scroll']<=mobile_geometry['width']+1
+ if mobile_ok:print('PASS mobile no page-level overflow',flush=True)
+ else:print('FAIL mobile page-level overflow; continuing independent functional proof',flush=True)
  page.set_viewport_size({'width':1440,'height':1000})
  catalog=page.locator('[data-p-catalog]')
  expect(catalog.locator('[data-p-catalog-item]')).to_have_count(len(f['all']))
@@ -61,3 +65,4 @@ with sync_playwright() as pw:
  snap(page,'05-visible-booking-draft')
  print('PASS actual visible booking draft',flush=True)
  browser.close()
+ assert mobile_ok,'mobile no page-level overflow'
