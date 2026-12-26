@@ -271,6 +271,15 @@ export function formDialog({title,body,submitLabel='حفظ',onSubmit}) {
       form.removeAttribute('aria-busy');
       content.inert=false;
       cancelButtons.forEach(control=>control.disabled=false);
+      // A tall form scrolls inside the dialog. An alert at the end may be
+      // obscured by the sticky footer even when scrollIntoView reports success.
+      // Restore interaction before focusing; scroll the dialog itself, not the
+      // page, so the full alert and the sticky retry/cancel controls are visible.
+      if (dialog.open && error.isConnected && !error.hidden) {
+        error.tabIndex=-1;
+        error.focus({preventScroll:true});
+        dialog.scrollTop=dialog.scrollHeight;
+      }
     }
   };
   dialog.oncancel=event=>{if(form.classList.contains('submitting'))event.preventDefault();};

@@ -1,0 +1,99 @@
+name: MRASIM Distributed Security UI QA (no packaging)
+on:
+  push:
+    branches: [feature/distributed-security-ui-qa, feature/independent-branch-sync]
+    paths: ['src/app/Auth.php', 'src/app/Core.php', 'src/sync/BranchRuntimeBootstrap.php', 'src/sync/BranchRuntimeReceiver.php', 'src/sync/BranchCenterLeaseGate.php', 'src/sync/BranchOfflineLeaseIssuer.php', 'src/public/api.php', 'src/public/js/admin-*.js', 'qa/distributed-security-ui-*.php', 'qa/test-distributed-security-ui.py', '.github/workflows/distributed-security-ui-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  chromium-mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      branch-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+      branch-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+      branch-c:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Independent three-store security UI and separate defenses
+        env:
+          QA_DISTRIBUTED_PASSWORD: Synthetic-QA-Password-2026!
+          QA_DISTRIBUTED_A_PORT: ${{ job.services['branch-b'].ports[3306] }}
+          QA_DISTRIBUTED_B_PORT: ${{ job.services['branch-c'].ports[3306] }}
+          MRASIM_DB_DSN: mysql:host=127.0.0.1;port=${{ job.services['branch-a'].ports[3306] }};dbname=transport;charset=utf8mb4
+          MRASIM_DB_USER: qa
+          MRASIM_DB_PASSWORD: qa-transport-only
+          MRASIM_PUBLIC_SLUG: distributed-ui-qa
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/distributed-ui/center/storage" "$RUNNER_TEMP/distributed-ui/a/storage" "$RUNNER_TEMP/distributed-ui/b/storage" reports
+          export MRASIM_STORAGE="$RUNNER_TEMP/distributed-ui/center/storage"
+          export QA_DISTRIBUTED_A_STORAGE="$RUNNER_TEMP/distributed-ui/a/storage"
+          export QA_DISTRIBUTED_B_STORAGE="$RUNNER_TEMP/distributed-ui/b/storage"
+          export QA_DISTRIBUTED_A_KEY="$(openssl rand -hex 32)"
+          export QA_DISTRIBUTED_B_KEY="$(openssl rand -hex 32)"
+          export MRASIM_APP_KEY="$(openssl rand -hex 32)"
+          export QA_DISTRIBUTED_FIXTURE="$RUNNER_TEMP/distributed-ui/fixture.json"
+          certdir="$RUNNER_TEMP/distributed-ui/center"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=QA-Center-CA -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout "$certdir/ca.key" -out "$certdir/server-ca.crt" >/dev/null 2>&1
+          openssl req -newkey rsa:2048 -nodes -subj /CN=center.example.test -keyout "$certdir/server.key" -out "$certdir/leaf.csr" >/dev/null 2>&1
+          printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=serverAuth' 'subjectAltName=DNS:center.example.test' >"$certdir/ext.cnf"
+          openssl x509 -req -in "$certdir/leaf.csr" -CA "$certdir/server-ca.crt" -CAkey "$certdir/ca.key" -CAcreateserial -days 1 -extfile "$certdir/ext.cnf" -out "$certdir/server.crt" >/dev/null 2>&1
+          php -l src/app/Auth.php
+          php -l qa/distributed-security-ui-fixture.php
+          php -l qa/distributed-security-ui-check.php
+          php qa/distributed-security-ui-fixture.php
+          php -S 127.0.0.1:43185 -t src/public >"$RUNNER_TEMP/distributed-ui/center.log" 2>&1 &
+          center=$!
+          MRASIM_STORAGE="$QA_DISTRIBUTED_A_STORAGE" MRASIM_APP_KEY="$QA_DISTRIBUTED_A_KEY" MRASIM_DB_DSN="mysql:host=127.0.0.1;port=$QA_DISTRIBUTED_A_PORT;dbname=transport;charset=utf8mb4" php -S 127.0.0.1:43186 -t src/public >"$RUNNER_TEMP/distributed-ui/a.log" 2>&1 &
+          a=$!
+          MRASIM_STORAGE="$QA_DISTRIBUTED_B_STORAGE" MRASIM_APP_KEY="$QA_DISTRIBUTED_B_KEY" MRASIM_DB_DSN="mysql:host=127.0.0.1;port=$QA_DISTRIBUTED_B_PORT;dbname=transport;charset=utf8mb4" php -S 127.0.0.1:43187 -t src/public >"$RUNNER_TEMP/distributed-ui/b.log" 2>&1 &
+          b=$!
+          trap 'kill "$center" "$a" "$b" || true' EXIT
+          for try in $(seq 1 15); do curl -sSf http://127.0.0.1:43185/ >/dev/null && curl -sSf http://127.0.0.1:43186/ >/dev/null && curl -sSf http://127.0.0.1:43187/ >/dev/null && break; sleep 1; done
+          python qa/test-distributed-security-ui.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: distributed-security-ui-screenshots
+          path: reports/*.png
+          if-no-files-found: ignore
+          retention-days: 7
