@@ -44,7 +44,7 @@ function Confirm-SeedSummary($value,$public,[string]$sha,[switch]$Imported){
  }
  return $safe
 }
-function Get-SeedStatus($public){
+function Get-SeedStatus($public,[switch]$ReleaseRepair){
  if(!$public){return @{state='UNAVAILABLE';result=$null}}
  if(SeedReady){return @{state='READY';result=$null}}
  if($data -ine $defaultData -or !(ExistingPath $data)){return @{state='UNAVAILABLE';result=$null}}
@@ -52,7 +52,7 @@ function Get-SeedStatus($public){
  try{
   Assert-SeedDirectory $data
   $file=Get-Item -LiteralPath "$data\branch-seed-result.json" -Force
-  if($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Length -gt 8192 -or !(Test-Path "$data\recovery.pending") -or (Test-Path "$data\installation.json") -or (Test-Path "$data\connected-workstation.json")){throw 'Quarantine incomplete'}
+  if($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Length -gt 8192 -or (!$ReleaseRepair -and (!(Test-Path "$data\recovery.pending") -or (Test-Path "$data\installation.json"))) -or (Test-Path "$data\connected-workstation.json")){throw 'Quarantine incomplete'}
   $value=Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8|ConvertFrom-Json
   return @{state='IMPORTED';result=(Confirm-SeedSummary $value $public $value.sha256 -Imported)}
  }catch{return @{state='QUARANTINED';result=$null}}

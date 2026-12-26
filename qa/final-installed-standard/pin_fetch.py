@@ -55,6 +55,11 @@ if __name__=='__main__':
     assert run['head_branch']=='release/mrasim-independent-final' and run['event']=='push' and run['run_attempt']==1 and run['status']=='completed' and run['conclusion']=='success'
     artifact=meta('/actions/artifacts/'+str(c['artifact_id']))
     commit=meta('/git/commits/'+c['build_commit'])
+    # Recorder is a QA-only overlay on the exact final product source tree.
+    # Even a valid official receipt cannot silently substitute a different src tree.
+    actual_tree=meta('/git/trees/'+c['build_tree'])
+    entries=[x for x in actual_tree.get('tree',[]) if x.get('path')=='src' and x.get('type')=='tree']
+    assert len(entries)==1 and entries[0]['sha']==git('rev-parse','HEAD:src'),'Pinned release product source differs from the final recorder product tree'
     with tempfile.TemporaryDirectory(prefix='mrasim-final-pinned-') as path:
         tmp=pathlib.Path(path);receipt=verify_receipt(c,tmp)
         zip_path=tmp/'candidate.zip';download(c['artifact_id'],zip_path)

@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: MRASIM Windows Caddy receiver routing QA (no packaging)
 on:
   push:

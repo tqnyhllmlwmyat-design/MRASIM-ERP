@@ -1,6 +1,6 @@
 ﻿# Explicit local authority registration only. No installation publication, worker or service launch.
-function Confirm-ActivationStore {
- $context=Confirm-StagedStore -AllowActivationPreparation
+function Confirm-ActivationStore([switch]$AllowReleaseProfile) {
+ $context=Confirm-StagedStore -AllowActivationPreparation -AllowReleaseProfile:$AllowReleaseProfile
  $storage=Get-Item -LiteralPath "$data\storage" -Force
  if(!$storage.PSIsContainer -or ($storage.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid protected runtime storage'}
  $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value

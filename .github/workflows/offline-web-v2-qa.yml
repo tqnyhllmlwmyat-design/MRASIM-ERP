@@ -268,7 +268,7 @@ jobs:
           & .\src\deployment\windows\Build-Installer.ps1 -RuntimeDirectory $env:MRASIM_RUNTIME -InnoCompiler $iscc
           $exe=(Resolve-Path 'src\deployment\windows\output\MRASIM_Setup_Offline_QA.exe').Path
           $r=Join-Path (Resolve-Path reports).Path 'offline-review'
-          @{bytes=(Get-Item $exe).Length;sha256=(Get-FileHash $exe -Algorithm SHA256).Hash;version='2.5';commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}');runId=$env:GITHUB_RUN_ID;runAttempt=$env:GITHUB_RUN_ATTEMPT;ref=$env:GITHUB_REF;distributionApproved=$false;published=$false}|ConvertTo-Json|Set-Content (Join-Path $r 'offline-installer-build.json')
+          @{bytes=(Get-Item $exe).Length;sha256=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant();version='2.5';commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}');runId=$env:GITHUB_RUN_ID;runAttempt=$env:GITHUB_RUN_ATTEMPT;ref=$env:GITHUB_REF;distributionApproved=$false;published=$false}|ConvertTo-Json|Set-Content (Join-Path $r 'offline-installer-build.json')
           & .\src\deployment\windows\Test-Offline.ps1 -Installer $exe -ReportDirectory $r
           if(!((Get-Content -Raw (Join-Path $r 'offline-network-test.json') | ConvertFrom-Json).testPassed)){throw 'Offline acceptance failed'}
           & .\qa\native-installer.ps1 -Runtime $env:MRASIM_RUNTIME -ReportDirectory $r

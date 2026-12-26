@@ -14,6 +14,9 @@ jobs:
       PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -21,6 +24,11 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
+          $product='922e8a6a835cc73aeccb7605ce6eac4bc215515a'
+          if((git rev-parse "$product^{tree}").Trim() -ne '4cd5e789a8931a9d98f754dd6aaf434958368775'){throw 'Exact final product source commit/tree mismatch'}
+          if((git rev-parse "${product}:src").Trim() -ne (git rev-parse HEAD:src).Trim()){throw 'Recorder src differs from exact final product'}
+          git diff --exit-code $product HEAD -- src
+          if($LASTEXITCODE -ne 0){throw 'Recorder altered product source'}
           python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
           if($LASTEXITCODE -ne 0){throw 'Contract failed'}
           python -m unittest discover -s qa/final-installed-standard -p 'test_*.py' -v

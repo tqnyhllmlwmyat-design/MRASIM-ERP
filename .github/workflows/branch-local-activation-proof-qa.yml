@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: Branch local activation receipt QA (no packaging)
 on:
   push:

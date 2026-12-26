@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: MRASIM Dialog Feedback Geometry QA (no packaging)
 on:
   push:

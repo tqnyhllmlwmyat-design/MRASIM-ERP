@@ -1,8 +1,8 @@
-# Staged branch only; never starts web services, even after signed evidence is stored.
-function Confirm-StagedStore([switch]$AllowActivationPreparation) {
+﻿# Staged branch only; never starts web services, even after signed evidence is stored.
+function Confirm-StagedStore([switch]$AllowActivationPreparation,[switch]$AllowReleaseProfile) {
  if($data -ine $defaultData){throw 'Fixed local profile required'}
  $public=Get-PublicIdentity
- $status=Get-SeedStatus $public
+ $status=Get-SeedStatus $public -ReleaseRepair:$AllowReleaseProfile
  if(!$public -or $status.state -cne 'IMPORTED'){throw 'Verified staged seed result required'}
  Assert-SeedDirectory $data;Assert-SeedDirectory $identityDir
  foreach($name in @('branch-seed.pending','recovery.pending','branch-seed-result.json','database.dpapi','root.dpapi','mysql.ini','mysql-data')){
@@ -11,7 +11,7 @@ function Confirm-StagedStore([switch]$AllowActivationPreparation) {
   if($item.PSIsContainer -ne ($name -ceq 'mysql-data')){throw 'Staged path invalid'}
  }
  if((Get-Content -LiteralPath "$data\branch-seed.pending" -Raw) -cne 'STAGED' -or (Get-Content -LiteralPath "$data\recovery.pending" -Raw) -cne 'BRANCH_SEED_STAGED'){throw 'Exact quarantine markers required'}
- if((ExistingPath "$data\installation.json") -or (ExistingPath "$data\connected-workstation.json") -or (!$AllowActivationPreparation -and (ExistingPath "$data\storage\app.key"))){throw 'Activated profile not eligible'}
+ if((!$AllowReleaseProfile -and (ExistingPath "$data\installation.json")) -or (ExistingPath "$data\connected-workstation.json") -or (!$AllowActivationPreparation -and (ExistingPath "$data\storage\app.key"))){throw 'Activated profile not eligible'}
  # Do not bootstrap a mysqld from a loose/untrusted configuration file.
  $base=("$root\runtime\mysql").Replace('\','/');$db=("$data\mysql-data").Replace('\','/')
  $expected="[mysqld]`nbasedir=$base`ndatadir=$db`nbind-address=127.0.0.1`nport=43306`nmysqlx=0`ncharacter-set-server=utf8mb4`ncollation-server=utf8mb4_0900_ai_ci`nlocal-infile=0`n"

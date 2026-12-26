@@ -24,6 +24,7 @@
       if(live) live.innerHTML=stageBody();
       const seedProgress=$('seed-progress');if(seedProgress)seedProgress.textContent=String(reply.progress);
       const activationProgress=$('activation-progress');if(activationProgress)activationProgress.textContent=String(reply.progress);
+      const releaseProgress=$('release-progress');if(releaseProgress)releaseProgress.textContent=String(reply.progress);
       const log=$('setup-progress');
       if(log) log.textContent=state.progress.join('\n');
       return;
@@ -37,6 +38,7 @@
   const staged={rootKey:'',status:null,staff:'',grantIds:new Set(),username:'',request:null,preview:null,credential:null,binding:null,grant:null,physicalRequest:null,acceptance:null,exportStatus:'',
     files:{credential:stageFile(),binding:stageFile(),grant:stageFile(),acceptance:stageFile()},centralKey:'',centralFingerprint:''};
   const activation={centerKey:'',centerFingerprint:'',files:{topology:stageFile(),lease:stageFile()},review:null,confirmed:false,result:null};
+  const release={ip:'',repair:false,review:null,confirmed:false,result:null};
   let run = null;
   let environment = null;
   let resuming = false;
@@ -72,6 +74,7 @@
     seed.status=['READY','QUARANTINED','IMPORTED','UNAVAILABLE'].includes(status.branchSeedState)?status.branchSeedState:'UNAVAILABLE';
     seed.result=seed.status==='IMPORTED'?status.branchSeedResult:null;
     seed.verified=null;seed.confirmed=false;
+    release.repair=status.branchReleaseRepair===true;release.ip=release.repair?String(status.branchReleaseIp||''):'';release.review=null;release.confirmed=false;release.result=null;
   }
   function seedRequest(){
     if(!seed.selection?.selectionToken||!/^[A-Za-z0-9+/]{43}=$/.test(seed.key)||!digestValid(seed.fingerprint)||!digestValid(seed.sha))throw Error('اختر الحزمة وأدخل المفتاح العام وبصمته وبصمة الحزمة SHA-256 كما وصلتك بشكل مستقل.');
@@ -164,8 +167,13 @@
       staged.files[kind].confirmed=false;const c=$(kind+'-confirm');if(c)c.checked=false;const b=$(kind+'-stage');if(b)b.disabled=true;
     }
   }
+  function releaseInvalidate(){
+    release.review=null;release.confirmed=false;$('release-review')?.remove();
+    const check=$('release-confirm');if(check){check.checked=false;check.disabled=true;}
+    const button=$('release-commit');if(button)button.disabled=true;
+  }
   function activationInvalidate(){
-    activation.review=null;activation.confirmed=false;$('activation-review')?.remove();
+    releaseInvalidate();activation.review=null;activation.confirmed=false;$('activation-review')?.remove();
     const checkbox=$('activation-confirm');if(checkbox){checkbox.checked=false;checkbox.disabled=true;}
     const button=$('activation-commit');if(button)button.disabled=true;
   }
@@ -206,8 +214,22 @@
       stagedButton('activation-commit','تسجيل التفعيل المحلي المحدد دون تشغيل',!activation.confirmed||!activation.review)+
       stagedButton('activation-status','التحقق من حالة التفعيل المحجوز')+`<div id="activation-progress" role="status" aria-live="polite"></div>`+summary);
   }
+  function releaseAddresses(){return Array.isArray(environment?.branchReleaseAddresses)?environment.branchReleaseAddresses.filter(x=>typeof x==='string'&&/^(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)(?:[0-9]+\.)?[0-9]+\.[0-9]+$/.test(x)):[];}
+  function releasePanel(){
+    if(!release.repair&&activation.result?.state!=='LOCAL_ACTIVE'&&!release.result)return '';
+    const review=release.review;
+    const inputs=release.repair?stageField('staged-root-key','مفتاح المؤسسة العام المعتمد',staged.rootKey)+stageField('activation-center-key','مفتاح المركز العام المعتمد',activation.centerKey)+stageField('activation-center-fingerprint','بصمة مفتاح المركز SHA-256',activation.centerFingerprint):'';
+    if(release.result)return group('تم نشر خادم الفرع المحلي',`<div id="release-result" role="status">${pairs([['المؤسسة',release.result.org_name],['الفرع',release.result.branch_name],['عنوان الشبكة المحلية',release.result.endpoint],['حالة التشغيل','الخادم المحلي وعامل المزامنة يعملان؛ الاتصال بالمركز ليس مثبتًا بعد.'],['الدخول','استخدم حساب الموظف الذي اعتمدته؛ لم يتم تسجيل دخول تلقائي.']])}</div><button type="button" class="btn primary" id="release-open">فتح واجهة تسجيل الدخول</button>`);
+    return group(release.repair?'استئناف نشر الفرع المحجوز':'نشر خادم الفرع وتشغيله',note(release.repair?'تم العثور على سجل نشر غير مكتمل. تحقق من نفس الهوية والعنوان؛ لا تستبدل أي ملف.':'هذه خطوة مستقلة نهائية لبدء الخادم المحلي والاتصال عبر الشبكة. لا يتم إنشاء مالك أو تسجيل دخول تلقائيًا.')+inputs+
+     `<label class="field"><span>عنوان IPv4 المحلي المعتمد من الجهاز</span><select id="release-ip" ${state.busy||release.repair?'disabled':''}><option value="">اختر عنوان الشبكة المحلية</option>${releaseAddresses().map(ip=>`<option value="${escape(ip)}" ${release.ip===ip?'selected':''}>${escape(ip)}</option>`).join('')}</select></label>`+
+     stagedButton('release-preflight','التحقق من النشر الآمن')+
+     (review?`<div id="release-review">${pairs([['المؤسسة',review.org_name],['الفرع',review.branch_name],['عنوان الشبكة',review.local_ip],['الموظف',review.user],['بصمة الترخيص',review.lease_sha256],['انتهاء الترخيص',new Date(review.expires_at*1000).toLocaleString('ar-YE')]])}</div>`:'')+
+     `<label class="field"><span><input type="checkbox" id="release-confirm" ${release.confirmed?'checked':''} ${!review||state.busy?'disabled':''}> أوافق على إنهاء الحجز ونشر الخادم على هذا العنوان بعد التحقق الكامل.</span></label>`+
+     stagedButton('release-commit','نشر الخادم المحلي وتشغيله',!review||!release.confirmed)+`<div id="release-progress" role="status" aria-live="polite"></div>`);
+  }
   function seedPanel(){
-    if(seed.status==='IMPORTED')return group('تم استيراد بيانات الفرع الأولية',`<div id="seed-imported" role="status">${pairs([['حالة القاعدة','محجوزة وغير مفعّلة'],['بصمة الحزمة',seed.result?.sha256||'—'],['الكتابة والمزامنة','غير مفعّلة']])}</div>`+note('لا توجد صلاحية دخول أو تشغيل. يجب إكمال الاعتماد والمرجعية لاحقًا.'))+stagedPanel()+activationPanel();
+    if(seed.status==='IMPORTED'&&release.repair)return releasePanel();
+    if(seed.status==='IMPORTED')return group('تم استيراد بيانات الفرع الأولية',`<div id="seed-imported" role="status">${pairs([['حالة القاعدة','محجوزة وغير مفعّلة'],['بصمة الحزمة',seed.result?.sha256||'—'],['الكتابة والمزامنة','غير مفعّلة']])}</div>`+note('لا توجد صلاحية دخول أو تشغيل. يجب إكمال الاعتماد والمرجعية لاحقًا.'))+stagedPanel()+activationPanel()+releasePanel();
     if(seed.status==='QUARANTINED')return group('استيراد الفرع متوقف',note('مجلد بيانات الفرع محجوز بسبب محاولة إعداد غير مكتملة. احتفظ به ولا تعاود الاستيراد أو تشغيل النظام.'));
     if(seed.status!=='READY')return '';
     const disabled=state.busy?'disabled':'';
@@ -317,6 +339,8 @@
   });
   form.addEventListener('change',async event=>{
     const control=event.target;
+    if(control.id==='release-ip'){release.ip=control.value;releaseInvalidate();return;}
+    if(control.id==='release-confirm'){release.confirmed=control.checked;$('release-commit').disabled=!release.confirmed||!release.review;return;}
     if(control.id==='activation-confirm'){activation.confirmed=control.checked;$('activation-commit').disabled=!activation.confirmed||!activation.review;return;}
     if(control.id?.startsWith('activation-')||control.id==='topology-sha'||control.id==='lease-sha')return;
     if(control.id==='staged-staff'){staged.staff=control.value;staged.grantIds.clear();staged.username='';staged.request=null;render();return;}
@@ -374,6 +398,27 @@
   });
   document.addEventListener('click',async event=>{
     const copier=event.target.closest('[data-copy-area]');if(copier){const c=$(copier.dataset.copyArea);if(c){c.focus();c.select();}return;}
+    const releaseBtn=event.target.closest('#release-preflight,#release-commit,#release-open');
+    if(releaseBtn&&!state.busy&&seed.status==='IMPORTED'){
+      try{
+        const action=releaseBtn.id;
+        if(action==='release-open'){if(!release.result)throw Error('لم يكتمل النشر.');await request('open');return;}
+        if(!release.repair&&activation.result?.state!=='LOCAL_ACTIVE')throw Error('تحقق من تفعيل الفرع المحلي أولاً.');
+        if(!releaseAddresses().includes(release.ip))throw Error('اختر عنوان الشبكة الخاص الموجود على الجهاز.');
+        const payload={...activationPins(),localIp:release.ip};
+        if(action==='release-commit'){if(!release.review||!release.confirmed)throw Error('تحقق من النشر وأكد العملية أولاً.');payload.expectedLeaseSha256=release.review.lease_sha256;payload.confirmed=true;}
+        state.busy=true;render();const result=await request(action,payload);
+        if(!activationScope(result)||result.local_ip!==payload.localIp||typeof result.org_name!=='string'||typeof result.branch_name!=='string'||!digestValid(result.lease_sha256)||!result.bootstrap_verified||!result.sender_bound)throw Error('لم يتم إثبات مرجعية النشر لهذا الفرع.');
+        if(action==='release-preflight'){
+          if(result.state!=='RELEASE_READY'||result.quarantine_retained!==true||result.service_started!==false)throw Error('لم يتم إثبات جاهزية النشر المحجوز.');
+          release.review=result;release.confirmed=false;
+        }else{
+          if(result.state!=='RELEASED'||result.lease_sha256!==payload.expectedLeaseSha256||result.quarantine_retained!==false||result.service_started!==true||result.worker_started!==true||result.endpoint!==`https://${payload.localIp}:43790/`||!keyValid(result.pin)||result.session_created!==false)throw Error('لم يتم إثبات اكتمال النشر والتشغيل.');
+          release.result=result;release.review=null;release.confirmed=false;
+        }
+        state.busy=false;render();
+      }catch(cause){state.busy=false;render();error(cause.message||'تعذر نشر الخادم الآمن.');$('error')?.scrollIntoView({block:'nearest'});}return;
+    }
     const activationBtn=event.target.closest('#topology-choose,#lease-choose,#activation-preflight,#activation-commit,#activation-status');
     if(activationBtn&&!state.busy&&seed.status==='IMPORTED'){
       const action=activationBtn.id;

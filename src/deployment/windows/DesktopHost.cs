@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -107,7 +107,7 @@ internal sealed class DesktopHost : Form {
             string command = Convert.ToString(message["command"]);
             if(id.Length > 80) throw new InvalidOperationException();
             if(management) {
-                if(Array.IndexOf(new [] {"status","export","backup","extract","schedule","disable","stop"},command)<0) throw new InvalidOperationException();
+                if(Array.IndexOf(new [] {"status","export","backup","extract","schedule","disable","stop","renew-branch"},command)<0) throw new InvalidOperationException();
                 if(provisioning) { Send(new {id=id,ok=false,error="توجد عملية قيد التنفيذ."}); return; }
                 provisioning = true;
                 try { await RunBridge(id,command,message.ContainsKey("payload") ? json.Serialize(message["payload"]) : "{}"); }
@@ -151,6 +151,16 @@ internal sealed class DesktopHost : Form {
                     stagedSelections[kind]=Tuple.Create(path,token);
                     Send(new {id=id,ok=true,data=new {selectionToken=token,fileName=name}});
                 }
+                return;
+            }
+            if(command=="release-preflight"||command=="release-commit") {
+                if(provisioning){Send(new {id=id,ok=false,error="توجد عملية إعداد قيد التنفيذ."});return;}
+                var payload=message.ContainsKey("payload") ? message["payload"] as Dictionary<string,object> : null;
+                string[] fields=command=="release-commit"?new[]{"rootPublicKey","centralPublicKey","centralFingerprint","localIp","expectedLeaseSha256","confirmed"}:new[]{"rootPublicKey","centralPublicKey","centralFingerprint","localIp"};
+                if(payload==null||payload.Count!=fields.Length)throw new InvalidOperationException();
+                foreach(string field in fields)if(!payload.ContainsKey(field))throw new InvalidOperationException();
+                if(command=="release-commit"&&(!(payload["confirmed"] is bool)||!(bool)payload["confirmed"]))throw new InvalidOperationException();
+                provisioning=true;try{await RunBridge(id,command,json.Serialize(payload));}finally{provisioning=false;}
                 return;
             }
             if(command=="activation-preflight"||command=="activation-commit"||command=="activation-status") {

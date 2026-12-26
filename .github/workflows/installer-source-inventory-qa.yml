@@ -1,3 +1,4 @@
+# Exact-source release preflight: coordinated engineering-only QA.
 name: MRASIM installer source inventory preflight (no packaging)
 on:
   push:
