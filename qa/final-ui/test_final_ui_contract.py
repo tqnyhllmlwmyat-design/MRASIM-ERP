@@ -10,14 +10,14 @@ class Contract(unittest.TestCase):
   self.plan_path=HERE/'acceptance-plan.json';self.plan=json.loads(self.plan_path.read_text(encoding='utf-8'))
   self.pin=json.loads((HERE/'candidate-pin.template.json').read_text(encoding='utf-8'))
   self.pin.update(status='PINNED',recorder_commit='a'*40,plan_sha256=sha(self.plan_path.read_bytes()))
-  self.exe=b'MZ synthetic non-executable fixture';self.meta={'runId':123456,'commit':'b'*40,'bytes':len(self.exe),'sha256':sha(self.exe),'tree':'c'*40,'ref':'refs/heads/release/mrasim-expanded-final','runAttempt':'1','distributionApproved':False,'published':False}
+  self.exe=b'MZ synthetic non-executable fixture';self.meta={'runId':123456,'commit':'b'*40,'bytes':len(self.exe),'sha256':sha(self.exe),'tree':'c'*40,'ref':'refs/heads/release/mrasim-expanded-final-recovery','runAttempt':'1','distributionApproved':False,'published':False}
   self.zip=self.root/'fixture.zip'
   with zipfile.ZipFile(self.zip,'w') as z:
    z.writestr('package/MRASIM_Setup_Offline_QA.exe',self.exe)
    z.writestr('package/offline-installer-build.json',json.dumps(self.meta))
   self.pin['candidate'].update(build_run_id=123456,build_commit='b'*40,build_tree='c'*40,artifact_id=456789,artifact_name='synthetic-fixture',zip_sha256=sha(self.zip.read_bytes()),zip_bytes=self.zip.stat().st_size,exe_sha256=sha(self.exe),exe_bytes=len(self.exe),metadata_member='package/offline-installer-build.json',exe_member='package/MRASIM_Setup_Offline_QA.exe')
-  self.run={'id':123456,'head_sha':'b'*40,'status':'completed','conclusion':'success','repository':{'full_name':self.pin['repository']},'head_branch':'release/mrasim-expanded-final','event':'push','run_attempt':1}
-  self.art={'id':456789,'name':'synthetic-fixture','digest':'sha256:'+self.pin['candidate']['zip_sha256'],'size_in_bytes':self.pin['candidate']['zip_bytes'],'expired':False,'workflow_run':{'id':123456,'head_sha':'b'*40,'head_branch':'release/mrasim-expanded-final'}}
+  self.run={'id':123456,'head_sha':'b'*40,'status':'completed','conclusion':'success','repository':{'full_name':self.pin['repository']},'head_branch':'release/mrasim-expanded-final-recovery','event':'push','run_attempt':1}
+  self.art={'id':456789,'name':'synthetic-fixture','digest':'sha256:'+self.pin['candidate']['zip_sha256'],'size_in_bytes':self.pin['candidate']['zip_bytes'],'expired':False,'workflow_run':{'id':123456,'head_sha':'b'*40,'head_branch':'release/mrasim-expanded-final-recovery'}}
   self.commit={'sha':'b'*40,'tree':{'sha':'c'*40}}
  def tearDown(self):self.tmp.cleanup()
  def verify(self,**override):
@@ -89,7 +89,7 @@ class Contract(unittest.TestCase):
                  'started_utc':'2026-12-26T00:00:00Z','ended_utc':'2026-12-26T00:20:00Z','video':{'path':video.relative_to(evidence).as_posix(),'sha256':sha(video.read_bytes()),'bytes':video.stat().st_size,'duration_seconds':1000,'continuous':True},
                  'cases':cases})
    if l['id']=='windows-core':
-    receipt=d/'official-receipt.json';write_json(receipt,{'commit':self.pin['candidate']['build_commit'],'tree':self.pin['candidate']['build_tree'],'runId':self.pin['candidate']['build_run_id'],'runAttempt':'1','ref':'refs/heads/release/mrasim-expanded-final','package':{'artifactId':self.pin['candidate']['artifact_id'],'sha256':self.pin['candidate']['zip_sha256'],'bytes':self.pin['candidate']['zip_bytes']},'installer':{'sha256':self.pin['candidate']['exe_sha256'],'bytes':self.pin['candidate']['exe_bytes']}})
+    receipt=d/'official-receipt.json';write_json(receipt,{'commit':self.pin['candidate']['build_commit'],'tree':self.pin['candidate']['build_tree'],'runId':self.pin['candidate']['build_run_id'],'runAttempt':'1','ref':'refs/heads/release/mrasim-expanded-final-recovery','package':{'artifactId':self.pin['candidate']['artifact_id'],'sha256':self.pin['candidate']['zip_sha256'],'bytes':self.pin['candidate']['zip_bytes']},'installer':{'sha256':self.pin['candidate']['exe_sha256'],'bytes':self.pin['candidate']['exe_bytes']}})
     integrity=next(x for x in cases if x['case_id']=='installer-download-verified')
     integrity.update(mutation_origin='none',actions=[{'method':'artifact_verification','visible_control':'exact verified archive and EXE'}],official_receipt={'path':receipt.relative_to(evidence).as_posix(),'sha256':sha(receipt.read_bytes()),'bytes':receipt.stat().st_size})
     for key in ('before','after','video_start_seconds','video_end_seconds'):integrity.pop(key)

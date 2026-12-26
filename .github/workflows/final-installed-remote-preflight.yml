@@ -24,7 +24,7 @@ jobs:
       - name: Exact QA overlay and static structure; never download or launch installer
         run: |
           test ! -e qa/final-ui/candidate-pin.json
-          test "$(git rev-parse HEAD:src)" = "1ba9bbf35c59c1d641f6883b8579b745473ad952"
+          test "$(git rev-parse HEAD:src)" = "e560a5ea7b96d96e9c47feed40c736ac07b4ca21"
           for path in $(git diff --name-only 633bc936f79bd5fb68a3e1cf16acb0f0173bc2b3 HEAD); do case "$path" in qa/final-ui/*|qa/final-installed-standard/*|qa/final-installed-remote/*|.github/workflows/final-installed-remote-supplement.yml|.github/workflows/final-installed-remote-preflight.yml) ;; *) echo "Unexpected path: $path"; exit 1;; esac; done
           python qa/final-installed-standard/plan_blob.py 81585073e679ba0b720d114ad818b6f6bc0fa1410db6414ba06d632b195452ef
           python -m py_compile qa/final-installed-remote/*.py
