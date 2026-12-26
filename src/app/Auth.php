@@ -88,15 +88,7 @@ final class Context
         $this->user = $user;
         $this->sessionRecord = $row;
         $this->actor = 'user:' . hex($user['id']);
-        $now = utc();
-        $this->grants = $this->db->all("SELECT g.*, r.role_code, r.label AS role_label
-            FROM role_grants g
-            JOIN roles r ON r.org_id = g.org_id AND r.id = g.role_id AND r.audience = g.audience
-            LEFT JOIN suppliers s ON s.org_id = g.org_id AND s.id = g.supplier_id
-            WHERE g.org_id = ? AND g.user_id = ? AND g.state = 'ACTIVE' AND r.state = 'ACTIVE'
-                AND g.valid_from <= ? AND (g.valid_to IS NULL OR g.valid_to > ?)
-                AND (g.audience = 'STAFF' OR s.state = 'ACTIVE')",
-            [bytes($this->org['id']), bytes($user['id']), $now, $now]);
+        $this->grants = authActiveGrants($this->db, $this->org['id'], $user['id']);
         $permissions = [];
         foreach ($this->db->all("SELECT role_id, permission_code FROM role_permissions WHERE org_id = ? AND state = 'ENABLED'",
             [bytes($this->org['id'])]) as $permission) {
@@ -107,9 +99,7 @@ final class Context
         }
         unset($grant);
         $flags=moduleFlags($this->org);
-        $staff=(bool)array_filter($this->grants,fn($g)=>$g['audience']==='STAFF');
-        $supplier=(bool)array_filter($this->grants,fn($g)=>$g['audience']==='SUPPLIER');
-        $historicalSupplier=$supplier || (bool)$this->db->one("SELECT id FROM role_grants WHERE org_id=? AND user_id=? AND audience='SUPPLIER' LIMIT 1",[bytes($this->org['id']),bytes($user['id'])]);
+        [$staff,$supplier,$historicalSupplier]=authPortalAudience($this->db,$this->org['id'],$user['id'],$this->grants);
         if (!moduleAudienceAllowed($flags,$staff,$supplier,$historicalSupplier)) {
             authClearSession(); $this->user=null; $this->sessionRecord=null; $this->grants=[]; $this->actor='guest'; return;
         }
@@ -326,6 +316,58 @@ function authDigest(array $config, string $type, string $value): string
     return hash_hmac('sha256', $value, localKey($config, 'auth:' . $type), true);
 }
 
+// Resolve the same active/historical audience for session loading and issuance.
+function authActiveGrants(Database $db, string $orgId, string $userId): array
+{
+    $now=utc();
+    return $db->all("SELECT g.*, r.role_code, r.label AS role_label
+        FROM role_grants g
+        JOIN roles r ON r.org_id = g.org_id AND r.id = g.role_id AND r.audience = g.audience
+        LEFT JOIN suppliers s ON s.org_id = g.org_id AND s.id = g.supplier_id
+        WHERE g.org_id = ? AND g.user_id = ? AND g.state = 'ACTIVE' AND r.state = 'ACTIVE'
+            AND g.valid_from <= ? AND (g.valid_to IS NULL OR g.valid_to > ?)
+            AND (g.audience = 'STAFF' OR s.state = 'ACTIVE')",
+        [bytes($orgId),bytes($userId),$now,$now]);
+}
+
+function authPortalAudience(Database $db, string $orgId, string $userId, ?array $grants=null): array
+{
+    $grants ??= authActiveGrants($db,$orgId,$userId);
+    $staff=(bool)array_filter($grants,fn($g)=>$g['audience']==='STAFF');
+    $supplier=(bool)array_filter($grants,fn($g)=>$g['audience']==='SUPPLIER');
+    $historicalSupplier=$supplier || (bool)$db->one(
+        "SELECT id FROM role_grants WHERE org_id=? AND user_id=? AND audience='SUPPLIER' LIMIT 1",
+        [bytes($orgId),bytes($userId)]);
+    return [$staff,$supplier,$historicalSupplier];
+}
+
+/** Revoke the affected portal sessions durably inside org.update's write transaction.
+ * Updating only a contacting browser's PHP session would let disconnected browsers
+ * keep active SESSION records and silently reauthenticate after the portal reopens.
+ */
+function authRevokeDisabledPortalSessions(Context $ctx, array $before, array $after): void
+{
+    $disableCustomer=$before['customers'] && !$after['customers'];
+    $disableSupplier=$before['suppliers'] && !$after['suppliers'];
+    if(!$disableCustomer && !$disableSupplier)return;
+    // Context permits exactly one active organization per installation. Session
+    // records identify users, not a separate portal or organization.
+    $sessions=$ctx->db->all("SELECT * FROM auth_records WHERE credential_kind='SESSION' AND state='ACTIVE' ORDER BY user_id,id");
+    $affected=[];
+    $now=utc();
+    foreach($sessions as $row){
+        $user=$row['user_id'];
+        $key=hex($user);
+        if(!array_key_exists($key,$affected)){
+            [$staff, , $historicalSupplier]=authPortalAudience($ctx->db,$ctx->org['id'],$user);
+            $affected[$key]=!$staff && ($historicalSupplier ? $disableSupplier : $disableCustomer);
+        }
+        if($affected[$key]){
+            $ctx->db->update('auth_records',$row,['state'=>'REVOKED','revoked_at'=>$now],$ctx->actor);
+        }
+    }
+}
+
 function authCredential(Database $db, string $user, string $kind): ?array
 {
     return $db->one("SELECT * FROM auth_records WHERE user_id = ? AND credential_kind = ?
@@ -491,6 +533,14 @@ function authLogin(Context $ctx, array $data): array
         $fresh = $ctx->db->get('users', $user['id']);
         if ($fresh === null || $fresh['state'] !== 'ACTIVE' || $fresh['auth_epoch'] !== $user['auth_epoch']) {
             return new Fault(401, 'تغيرت حالة الحساب. سجّل الدخول مجدداً.');
+        }
+        // Re-evaluate the persisted policy while holding the same organization
+        // transaction lock as org.update; reject before creating an active session.
+        $org=$ctx->db->get('org_units',$ctx->org['id']);
+        [$staff,$supplier,$historicalSupplier]=authPortalAudience($ctx->db,$ctx->org['id'],$fresh['id']);
+        if(!$org || !moduleAudienceAllowed(moduleFlags($org),$staff,$supplier,$historicalSupplier)){
+            authLogAttempt($ctx,'LOGIN',(string)$fresh['email_normalized'],'LOGIN_MODULE_DISABLED','user:'.hex($fresh['id']));
+            return new Fault(403,'هذا الحساب لا يملك مساحة عمل مفعلة. تواصل مع الإدارة.');
         }
         $factor = authCredential($ctx->db, $user['id'], 'TOTP');
         if ($factor !== null) {

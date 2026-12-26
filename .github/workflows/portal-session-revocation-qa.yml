@@ -1,0 +1,50 @@
+name: MRASIM Portal Session Revocation Regression
+on:
+  push:
+    branches: [fix/portal-session-revocation, feature/independent-branch-sync]
+    paths:
+      - 'src/app/Auth.php'
+      - 'src/app/Core.php'
+      - 'src/app/Manage.php'
+      - 'src/tests/portal-session-revocation.php'
+      - '.github/workflows/portal-session-revocation-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portal-session-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: portal_qa
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-test-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-test-only -D portal_qa -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify actual source session revocation against SQLite and MySQL
+        shell: bash
+        env:
+          TEST_PORT: ${{ job.services.mysql.ports[3306] }}
+        run: |
+          php -l src/app/Auth.php
+          php -l src/app/Manage.php
+          php -l src/tests/portal-session-revocation.php
+          set +e
+          php src/tests/portal-session-revocation.php
+          sqlite_status=$?
+          MRASIM_TEST_DSN="mysql:host=127.0.0.1;port=$TEST_PORT;dbname=portal_qa;charset=utf8mb4" MRASIM_TEST_USER=qa MRASIM_TEST_PASSWORD=qa-test-only php src/tests/portal-session-revocation.php
+          mysql_status=$?
+          set -e
+          test "$sqlite_status" -eq 0 && test "$mysql_status" -eq 0
+  existing-api-regressions:
+    uses: ./.github/workflows/api-security-qa.yml
