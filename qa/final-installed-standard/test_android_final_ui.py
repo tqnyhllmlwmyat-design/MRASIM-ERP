@@ -34,6 +34,18 @@ class PublicMetadataContract(unittest.TestCase):
         self.assertIn("Actual Android application ANR observed",source)
         self.assertIn("e.result['failure_phase']",source)
         self.assertIn("e.pc(active_page,'failure-pc-visible')",source)
+    def test_owner_linked_draft_uses_real_visible_account_route(self):
+        source=Path(m.__file__).read_text(encoding='utf8')
+        f=source.split('def owner_create_linked(',1)[1].split('def publish_hall(',1)[0]
+        self.assertIn("navigate(page,'booking-client',trail=trail)",f)
+        self.assertIn("row.get_by_text('تسجيل طلب له',exact=True)",f)
+        self.assertNotIn("page.goto",f)
+        self.assertNotIn("visible_link(page,'#/booking-new')",f)
+        admin=(Path(m.__file__).parents[2]/'src/public/js/admin.js').read_text(encoding='utf8')
+        self.assertIn("function bookingClient(route)",admin)
+        self.assertIn("['booking-client','حساب العميل'",admin)
+        self.assertIn("jump('booking-new','','تسجيل طلب له'",admin)
+        self.assertIn("{customer_user_id:row.id}",admin)
     def test_no_hidden_business_api_or_js_mutation(self):
         s=Path(m.__file__).read_text(encoding='utf8')
         for forbidden in ('page.evaluate(','.request.post(','.request.put(','adb reverse','adb forward',"self.adb('install'","self.adb('shell','am','start'",'setWebContentsDebuggingEnabled','ignore_https_errors=True'):

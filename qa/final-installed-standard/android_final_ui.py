@@ -535,15 +535,23 @@ def owner_login(page,base,password):
     page.locator('.erp-shell').wait_for(timeout=45000)
 def visible_link(page,href):
     loc=page.locator('a[href="'+href+'"]:visible').first;loc.wait_for(timeout=30000);loc.click()
-def owner_create_linked(page,email,target,hall_name,days):
-    # Select account through actual visible account-selection route and row,
-    # no arbitrary client ID submitted behind the form.
-    visible_link(page,'#/booking-new')
-    page.get_by_text('اختيار حساب عميل',exact=True).click()
-    row=page.locator('tr').filter(has_text=email);row.first.wait_for(state='visible',timeout=45000);require(row.count()==1,'Exact visible account row unavailable')
-    row.get_by_text('تسجيل طلب له',exact=True).click()
+def owner_create_linked(page,email,target,hall_name,days,e,label):
+    # Actual failure screenshot was on hall detail with the reception group
+    # collapsed. Use the already-verified visible hyperlink navigator to
+    # genuine desk -> account-selection route, never a synthesized hash.
+    from visible_navigation import navigate
+    e.phase('pc_owner_linked_'+label+'_visible_account_navigation')
+    trail=[];navigate(page,'booking-client',trail=trail)
+    page.get_by_text('حساب العميل',exact=True).first.wait_for(state='visible',timeout=30000)
+    e.pc(page,'pc-owner-account-picker-'+label)
+    e.check('pc_owner_account_picker_'+label+'_visible',{'navigation':trail})
+    e.phase('pc_owner_linked_'+label+'_exact_user_row')
+    row=page.locator('tr:visible').filter(has_text=email);row.first.wait_for(state='visible',timeout=45000)
+    require(row.count()==1,'Exact visible account row unavailable')
+    action=row.get_by_text('تسجيل طلب له',exact=True);action.wait_for(state='visible',timeout=20000);action.click()
+    e.phase('pc_owner_linked_'+label+'_actual_booking_form')
     f=page.locator('form[data-erp-submit="booking-save"]')
-    f.wait_for()
+    f.wait_for(state='visible',timeout=45000)
     option=f.locator('select[name=resource_id] option[value="'+target+'"]')
     require(option.count()==1 and hall_name in option.inner_text(),'Wrong hall in visible booking form')
     f.locator('select[name=resource_id]').select_option(target)
@@ -552,6 +560,8 @@ def owner_create_linked(page,email,target,hall_name,days):
     f.locator('[name=start]').fill(day+'T16:00');f.locator('[name=end]').fill(day+'T20:00')
     f.locator('[name=expected_guests]').fill('30');f.locator('[name=note]').fill('Final LAN visible booking')
     require(f.locator('[name=email]').input_value()==email,'Visible selected customer is not exact account')
+    e.pc(page,'pc-owner-linked-form-'+label)
+    e.phase('pc_owner_linked_'+label+'_visible_draft_submit')
     f.locator('button[name=mode][value=draft]').click()
     page.wait_for_url('**/#/booking/*',timeout=45000)
     page.get_by_text('مسودة',exact=True).first.wait_for(timeout=45000)
@@ -634,10 +644,10 @@ def main(evidence):
                         e.check('pc_customer_'+stage+'_signup_visible')
                     active_page=owner;owner.bring_to_front();owner.reload(wait_until='domcontentloaded',timeout=60000);owner.locator('.erp-shell').wait_for(timeout=45000)
                     e.phase('pc_owner_linked_draft_a_visible_start')
-                    own_url,ref=owner_create_linked(owner,emails[0],a['metadata']['targetId'],halls[0],110)
+                    own_url,ref=owner_create_linked(owner,emails[0],a['metadata']['targetId'],halls[0],110,e,'a')
                     e.pc(owner,'01-pc-owner-created-client-draft');e.check('pc_owner_linked_draft_a_visible')
                     e.phase('pc_owner_linked_draft_b_visible_start')
-                    other_url,other_ref=owner_create_linked(owner,emails[1],a['metadata']['targetId'],halls[0],111)
+                    other_url,other_ref=owner_create_linked(owner,emails[1],a['metadata']['targetId'],halls[0],111,e,'b')
                     require(ref!=other_ref,'Distinct visible references required');e.pc(owner,'02-pc-owner-created-foreign-draft')
                     e.check('pc_owner_created_two_exact_linked_drafts',{'own_reference':ref,'foreign_reference':other_ref})
                     # Distinct authorized PC customer shows its own record, then
