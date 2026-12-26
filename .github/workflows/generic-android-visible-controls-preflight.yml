@@ -1,0 +1,20 @@
+name: Generic Android Files and picker UI feasibility (not MRASIM)
+on:
+  push:
+    branches: [qa/generic-android-visible-controls-preflight]
+    paths: ['qa/final-installed-standard/generic_android_controls_preflight.py','qa/final-installed-standard/android_final_ui.py','.github/workflows/generic-android-visible-controls-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  generic-visible-ui:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright
+      - name: Actual generic Android Files, system install, launcher, WebView date picker and Quick Settings
+        run: python qa/final-installed-standard/generic_android_controls_preflight.py
