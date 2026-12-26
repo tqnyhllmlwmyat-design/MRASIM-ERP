@@ -1,7 +1,7 @@
-name: MRASIM targeted actual mixed-role and Android supplement (same Build41)
+name: MRASIM targeted actual Android-only acceptance (same Build41)
 on:
   push:
-    branches: [qa/final-installed-standard-targeted-v2]
+    branches: [qa/final-installed-standard-android-only]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [supplement]
+        lane: [android]
     defaults:
       run:
         shell: powershell
@@ -52,7 +52,7 @@ jobs:
           python -u qa/final-installed-standard/pin_fetch.py verified-candidate
           if($LASTEXITCODE -ne 0){throw 'Final candidate provenance failed; no installer or recording started'}
       - name: Prepare FFmpeg path for Android frame evidence
-        if: matrix.lane == 'supplement'
+        if: matrix.lane == 'android'
         run: |
           $ff=(python -c "import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())").Trim()
           $ffdir=Join-Path $env:RUNNER_TEMP 'mrasim-final-ffmpeg'
@@ -74,7 +74,7 @@ jobs:
         if: always()
         run: |
           if(Test-Path ui-evidence/standard-run.json){
-            python -c "import json; d=json.load(open('ui-evidence/standard-run.json',encoding='utf-8')); assert d['lane']=='supplement' and d['standard_segment_passed'], 'Targeted visible segment incomplete'"
+            python -c "import json; d=json.load(open('ui-evidence/standard-run.json',encoding='utf-8')); assert d['lane']=='android' and d['standard_segment_passed'], 'Targeted visible segment incomplete'"
             if($LASTEXITCODE -ne 0){throw 'Targeted visible segment incomplete'}
           }else{throw 'No actual candidate recording available'}
       - name: Seal exact case evidence against original continuous video

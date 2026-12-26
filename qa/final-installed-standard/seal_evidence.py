@@ -21,21 +21,21 @@ def seal(root):
     start=dt(starts[0]['utc']);duration=video['decodedSeconds'];name=os.environ['MRASIM_VIDEO_NAME']
     vref=ref(root/name,root)
     if not vref or vref['sha256']!=video.get('sha256'):return False
-    lane=run['lane'];primary='windows-core' if lane=='core' else 'targeted-supplement' if lane=='supplement' else 'portal-'+lane
+    lane=run['lane'];primary='windows-core' if lane=='core' else 'android-only-supplement' if lane=='android' else 'portal-'+lane
     lanes={x['id']:x for x in PLAN['lanes']}
     covered=[primary]+(['portal-session'] if lane=='core' else [])
     if lane=='core' and (root/'android-lan/result.json').exists():
         ar=read(root/'android-lan/result.json')
         if ar.get('accepted'):covered.append('android-lan')
-    targeted=lane=='supplement'
+    targeted=lane=='android'
     if targeted:
-        covered=['portal-session','android-lan']
-    defs={c['id']:c for l in covered for c in lanes[l]['cases'] if not targeted or c['id']=='session:staff-mixed-role-protection' or c['id'].startswith('android:')}
+        covered=['android-lan']
+    defs={c['id']:c for l in covered for c in lanes[l]['cases'] if not targeted or c['id'].startswith('android:')}
     if targeted:
         ar=read(root/'android-lan/result.json') if (root/'android-lan/result.json').exists() else {}
     session={'v':1,'pin_id':src['pin_id'],'candidate':src['candidate'],'recorder_commit':src['recorder_commit'],'source_scope':'FINAL_INSTALLER_UI','lane_id':primary,'environment':'windows-installed','run_id':int(os.environ['GITHUB_RUN_ID']),'session_id':os.environ['GITHUB_RUN_ID']+'-'+lane,'started_utc':starts[0]['utc'],'ended_utc':ends[-1]['utc'],'source_identity':ref(root/'source-identity.json',root),'video':{**vref,'duration_seconds':duration,'continuous':True},'additional_lanes':[{'lane_id':x,'environment':('windows-pc-android-emulator-actual-private-endpoint' if x=='android-lan' else 'windows-installed')} for x in covered if x!=primary],'cases':[]}
     if targeted:
-        session.update(supplement_only=True,scope_note='Targeted actual mixed-role and Android lane; does not claim entire Windows core or portal-session re-executed. Original Build41 V3 run51896685403 retained separately.')
+        session.update(supplement_only=True,scope_note='Targeted actual Android-only lane; does not repeat or claim prior Windows core/portal-session/mixed role. Original Build41 core V3 run51896685403 and mixed role run51902003529 retained separately.')
     b=read(root/'browser/functional-audit.json') if (root/'browser/functional-audit.json').is_file() else {}
     br=lines(root/'browser/case-evidence.jsonl')
     man=read(root/'management-ui.json') if (root/'management-ui.json').exists() else {}

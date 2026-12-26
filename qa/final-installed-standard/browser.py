@@ -752,7 +752,7 @@ with sync_playwright() as pw:
     page.on('requestfailed',observe_failed_request)
     login_owner();mark('لوحة الإدارة عبر Edge على الخادم المثبت (ليست نافذة Native)','verified')
     if os.environ.get('MRASIM_TARGETED_FINAL_SUPPLEMENT')=='1':
-        report['surface']='FINAL_INSTALLER_UI: targeted mixed-role and APK preconditions; not a full core replay'
+        report['surface']='FINAL_INSTALLER_UI: targeted Android-only visible APK preconditions; not a full core replay'
         def publish_targeted():
             branch=row('branches','unit_code','DEMOB')
             route('branch-edit','/'+branch['id']);click('branch-save');f=wait_dialog()
@@ -766,11 +766,8 @@ with sync_playwright() as pw:
             step(title,fn)
         prepared=len(report['finalCases'])==6 and all(x=='PASS' for x in report['finalCases'].values())
         report['targetedFixturesPrepared']=prepared
-        if prepared:
-            from targeted_mixed import run as mixed_run
-            try:report['portalSessionLifecycle']={'mixedRoleUI':mixed_run(globals())}
-            except Exception as e:report['portalSessionLifecycle']={'mixedRoleUI':{'accepted':False,'reason':type(e).__name__}};snapshot('targeted-mixed','failed')
-        report['acceptancePassed']=prepared and report.get('portalSessionLifecycle',{}).get('mixedRoleUI',{}).get('accepted') is True
+        report['acceptancePassed']=prepared
+        report['targetedAndroidOnly']=True
         write();browser.close();sys.exit(0 if report['acceptancePassed'] else 2)
     if os.environ.get('MRASIM_SOURCE_APK_PREFLIGHT')=='1':
         report['surface']='ENGINEERING_SOURCE: visible hall fixtures only for native APK export preflight'
