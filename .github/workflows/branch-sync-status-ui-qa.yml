@@ -22,13 +22,14 @@ jobs:
           --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-test-only -D transport -e 'SELECT 1'"
           --health-interval=5s --health-timeout=5s --health-retries=30
     env:
-      SYNC_QA_PORT: ${{ job.services.mysql.ports[3306] }}
       SYNC_QA_PASSWORD: qa-test-only
       STATUS_FIXTURE: reports/status-fixture.json
       STATUS_SCREENSHOT: reports/branch-status.png
     steps:
       - uses: actions/checkout@v4
-      - run: |
+      - env:
+          SYNC_QA_PORT: ${{ job.services.mysql.ports[3306] }}
+        run: |
           mkdir reports
           php qa/branch_sync_status.php | tee reports/status.txt
         shell: bash

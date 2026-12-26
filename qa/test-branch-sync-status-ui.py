@@ -27,13 +27,13 @@ with sync_playwright() as pw:
     assert panel.is_visible()
     assert 'فرع اختبار أ' in panel.inner_text() and 'فرع اختبار ب' in panel.inner_text()
     assert 'غير مفعّلة' in panel.inner_text()
-    assert panel.locator('[data-action="gov-branch-sync"]').count()==0
+    assert page.locator('[data-erp-do="gov-branch-sync"]').count()==0
     assert 'SECRET_' not in panel.inner_text()
     assert page.locator('[data-governance-drafts]').count()==1
     page.screenshot(path=os.environ['STATUS_SCREENSHOT'],full_page=True)
     page.evaluate(render,fixtures['empty'])
     assert panel.is_visible() and 'لا توجد' in panel.inner_text()
-    assert panel.locator('[data-action="gov-branch-sync"]').count()==0
+    assert page.locator('[data-erp-do="gov-branch-sync"]').count()==0
     page.evaluate(render,fixtures['unauthorized'])
     assert panel.count()==0
     assert page.locator('[data-governance-drafts]').count()==1
