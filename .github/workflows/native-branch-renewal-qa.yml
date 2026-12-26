@@ -1,0 +1,38 @@
+name: Native branch lease renewal maintenance QA
+on:
+  push:
+    branches: [feature/native-branch-renewal-qa]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-renewal:
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse native maintenance before runtime setup
+        shell: powershell
+        run: .\qa\test-native-branch-renewal-source.ps1
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sodium, pdo_mysql, openssl
+          coverage: none
+      - name: Stage isolated PHP and pinned MySQL 8.4 runtime (no installer)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Resolve-Path '.\src').Path
+          New-Item -ItemType Directory -Force "$root\runtime\php"|Out-Null
+          Copy-Item ((Split-Path (Get-Command php.exe).Source)+'\*') "$root\runtime\php" -Recurse -Force
+          '{}'|Set-Content "$root\runtime\ready.json"
+          $zip=Join-Path $env:RUNNER_TEMP 'mysql-renewal.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $zip 'https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip'
+          if($LASTEXITCODE -ne 0 -or (Get-FileHash $zip -Algorithm MD5).Hash.ToLowerInvariant() -ne '7b94489d5524dea9b27097068bea25a8'){throw 'Pinned MySQL runtime download failed'}
+          $expanded=Join-Path $env:RUNNER_TEMP 'mysql-renewal'
+          Expand-Archive $zip $expanded
+          Move-Item (Join-Path $expanded 'mysql-8.4.13-winx64') "$root\runtime\mysql"
+      - name: Actual native bridge Windows MySQL renewal and anchor repair
+        shell: powershell
+        run: .\qa\test-native-branch-renewal-bridge.ps1
