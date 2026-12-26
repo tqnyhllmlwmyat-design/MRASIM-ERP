@@ -203,6 +203,20 @@ final class BranchLocalActivationProof
     public function current():?array{
         $e=$this->grant->acceptedReceiptEvidence($this->seed);return $e['receipt']??null;
     }
+    /** Exact committed node-signed public receipt; never includes raw credential
+     * authorization, password, alias, challenge or any private signing key. */
+    public function receiptWire():string{
+        return $this->db->tx($this->rawOrg,function(){
+            $current=$this->current();
+            if($current===null)throw new Fault(409,'Verified local acceptance receipt missing.');
+            $r=$this->db->one("SELECT event_details FROM audit_events WHERE org_id=? AND result_code=? AND created_actor=?",[bytes($this->rawOrg),self::RESULT,self::ACTOR]);
+            $d=$r?unpackJson($r['event_details']):[];
+            self::fields($d,['receipt_wire']);
+            if(!is_string($d['receipt_wire'])||self::signed($d['receipt_wire'],$this->nodePublic)!==$current)
+                throw new Fault(409,'Committed receipt export does not match verified acceptance.');
+            return $d['receipt_wire'];
+        });
+    }
     public function accept(string $credentialAuthorizationWire):array{
         if($this->db->inManagedTransaction()||$this->db->pdo->inTransaction())
             throw new Fault(409,'Cannot return an uncommitted local receipt.');
