@@ -32,6 +32,14 @@ public final class MobileFilePolicyTest {
   check(MobileFilePolicy.signedSaveName("mrasim-external-recovery-0123456789abcdef0123456789abcdef.mrasimrecovery")&&MobileFilePolicy.signedSaveName("mrasim-01234567.mrasimrecoveryrequest"),"exact recovery names");
   for(String good:new String[]{"branch-external-options","branch-external-authorize","branch-external-reexport","branch-external-recover"})check(MobileFilePolicy.externalPostRoute(good),"exact external post route");
   for(String bad:new String[]{"backup","branch-seed-export","branch-credential-authorize","file","branch-external-other"})check(!MobileFilePolicy.externalPostRoute(bad),"deny broad transport "+bad);
+  check(MobileFilePolicy.externalPostAllowed("branch-external-authorize",1,true,4096,"csrf"),"exact authorized POST cap");
+  check(MobileFilePolicy.externalPostAllowed("branch-external-recover",1,true,32768,"csrf"),"recovery exact cap");
+  check(!MobileFilePolicy.externalPostAllowed("branch-external-recover",2,true,100,"csrf"),"duplicate route denied");
+  check(!MobileFilePolicy.externalPostAllowed("branch-external-recover",1,false,100,"csrf"),"wrong method denied");
+  check(!MobileFilePolicy.externalPostAllowed("branch-external-recover",1,true,32769,"csrf"),"oversize denied");
+  check(!MobileFilePolicy.externalPostAllowed("branch-external-recover",1,true,100,""),"missing CSRF denied");
+  check(MobileFilePolicy.exactOrigin("https","app.mrasim.invalid",-1,null),"exact local origin");
+  check(!MobileFilePolicy.exactOrigin("http","app.mrasim.invalid",-1,null)&&!MobileFilePolicy.exactOrigin("https","app.mrasim.invalid.evil",-1,null)&&!MobileFilePolicy.exactOrigin("https","app.mrasim.invalid",444,null)&&!MobileFilePolicy.exactOrigin("https","app.mrasim.invalid",-1,"user"),"wrong scheme host port userinfo denied");
   System.out.println("PASS "+n+" pure file policy assertions (no Android device)");
  }
 }
