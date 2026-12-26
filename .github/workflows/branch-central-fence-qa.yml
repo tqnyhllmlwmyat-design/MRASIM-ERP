@@ -1,7 +1,8 @@
 name: Branch central fence QA (no packaging)
 on:
   push:
-    branches: [feature/branch-central-fence-qa]
+    branches: [feature/branch-central-fence-qa, feature/independent-branch-sync]
+    paths: ['src/sync/BranchCentralFence.php', 'src/sync/BranchAuthorityState.php', 'src/sync/test-branch-central-fence.php', '.github/workflows/branch-central-fence-qa.yml']
   workflow_dispatch:
 permissions:
   contents: read

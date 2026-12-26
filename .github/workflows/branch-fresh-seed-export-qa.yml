@@ -1,7 +1,7 @@
 name: MRASIM Branch Fresh Seed Export QA (no packaging)
 on:
   push:
-    branches: [feature/branch-fresh-seed-export-qa]
+    branches: [feature/branch-fresh-seed-export-qa, feature/independent-branch-sync]
     paths: ['src/app/BranchSeedExport.php','src/sync/BranchFreshSeed.php','src/sync/test-branch-fresh-seed-export.php','.github/workflows/branch-fresh-seed-export-qa.yml']
   workflow_dispatch:
 permissions:
