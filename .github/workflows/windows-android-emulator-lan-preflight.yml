@@ -1,0 +1,17 @@
+name: MRASIM Windows Android Emulator LAN feasibility (no APK or packaging)
+on:
+  push:
+    branches: [qa/windows-android-emulator-preflight]
+    paths: ['qa/test-windows-android-emulator-lan.ps1','.github/workflows/windows-android-emulator-lan-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator-lan-feasibility:
+    runs-on: windows-2025
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boot actual official API34 emulator and check assigned private Windows IPv4
+        shell: powershell
+        run: .\qa\test-windows-android-emulator-lan.ps1
