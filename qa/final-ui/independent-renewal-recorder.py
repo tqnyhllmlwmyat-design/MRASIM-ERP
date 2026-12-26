@@ -3,6 +3,7 @@ All local transitions are actual visible native controls/dialogs. No local
 private key, direct API/DB mutation, native bridge call or system clock edit.
 """
 from pathlib import Path
+import re
 import base64, hashlib, json, os, subprocess, time
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -94,6 +95,9 @@ def record_staff_uia(r, password, label='renewed', foreground_maximize=None):
         diagnostic=err_path.read_text(encoding='utf-8',errors='replace')
         allowed=('Visible installed staff form controls missing','Actual visible input masking differs','Actual visible staff input keyboard focus not verified','Visible username input differs','Visible staff synthetic keyboard input rejected','Visible authenticated staff, branch role and scope not jointly observed','Actual visible independent branch option unavailable','Visible branch selection not confirmed','Actual installed app is not foreground','Exact installed staff host required','Unexpected visible root organization scope option','Unexpected visible branch scope option list','Expected actual visible account logout control unavailable','Exact renewed staff login button unavailable','Exact renewed staff login pointer hit not verified','Actual renewed staff login pointer move failed','Exact renewed staff login target changed before submit','Visible staff login rejection message observed')
         reason=next((x for x in allowed if x in diagnostic),'VISIBLE_STAFF_UIA_REJECTED')
+        if reason=='VISIBLE_STAFF_UIA_REJECTED':
+            match=re.search(r'STAFF_POINTER_MECHANICAL:[a-z_]+:[A-Za-z0-9_]+:[A-Za-z0-9_]*',diagnostic)
+            if match:reason=match.group(0)
         if r.current is not None:r.current['failed_visible_action']={'action':'staff_login','control':'exact installed staff GUI','reason':reason}
         raise RuntimeError('Actual visible installed UIA staff login/branch scope failed: '+reason)
     status = json.loads(out_path.read_text(encoding='utf-8-sig').strip())

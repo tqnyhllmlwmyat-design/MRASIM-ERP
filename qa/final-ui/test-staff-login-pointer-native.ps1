@@ -76,7 +76,10 @@ try{
  # Point. The old native assembly set is deliberately unchanged.
  $stage='point-type-resolution'
  $rect=$c.login.Current.BoundingRectangle
- try{$point=[System.Windows.Point]::new();$typeAvailable=$true}catch{
+ try{
+  $point=if($Mode -ceq 'old'){[System.Windows.Point]::new()}else{[System.Windows.Point]::new([double]0,[double]0)}
+  $typeAvailable=$true
+ }catch{
   @{mode=$Mode;state='TYPE_ERROR';stage=$stage;typeAvailable=$false;exceptionClass=$_.Exception.GetType().FullName;errorId=$_.FullyQualifiedErrorId;clickReached=$false}|ConvertTo-Json -Compress|Set-Content -LiteralPath $Result -Encoding UTF8
   exit 0
  }
