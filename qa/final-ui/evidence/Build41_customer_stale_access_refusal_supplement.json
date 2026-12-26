@@ -1,0 +1,58 @@
+{
+  "v": 1,
+  "kind": "actual_existing_recording_supplement_not_rerun",
+  "source": {
+    "build_run_id": 51891172823,
+    "installer_artifact_id": 17890437626,
+    "recording_run_id": 51893830945,
+    "job_id": 160441224602,
+    "artifact_id": 17891562376,
+    "artifact_bytes": 182575057,
+    "artifact_sha256": "94ac4b32b2817101fca4abc15b85d721e0a15a9e0fb97d429ae891dde324ee32",
+    "original_continuous_video": "MRASIM_Final_Installed_core.mp4",
+    "original_video_bytes_sha256": "9e31949ee8ffa915cdc2a46ce1b8cd36fed86915b9d12cd7eac9d18d216305d0",
+    "original_video_seconds": 933.73,
+    "original_capture_started_utc": "2026-12-26T04:01:42.904863+00:00"
+  },
+  "original_segment": {
+    "path": "segments/capture-01-0006.mkv",
+    "bytes": 3238313,
+    "sha256": "a9e3d6e82bdf117a2a795863b6fb42aad390731d7bcb056ba744c40c8e9b08e9",
+    "observed_offsets_seconds": [
+      3,
+      8,
+      11
+    ],
+    "approx_continuous_offsets_seconds": [
+      363,
+      368,
+      371
+    ],
+    "frame_at_8s": {
+      "format": "PNG",
+      "bytes": 82057,
+      "sha256": "7fe08447cf920c74b7cf7e065509f2bf93780cfb51105f2cfc4517a94eb04893",
+      "extraction": "ffmpeg -loglevel error -i pipe:0 -ss 8 -frames:v 1 -f image2pipe -vcodec png pipe:1"
+    }
+  },
+  "observation": {
+    "original_case": "customer stale context offline for disable/re-enable interval; reconnect on protected #/client-bookings",
+    "visible_url": "#/client-bookings",
+    "visible_lock_prompt": "سجّل الدخول لفتح مساحة عملك",
+    "visible_cta": "تسجيل الدخول",
+    "protected_history_visible": false,
+    "authenticated_workspace_nav_visible": false,
+    "conclusion": "VISIBLE_STALE_CUSTOMER_ACCESS_REFUSED",
+    "original_recorder_reason": "No rendered session state after reconnect",
+    "cause": "Recorder awaited login form or authenticated workspace navigation, rather than protected page's anonymous lock card.",
+    "limits": [
+      "No claim of fresh session internal null, because recorder timed out before checking it.",
+      "No supplier or mixed-role proof from this customer sequence.",
+      "Original final-session manifest and original video are unchanged. This supplemental observation is not a new test, not a replacement manifest, and not a pass for unobserved checks."
+    ]
+  },
+  "sealer_structural_blocks": {
+    "receipt_matching": "Actual functional audit and command 64/64 reports PASS with owner reviewer submitted and readback; distinct original screenshot seal BLOCKED. Re-run captures reviewer actual submit dialog/result.",
+    "native_update": "Actual management export update PASS and public identity confirmed; before/after identical SHA0c3110b647a085418aca629a58d678269815980138ce034ed5858cfdebfa6c2c. Original screenshot seal stays BLOCKED pending rerun."
+  }
+}
