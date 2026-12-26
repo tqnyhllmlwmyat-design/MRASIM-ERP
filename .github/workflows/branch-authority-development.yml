@@ -1,0 +1,22 @@
+name: MRASIM Branch Authority Development (no packaging)
+on:
+  push:
+    branches: [feature/independent-branch-sync]
+    paths:
+      - 'src/sync/**'
+      - '.github/workflows/branch-authority-development.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  manifest-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify authority manifest contract
+        run: |
+          php -v
+          php -r 'exit(extension_loaded("sodium") ? 0 : 1);'
+          php -l src/sync/test-branch-authority-manifest.php
+          php src/sync/test-branch-authority-manifest.php

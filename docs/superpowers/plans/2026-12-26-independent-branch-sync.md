@@ -1,0 +1,11 @@
+# MRASIM independent branch sync implementation plan
+**Spec:** docs/superpowers/specs/2026-12-26-independent-branch-sync-design.md
+**Goal:** independent local writers, signed incremental sync, LAN phone/PC, secure portal toggles.
+
+- [ ] Phase 1: signed topology manifest, unique branch/node, pinned signer, revision and epoch; deny wrong org, duplicate ownership, stale revision and unproven writer change. No activation yet. Test first.
+- [ ] Phase 2: enumerate all mutating routes/tables and direct deletes; enforce ownership on transaction, child/dependent/ledger/attachment relationships. Central-only shared policies, identity and permissions. Test cross-branch refusal, rollback, standalone compatibility. 
+- [ ] Phase 3: prepare actual independent servers and verified empty local data target, trusted identity/pairing and private keys, one-use authorization, explicit fence and handover; native wizard and owner UI controls. Test wrong org, replay, stale source, interrupted bootstrap and duplicate node.
+- [ ] Phase 4: durable transactional outbox+inbox, signed ordered bounded batches, schema/storage/ownership/version/hash, dependency and attachment handling, exactly-once replay, verified ack and cursor atomicity. Existing signed transport compatibility. Test two independent MySQL servers offline, reconnect, duplicate, reordered, tampered, crash, rollback, convergence and unauthorized cross-branch operations.
+- [ ] Phase 5: owner service/GUI automation, encrypted authenticated peer connection, queued/error/conflict status, schedule and manual sync; no hidden commands for user activity.
+- [ ] Phase 6: finish four Build39 UI recordings and test stale accounts and sessions after toggle; actual Android client plus PC on same trusted LAN without WAN, bidirectional operations and reconnection, authentication and authorization rejection.
+- [ ] Phase 7: fix proven defects before packaging; test wizard, API defense, native app/desktop, independent MySQL, existing 66 commands, schema, backups, native PDF and live restore if approved. One combined final package build after green engineering gates, then full recorded acceptance end to end. If real product defect discovered afterward, report honestly and fix before re-recording.
