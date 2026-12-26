@@ -149,7 +149,7 @@ class Android:
         m=re.search(r'Current WebView package \(name, version\): \(([^)]+)\)',wv);require(m,'Actual WebView provider unavailable')
         self.e.check('actual_android_boot',{'elapsed_seconds':round(time.monotonic()-started,1),'api':34,'webview':m.group(1),'accelerated':'WHPX'})
         for cmd in ('cmd connectivity airplane-mode disable','svc wifi enable','svc data enable','cmd wifi connect-network AndroidWifi open',
-                    'settings put system show_password 0','input keyevent 82'):
+                    'settings put system show_password 0','settings put global window_animation_scale 0','settings put global transition_animation_scale 0','settings put global animator_duration_scale 0','input keyevent 82'):
             self.adb('shell',cmd,ok=False)
         deadline=time.monotonic()+100
         while time.monotonic()<deadline:
@@ -229,7 +229,7 @@ class Android:
     def choose_downloads(self):
         # The actual official Files app often starts directly in Downloads.
         # Its non-clickable toolbar/header is state evidence, not a button.
-        time.sleep(2)
+        time.sleep(8)
         nodes=self.nodes()
         if any(self.visible(n) and 'Files in Downloads' in self.desc(n) for n in nodes):return
         for nav in ('Show roots','Open navigation drawer','Menu','Navigation drawer'):
@@ -287,11 +287,11 @@ class Android:
     def nodes(self):
         self.ui_dumping.set()
         try:
-            for attempt in range(4):
+            for attempt in range(10):
                 try:
                     self.adb('shell','rm','-f','/sdcard/mrasim-final-ui.xml')
                     args=['shell','uiautomator','dump']
-                    if attempt>=2:args.append('--compressed')
+                    if attempt>=3:args.append('--compressed')
                     result=self.adb(*args,'/sdcard/mrasim-final-ui.xml',ok=False)
                     if 'dumped to' not in result.lower():
                         time.sleep(1.5);continue
@@ -302,7 +302,7 @@ class Android:
                     if nodes:return nodes
                 except (RuntimeError,ET.ParseError):pass
                 time.sleep(1.5)
-            raise RuntimeError('Fresh actual Android accessibility UI dump unavailable after bounded retry')
+            raise RuntimeError('Fresh actual Android accessibility UI dump unavailable after ten bounded retries')
         finally:self.ui_dumping.clear()
     def visible(self,n):
         x,y,a,b=self.bounds(n);return n.get('enabled')=='true' and a>x and b>y
