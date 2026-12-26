@@ -1,6 +1,9 @@
 """Disposable generic Android system UI preflight. NOT MRASIM/product acceptance."""
 from pathlib import Path
-import hashlib,ipaddress,os,re,shutil,subprocess,tempfile,time,zipfile
+import hashlib,ipaddress,os,re,shutil,subprocess,tempfile,time,zipfile,sys
+import imageio_ffmpeg
+sys.stdout.reconfigure(encoding='utf-8',errors='replace')
+os.environ['MRASIM_QA_FFMPEG']=imageio_ffmpeg.get_ffmpeg_exe()
 from android_final_ui import Android,Evidence,require,run,sha
 def sample_apk(sdk,temp):
     bt=sorted((sdk/'build-tools').glob('*/aapt2.exe'),reverse=True)[0].parent
@@ -28,7 +31,7 @@ def main():
     sdk=Path(os.environ.get('ANDROID_SDK_ROOT') or os.environ['ANDROID_HOME'])
     host=run(['powershell','-NoProfile','-Command',r"Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred | Where-Object {!$_.SkipAsSource -and $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)'} | Select-Object -First 1 -ExpandProperty IPAddress"]).strip()
     require(ipaddress.ip_address(host).is_private,'Host private IPv4 missing')
-    with tempfile.TemporaryDirectory(prefix='generic-lan-ui-preflight-') as path:
+    with tempfile.TemporaryDirectory(prefix='generic-lan-ui-preflight-',ignore_cleanup_errors=True) as path:
         root=Path(path);e=Evidence(root);android=Android(sdk,root,e)
         try:
             sample=sample_apk(sdk,root);android.start(host)
