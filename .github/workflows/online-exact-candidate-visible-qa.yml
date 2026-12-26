@@ -59,7 +59,7 @@ jobs:
           if($s -notmatch 'back-link-to-workspace-invoked' -or $s -notmatch 'ControlType\]::Hyperlink'){throw 'Missing visible route correction'}
           $portal=Get-Content -Raw -Encoding UTF8 src\public\js\portal-identity.js
           $main=Get-Content -Raw -Encoding UTF8 src\public\js\main.js
-          if(!$portal.Contains("notify('حُفظت كلمة المرور الجديدة.');") -or !$main.Contains("state.session.mustChangePassword && route.name!=='security'")){throw 'Pinned product navigation contract changed'}
+          if(!$portal.Contains("await act('auth.password',data);") -or !$main.Contains("state.session.mustChangePassword && route.name!=='security'")){throw 'Pinned product navigation contract changed'}
       - name: Real fresh Online installation and visible workspace navigation
         run: |
           $ErrorActionPreference='Stop'
