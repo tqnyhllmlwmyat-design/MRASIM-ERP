@@ -81,7 +81,14 @@ with sync_playwright() as p:
         check(s['account']['id']==f[letter]['staff'] if 'account' in s else s['user']['id']==f[letter]['staff'],letter+' exact selected staff signed in')
         check(set(s['permissions'])=={'catalog','bookings'},letter+' exact selected role permissions')
         check(f[letter]['branch'] in s['units'] and f['B' if letter=='A' else 'A']['branch'] not in s['units'],letter+' no other branch session scope')
-        check(page.locator('a[href="#/roles"],a[href="#/sync"],a[href="#/users"]').count()==0,letter+' role/global management controls absent')
+        check(page.locator('a[href="#/roles"],a[href="#/accounts-users"],a[href="#/branches-tree"]').count()==0,letter+' role/global management controls absent')
+        data=api(page,'state').json()['data']
+        sensitive={'secret_digest','password_hash','selector_digest','sealed_wire','lease_wire','node_secret','authorization_wire','receipt_wire','guest_contact_encrypted'}
+        def scan(value):
+            if isinstance(value,dict): return not (sensitive & set(value)) and all(scan(v) for v in value.values())
+            if isinstance(value,list): return all(scan(v) for v in value)
+            return True
+        check(scan(s) and scan(data),letter+' no password/hash/private packet fields in session state','API defense')
         image(page,f'01-staff-{letter}.png')
     hA=save_hall(a,'A');hB=save_hall(b,'B')
     kA=save_booking(a,'A',hA);kB=save_booking(b,'B',hB)
@@ -89,8 +96,10 @@ with sync_playwright() as p:
         nav(page,'resources');page.get_by_text(f'QA HALL {letter}',exact=True).wait_for()
         check(page.get_by_text(f'QA HALL {"B" if letter=="A" else "A"}',exact=True).count()==0,letter+' other branch hall absent')
         nav(page,'resource-edit/'+other)
+        page.get_by_text('السجل غير متاح',exact=True).wait_for()
         check(page.locator('[data-erp-do="catalog-save"]').count()==0,letter+' foreign hall route exposes no edit control')
         nav(page,'roles')
+        page.get_by_text('الصلاحية مطلوبة',exact=True).wait_for()
         check(page.locator('[data-erp-do="role-save"],[data-erp-do="grant-save"]').count()==0,letter+' direct role route exposes no escalation controls')
         image(page,f'03-denied-{letter}.png')
         # Direct negative API checks are explicitly not counted as user flow.

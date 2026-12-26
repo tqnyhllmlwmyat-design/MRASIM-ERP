@@ -67,7 +67,7 @@ unset($x);
 // Short lease only in disposable fixture. Call same private owner maintenance
 // and same scoped root signer/issuer. No public product TTL override.
 foreach(['B','A'] as $letter){
- $x=$branches[$letter];$ttl=$letter==='A'?90:86400;
+ $x=$branches[$letter];$ttl=$letter==='A'?180:86400;
  $maintenance=new ReflectionMethod(BranchSeedExport::class,'maintenance');$secretMethod=new ReflectionMethod(BranchSeedExport::class,'secret');
  $lease=$maintenance->invoke(null,$c,$o,$csrf,function(Context $ctx,string $dir)use($secretMethod,$x,$ttl){$sk=$secretMethod->invoke(null,$ctx,$dir);try{return BranchOfflineLeaseIssuer::issue($ctx,$sk,BranchRuntimeBootstrap::verifiedFor($ctx->db),$x['receipt'],$ttl);}finally{sodium_memzero($sk);}},true);
  $rt=BranchRuntimeIdentity::load($x['config']);$rootdir=dirname($x['config']['storage']);
