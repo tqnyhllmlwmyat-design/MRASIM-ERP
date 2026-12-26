@@ -92,7 +92,7 @@ def record_staff_uia(r, password, label='renewed', foreground_maximize=None):
                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     if completed.returncode != 0:
         diagnostic=err_path.read_text(encoding='utf-8',errors='replace')
-        allowed=('Visible installed staff form controls missing','Actual visible input masking differs','Actual visible staff input keyboard focus not verified','Visible username input differs','Visible staff synthetic keyboard input rejected','Visible authenticated staff, branch role and scope not jointly observed','Actual visible independent branch option unavailable','Visible branch selection not confirmed','Actual installed app is not foreground','Exact installed staff host required','Unexpected visible root organization scope option','Unexpected visible branch scope option list','Expected actual visible account logout control unavailable')
+        allowed=('Visible installed staff form controls missing','Actual visible input masking differs','Actual visible staff input keyboard focus not verified','Visible username input differs','Visible staff synthetic keyboard input rejected','Visible authenticated staff, branch role and scope not jointly observed','Actual visible independent branch option unavailable','Visible branch selection not confirmed','Actual installed app is not foreground','Exact installed staff host required','Unexpected visible root organization scope option','Unexpected visible branch scope option list','Expected actual visible account logout control unavailable','Exact renewed staff login button unavailable','Exact renewed staff login pointer hit not verified','Actual renewed staff login pointer move failed','Exact renewed staff login target changed before submit','Visible staff login rejection message observed')
         reason=next((x for x in allowed if x in diagnostic),'VISIBLE_STAFF_UIA_REJECTED')
         if r.current is not None:r.current['failed_visible_action']={'action':'staff_login','control':'exact installed staff GUI','reason':reason}
         raise RuntimeError('Actual visible installed UIA staff login/branch scope failed: '+reason)
@@ -103,11 +103,13 @@ def record_staff_uia(r, password, label='renewed', foreground_maximize=None):
                       'branch_name': 'Synthetic branch', 'role_code': 'QA_BRANCH',
                       'visible_scope_options': ['جميع الفروع','Synthetic branch'],
                       'preexisting_authenticated_session_seen': preserved,'visible_logout_performed': logout,
+                      'login_activation': 'verified_native_pointer' if label=='renewed' else 'verified_native_keyboard',
                       'scope_method': 'actual_visible_ui_names_only', 'exact_session_ids_observed': False}
     if logout:
         r.action('uia_key','Actual visible authorized staff account menu and logout before renewed fresh login')
-    r.action('uia_click', 'Actual visible username, masked password, login button and independent branch selector')
+    r.action('mouse_click' if label=='renewed' else 'uia_click', 'Actual exact hit-tested renewed login button' if label=='renewed' else 'Actual visible username, masked password, login button and independent branch selector')
     shots=('staff-login-before', 'staff-login-masked', 'staff-dashboard', 'staff-branch-options', 'staff-branch-selected')
+    if label=='renewed':shots=shots+('staff-login-pointer-verified','staff-login-submitted')
     if logout:shots=('staff-before-visible-logout','staff-account-menu')+shots
     for suffix in shots:
         image = Path(str(prefix) + '-' + suffix + '.png')

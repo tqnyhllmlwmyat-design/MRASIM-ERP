@@ -47,6 +47,43 @@ function Click($w,$e){
  else{throw 'Actual visible staff control has no allowed activation'}
  Start-Sleep -Milliseconds 300
 }
+# Reopened WebView2 login after a real logout can lose actual keyboard
+# activation despite the UIA focus readback. Use the genuine visible mouse
+# control once, with raw hit-test and exact installed foreground validation.
+function StaffLoginPointHits($w,$target,[System.Windows.Point]$point){
+ try{
+  $actual=Window
+  if($actual.handle -ne $w.handle -or !(Visible $target) -or $target.Current.Name -cne 'تسجيل الدخول' -or $target.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button){return $false}
+  $b=$actual.element.Current.BoundingRectangle
+  if($point.X -le $b.Left -or $point.X -ge $b.Right -or $point.Y -le $b.Top -or $point.Y -ge $b.Bottom){return $false}
+  $node=[System.Windows.Automation.AutomationElement]::FromPoint($point)
+  $walker=[System.Windows.Automation.TreeWalker]::RawViewWalker
+  for($i=0;$node -and $i -lt 16;$i++){
+   if([System.Windows.Automation.Automation]::Compare($node,$target)){return $true}
+   $node=$walker.GetParent($node)
+  }
+ }catch{}
+ return $false
+}
+function Click-StaffLogin($w,$target){
+ if(!(Visible $target)){throw 'Exact renewed staff login button unavailable'}
+ $r=$target.Current.BoundingRectangle
+ $points=@();$cp=[System.Windows.Point]::new()
+ try{if($target.TryGetClickablePoint([ref]$cp)){$points+=@($cp)}}catch{}
+ foreach($fx in @(0.5,0.25,0.75)){foreach($fy in @(0.5,0.25,0.75)){$points+=@([System.Windows.Point]::new([int]($r.X+$r.Width*$fx),[int]($r.Y+$r.Height*$fy)))}}
+ $point=$null
+ foreach($p in $points){$rounded=[System.Windows.Point]::new([int]$p.X,[int]$p.Y);if(StaffLoginPointHits $w $target $rounded){$point=$rounded;break}}
+ if($null -eq $point){throw 'Exact renewed staff login pointer hit not verified'}
+ if(![StaffRecorderInput]::SetCursorPos([int]$point.X,[int]$point.Y)){throw 'Actual renewed staff login pointer move failed'}
+ Start-Sleep -Milliseconds 150
+ $fresh=Staff-LoginControls
+ if($fresh.window.handle -ne $w.handle -or (ReadValue $fresh.user) -cne 'localqa' -or !$fresh.pass.Current.IsPassword -or !(StaffLoginPointHits $fresh.window $fresh.login $point)){throw 'Exact renewed staff login target changed before submit'}
+ Shot 'staff-login-pointer-verified'
+ if(!(StaffLoginPointHits $fresh.window $fresh.login $point)){throw 'Exact renewed staff login target changed before submit'}
+ [StaffRecorderInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+ [StaffRecorderInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+ Shot 'staff-login-submitted'
+}
 function Shot($suffix){
  $screen=[Windows.Forms.SystemInformation]::VirtualScreen;$bmp=[Drawing.Bitmap]::new($screen.Width,$screen.Height);$g=[Drawing.Graphics]::FromImage($bmp)
  try{$g.CopyFromScreen($screen.Left,$screen.Top,0,0,$bmp.Size);$bmp.Save($EvidencePrefix+'-'+$suffix+'.png',[Drawing.Imaging.ImageFormat]::Png)}finally{$g.Dispose();$bmp.Dispose()}
@@ -129,11 +166,14 @@ $fresh=Staff-LoginControls
 if(!$fresh.pass.Current.IsPassword){throw 'Staff password input no longer masked'}
 if((ReadValue $fresh.user) -cne 'localqa'){throw 'Visible username input differs'}
 Shot 'staff-login-masked'
-Click $fresh.window $fresh.login
-$end=[DateTime]::UtcNow.AddSeconds(90);$scope=$null
+if($AllowVisibleLogout){Click-StaffLogin $fresh.window $fresh.login}
+else{Click $fresh.window $fresh.login}
+$end=[DateTime]::UtcNow.AddSeconds(90);$scope=$null;$visibleError=$false
 while([DateTime]::UtcNow -lt $end){
  try{
   $q=Window;$all=Desc $q
+  $loginErrors=@($all|Where-Object {try{(Visible $_) -and $_.Current.ControlType -in @([System.Windows.Automation.ControlType]::Text,[System.Windows.Automation.ControlType]::StatusBar) -and $_.Current.Name -match 'اسم المستخدم أو كلمة المرور غير صحيحة|تعذر الاتصال بالخادم|انتهت صلاحية التفويض'}catch{$false}})
+  if($loginErrors.Count){$visibleError=$true;break}
   $staff=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'Synthetic worker'}catch{$false}})
   $role=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'QA_BRANCH'}catch{$false}})
   $combo=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'نطاق الفرع' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ComboBox}catch{$false}})
@@ -141,7 +181,8 @@ while([DateTime]::UtcNow -lt $end){
  }catch{}
  Start-Sleep -Milliseconds 300
 }
-if(!$scope){throw 'Visible authenticated staff, branch role and scope not jointly observed'}
+if($visibleError){Shot 'staff-login-visible-rejection';throw 'Visible staff login rejection message observed'}
+if(!$scope){Shot 'staff-login-final-visible-state';throw 'Visible authenticated staff, branch role and scope not jointly observed'}
 Shot 'staff-dashboard'
 # Actual visible dropdown, not hidden DOM or backend session. Confirm
 # the exact available branch option and use verified keyboard navigation.
@@ -202,4 +243,4 @@ while([DateTime]::UtcNow -lt $end){
 }
 if(!$selected){throw 'Visible branch selection not confirmed'}
 Shot 'staff-branch-selected'
-[Console]::WriteLine((@{state='VISIBLE_STAFF_ACCESS';staff_name='Synthetic worker';branch_name='Synthetic branch';role_code='QA_BRANCH';visible_scope_options=@('جميع الفروع','Synthetic branch');preexisting_authenticated_session_seen=$preexistingSessionSeen;visible_logout_performed=$visibleLogoutPerformed;scope_method='actual_visible_ui_names_only';exact_session_ids_observed=$false}|ConvertTo-Json -Compress))
+[Console]::WriteLine((@{state='VISIBLE_STAFF_ACCESS';staff_name='Synthetic worker';branch_name='Synthetic branch';role_code='QA_BRANCH';visible_scope_options=@('جميع الفروع','Synthetic branch');preexisting_authenticated_session_seen=$preexistingSessionSeen;visible_logout_performed=$visibleLogoutPerformed;login_activation=$(if($AllowVisibleLogout){'verified_native_pointer'}else{'verified_native_keyboard'});scope_method='actual_visible_ui_names_only';exact_session_ids_observed=$false}|ConvertTo-Json -Compress))

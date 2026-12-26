@@ -2,7 +2,7 @@
 import hashlib,json,os,pathlib,re,subprocess,sys,zipfile
 from final_ui_contract import validate_pin
 PIN_PATH="qa/final-ui/independent-local-candidate-pin.json"
-REF="refs/heads/qa/final-independent-branch-ui-build46"
+REF="refs/heads/qa/final-independent-branch-ui-build46-renewal-replay"
 RELEASE_REF="refs/heads/release/mrasim-attachment-final"
 EXPECTED_PRODUCT_COMMIT="5509c4d65bddb174127dcc218ff0dd174cb6332c"
 EXPECTED_PRODUCT_TREE="82b90273e843d6ed0eb4555abd1d39ea1b9edc78"

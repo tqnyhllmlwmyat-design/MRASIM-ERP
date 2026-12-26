@@ -66,6 +66,24 @@ class IndependentRecorderContract(unittest.TestCase):
             self.assertIn(x,staff)
         self.assertNotIn('.SetValue(',staff)
         self.assertNotIn('Start-Process',staff)
+    def test_renewed_login_submit_is_exact_visible_pointer_single_click(self):
+        staff=(ROOT/'qa/final-ui/independent-renewal-staff-uia.ps1').read_text(encoding='utf-8-sig')
+        start=staff.index('function Click-StaffLogin(');end=staff.index('function Shot(',start)
+        submit=staff[start:end]
+        for marker in ('StaffLoginPointHits','TryGetClickablePoint','SetCursorPos','Staff-LoginControls','ReadValue','IsPassword','staff-login-pointer-verified','staff-login-submitted'):
+            self.assertIn(marker,submit)
+        self.assertEqual(submit.count('::mouse_event(2,'),1)
+        self.assertEqual(submit.count('::mouse_event(4,'),1)
+        self.assertNotIn('SendKeys',submit)
+        self.assertIn('AutomationElement]::FromPoint',staff)
+        self.assertIn('if($AllowVisibleLogout){Click-StaffLogin $fresh.window $fresh.login}',staff)
+        self.assertIn("else{Click $fresh.window $fresh.login}",staff)
+        self.assertIn('staff-login-visible-rejection',staff)
+        self.assertIn('staff-login-final-visible-state',staff)
+        renewal=(ROOT/'qa/final-ui/independent-renewal-recorder.py').read_text(encoding='utf-8')
+        self.assertIn('verified_native_pointer',renewal)
+        self.assertIn('staff-login-pointer-verified',renewal)
+        self.assertIn('staff-login-submitted',renewal)
     def test_recording_is_first_exact_pin_push_only(self):
         wf=(ROOT/'.github/workflows/final-independent-branch-ui.yml').read_text(encoding='utf-8')
         for x in ("github.event_name == 'push'",'independent-local-candidate-pin.json','independent_pin_push_guard.py','persist-credentials: false'):
