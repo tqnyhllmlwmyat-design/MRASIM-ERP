@@ -65,6 +65,13 @@ final class BranchPeerProfile
         if($v['ca_sha256']!==null)self::digest($v['ca_sha256']);
         return new self($v,$localNode);
     }
+    /** Receiver-only use of the exact verified profile for the active manifest. */
+    public function isReceiverFor(BranchAuthorityManifest $m,string $local,string $localKey):bool{
+        return $this->local===$local&&$this->recipient()===$local&&$this->body['org']===$m->organization()&&
+            $this->body['revision']===$m->revision()&&hash_equals($m->wireSha256(),$this->body['manifest_sha256'])&&
+            $m->partitionForNode($local)===$m->organization()&&$m->permits($this->sender(),$this->partition(),$this->epoch())&&
+            hash_equals(self::base64($this->body['recipient_public_key']),$localKey);
+    }
     public function endpoint():string{return $this->body['endpoint'];}
     public function certificatePin():string{return $this->body['certificate_sha256'];}
     public function sender():string{return $this->body['sender'];}

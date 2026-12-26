@@ -8,6 +8,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once dirname(__DIR__) . '/app/Seed.php';
+require_once dirname(__DIR__) . '/app/MigrationControl.php';
 
 function mrasimInstallerUsage(): void
 {
@@ -58,6 +59,7 @@ try {
     $previousUmask = umask(0077);
     $db = new Database($config);
     $db->install();
+    migrationAssertActive($db);
     $existing = $db->one("SELECT booking_policy FROM org_units WHERE unit_kind = 'ORG' AND public_slug = ?", [$config['public_slug']]);
     if ($existing !== null) {
         if ($demo !== (bool) (unpackJson($existing['booking_policy'])['is_demo'] ?? false)) {

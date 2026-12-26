@@ -2,6 +2,7 @@
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli' || PHP_OS_FAMILY !== 'Windows') exit(2);
 require_once __DIR__.'/../app/Core.php';
+require_once __DIR__.'/../app/MigrationControl.php';
 
 const BACKUP_MAGIC = "MRASIM-MYSQL-ENC-1\n";
 const BACKUP_CHUNK = 1048576;
@@ -89,7 +90,7 @@ function createEncryptedBackup(array $config,string $root,string $stage,string $
     $lock=fopen($config['storage'].'/.maintenance.lock','c+b');
     if(!$lock||!flock($lock,LOCK_EX|LOCK_NB))failBackup('Busy server; retry backup after active requests finish');
     try{
-        $db=new Database($config);
+        $db=new Database($config);migrationAssertActive($db);
         if(!$db->mysql)failBackup('MySQL required');
         $rows=$db->all("SELECT storage_key,size_bytes,sha256_digest,state FROM attachments WHERE state IN ('PENDING_SCAN','CLEAN','ARCHIVED')");
         $dump=$stage.'/database.sql';runDump($config,$dump);

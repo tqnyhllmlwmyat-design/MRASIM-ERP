@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/InitialMigration.php';
+require_once __DIR__.'/../sync/BranchRuntimeBarrier.php';
 function migrationConfig(string $file):array{
     if(!is_file($file)||is_link($file)||filesize($file)>65536)throw new RuntimeException('Private configuration required');
     $c=json_decode(file_get_contents($file),true,8,JSON_THROW_ON_ERROR);
@@ -66,9 +67,15 @@ function migrationPlan(Database $db,string $org):array{
     $r=$db->one("SELECT event_details FROM audit_events WHERE org_id=? AND event_kind='MIGRATION_EVENT' AND result_code='DEPLOYMENT_PLAN' ORDER BY reason_code DESC LIMIT 1",[bytes($org)]);
     return $r?unpackJson($r['event_details']):['revision'=>0,'active_mode'=>'LOCAL','requested_mode'=>'LOCAL','status'=>'LOCAL_ACTIVE','cloud_url'=>'','sync_seconds'=>60];
 }
-function migrationAssertActive(Database $db):void{
+function migrationAssertNotRetired(Database $db):void{
     // Permanent DB fence complements the filesystem fence. Restoring a retired
     // source does not silently grant writing authority again.
     if($db->mysql&&$db->one("SELECT id FROM audit_events WHERE event_kind='MIGRATION_EVENT' AND result_code='AUTHORITY_RETIRED' LIMIT 1"))
         throw new Fault(503,'تم إيقاف مرجعية الكتابة على هذا الخادم.');
+}
+
+/** Traditional single-authority paths never bypass a distributed fence. */
+function migrationAssertActive(Database $db):void{
+    migrationAssertNotRetired($db);
+    BranchRuntimeBarrier::assertStandalone($db);
 }

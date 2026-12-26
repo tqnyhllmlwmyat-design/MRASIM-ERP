@@ -4,9 +4,20 @@ require __DIR__.'/../app/bootstrap.php';
 require_once __DIR__.'/../app/HybridGateway.php';
 webHeaders('application/json');
 try {
-    HybridGateway::forwardIfConfigured(require __DIR__.'/../app/config.php','api.php');
+    $config=require __DIR__.'/../app/config.php';
+    HybridGateway::forwardIfConfigured($config,'api.php');
     $route=$_GET['r'] ?? 'session';
     $route=is_string($route)?$route:'';
+    // Fresh seed needs the exclusive maintenance lock; do not boot the
+    // ordinary shared-lock Context or enter runAction's managed transaction.
+    if ($route==='branch-seed-export') {
+        ensureMethod('POST');
+        if ((int)($_SERVER['CONTENT_LENGTH']??0)>4096) throw new Fault(413,'حجم طلب التهيئة يتجاوز الحد المسموح.');
+        require_once __DIR__.'/../app/BranchSeedExport.php';
+        $data=inputJSON();$csrf=(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'');
+        $result=BranchSeedExport::export($config,$data,$csrf);
+        outJson(['ok'=>true,'data'=>$result]);
+    }
     ensureMethod($route==='action'?'POST':'GET');
     $ctx=bootContext();
     if ($route==='file') serveAttachment($ctx,(string)($_GET['id'] ?? ''));

@@ -30,7 +30,7 @@ try{
  $dir=$c['storage'];if(!is_dir($dir)&&!mkdir($dir,0700,true))throw new RuntimeException('storage');
  $lock=fopen($dir.'/install.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('lock');
  if($c['secret']===''){$c['secret']=bin2hex(random_bytes(32));if(file_put_contents($dir.'/app.key',$c['secret'],LOCK_EX)===false)throw new RuntimeException('key');}
- $db=new Database($c);$db->install();
+ $db=new Database($c);$db->install();migrationAssertActive($db);
  $existing=$db->one("SELECT id, display_name FROM org_units WHERE unit_kind='ORG' LIMIT 1");
  if($existing){
   if(!$resume)throw new RuntimeException('Database already initialized; use recovery rather than overwrite.');
