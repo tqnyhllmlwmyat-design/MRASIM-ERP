@@ -5,10 +5,15 @@ import imageio_ffmpeg,threading,http.server
 from playwright.sync_api import sync_playwright
 sys.stdout.reconfigure(encoding='utf-8',errors='replace')
 os.environ['MRASIM_QA_FFMPEG']=imageio_ffmpeg.get_ffmpeg_exe()
-from android_final_ui import Android,Evidence,require,run,sha
+from android_final_ui import Android,Evidence,require,run,sha,sdk_manager
 def sample_apk(sdk,temp,host):
-    bt=sorted((sdk/'build-tools').glob('*/aapt2.exe'),reverse=True)[0].parent
-    android=sorted((sdk/'platforms').glob('android-*/android.jar'),reverse=True)[0]
+    bt=sdk/'build-tools'/'34.0.0';android=sdk/'platforms'/'android-34'/'android.jar'
+    if not (bt/'d8.bat').is_file() or not android.is_file():
+        mgr=sdk_manager(sdk)
+        subprocess.run([str(mgr),'--sdk_root='+str(sdk),'--licenses'],input=b'y\n'*30,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=120)
+        run([mgr,'--sdk_root='+str(sdk),'--install','build-tools;34.0.0','platforms;android-34'],timeout=300)
+    require((bt/'d8.bat').is_file() and android.is_file(),'Pinned Android SDK34 fixture tools unavailable')
+    print('Generic toolchain pinned: JDK17 / Android build-tools34.0.0 / API34',flush=True)
     manifest=temp/'AndroidManifest.xml';manifest.write_text('''<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.example.lanuisample" android:versionCode="1" android:versionName="1"><uses-permission android:name="android.permission.INTERNET"/><uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34"/><application android:label="LAN UI Sample" android:allowBackup="false" android:usesCleartextTraffic="true"><activity android:name=".SampleActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>''',encoding='utf-8')
     java=temp/'SampleActivity.java';java.write_text('''package org.example.lanuisample;
 import android.app.Activity;import android.os.Bundle;import android.webkit.WebView;
@@ -19,7 +24,13 @@ public class SampleActivity extends Activity {
     raw=temp/'base.apk';aligned=temp/'aligned.apk';apk=temp/'lan-ui-sample.apk'
     run([bt/'aapt2.exe','link','-I',android,'--manifest',manifest,'-o',raw])
     run(['javac','-encoding','UTF-8','-source','8','-target','8','-classpath',android,'-d',cls,java])
-    run([bt/'d8.bat','--min-api','23','--lib',android,'--output',dex,*cls.rglob('*.class')])
+    result=subprocess.run([str(bt/'d8.bat'),'--min-api','23','--lib',str(android),'--output',str(dex),*map(str,cls.rglob('*.class'))],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=90)
+    if result.returncode:
+        # Synthetic fixture only; no product or private data. Emit only
+        # diagnostic category lines and restrict length.
+        for line in result.stdout.decode('utf-8',errors='replace').splitlines():
+            if re.search(r'error|exception|requires|unsupported|java version',line,re.I):print('Generic D8: '+line[:300],flush=True)
+        raise RuntimeError('Pinned generic D8 compilation failed')
     with zipfile.ZipFile(raw,'a',compression=zipfile.ZIP_DEFLATED) as z:
         for p in dex.glob('classes*.dex'):z.write(p,p.name)
     run([bt/'zipalign.exe','-f','4',raw,aligned])
