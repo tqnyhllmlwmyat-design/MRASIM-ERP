@@ -16,7 +16,8 @@ final class BranchAuthorityManifest
         private readonly int $revision,
         private readonly string $central,
         private readonly array $branches,
-        private readonly string $signerHash
+        private readonly string $signerHash,
+        private readonly string $wireHash
     ){}
 
     private static function id(mixed $id):string{
@@ -73,9 +74,10 @@ final class BranchAuthorityManifest
             $nodes[$node]=true;
         }
         ksort($map,SORT_STRING);
-        return new self($expectedOrg,$r,$central,$map,hash('sha256',$pinnedSigner));
+        return new self($expectedOrg,$r,$central,$map,hash('sha256',$pinnedSigner),hash('sha256',$wire));
     }
 
+    public function wireSha256():string{return $this->wireHash;}
     public function revision():int{return $this->revision;}
     public function organization():string{return $this->org;}
     public function partitionForNode(string $node):?string{

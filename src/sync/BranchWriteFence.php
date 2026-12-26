@@ -27,6 +27,12 @@ final class BranchWriteFence
             throw new Fault(409,'مرجعية كتابة غير صالحة أو منتهية.');
         $this->partition=$partition;
     }
+    /** Same signed authority, local non-central writer and exact epoch. */
+    public function isBranchSender(BranchAuthorityManifest $manifest,string $node,string $partition,int $epoch):bool{
+        return hash_equals($this->manifest->wireSha256(),$manifest->wireSha256())&&$this->node===$node&&
+            $this->partition===$partition&&$partition!==$manifest->organization()&&$this->epoch===$epoch&&
+            $manifest->permits($node,$partition,$epoch);
+    }
     private function check(string $owner):void{
         // Local session and audit rows stay node-local, never replicated.
         if($owner==='LOCAL')return;

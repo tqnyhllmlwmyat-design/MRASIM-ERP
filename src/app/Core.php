@@ -196,6 +196,13 @@ class Database
         $this->branchWriteFence = $fence;
     }
 
+    /** Exact source runtime binding; null journal is the one-shot pre-bind gate. */
+    public function hasBoundBranchSource(BranchWriteFence $expected, ?BranchMutationJournal $journal): bool
+    {
+        return $this->mysql && $this->branchWriteFence === $expected && $this->branchMutationJournal === $journal
+            && $this->depth === 0 && !$this->pdo->inTransaction();
+    }
+
     public function bindBranchMutationJournal(BranchMutationJournal $journal): void
     {
         if ($this->branchWriteFence === null || $this->branchMutationJournal !== null || $this->depth !== 0) {
