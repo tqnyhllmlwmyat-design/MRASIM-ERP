@@ -1,0 +1,51 @@
+name: Final exact installer local independent branch UI supplement (no packaging)
+on:
+  push:
+    branches: [qa/final-independent-branch-ui-v3]
+    paths: ['qa/final-ui/independent-local-candidate-pin.json']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  record-local-supplement:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/final-independent-branch-ui-v3' && github.run_attempt == 1 && !github.event.created && !github.event.forced
+    runs-on: windows-2025
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify first exact pin push, official verified-delivery receipt, raw artifact and pre-pin recorder checkout
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          python qa/final-ui/independent_pin_push_guard.py
+          if($LASTEXITCODE -ne 0){throw 'Exact pin, receipt or artifact provenance rejected'}
+      - name: Install video/visible UI test recorder tools, not product build tools
+        shell: powershell
+        run: python -m pip install --disable-pip-version-check playwright Pillow imageio-ffmpeg==0.6.0
+      - name: Real final installed Windows UI local branch record with synthetic external owner stimuli only
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $p=Join-Path $env:RUNNER_TEMP 'final-branch-pin'
+          & .\qa\final-ui\record-independent-branch.ps1 -VerifiedDirectory (Join-Path $p 'verified') -Pin (Join-Path $p 'pin.json') -Evidence 'final-branch-local-evidence' -Work (Join-Path $env:RUNNER_TEMP ('synthetic-external-owner-'+[guid]::NewGuid().ToString('N')))
+      - name: Preserve actual local supplement evidence, not a full branch final gate session
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-final-local-independent-branch-UI-supplement
+          path: |
+            final-branch-local-evidence/*.json
+            final-branch-local-evidence/*.jsonl
+            final-branch-local-evidence/*.png
+            final-branch-local-evidence/*.mp4
+            final-branch-local-evidence/segments/*.mkv
+          if-no-files-found: warn
+          retention-days: 7
