@@ -1,0 +1,71 @@
+name: Expanded remote booking intent real visible source acceptance
+on:
+  push:
+    branches: [qa/expanded-final-intent-visible]
+    paths: ['qa/test-branch-intent-visible.py','.github/workflows/expanded-intent-visible-source-qa.yml']
+permissions:
+  contents: read
+jobs:
+  two-real-mysql-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      branch-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+      branch-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, sodium, openssl, mbstring
+      - run: pip install playwright==1.51.0 && python -m playwright install --with-deps chromium
+      - name: Verified independent authority fixture; actual visible owner mode, customer requests, staff decisions and real signed transport
+        env:
+          SYNC_QA_PORT_A: ${{ job.services['branch-a'].ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
+          SYNC_QA_PASSWORD: qa-transport-only
+        run: |
+          private="$(mktemp -d "$RUNNER_TEMP/intent-visible.XXXXXXXX")"
+          chmod 700 "$private"
+          export SYNC_QA_BROWSER_MANIFEST="$private/manifest.json"
+          php qa/test-branch-intent-network.php > "$private/fixture.log" 2>&1 &
+          fixture_pid=$!
+          cleanup() { touch "$SYNC_QA_BROWSER_MANIFEST.stop"; wait "$fixture_pid" || true; rm -rf "$private"; }
+          trap cleanup EXIT
+          for i in $(seq 1 240); do
+            test -s "$SYNC_QA_BROWSER_MANIFEST" && break
+            kill -0 "$fixture_pid" || { echo 'Engineering fixture failed before browser manifest'; exit 1; }
+            sleep 1
+          done
+          test -s "$SYNC_QA_BROWSER_MANIFEST"
+          python -u qa/test-branch-intent-visible.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: remote-intent-real-visible-source-screens
+          path: reports/intent-visible/*.png
+          if-no-files-found: ignore

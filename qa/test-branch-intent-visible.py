@@ -1,0 +1,149 @@
+"""Actual source UI on two verified independently writable MySQL stores with signed HTTPS transport.
+The engineering fixture creates only runtime and catalog. Business mode/intent/decision operations are visible UI.
+CLI pump only schedules exact authenticated transport; no direct business action, no private manifest in artifacts."""
+import os,json,tempfile,subprocess,time,datetime
+from pathlib import Path
+from playwright.sync_api import sync_playwright,expect
+manifest=Path(os.environ['SYNC_QA_BROWSER_MANIFEST'])
+m=json.loads(manifest.read_text());out=Path('reports/intent-visible');out.mkdir(parents=True,exist_ok=True)
+base='http://127.0.0.1:43200';local='http://127.0.0.1:43201'
+def env(c):return {**os.environ,'MRASIM_DB_DSN':c['db_dsn'],'MRASIM_DB_USER':c['db_user'],'MRASIM_DB_PASSWORD':c['db_password'],'MRASIM_APP_KEY':c['secret'],'MRASIM_STORAGE':c['storage'],'MRASIM_PUBLIC_SLUG':m['org_slug'],'MRASIM_DEMO':'0','MRASIM_MAIL_ENABLED':'0'}
+def pump():
+ time.sleep(1.1)
+ result=subprocess.run(['php','qa/pump-branch-intent-browser.php',str(manifest)],check=True,timeout=120,capture_output=True,text=True)
+ # Worker output is already safe result counts, not signed wire or contacts.
+ print('ENGINEERING transport pump '+result.stdout.strip()[:500],flush=True)
+def snap(page,name):page.screenshot(path=str(out/(name+'.png')),full_page=True,mask=[page.locator('input[type=password],.erp-copy-value')])
+def click(page,selector):loc=page.locator(selector).first;loc.wait_for(state='visible',timeout=30000);loc.click()
+def login(page,url,account,mode):
+ page.goto(url)
+ if mode!='staff':page.get_by_role('link',name='دخول العملاء' if mode=='customer' else 'دخول الموردين',exact=True).first.click()
+ form=page.locator('form[data-p-form=login]');form.locator('[name=email]').fill(account['login']);form.locator('[name=password]').fill(account['password']);form.locator('button[type=submit]').click()
+ if mode=='staff':page.locator('.erp-shell').wait_for(state='visible',timeout=30000)
+ else:expect(page.locator('.p-private-brand')).to_contain_text('حساب العميل',timeout=30000)
+def owner_branch(page):
+ if '/branch-edit/' not in page.url:
+  click(page,'a[href="#/branches-tree"]:visible');click(page,'a[href="#/branch-edit/'+m['branch_id']+'"]:visible')
+def set_mode(page,mode):
+ owner_branch(page);page.get_by_role('button',name='تغيير وضع استقبال طلبات الفرع').click()
+ dialog=page.locator('#dialog[open]');dialog.locator('[name=mode]').select_option(mode);dialog.get_by_role('button',name='حفظ وضع استقبال طلبات الفرع').click()
+ expect(dialog).to_have_count(0,timeout=30000)
+ expected='طلب مبدئي' if mode=='PENDING_REQUEST' else 'طلب مباشر'
+ expect(page.locator('.remote-intent-owner')).to_contain_text(expected)
+def catalog(page):
+ # Existing private customer site link returns to visible public homepage; use catalog nav.
+ if page.locator('.p-private-site:visible').count():page.locator('.p-private-site:visible').first.click()
+ page.get_by_role('link',name='دليل المنشأة',exact=True).first.click()
+ page.locator('[data-p-catalog]').wait_for(state='visible')
+def request(page,offset,note):
+ catalog(page)
+ card=page.locator('[data-p-catalog-item="'+m['offer_id']+'"]')
+ expect(card).to_contain_text('إتاحة غير مؤكدة')
+ card.get_by_role('link',name='التفاصيل').click()
+ offer_name=page.locator('h1').inner_text()
+ page.get_by_role('link',name='أضف إلى طلب حجز').click()
+ f=page.locator('form[data-p-form=booking-request]');f.wait_for(state='visible')
+ f.locator('[name=resource_id]').select_option(m['hall_id'])
+ expect(f.locator('[name=package_id]')).to_have_value(m['offer_id'])
+ extra=f.locator('[name=extra_'+m['extra_id']+']');extra.fill('2');extra_name=extra.get_attribute('aria-label').removeprefix('كمية ')
+ day=(datetime.date.today()+datetime.timedelta(days=offset)).isoformat()
+ f.locator('[name=start]').fill(day+'T17:00');f.locator('[name=end]').fill(day+'T22:00')
+ f.locator('[name=expected_guests]').fill('20');f.locator('[name=requirements]').fill('متطلب مرئي للاختبار');f.locator('[name=note]').fill(note)
+ expect(f.locator('button[data-mode=send]')).to_have_count(0)
+ expect(f.locator('button[data-mode=local]')).to_have_count(0)
+ return f,offer_name,extra_name
+known=set()
+def first_intent(page,label):
+ page.locator('[data-remote-intent-region]').wait_for(state='visible')
+ for _ in range(60):
+  found=set(page.locator('[data-remote-intent-row]').evaluate_all('(rows)=>rows.map(r=>r.dataset.remoteIntentRow)'))-known
+  if found:
+   assert len(found)==1,'exactly one newly visible intent expected'
+   id=found.pop();known.add(id)
+   expect(page.locator('[data-remote-intent-row="'+id+'"]')).to_contain_text(label,timeout=30000)
+   return id
+  time.sleep(.5)
+ raise AssertionError('new visible intent ID not found')
+def refresh_customer(page):
+ page.get_by_role('button',name='تحديث الحالات').click()
+def branch_row(page,intent,label):
+ if 'branch-intents' not in page.url:click(page,'a[href="#/branch-intents"]:visible')
+ else:page.get_by_role('button',name='تحديث الحالات').click()
+ row=page.locator('[data-remote-intent-row="'+intent+'"]');expect(row).to_contain_text(label,timeout=30000);return row
+def decide(page,row,decision):
+ row.locator('button[data-remote-intent-decision="'+decision+'"]').click()
+ dialog=page.locator('#dialog[open]');dialog.get_by_role('button',name='قبول الطلب للمراجعة لدى الفرع' if decision=='ACCEPT' else 'رفض الطلب',exact=True).click()
+ expect(dialog).to_have_count(0,timeout=30000)
+with tempfile.TemporaryDirectory(prefix='mrasim-intent-ui-private-') as td:
+ private=Path(td)
+ with (private/'center.log').open('wb') as c,(private/'branch.log').open('wb') as b:
+  servers=[subprocess.Popen(['php','-S','127.0.0.1:43200','-t','src/public'],env=env(m['center']),stdout=c,stderr=c),subprocess.Popen(['php','-S','127.0.0.1:43201','-t','src/public'],env=env(m['branch']),stdout=b,stderr=b)]
+  try:
+   time.sleep(1)
+   with sync_playwright() as pw:
+    browser=pw.chromium.launch(headless=True)
+    owner=browser.new_page(viewport={'width':1440,'height':1000});customer=browser.new_page(viewport={'width':1440,'height':1000});staff=browser.new_page(viewport={'width':1440,'height':1000})
+    login(owner,base,m['owner'],'staff')
+    expect(owner.locator('a[href="#/branch-intents"]:visible')).to_have_count(0)
+    set_mode(owner,'PENDING_REQUEST');snap(owner,'01-owner-pending-mode')
+    login(customer,base,m['customer'],'customer')
+    f,offer_name,extra_name=request(customer,7,'طلب مبدئي مرئي للاختبار')
+    expect(f.locator('button[data-mode=intent]')).to_be_enabled()
+    snap(customer,'02-full-pending-request');f.locator('button[data-mode=intent]').click()
+    first=first_intent(customer,'طلب مبدئي غير مؤكد')
+    snap(customer,'03-center-pending');print('PASS visible center PENDING not confirmed',flush=True)
+    pump();login(staff,local,m['staff'],'staff')
+    row=branch_row(staff,first,'استلمه الفرع');expect(row.locator('button[data-remote-intent-decision=ACCEPT]')).to_be_visible()
+    details=row.locator('.remote-intent-request-details');expect(details).to_contain_text('القاعات والموارد المختارة');expect(details).to_contain_text(offer_name);expect(details).to_contain_text(extra_name);expect(details).to_contain_text('متطلب مرئي للاختبار');expect(details).to_contain_text('طلب مبدئي مرئي للاختبار');expect(details).to_contain_text('20')
+    expect(customer.locator('.remote-intent-request-details')).to_have_count(0)
+    expect(customer.locator('[data-remote-intent-row="'+first+'"]').locator('strong')).to_contain_text('غير مؤكد')
+    snap(staff,'04-branch-received-unconfirmed');decide(staff,row,'ACCEPT')
+    row=staff.locator('[data-remote-intent-row="'+first+'"]');expect(row).to_contain_text('تحت المراجعة',timeout=30000)
+    booking_id=row.locator('[data-remote-intent-booking]').inner_text()
+    snap(staff,'05-branch-under-review')
+    click(staff,'a[href="#/bookings"]:visible');click(staff,'a[href="#/booking/'+booking_id+'"]:visible')
+    expect(staff.locator('body')).to_contain_text(offer_name)
+    expect(staff.locator('body')).to_contain_text(extra_name)
+    expect(staff.locator('body')).to_contain_text('متطلب مرئي للاختبار')
+    snap(staff,'06-actual-branch-booking-selection')
+    pump();refresh_customer(customer)
+    expect(customer.locator('[data-remote-intent-row="'+first+'"]')).to_contain_text('تحت المراجعة',timeout=30000)
+    snap(customer,'07-center-under-review');print('PASS signed accepted intent actual branch booking with full selected offer/extra/requirements, not confirmed',flush=True)
+    set_mode(owner,'STOP_WHEN_UNVERIFIED');customer.reload()
+    f,_,_=request(customer,8,'طلب مباشر مرئي للاختبار')
+    expect(f.locator('button[data-mode=intent]')).to_be_disabled()
+    snap(customer,'08-stop-unverified-disabled')
+    pump();customer.reload()
+    f=customer.locator('form[data-p-form=booking-request]')
+    # Reload preserves selected offer/hall route but unsaved form inputs must be re-entered using visible UI.
+    f.locator('[name=resource_id]').select_option(m['hall_id'])
+    day=(datetime.date.today()+datetime.timedelta(days=8)).isoformat()
+    f.locator('[name=start]').fill(day+'T17:00');f.locator('[name=end]').fill(day+'T22:00')
+    f.locator('[name=note]').fill('طلب مباشر مرئي للاختبار')
+    expect(f.locator('button[data-mode=intent]')).to_be_enabled();f.locator('button[data-mode=intent]').click()
+    second=first_intent(customer,'جارٍ التواصل')
+    snap(customer,'09-stop-contacting');pump()
+    row=branch_row(staff,second,'استلمه الفرع');decide(staff,row,'REJECT');pump();refresh_customer(customer)
+    expect(customer.locator('[data-remote-intent-row="'+second+'"]')).to_contain_text('رُفض الطلب',timeout=30000)
+    snap(customer,'10-stop-rejected')
+    f,_,_=request(customer,9,'طلب انتهاء المهلة')
+    if not f.locator('button[data-mode=intent]').is_enabled():pump();customer.reload();f=customer.locator('form[data-p-form=booking-request]');f.locator('[name=resource_id]').select_option(m['hall_id'])
+    day=(datetime.date.today()+datetime.timedelta(days=9)).isoformat()
+    f.locator('[name=start]').fill(day+'T17:00');f.locator('[name=end]').fill(day+'T22:00');f.locator('[name=note]').fill('طلب انتهاء المهلة')
+    expect(f.locator('button[data-mode=intent]')).to_be_enabled();f.locator('button[data-mode=intent]').click()
+    third=first_intent(customer,'جارٍ التواصل')
+    time.sleep(32);refresh_customer(customer)
+    expect(customer.locator('[data-remote-intent-row="'+third+'"]')).to_contain_text('انتهت مدة الطلب',timeout=30000)
+    snap(customer,'11-real-expired-contacting');print('PASS visible genuine STOP live/REJECTED/EXPIRED states; no false confirmation',flush=True)
+    browser.close()
+  except Exception:
+   for label,page in [('owner',locals().get('owner')),('customer',locals().get('customer')),('staff',locals().get('staff'))]:
+    if page is not None:
+     try:snap(page,'failure-'+label)
+     except Exception:pass
+   raise
+  finally:
+   for proc in servers:
+    proc.terminate()
+    try:proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:proc.kill()
