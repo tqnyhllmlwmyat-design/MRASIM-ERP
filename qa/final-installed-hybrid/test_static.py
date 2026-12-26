@@ -3,7 +3,7 @@ HERE=pathlib.Path(__file__).resolve().parent;ROOT=HERE.parents[1]
 class HybridStatic(unittest.TestCase):
  def test_actual_pin_and_scope(self):
   w=(ROOT/'.github/workflows/final-installed-hybrid-supplement.yml').read_text()
-  self.assertIn('branches: [qa/final-installed-attachment-hybrid]',w)
+  self.assertIn('branches: [qa/final-installed-attachment-hybrid-recovery]',w)
   self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
   self.assertNotIn('Build-Installer',w);self.assertNotIn('workflow_dispatch:',w)
   p=(ROOT/'qa/final-installed-standard/pin_fetch.py').read_text()
@@ -32,4 +32,13 @@ class HybridStatic(unittest.TestCase):
   self.assertIn("qaInstalled()",f);self.assertIn("qaPrivate()",f);self.assertIn("qaSchema($db)",f)
   self.assertIn('SELECT COUNT(*) AS n FROM org_units WHERE display_name=?',f)
   self.assertNotIn('runAction(',f);self.assertNotIn('INSERT INTO',f);self.assertNotIn('DELETE FROM',f)
+ def test_exact_shared_machine_trust_no_bypass(self):
+  import hashlib
+  h=subprocess.check_output(['git','show','HEAD:qa/final-installed-hybrid/trust_fixture.py'],cwd=ROOT)
+  self.assertEqual(hashlib.sha1(b'blob '+str(len(h)).encode()+bytes([0])+h).hexdigest(),'42069993228e606b73f0bc69d2243bfafdd643d4')
+  r=(HERE/'record.py').read_text()
+  self.assertIn('item=FixtureTrust(',r);self.assertIn('trust.append(item)',r)
+  self.assertIn('item.install()',r);self.assertIn('item.remove()',r)
+  self.assertIn('verify_tls_listener',r);self.assertIn("protocol_version='HTTP/1.1'",r)
+  self.assertNotIn("'certutil.exe','-user'",r);self.assertNotIn('ignore_https_errors',r)
 if __name__=='__main__':unittest.main()

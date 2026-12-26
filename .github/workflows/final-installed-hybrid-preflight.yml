@@ -1,7 +1,7 @@
 name: Installed Build46 hybrid private fixture recorder static (no package)
 on:
   push:
-    branches: [qa/final-installed-attachment-hybrid]
+    branches: [qa/final-installed-attachment-hybrid-recovery]
     paths: ['qa/final-installed-hybrid/**','qa/final-installed-standard/**','qa/final-ui/**','.github/workflows/final-installed-hybrid-preflight.yml','.github/workflows/final-installed-hybrid-supplement.yml','!qa/final-ui/candidate-pin.json']
 permissions:
   contents: read

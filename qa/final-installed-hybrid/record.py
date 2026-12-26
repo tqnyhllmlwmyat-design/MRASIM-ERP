@@ -140,6 +140,7 @@ class RemoteMysqlPair:
 # Separate disposable local and relay stores, no external addresses or credentials.
 import ssl,threading,http.server,http.client
 from hybrid_visible import run_visible
+from trust_fixture import FixtureTrust
 private=pathlib.Path(tempfile.mkdtemp(prefix='mrasim-installed-remote-',dir=os.environ['RUNNER_TEMP']))
 pair=None;capture=None;code=2;servers={};backends=[];trust=[];stage='capture';manifest=None
 report['operator_steps']={};report['visible_pass_labels']=[];report['visible_cases']=[]
@@ -166,6 +167,7 @@ class Proxy(http.server.ThreadingHTTPServer):
         context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);context.load_cert_chain(cert,key)
         self.socket=context.wrap_socket(self.socket,server_side=True)
 class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version='HTTP/1.1'
     def log_message(self,*args):pass
     def do_GET(self):self.forward()
     def do_POST(self):self.forward()
@@ -204,11 +206,21 @@ def wait_port(port,proc):
         time.sleep(.2)
     raise TimeoutError('PHP fixture backend unavailable')
 def add_trust(tlsdir):
-    cert=tlsdir/'cert.pem';der=ssl.PEM_cert_to_DER_cert(cert.read_text(encoding='ascii'))
-    thumb=hashlib.sha1(der).hexdigest().upper();tool=pathlib.Path(os.environ['SystemRoot'])/'System32'/'certutil.exe'
-    res=quiet([tool,'-user','-f','-addstore','Root',cert],timeout=30)
-    if res.returncode:raise RuntimeError('Temporary synthetic root trust import refused')
-    trust.append((tool,thumb));return hashlib.sha256(der).hexdigest()
+    # Shared independently verified Windows native machine trust fixture
+    # (exact generated DER; absent before import; remove only owned thumb).
+    item=FixtureTrust(tlsdir/'cert.pem')
+    trust.append(item)
+    item.install()
+    assert item.stored()==item.sha
+    return item.sha.lower()
+def verify_tls_listener(port):
+    # Read-only native Windows HTTPS to existing public shell; no session or
+    # business action. Exact synthetic root must already be trusted.
+    url='https://localhost'+(':'+str(port) if port!=443 else '')+'/'
+    script="$ErrorActionPreference='Stop';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;$r=Invoke-WebRequest -UseBasicParsing '"+url+"';if([int]$r.StatusCode -ne 200 -or $r.Headers['X-Mrasim-Public-Shell'] -ne '1'){throw 'Unexpected private fixture shell'}"
+    ps=pathlib.Path(os.environ['SystemRoot'])/'System32'/'WindowsPowerShell'/'v1.0'/'powershell.exe'
+    result=quiet([ps,'-NoProfile','-NonInteractive','-Command',script],timeout=30)
+    if result.returncode:raise RuntimeError('Native Windows fixture HTTPS validation refused')
 def config_write(path,c):
     with path.open('x',encoding='utf-8') as f:json.dump(c,f)
 def check_quarantine(target):
@@ -257,6 +269,7 @@ try:
     proxy_on('local-direct',18447,18093,tls_local)
     proxy_on('origin',18445,18093,tls_local)
     proxy_on('cloud',443,18094,tls_cloud)
+    for port in (18447,18445,443):op('native-trusted-tls-'+str(port),lambda port=port:verify_tls_listener(port))
     worker=private/'standby-worker.json';config_write(worker,{'source_config':configs[0].as_posix(),'target_config':configs[1].as_posix()})
     cert=tls_local/'cert.pem';key=tls_local/'key.pem'
     def stage_standby():
@@ -290,10 +303,9 @@ finally:
             p.terminate()
             try:p.wait(timeout=15)
             except subprocess.TimeoutExpired:p.kill();p.wait(timeout=10)
-    for tool,thumb in trust:
+    for item in reversed(trust):
         try:
-            r=quiet([tool,'-user','-delstore','Root',thumb],timeout=30)
-            if r.returncode:code=2
+            item.remove();assert item.stored()=='ABSENT'
         except Exception:code=2
     if pair is not None:
         try:pair.finish()
