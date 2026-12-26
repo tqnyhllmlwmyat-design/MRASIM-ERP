@@ -380,23 +380,42 @@ class Android:
         self.tap('تسجيل الدخول',exact=True,seconds=20)
         self.tap('حجوزاتي',seconds=45)
     def quick_airplane(self,enabled,host):
-        # Real visible Android Quick Settings toggles; read-only OS state and
-        # actual route verify the result, no ADB network state mutation here.
-        self.adb('shell','input','swipe','500','5','500','1400','350')
-        self.adb('shell','input','swipe','500','5','500','1400','350')
+        # Real visible Android Quick Settings toggles. Actual run showed the
+        # top-only double swipe left a four-tile notification shade. Expand
+        # from the visible shade body, then inspect the real tile hierarchy.
+        self.adb('shell','input','swipe','500','5','500','1400','400');time.sleep(2)
+        tile=None
+        for expansion in range(3):
+            nodes=self.nodes()
+            matches=[n for n in nodes if self.visible(n) and n.get('clickable')=='true' and 'Airplane mode' in self.desc(n)]
+            if matches:tile=matches[0];break
+            self.adb('shell','input','swipe','500','250','500','1850','600');time.sleep(3)
+        if tile is None:
+            # Full QS may use more than one page; move only the visible tile
+            # page horizontally, never invoke network-setting shell writes.
+            self.adb('shell','input','swipe','920','850','140','850','600');time.sleep(2)
+            tile=self.find('Airplane mode',seconds=45)
         state=self.adb('shell','settings','get','global','airplane_mode_on').strip()
         want='1' if enabled else '0'
         if state!=want:
-            self.tap('Airplane mode',seconds=15)
+            self.tap_node(tile)
+            # Some Android versions show an ordinary confirm dialog.
             try:self.tap('Turn on',exact=True,seconds=3)
             except AssertionError:pass
-        require(self.adb('shell','settings','get','global','airplane_mode_on').strip()==want,'Visible airplane mode toggle did not apply')
+        limit=time.monotonic()+30
+        while time.monotonic()<limit:
+            if self.adb('shell','settings','get','global','airplane_mode_on').strip()==want:break
+            time.sleep(2)
+        else:raise AssertionError('Visible airplane mode toggle did not apply')
         self.snap('os-airplane-'+('on' if enabled else 'off'))
         self.adb('shell','input','keyevent','4')
         try:
-            if any('Airplane mode' in self.desc(n) for n in self.nodes() if self.visible(n)):self.adb('shell','input','keyevent','4')
+            nodes=self.nodes()
+            if any(self.visible(n) and n.get('package')=='com.android.systemui' and
+                (n.get('class')=='android.widget.Switch' or 'Silent' in self.desc(n)) for n in nodes):
+                self.adb('shell','input','keyevent','4')
         except Exception:pass
-        limit=time.monotonic()+70
+        limit=time.monotonic()+90
         while time.monotonic()<limit:
             route=self.adb('shell','ip','route','get',host,ok=False)
             has='dev wlan0' in route or ' via ' in route
