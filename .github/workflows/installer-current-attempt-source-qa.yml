@@ -28,6 +28,9 @@ jobs:
           $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           & $csc /nologo /codepage:65001 /target:exe /platform:x64 /main:InstallerCurrentAttemptTest "/out:$exe" /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/reference:$core" "/reference:$forms" (Resolve-Path src/deployment/windows/InstallerHost.cs).Path (Resolve-Path qa/test-installer-current-attempt.cs).Path
           if($LASTEXITCODE -ne 0){throw 'Actual native source test compilation failed'}
+          $parseErrors=$null;$parseTokens=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path src/deployment/windows/Prepare-Offline.ps1).Path,[ref]$parseTokens,[ref]$parseErrors)|Out-Null
+          if($parseErrors.Count -gt 0){throw 'Prepare-Offline PowerShell parse regression'}
           & $exe
           if($LASTEXITCODE -ne 0){throw 'Actual native readiness test failed'}
   public-installer-ui:

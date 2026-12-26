@@ -65,10 +65,86 @@ internal static class InstallerEntry {
         Application.Run(new InstallerWindow());return Environment.ExitCode;
     }
 }
+
+internal static class InstallerReadiness {
+    internal const string MarkerSource="bundled offline QA runtime";
+    internal static void RequireSafeDestination(string destination) {
+        string path=Path.GetFullPath(destination);
+        if(!Path.IsPathRooted(path)||path.StartsWith(@"\\")||path==Path.GetPathRoot(path))
+            throw new InvalidOperationException("مسار التثبيت غير صالح.");
+        for(var d=new DirectoryInfo(path);d!=null;d=d.Parent) {
+            FileAttributes attr;
+            try {attr=File.GetAttributes(d.FullName);}
+            catch(FileNotFoundException){continue;}
+            catch(DirectoryNotFoundException){continue;}
+            if((attr&FileAttributes.ReparsePoint)!=0||(attr&FileAttributes.Directory)==0)
+                throw new InvalidOperationException("مسار التثبيت يتضمن رابطًا أو ملفًا غير صالح.");
+        }
+    }
+    static bool RegularFile(string path) {
+        var attr=File.GetAttributes(path);
+        return (attr&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0;
+    }
+    internal static void RequireReady(string destination,string attemptId,DateTime startedUtc,int engineExit) {
+        // A successful native engine exit is necessary but not sufficient: ignored postinstall
+        // exceptions previously allowed false completion. Bind the actual marker to this attempt.
+        try {
+            if(engineExit!=0&&engineExit!=3010)throw new InvalidOperationException();
+            if(String.IsNullOrEmpty(attemptId)||!Regex.IsMatch(attemptId,@"\A[0-9a-f]{32}\z")||startedUtc.Kind!=DateTimeKind.Utc)
+                throw new InvalidOperationException();
+            RequireSafeDestination(destination);
+            string runtime=Path.Combine(destination,"runtime");
+            string hostDirectory=Path.Combine(destination,"deployment","windows");
+            RequireSafeDestination(runtime);RequireSafeDestination(hostDirectory);
+            string marker=Path.Combine(runtime,"ready.json");
+            string host=Path.Combine(hostDirectory,"MRASIM.Desktop.exe");
+            if(!RegularFile(marker)||!RegularFile(host)||new FileInfo(host).Length<=0)
+                throw new InvalidOperationException();
+            string wire;
+            using(var f=new FileStream(marker,FileMode.Open,FileAccess.Read,FileShare.Read))
+            using(var reader=new StreamReader(f,new UTF8Encoding(false,true),true)) {
+                if(f.Length<=0||f.Length>4096)throw new InvalidOperationException();
+                wire=reader.ReadToEnd();
+            }
+            string[] fields={"source","installedAt","networkDownload","vcRuntimeBundled","vcInstallerExitCode","restartRequested","attemptId"};
+            var actual=new JavaScriptSerializer(){MaxJsonLength=4096,RecursionLimit=4}.Deserialize<Dictionary<string,object>>(wire);
+            // All values are scalar and known; duplicate property names must not be silently overwritten by the parser.
+            if(actual==null||actual.Count!=fields.Length||Regex.Matches(wire,"\"[A-Za-z]+\"\\s*:").Count!=fields.Length)
+                throw new InvalidOperationException();
+            foreach(string key in fields)if(!actual.ContainsKey(key))throw new InvalidOperationException();
+            if(!(actual["source"] is string)||(string)actual["source"]!=MarkerSource||
+                !(actual["attemptId"] is string)||(string)actual["attemptId"]!=attemptId||
+                !(actual["networkDownload"] is bool)||(bool)actual["networkDownload"]||
+                !(actual["vcRuntimeBundled"] is bool)||!(actual["restartRequested"] is bool)||
+                !(actual["installedAt"] is string))throw new InvalidOperationException();
+            bool bundled=(bool)actual["vcRuntimeBundled"],restart=(bool)actual["restartRequested"];
+            object vc=actual["vcInstallerExitCode"];
+            if(bundled) {
+                if(!(vc is int)||((int)vc!=0&&(int)vc!=1638&&(int)vc!=3010)||restart!=((int)vc==3010))
+                    throw new InvalidOperationException();
+            } else if(vc!=null||restart)throw new InvalidOperationException();
+            DateTime stamp;
+            var upper=DateTime.UtcNow.AddSeconds(5);
+            if(!DateTime.TryParseExact((string)actual["installedAt"],"o",System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind,out stamp)||stamp.Kind!=DateTimeKind.Utc||
+                stamp<startedUtc||stamp>upper)throw new InvalidOperationException();
+            DateTime written=File.GetLastWriteTimeUtc(marker);
+            if(written<startedUtc||written>upper)throw new InvalidOperationException();
+        } catch(Exception ex) {
+            if(!(ex is InvalidOperationException||ex is ArgumentException||ex is IOException||ex is UnauthorizedAccessException||ex is System.Security.SecurityException))
+                throw;
+            throw new InvalidOperationException("تعذر التحقق من جاهزية التثبيت الحالي. أعد محاولة التثبيت واستخدم سجل المتطلبات المحلية لتحديد سبب الفشل.",ex);
+        }
+    }
+}
+
 internal sealed class InstallerWindow : Form {
     readonly WebView2 browser=new WebView2();
     readonly JavaScriptSerializer json=new JavaScriptSerializer();
     bool busy;
+    string installedAttempt, currentStage, lastLog;
+    DateTime installedStartedUtc;
+    int installedEngineExit;
     const string Origin="https://installer.mrasim.local";
     internal InstallerWindow() {
         Text="مراسيم — التثبيت";Size=new Size(1180,840);MinimumSize=new Size(460,600);StartPosition=FormStartPosition.CenterScreen;WindowState=FormWindowState.Maximized;
@@ -144,7 +220,11 @@ internal sealed class InstallerWindow : Form {
                         int marker=line.IndexOf("MRASIM_STAGE|",StringComparison.Ordinal);
                         if(marker>=0) {
                             string[] parts=line.Substring(marker).Split('|');
-                            if(parts.Length>=3)Send(new {kind="stage",stage=parts[1],state=parts[2].Trim()});
+                            if(parts.Length>=3){
+                                string stage=parts[1], state=parts[2].Trim();
+                                if(state=="RUNNING")currentStage=stage;
+                                Send(new {kind="stage",stage=stage,state=state});
+                            }
                         }
                         int checkedFile=line.IndexOf("MRASIM_FILE|",StringComparison.Ordinal);
                         if(checkedFile>=0)Send(new {kind="file",file=line.Substring(checkedFile+12).Trim()});
@@ -161,7 +241,9 @@ internal sealed class InstallerWindow : Form {
         try {
             var m=json.Deserialize<Dictionary<string,object>>(e.WebMessageAsJson);
             string command=Convert.ToString(m["command"]);
-            if(command=="open" && installed!=null) {
+            if(command=="open") {
+                if(installed==null||installedAttempt==null)throw new InvalidOperationException("لم يكتمل تثبيت جاهز في هذه المحاولة.");
+                InstallerReadiness.RequireReady(installed,installedAttempt,installedStartedUtc,installedEngineExit);
                 var startApp=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe"));
                 startApp.Arguments="-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "+InstallerEntry.Quote(Path.Combine(installed,"deployment","windows","Launch.ps1"));
                 startApp.UseShellExecute=false;startApp.CreateNoWindow=true;Process.Start(startApp);Close();return;
@@ -171,16 +253,22 @@ internal sealed class InstallerWindow : Form {
                 Send(new {kind="status",folder=folder,windows=Environment.OSVersion.VersionString,x64=Environment.Is64BitOperatingSystem,freeBytes=new DriveInfo(Path.GetPathRoot(folder)).AvailableFreeSpace});return;
             }
             if(command!="install")return;
+            installed=null;installedAttempt=null;currentStage=null;lastLog=null;
             string destination=Path.GetFullPath(Convert.ToString(m["folder"]));
             if(!Environment.Is64BitOperatingSystem||destination.StartsWith(@"\\")||destination.IndexOfAny(new [] {'"','\r','\n'})>=0||destination==Path.GetPathRoot(destination))throw new InvalidOperationException("مسار التثبيت غير صالح أو النظام ليس x64.");
+            InstallerReadiness.RequireSafeDestination(destination);
             if(new DriveInfo(Path.GetPathRoot(destination)).AvailableFreeSpace<6L*1024*1024*1024)throw new InvalidOperationException("يلزم توفير 6 جيجابايت على الأقل.");
             busy=true;
             string logs=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MRASIM","installer-logs");Directory.CreateDirectory(logs);
-            string log=Path.Combine(logs,"setup-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+".log");
+            string attempt=Guid.NewGuid().ToString("N");
+            string log=Path.Combine(logs,"setup-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+attempt+".log");
+            lastLog=log;
+            DateTime startedUtc=DateTime.UtcNow;
+            int engineExit;
             string preparation=Path.Combine(destination,"offline-setup.log");
             long engineOffset=0,preparationOffset=File.Exists(preparation)?new FileInfo(preparation).Length:0;
             Send(new {kind="progress",message="جارٍ تثبيت الملفات والمتطلبات المحلية. وافق على طلب صلاحية المسؤول إن ظهر."});
-            var start=new ProcessStartInfo(Path.Combine(InstallerEntry.Work,"engine.exe"),"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART "+InstallerEntry.Quote("/DIR="+destination)+" "+InstallerEntry.Quote("/LOG="+log)){UseShellExecute=true};
+            var start=new ProcessStartInfo(Path.Combine(InstallerEntry.Work,"engine.exe"),"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART "+InstallerEntry.Quote("/DIR="+destination)+" "+InstallerEntry.Quote("/LOG="+log)+" "+InstallerEntry.Quote("/MRASIMATTEMPT="+attempt)){UseShellExecute=true};
             using(var process=Process.Start(start)) {
                 while(!process.HasExited) {
                     await Task.Delay(800);
@@ -189,11 +277,17 @@ internal sealed class InstallerWindow : Form {
                 }
                 ReadActivity(log,ref engineOffset);
                 ReadActivity(preparation,ref preparationOffset);
-                if(process.ExitCode!=0 && process.ExitCode!=3010)throw new InvalidOperationException("فشل التثبيت. رمز "+process.ExitCode+". السجل: "+log);
+                engineExit=process.ExitCode;
+                if(engineExit!=0 && engineExit!=3010)throw new InvalidOperationException("فشل التثبيت. رمز "+engineExit);
             }
+            InstallerReadiness.RequireReady(destination,attempt,startedUtc,engineExit);
+            installed=destination;installedAttempt=attempt;installedStartedUtc=startedUtc;installedEngineExit=engineExit;
+            Send(new {kind="stage",stage="finish",state="DONE"});
             Send(new {kind="complete",message="اكتمل التثبيت. يمكنك فتح معالج تهيئة المؤسسة الآن.",folder=destination,log=log});
-            installed=destination;
-        } catch(Exception ex){Send(new {kind="error",message=ex.Message});}
+        } catch(Exception ex){
+            installed=null;installedAttempt=null;
+            Send(new {kind="error",message=ex.Message,stage=currentStage,log=lastLog});
+        }
         finally{busy=false;}
     }
     string installed;

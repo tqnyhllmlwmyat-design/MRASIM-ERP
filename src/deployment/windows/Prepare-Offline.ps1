@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory=$true)][string]$InstallRoot)
+﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[ValidatePattern('^[a-f0-9]{32}$')][string]$AttemptId=([Guid]::NewGuid().ToString('N')))
 $ErrorActionPreference='Stop'
 $log=Join-Path $InstallRoot 'offline-setup.log'
 function Log([string]$message){[IO.File]::AppendAllText($log,([DateTime]::UtcNow.ToString('o')+' '+$message+[Environment]::NewLine))}
@@ -34,7 +34,10 @@ function Installed-WebViewVersion {
 try{
  Log 'Offline initialization started'
  $rt=Join-Path $InstallRoot 'runtime'
- Remove-Item "$rt\ready.json" -Force -ErrorAction SilentlyContinue
+ # Only invalidate readiness metadata, never installed business data.
+ if(Test-Path -LiteralPath "$rt\ready.json"){Remove-Item -LiteralPath "$rt\ready.json" -Force -ErrorAction Stop}
+ if(Test-Path -LiteralPath "$rt\ready.pending.json"){Remove-Item -LiteralPath "$rt\ready.pending.json" -Force -ErrorAction Stop}
+ if(Test-Path -LiteralPath "$InstallRoot\offline-setup-error.txt"){Remove-Item -LiteralPath "$InstallRoot\offline-setup-error.txt" -Force -ErrorAction Stop}
  $vc=Join-Path $rt 'prerequisites\vc_redist.x64.exe'
  $vcMeta=Join-Path $rt 'prerequisites\vc-redist.json'
  $vcBundled=$false;$vcExit=$null
@@ -82,7 +85,7 @@ try{
  Log 'MRASIM_STAGE|android|RUNNING'
  foreach($p in @('android\android.jar','android\build-tools\aapt2.exe','android\build-tools\d8.bat','android\build-tools\zipalign.exe','android\build-tools\apksigner.bat')){if(!(Test-Path (Join-Path $rt $p) -PathType Leaf)){throw "Missing $p"}}
  Log 'MRASIM_STAGE|android|DONE'
- @{source='bundled offline QA runtime';installedAt=[DateTime]::UtcNow.ToString('o');networkDownload=$false;vcRuntimeBundled=$vcBundled;vcInstallerExitCode=$vcExit;restartRequested=($vcExit -eq 3010)}|ConvertTo-Json|Set-Content -Encoding UTF8 "$rt\ready.pending.json"
+ @{source='bundled offline QA runtime';installedAt=[DateTime]::UtcNow.ToString('o');networkDownload=$false;vcRuntimeBundled=$vcBundled;vcInstallerExitCode=$vcExit;restartRequested=($vcExit -eq 3010);attemptId=$AttemptId}|ConvertTo-Json|Set-Content -Encoding UTF8 "$rt\ready.pending.json"
  Move-Item "$rt\ready.pending.json" "$rt\ready.json" -Force
  Log 'Offline initialization complete'
  exit 0

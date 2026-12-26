@@ -44,6 +44,9 @@ internal static class InstallerCurrentAttemptTest {
             d=Data();d["extra"]=true;Put(d);Assert(!Accept(),"unknown schema field refused");
             d=Data();Put(d);File.WriteAllText(Marker,json.Serialize(d).Replace("\"networkDownload\":false","\"networkDownload\":true,\"networkDownload\":false"));Assert(!Accept(),"duplicate marker field refused");
             Put(Data());File.SetLastWriteTimeUtc(Marker,started.AddMinutes(-1));Assert(!Accept(),"stale physical ready marker refused");
+            d=Data();d.Remove("restartRequested");Put(d);Assert(!Accept(),"missing schema field refused");
+            d=Data();d["networkDownload"]="false";Put(d);Assert(!Accept(),"string instead of boolean refused");
+            d=Data();d["restartRequested"]=true;Put(d);Assert(!Accept(),"inconsistent restart flag refused");
             Put(Data());Assert(!Accept(1),"nonzero engine exit refused even with valid marker");
             Assert(Accept(),"valid current marker and host accepted for exit 0");
             Assert(Accept(3010),"valid current marker and host accepted for explicit restart code");
