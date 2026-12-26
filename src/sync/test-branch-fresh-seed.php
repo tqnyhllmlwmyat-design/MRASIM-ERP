@@ -26,7 +26,7 @@ $a->tx(null,function()use($a,$org,$branch,$sibling,$user,$otherUser,$role,$other
   $a->insert('auth_records',['user_id'=>$id,'credential_kind'=>'PASSWORD','issuer_key'=>'LOCAL','secret_digest'=>'SYNTHETIC-PASSWORD-DIGEST','state'=>'ACTIVE'],'fixture');
  }
  foreach([[$role,'BRANCH_A'],[$otherRole,'BRANCH_B']] as [$id,$code])$a->insert('roles',['id'=>$id,'org_id'=>$org,'role_code'=>$code,'label'=>$code,'audience'=>'STAFF','scope_allowed'=>'UNIT_ONLY','unit_kind_allowed'=>'BRANCH','state'=>'ACTIVE'],'fixture');
- $a->insert('role_permissions',['id'=>$perm,'org_id'=>$org,'role_id'=>$role,'permission_code'=>'BOOKING_VIEW','state'=>'ENABLED'],'fixture');
+ $a->insert('role_permissions',['id'=>$perm,'org_id'=>$org,'role_id'=>$role,'permission_code'=>'bookings','state'=>'ENABLED'],'fixture');
  foreach([[$grant,$branch,$user,$role],[newId(),$sibling,$otherUser,$otherRole]] as [$id,$unit,$usr,$r])$a->insert('role_grants',['id'=>$id,'org_id'=>$org,'unit_id'=>$unit,'user_id'=>$usr,'role_id'=>$r,'audience'=>'STAFF','scope_mode'=>'UNIT','valid_from'=>utc(),'state'=>'ACTIVE'],'fixture');
 });
 $expires=time()+300;
