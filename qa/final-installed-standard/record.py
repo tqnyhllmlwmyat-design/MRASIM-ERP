@@ -5,7 +5,7 @@ from datetime import datetime,timezone
 from apk_identity import inspect as verify_apks
 HERE=pathlib.Path(__file__).parent
 candidate=pathlib.Path(sys.argv[1]).resolve();out=pathlib.Path(sys.argv[2]).resolve();lane=sys.argv[3]
-assert lane in ('core','00','01','10','11')
+assert lane in ('core','00','01','10','11','supplement')
 assert not out.exists();out.mkdir(parents=True)
 root=pathlib.Path(os.environ['ProgramFiles'])/'MRASIM';data=pathlib.Path(os.environ['LOCALAPPDATA'])/'MRASIM'
 exe=candidate/'MRASIM_Setup_Offline_QA.exe'
@@ -14,7 +14,7 @@ assert source['verified'] and source['scope']=='FINAL_INSTALLER_UI'
 with exe.open('rb') as f:assert hashlib.file_digest(f,'sha256').hexdigest()==source['candidate']['exe_sha256']
 assert exe.stat().st_size==source['candidate']['exe_bytes'] and not data.exists() and not root.exists(),'Isolated final runner required'
 shutil.copyfile(candidate/'source-identity.json',out/'source-identity.json');shutil.copyfile(candidate/'official-delivery-receipt.json',out/'official-delivery-receipt.json')
-env=dict(os.environ,PYTHONUTF8='1',PYTHONIOENCODING='utf-8',QA_TEMP_PASSWORD='QaT!'+secrets.token_hex(18),QA_OWNER_PASSWORD='QaN!'+secrets.token_hex(18),MRASIM_PORTAL_MATRIX='10' if lane=='core' else lane,MRASIM_FINAL_PORTAL_SESSION='1' if lane=='core' else '0',MRASIM_MATRIX_ONLY='0' if lane=='core' else '1',MRASIM_REQUIRE_NON_LOOPBACK='1' if lane=='core' else '0',B35_EVIDENCE=str(out),MRASIM_QA_INSTALL=str(root),MRASIM_QA_DATA=str(data))
+env=dict(os.environ,PYTHONUTF8='1',PYTHONIOENCODING='utf-8',QA_TEMP_PASSWORD='QaT!'+secrets.token_hex(18),QA_OWNER_PASSWORD='QaN!'+secrets.token_hex(18),MRASIM_PORTAL_MATRIX='10' if lane in ('core','supplement') else lane,MRASIM_FINAL_PORTAL_SESSION='1' if lane=='core' else '0',MRASIM_MATRIX_ONLY='0' if lane in ('core','supplement') else '1',MRASIM_REQUIRE_NON_LOOPBACK='1' if lane in ('core','supplement') else '0',MRASIM_TARGETED_FINAL_SUPPLEMENT='1' if lane=='supplement' else '0',B35_EVIDENCE=str(out),MRASIM_QA_INSTALL=str(root),MRASIM_QA_DATA=str(data))
 for key in ('GITHUB_TOKEN','GH_TOKEN','MRASIM_ARTIFACT_TOKEN'):env.pop(key,None)
 report={'scope':'FINAL_INSTALLER_UI','pin_id':source['pin_id'],'lane':lane,'checks':{},'fixtureBypassUi':False}
 def utc():return datetime.now(timezone.utc).isoformat()
@@ -85,8 +85,8 @@ try:
         raise RuntimeError('Native installer/wizard blocked; no hidden provisioning')
     step('managed_listeners_running',lambda:ports(True))
     step('trusted_tls_endpoint_pin',certificate);step('standalone_worker_inactive_before',no_worker)
-    step('visible_business_and_role_journeys' if lane=='core' else 'visible_portal_matrix',lambda:py('browser.py',out/'browser',timeout=2400))
-    if lane=='core':
+    step('visible_targeted_mixed_role_and_apk_fixtures' if lane=='supplement' else 'visible_business_and_role_journeys' if lane=='core' else 'visible_portal_matrix',lambda:py('browser.py',out/'browser',timeout=2400))
+    if lane in ('core','supplement'):
         step('visible_native_management_apk_backup_stop',lambda:ps('management.ps1','-Evidence',out,timeout=1800))
         step('actual_native_apk_public_identity',lambda:verify_apks(root,out,data))
     else:step('visible_native_stop',lambda:ps('management.ps1','-Evidence',out,'-MatrixOnly',timeout=240))
@@ -98,8 +98,8 @@ try:
         before=report['checks'].get('trusted_tls_endpoint_pin',{});after=report['checks'].get('trusted_tls_after_restart',{})
         step('same_tls_identity_after_restart',lambda:True if before.get('detail') and before.get('detail')==after.get('detail') else (_ for _ in ()).throw(RuntimeError('Certificate identity changed')))
         step('standalone_worker_inactive_after_restart',no_worker)
-        step('visible_relogin_and_persisted_data',lambda:py('restart.py',out,'11' if lane=='core' else lane,timeout=180))
-        if lane=='core':
+        step('visible_relogin_and_persisted_data',lambda:py('restart.py',out,'11' if lane in ('core','supplement') else lane,timeout=180))
+        if lane in ('core','supplement'):
             if (HERE/'android_final_ui.py').is_file():
                 step('actual_exported_apk_private_lan_ui',lambda:py('android_final_ui.py',out,timeout=2700))
             else:report['checks']['actual_exported_apk_private_lan_ui']={'status':'BLOCKED','reason':'Android helper not integrated; no alternate APK or endpoint substituted'}

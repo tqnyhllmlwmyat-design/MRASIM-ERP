@@ -21,14 +21,21 @@ def seal(root):
     start=dt(starts[0]['utc']);duration=video['decodedSeconds'];name=os.environ['MRASIM_VIDEO_NAME']
     vref=ref(root/name,root)
     if not vref or vref['sha256']!=video.get('sha256'):return False
-    lane=run['lane'];primary='windows-core' if lane=='core' else 'portal-'+lane
+    lane=run['lane'];primary='windows-core' if lane=='core' else 'targeted-supplement' if lane=='supplement' else 'portal-'+lane
     lanes={x['id']:x for x in PLAN['lanes']}
     covered=[primary]+(['portal-session'] if lane=='core' else [])
     if lane=='core' and (root/'android-lan/result.json').exists():
         ar=read(root/'android-lan/result.json')
         if ar.get('accepted'):covered.append('android-lan')
-    defs={c['id']:c for l in covered for c in lanes[l]['cases']}
+    targeted=lane=='supplement'
+    if targeted:
+        covered=['portal-session','android-lan']
+    defs={c['id']:c for l in covered for c in lanes[l]['cases'] if not targeted or c['id']=='session:staff-mixed-role-protection' or c['id'].startswith('android:')}
+    if targeted:
+        ar=read(root/'android-lan/result.json') if (root/'android-lan/result.json').exists() else {}
     session={'v':1,'pin_id':src['pin_id'],'candidate':src['candidate'],'recorder_commit':src['recorder_commit'],'source_scope':'FINAL_INSTALLER_UI','lane_id':primary,'environment':'windows-installed','run_id':int(os.environ['GITHUB_RUN_ID']),'session_id':os.environ['GITHUB_RUN_ID']+'-'+lane,'started_utc':starts[0]['utc'],'ended_utc':ends[-1]['utc'],'source_identity':ref(root/'source-identity.json',root),'video':{**vref,'duration_seconds':duration,'continuous':True},'additional_lanes':[{'lane_id':x,'environment':('windows-pc-android-emulator-actual-private-endpoint' if x=='android-lan' else 'windows-installed')} for x in covered if x!=primary],'cases':[]}
+    if targeted:
+        session.update(supplement_only=True,scope_note='Targeted actual mixed-role and Android lane; does not claim entire Windows core or portal-session re-executed. Original Build41 V3 run51896685403 retained separately.')
     b=read(root/'browser/functional-audit.json') if (root/'browser/functional-audit.json').is_file() else {}
     br=lines(root/'browser/case-evidence.jsonl')
     man=read(root/'management-ui.json') if (root/'management-ui.json').exists() else {}
@@ -124,6 +131,15 @@ def seal(root):
         if 'android-lan' in covered:
             session.update(network_scope='emulator-actual-private-endpoint',endpoint_scheme='https',pinned_leaf_sha256=session['apk_exports'][0]['endpoint_leaf_sha256'],
                 apk_inputs=[{k:x[k] for k in ('id','sha256','package_id','signer_sha256','version_code','endpoint_leaf_sha256')} for x in session['apk_exports'] if x['id'] in ar.get('actual_verified_apk_ids',[])])
+    if targeted:
+        if (root/'apk-public-identity.json').exists():
+            session['apk_exports']=read(root/'apk-public-identity.json')
+            session.update(network_scope='emulator-actual-private-endpoint',endpoint_scheme='https',
+                pinned_leaf_sha256=session['apk_exports'][0]['endpoint_leaf_sha256'],
+                apk_inputs=[{k:x[k] for k in ('id','sha256','package_id','signer_sha256','version_code','endpoint_leaf_sha256')} for x in session['apk_exports'] if x['id'] in ar.get('actual_verified_apk_ids',[])])
+        session['targeted_accepted']=bool(run.get('standard_segment_passed') and ar.get('accepted') and len(session['cases'])==len(defs) and all(x['status']=='PASS' for x in session['cases']))
+        (root/'targeted-session.json').write_text(json.dumps(session,ensure_ascii=False,indent=2),encoding='utf-8')
+        return session['targeted_accepted']
     (root/'final-session.json').write_text(json.dumps(session,ensure_ascii=False,indent=2),encoding='utf-8')
     return True
 if __name__=='__main__':

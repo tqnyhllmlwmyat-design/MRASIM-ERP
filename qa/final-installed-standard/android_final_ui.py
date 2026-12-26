@@ -113,7 +113,7 @@ class Evidence:
         if extra is not None:self.result['checks'][key]['proof']=extra
         self.write();print('PASS '+key,flush=True)
     def phase(self,key):
-        self.result['phases'].append({'name':key,'utc':utc()});self.write()
+        self.result['phases'].append({'name':key,'utc':utc()});self.write();print('PHASE '+key,flush=True)
     def case(self,case_id,start,before,after,actions,method):
         require((self.root/before).is_file() and (self.root/after).is_file(),'Actual case screenshots missing')
         entry={'case_id':case_id,'status':'PASS','utc_start':start,'utc_end':utc(),'before':before,'after':after,'visible_actions':actions,'method':method}
@@ -314,12 +314,14 @@ class Android:
                     nodes=list(ET.fromstring(xml).iter('node'))
                     if nodes:
                         labels=[self.desc(n) for n in nodes if self.visible(n)]
-                        if any(re.fullmatch(r"Process system isn['’]t responding",x,re.I) for x in labels):
+                        system_anr=any(re.fullmatch(r"Process system isn['’]t responding",x,re.I) for x in labels)
+                        preinstall_launcher_anr=not self.e.result.get('actual_verified_apk_ids') and any(re.fullmatch(r"Pixel Launcher isn['’]t responding",x,re.I) for x in labels)
+                        if system_anr or preinstall_launcher_anr:
                             wait=[n for n in nodes if self.visible(n) and self.desc(n)=='Wait' and n.get('clickable')=='true']
                             require(len(wait)==1 and self.os_wait_count<3,'Actual Android system remains unresponsive')
                             self.os_wait_count+=1
                             self.snap('android-system-anr-wait-'+str(self.os_wait_count))
-                            self.e.result.setdefault('system_ui_wait_events',[]).append({'utc':utc(),'reason':'Exact Android OS process system ANR; visible Wait only'})
+                            self.e.result.setdefault('system_ui_wait_events',[]).append({'utc':utc(),'reason':'Exact Android OS process system ANR; visible Wait only' if system_anr else 'Exact pre-install Pixel Launcher OS ANR; visible Wait only'})
                             self.e.write()
                             self.tap_node(wait[0]);time.sleep(8);continue
                         # Do not suppress product-level application ANR dialogs.
@@ -519,26 +521,26 @@ class Android:
         self.tap_node(n);self.find('رقم الحجز',seconds=25);self.find(ref,seconds=15,scroll=True)
 
 def customer_signup(page,base,name,email,phone,password):
-    page.goto(base+'#/login?mode=customer')
-    page.locator('a[href^="#/signup"]:visible').first.click()
-    f=page.locator('form[data-p-form=signup]')
+    page.goto(base+'#/login?mode=customer',wait_until='domcontentloaded',timeout=60000)
+    page.locator('a[href^="#/signup"]:visible').first.click(timeout=45000)
+    f=page.locator('form[data-p-form=signup]');f.wait_for(state='visible',timeout=45000)
     for k,v in [('display_name',name),('email',email),('phone',phone),('password',password)]:f.locator('[name='+k+']').fill(v)
     f.locator('[type=submit]').click()
-    page.locator('a[href="#/client-bookings"]:visible').first.wait_for(timeout=25000)
+    page.locator('a[href="#/client-bookings"]:visible').first.wait_for(timeout=45000)
 def owner_login(page,base,password):
-    page.goto(base+'#/login?mode=staff')
-    f=page.locator('form[data-p-form=login]')
+    page.goto(base+'#/login?mode=staff',wait_until='domcontentloaded',timeout=60000)
+    f=page.locator('form[data-p-form=login]');f.wait_for(state='visible',timeout=45000)
     f.locator('input[name=email]').fill('qaowner');f.locator('input[name=password]').fill(password)
     f.locator('button[type=submit]').click()
-    page.locator('.erp-shell').wait_for(timeout=30000)
+    page.locator('.erp-shell').wait_for(timeout=45000)
 def visible_link(page,href):
-    loc=page.locator('a[href="'+href+'"]:visible').first;loc.wait_for(timeout=12000);loc.click()
+    loc=page.locator('a[href="'+href+'"]:visible').first;loc.wait_for(timeout=30000);loc.click()
 def owner_create_linked(page,email,target,hall_name,days):
     # Select account through actual visible account-selection route and row,
     # no arbitrary client ID submitted behind the form.
     visible_link(page,'#/booking-new')
     page.get_by_text('اختيار حساب عميل',exact=True).click()
-    row=page.locator('tr').filter(has_text=email);require(row.count()==1,'Exact visible account row unavailable')
+    row=page.locator('tr').filter(has_text=email);row.first.wait_for(state='visible',timeout=45000);require(row.count()==1,'Exact visible account row unavailable')
     row.get_by_text('تسجيل طلب له',exact=True).click()
     f=page.locator('form[data-erp-submit="booking-save"]')
     f.wait_for()
@@ -551,8 +553,8 @@ def owner_create_linked(page,email,target,hall_name,days):
     f.locator('[name=expected_guests]').fill('30');f.locator('[name=note]').fill('Final LAN visible booking')
     require(f.locator('[name=email]').input_value()==email,'Visible selected customer is not exact account')
     f.locator('button[name=mode][value=draft]').click()
-    page.wait_for_url('**/#/booking/*',timeout=30000)
-    page.get_by_text('مسودة',exact=True).first.wait_for(timeout=20000)
+    page.wait_for_url('**/#/booking/*',timeout=45000)
+    page.get_by_text('مسودة',exact=True).first.wait_for(timeout=45000)
     text=page.locator('#app').inner_text()
     m=re.search(r'MR-[A-F0-9]{12}',text);require(m,'No visible booking reference')
     return page.url,m.group()
@@ -606,35 +608,54 @@ def main(evidence):
             pin=verify_live_tls(items,data)
             e.check('exact_visible_apks_verified_against_actual_live_tls',{'leaf_sha256':pin,'private_endpoint':a['metadata']['endpoint'],
                     'packages':[{'sha256':i['sha256'],'package':i['metadata']['package'],'version':i['version'],'target':i['metadata']['targetId'],'signer':i['signer']} for i in items]})
-            android=Android(sdk,Path(tempdir),e);android.start(a['ip'])
+            # Complete real visible PC fixtures BEFORE cold Android boot.
+            # V3 proved live TLS and guest route, then Pixel Launcher OS ANR
+            # while PC setup was competing with emulator initial background load.
             base='http://127.0.0.1:43789/'
             halls=['قاعة الياسمين التجريبية','قاعة الورد التجريبية']
             with sync_playwright() as p:
-                browser=p.chromium.launch(channel='msedge',headless=False,args=['--window-size=1380,1000'])
+                browser=p.chromium.launch(channel='msedge',headless=False,args=['--start-maximized','--no-first-run','--disable-features=Translate,TranslateUI','--disable-translate'])
                 contexts=[browser.new_context(viewport={'width':1280,'height':850}) for _ in range(3)]
-                owner,one,two=[c.new_page() for c in contexts]
+                owner,one,two=[c.new_page() for c in contexts];active_page=owner
                 try:
-                    owner.bring_to_front();owner_login(owner,base,ownerpw)
-                    publish_hall(owner,a['metadata']['targetId'],halls[0]);publish_hall(owner,b['metadata']['targetId'],halls[1])
+                    e.phase('pc_owner_login_visible_start')
+                    owner.bring_to_front();owner_login(owner,base,ownerpw);e.pc(owner,'pc-owner-login-visible')
+                    e.check('pc_owner_login_visible')
+                    e.phase('pc_publish_hall_a_visible_start')
+                    publish_hall(owner,a['metadata']['targetId'],halls[0]);e.check('pc_hall_a_publication_visible')
+                    e.phase('pc_publish_hall_b_visible_start')
+                    publish_hall(owner,b['metadata']['targetId'],halls[1]);e.check('pc_hall_b_publication_visible')
                     e.pc(owner,'00-pc-visible-hall-publication')
                     for page,email,n,phone in [(one,emails[0],'LAN Client Alpha','+967777'+str(100000+secrets.randbelow(900000))),
                                                (two,emails[1],'LAN Client Beta','+967778'+str(100000+secrets.randbelow(900000)))]:
-                        page.bring_to_front();customer_signup(page,base,n,email,phone,passwd)
-                    owner.bring_to_front();owner.reload();owner.locator('.erp-shell').wait_for()
+                        active_page=page;stage='a' if page==one else 'b'
+                        e.phase('pc_customer_'+stage+'_signup_visible_start')
+                        page.bring_to_front();customer_signup(page,base,n,email,phone,passwd);e.pc(page,'pc-customer-'+stage+'-signup-complete')
+                        e.check('pc_customer_'+stage+'_signup_visible')
+                    active_page=owner;owner.bring_to_front();owner.reload(wait_until='domcontentloaded',timeout=60000);owner.locator('.erp-shell').wait_for(timeout=45000)
+                    e.phase('pc_owner_linked_draft_a_visible_start')
                     own_url,ref=owner_create_linked(owner,emails[0],a['metadata']['targetId'],halls[0],110)
-                    e.pc(owner,'01-pc-owner-created-client-draft')
+                    e.pc(owner,'01-pc-owner-created-client-draft');e.check('pc_owner_linked_draft_a_visible')
+                    e.phase('pc_owner_linked_draft_b_visible_start')
                     other_url,other_ref=owner_create_linked(owner,emails[1],a['metadata']['targetId'],halls[0],111)
                     require(ref!=other_ref,'Distinct visible references required');e.pc(owner,'02-pc-owner-created-foreign-draft')
                     e.check('pc_owner_created_two_exact_linked_drafts',{'own_reference':ref,'foreign_reference':other_ref})
                     # Distinct authorized PC customer shows its own record, then
                     # rejects actual other customer's visible record URL.
-                    one.reload();two.reload()
-                    own_customer_url=customer_booking_url(one,ref);foreign_customer_url=customer_booking_url(two,other_ref)
-                    one.bring_to_front();one.goto(foreign_customer_url)
+                    e.phase('pc_customer_visible_own_and_foreign_scope_start')
+                    one.reload(wait_until='domcontentloaded',timeout=60000);two.reload(wait_until='domcontentloaded',timeout=60000)
+                    active_page=one;own_customer_url=customer_booking_url(one,ref)
+                    active_page=two;foreign_customer_url=customer_booking_url(two,other_ref)
+                    active_page=one;one.bring_to_front();one.goto(foreign_customer_url)
                     one.get_by_text('السجل غير متاح',exact=True).wait_for(timeout=25000)
                     require(other_ref not in one.locator('#app').inner_text() and one.locator('[data-p-action=booking-cancel]:visible').count()==0,'Foreign booking leaked in visible customer UI')
                     e.pc(one,'03-pc-customer-foreign-denied');e.check('pc_foreign_booking_ui_denied')
                     one.goto(own_customer_url)
+                    e.phase('pc_visible_fixtures_complete_before_android_boot')
+                    # The distinct foreign customer is no longer needed; PC owner
+                    # continues independent verification of that exact draft.
+                    contexts[2].close()
+                    android=Android(sdk,Path(tempdir),e);android.start(a['ip'])
                     e.phase('native_exact_exported_apk_a_first')
                     android.launch(a)
                     e.case('android:exported-apk-pinned',pin_started,'installer-venue-a-first-opened.png','installer-venue-a-first-installed.png',['exact visible export bytes and native receipt','actual trusted TLS leaf/SAN','system install exact APK'],'adb_visible_tap')
@@ -651,7 +672,7 @@ def main(evidence):
                     android.edit(edits[0],'Final-LAN-Mobile-Cancel')
                     android.tap('تأكيد الإلغاء',exact=True,seconds=25,scroll=True)
                     android.find('ملغى',seconds=30,scroll=True);android.snap('05-android-cancelled');e.check('actual_android_visible_cancellation')
-                    owner.bring_to_front();owner.goto(own_url)
+                    active_page=owner;owner.bring_to_front();owner.goto(own_url)
                     owner.get_by_text('ملغى',exact=True).first.wait_for(timeout=25000)
                     require(ref in owner.locator('#app').inner_text(),'PC wrong booking after mobile mutation')
                     e.pc(owner,'06-pc-owner-sees-mobile-cancellation');e.check('pc_owner_observed_exact_mobile_cancellation')
@@ -668,7 +689,7 @@ def main(evidence):
                     android.find('لا توجد حجوزات تطابق البحث',seconds=25);android.snap('08-android-foreign-reference-search-empty')
                     e.check('actual_android_foreign_reference_search_denied')
                     e.phase('android_actual_offline_local_draft')
-                    offline_started=utc();one.bring_to_front();before_refs=customer_refs(one,base)
+                    offline_started=utc();active_page=one;one.bring_to_front();before_refs=customer_refs(one,base)
                     require(ref in before_refs and other_ref not in before_refs,'Visible customer baseline reference scope mismatch')
                     e.pc(one,'11-pc-before-offline-reference-list')
                     android.launcher_open(a['metadata']['name'],a['metadata']['package'])
@@ -699,7 +720,7 @@ def main(evidence):
                     e.phase('android_stale_customer_session_revocation')
                     android.launcher_open(a['metadata']['name'],a['metadata']['package'])
                     android.tap('حجوزاتي',seconds=30);android.booking(new_ref);android.snap('16-android-live-before-owner-revoke')
-                    owner.bring_to_front();owner_portal_toggle(owner,False);e.pc(owner,'17-pc-owner-customer-portal-disabled')
+                    active_page=owner;owner.bring_to_front();owner_portal_toggle(owner,False);e.pc(owner,'17-pc-owner-customer-portal-disabled')
                     android.launcher_open(a['metadata']['name'],a['metadata']['package'])
                     android.old_session_denied(new_ref);android.snap('18-android-stale-session-denied')
                     e.check('actual_android_stale_session_revoked')
@@ -731,8 +752,18 @@ def main(evidence):
                     require('package:'+a['metadata']['package'] in packages and 'package:'+b['metadata']['package'] in packages,'Both distinct APK packages not installed')
                     e.check('actual_distinct_venue_b_package_and_hall')
                     e.case('android:android-second-venue',second_started,'09-android-update-same-venue-and-booking.png','10-android-distinct-venue-b.png',['visible Files separate package install','launcher icon separate venue','actual venue B hall and both packages installed'],'adb_visible_tap')
+                except Exception as pc_or_android_exc:
+                    e.result['failure_phase']=e.result['phases'][-1]['name'] if e.result['phases'] else 'before_visible_pc_setup'
+                    e.result['failure_stage_type']=type(pc_or_android_exc).__name__
+                    e.write()
+                    if active_page is not None and not active_page.is_closed():
+                        try:e.pc(active_page,'failure-pc-visible')
+                        except Exception:pass
+                    raise
                 finally:
-                    for c in contexts:c.close()
+                    for c in contexts:
+                        try:c.close()
+                        except Exception:pass
                     browser.close()
             e.phase('native_android_ui_acceptance_completed')
             required={'android:exported-apk-pinned','android:android-install','android:android-launch','android:android-login','android:phone-pc-bidirectional','android:phone-pc-offline','android:phone-pc-reconnect','android:android-unauthorized','android:android-update','android:android-second-venue'}

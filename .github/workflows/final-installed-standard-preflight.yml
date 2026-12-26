@@ -1,7 +1,7 @@
 name: Final installed recorder static preflight (no candidate or installer)
 on:
   push:
-    branches: [qa/final-installed-standard-recovery-v2]
+    branches: [qa/final-installed-standard-targeted]
     paths: ['qa/final-installed-standard/**','.github/workflows/final-installed-standard-qa.yml','.github/workflows/final-installed-standard-preflight.yml','qa/final-ui/acceptance-plan.json']
 permissions:
   contents: read
