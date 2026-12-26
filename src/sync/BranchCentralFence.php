@@ -3,6 +3,8 @@ declare(strict_types=1);
 require_once __DIR__.'/BranchAuthorityState.php';
 require_once __DIR__.'/BranchWriteFence.php';
 
+require_once __DIR__."/BranchInitialInstallMarker.php";
+
 /**
  * Maintenance-only center marker and connection-local guard. The deployment
  * bootstrap MUST quiesce existing unguarded connections before staging, and
@@ -278,9 +280,11 @@ final class BranchCentralFence
         $rows=$this->db->all("SELECT id,org_id,unit_id,entity_id,event_kind,created_actor,result_code,dedupe_key,event_details,trace_id,occurred_at,event_digest FROM audit_events
                               WHERE (event_kind='MIGRATION_EVENT' OR result_code IN ('BRANCH_SEED_SIGNER_PINNED','BRANCH_FRESH_SEED_EXPORTED','BRANCH_FRESH_SEED_SELECTION_V1','BRANCH_LOCAL_CREDENTIAL_AUTHORIZED_V1'))".$filter." ORDER BY id LIMIT 4097",$args);
         if(count($rows)>4096)throw new Fault(409,'Runtime history verification bound exceeded.');
+        $initial=BranchInitialInstallMarker::verifiedId($this->db,$this->rawOrg);
         $pin=0;$exports=[];$selections=[];$authorizations=[];
         foreach($rows as $row){
             if($row['org_id']!==$this->rawOrg)throw new Fault(409,'Foreign migration history in center store.');
+            if($initial!==null&&$row['id']===$initial)continue;
             if($row['result_code']==='BRANCH_AUTHORITY_STAGED_V1'&&$row['created_actor']==='sync-authority-state:v1'&&$row['event_kind']==='MIGRATION_EVENT')continue;
             if($row['result_code']==='BRANCH_NODE_STAGED'&&$row['event_kind']==='MIGRATION_EVENT'){$this->registration($row,$m);continue;}
             if($row['result_code']==='BRANCH_SEED_SIGNER_PINNED'){$this->seedPin($row);$pin++;continue;}

@@ -161,6 +161,7 @@
     "sync/BranchContactSeal.php",
     "sync/BranchFinanceReplica.php",
     "sync/BranchFreshSeed.php",
+    "sync/BranchInitialInstallMarker.php",
     "sync/BranchGlobalPolicy.php",
     "sync/BranchImportedSeedEvidence.php",
     "sync/BranchLocalActivationProof.php",
