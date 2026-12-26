@@ -1,6 +1,7 @@
 """Actual source-only native wizard UIA identity exercise, no DB/install."""
 from pathlib import Path
 import importlib.util,json,os,subprocess,sys,tempfile
+sys.stdout.reconfigure(encoding='utf-8')
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location("native_setup",ROOT/"qa/final-ui/independent-setup-recorder.py")
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
