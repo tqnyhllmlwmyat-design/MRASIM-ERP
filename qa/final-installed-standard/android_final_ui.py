@@ -420,6 +420,7 @@ class Android:
         require(len(candidates)==1,'Actual exact near-future native day cell unavailable')
         self.tap_node(candidates[0])
         self.tap('Set',exact=True,seconds=35)
+        self.find(target.isoformat(),exact=True,seconds=25)
         return target.isoformat()
     def choose_public_availability(self,hall):
         self.tap('الرئيسية',exact=True,seconds=20)
@@ -430,7 +431,7 @@ class Android:
         self.tap('الفترة',seconds=15)
         self.tap('مسائية',exact=True,seconds=15)
         self.tap('تحقّق من الموعد',exact=True,seconds=20)
-        self.find('متاحة للفترة',seconds=25)
+        self.find('متاحة للفترة مسائية',seconds=35)
         self.tap('طلب الحجز',exact=True,seconds=20)
         self.find('بداية المناسبة',seconds=20,scroll=True)
         self.find('نهاية المناسبة',seconds=20,scroll=True)
