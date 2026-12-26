@@ -185,15 +185,33 @@ function UploadVisibleLogo([string]$path) {
  }while((Get-Date) -lt $deadline)
  if(!$dialog){throw 'Visible file chooser did not open'}
  CaptureScreen ('logo-file-chooser-'+$Label+'.png')
- $nodes=$dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
- $edit=$null;$open=$null
- foreach($e in $nodes){
-  $cur=$e.Current
-  if($cur.ControlType.ProgrammaticName -eq 'ControlType.Edit' -and ($cur.AutomationId -eq '1148' -or $cur.Name -match 'File name|اسم الملف') -and $cur.IsEnabled){$edit=$e;break}
- }
- foreach($e in $nodes){$cur=$e.Current;if($cur.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $cur.Name -match '^(Open|فتح)$' -and $cur.IsEnabled){$open=$e;break}}
- if(!$edit -or !$open){throw 'Visible file chooser controls unavailable'}
+ # Actual Open dialog exists before its Windows controls finish painting.
+ # Wait for the real file name control, then enter only the fixture path.
+ $dialogH=[UiWin]::GetForegroundWindow();$deadline=(Get-Date).AddSeconds(45);$edit=$null
+ do{
+  if([UiWin]::GetForegroundWindow() -ne $dialogH){throw 'Visible file chooser lost foreground'}
+  $dialog=[System.Windows.Automation.AutomationElement]::FromHandle($dialogH)
+  $nodes=$dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+  foreach($e in $nodes){
+   try{$cur=$e.Current
+    if($cur.ControlType.ProgrammaticName -eq 'ControlType.Edit' -and ($cur.AutomationId -eq '1148' -or $cur.Name -match 'File name|اسم الملف') -and $cur.IsEnabled -and !$cur.IsOffscreen){$edit=$e;break}
+   }catch{}
+  }
+  if(!$edit){Start-Sleep -Milliseconds 500}
+ }while(!$edit -and (Get-Date) -lt $deadline)
+ if(!$edit){throw 'Visible file chooser name control unavailable after repaint wait'}
+ CaptureScreen ('logo-file-chooser-ready-'+$Label+'.png')
  $edit.SetFocus();$edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($path)
+ $deadline=(Get-Date).AddSeconds(20);$open=$null
+ do{
+  if([UiWin]::GetForegroundWindow() -ne $dialogH){throw 'Visible file chooser lost foreground before Open'}
+  $dialog=[System.Windows.Automation.AutomationElement]::FromHandle($dialogH)
+  $nodes=$dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+  foreach($e in $nodes){try{$cur=$e.Current;if($cur.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $cur.Name -match '^(Open|فتح)$' -and $cur.IsEnabled -and !$cur.IsOffscreen){$open=$e;break}}catch{}}
+  if(!$open){Start-Sleep -Milliseconds 500}
+ }while(!$open -and (Get-Date) -lt $deadline)
+ if(!$open){throw 'Visible file chooser Open control unavailable after entering path'}
+ CaptureScreen ('logo-file-chooser-path-'+$Label+'.png')
  $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
  Start-Sleep -Seconds 2;FocusCenter
  $preview=Later 'Image' '^معاينة الشعار$' 30 -AllowOffscreen
