@@ -37,7 +37,7 @@ foreach([$from,$to] as $db){
         $db->insert('org_units',['id'=>$org,'org_id'=>$org,'unit_kind'=>'ORG','unit_code'=>'ATT','display_name'=>'Attachment fixture','public_slug'=>'branch-runtime-sender-qa','state'=>'ACTIVE','timezone_name'=>'UTC','default_currency'=>'USD','hold_minutes'=>30],'fixture');
         foreach([[$a,'ATTA',$hall],[$b,'ATTB',$otherHall]] as [$unit,$code,$resource]){
             $db->insert('org_units',['id'=>$unit,'org_id'=>$org,'parent_id'=>$org,'unit_kind'=>'BRANCH','unit_code'=>$code,'display_name'=>$code,'state'=>'ACTIVE'],'fixture');
-            $db->insert('catalog_items',['id'=>$resource,'org_id'=>$org,'unit_id'=>$unit,'item_kind'=>'HALL','item_code'=>$code,'name'=>$code,'state'=>'ACTIVE'],'fixture');
+            $db->insert('catalog_items',['id'=>$resource,'org_id'=>$org,'unit_id'=>$unit,'item_kind'=>'HALL','item_code'=>$code,'name'=>$code,'state'=>'ACTIVE','created_at'=>'2026-01-01 00:00:00.000000'],'fixture');
         }
     });
 }
