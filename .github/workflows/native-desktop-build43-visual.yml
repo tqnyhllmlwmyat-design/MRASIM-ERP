@@ -1,0 +1,90 @@
+name: Build43 actual native desktop visual baseline (QA-only)
+on:
+  push:
+    branches: [qa/native-desktop-build43-visual-v2]
+    paths: ['qa/native-desktop-ux/**', '.github/workflows/native-desktop-build43-visual.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  static-native:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exact source overlay and recorder syntax
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git rev-parse HEAD:src).Trim() -cne (git rev-parse ce4f8bda4f89194c6bc09a29a1af34e6c16daef5:src).Trim()){throw 'Product source differs'}
+          Get-ChildItem qa/native-desktop-ux -Filter '*.py' | ForEach-Object {python -m py_compile $_.FullName;if($LASTEXITCODE){throw 'Invalid Python'}}
+          $tokens=$null;$errors=$null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path qa/native-desktop-ux/native-visual.ps1),[ref]$tokens,[ref]$errors)
+          if($errors.Count){$errors | ForEach-Object {Write-Host $_.Message};throw 'Invalid PS'}
+          python -m pip install --disable-pip-version-check pillow==11.2.1
+          $absent=@(git ls-tree --name-only HEAD^ -- qa/native-desktop-ux/candidate-pin.json)
+          if($LASTEXITCODE -ne 0 -or $absent.Count -ne 0){throw 'Parent pin absence check failed'}
+          $present=@(git ls-tree --name-only HEAD^ -- qa/final-ui/acceptance-plan.json)
+          if($LASTEXITCODE -ne 0 -or $present.Count -ne 1 -or $present[0] -cne 'qa/final-ui/acceptance-plan.json'){throw 'Parent existing-file control failed'}
+          Write-Host 'Exact parent pin absence and existing-file control passed, no stderr/failing git command.'
+          python qa/native-desktop-ux/display.py 1920 1080
+  genuine-windows-visual:
+    if: github.ref == 'refs/heads/qa/native-desktop-build43-visual-v2' && github.run_attempt == 1 && !github.event.created && !github.event.forced
+    needs: static-native
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: First exact pin-only child
+        id: pin
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $changed=@(git diff --name-only HEAD^ HEAD)
+          if($changed.Count -eq 1 -and $changed[0] -ceq 'qa/native-desktop-ux/candidate-pin.json'){
+            $prior=@(git ls-tree --name-only HEAD^ -- qa/native-desktop-ux/candidate-pin.json)
+            if($LASTEXITCODE -ne 0 -or $prior.Count -ne 0){throw 'Pin previously existed or parent inspection failed'}
+            "valid=true" >> $env:GITHUB_OUTPUT
+          }else{"valid=false" >> $env:GITHUB_OUTPUT}
+      - uses: actions/setup-python@v5
+        if: steps.pin.outputs.valid == 'true'
+        with:
+          python-version: '3.12'
+      - name: Verify immutable official Build43 ZIP, EXE, receipt and product source
+        if: steps.pin.outputs.valid == 'true'
+        shell: powershell
+        env:
+          MRASIM_ARTIFACT_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install --disable-pip-version-check requests==2.32.5 pillow==11.2.1 imageio-ffmpeg==0.6.0
+          if($LASTEXITCODE){throw 'Dependency install failed'}
+          python qa/native-desktop-ux/pin_fetch.py verified-candidate
+          if($LASTEXITCODE){throw 'Exact candidate provenance rejected'}
+      - name: Actual full-screen installed MRASIM DesktopHost visual sequence
+        if: steps.pin.outputs.valid == 'true'
+        shell: powershell
+        run: |
+          python -u qa/native-desktop-ux/record.py verified-candidate native-visual-evidence
+          if($LASTEXITCODE){throw 'Actual native visual recording interrupted'}
+      - name: Retain actual original video and visual screenshots
+        if: always() && steps.pin.outputs.valid == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-Build43-Actual-Native-Desktop-Visual
+          path: |
+            native-visual-evidence/**/*.json
+            native-visual-evidence/**/*.jsonl
+            native-visual-evidence/**/*.png
+            native-visual-evidence/**/*.mp4
+            native-visual-evidence/**/*.mkv
+          if-no-files-found: warn
+          retention-days: 7
