@@ -200,6 +200,10 @@ $recovery=fn(string $wire,array $selected=[])=>BranchSeedExport::recoverExternal
 deny(fn()=>$recovery(sig($proof,$node)),'recovery cannot restore expired supplier grant');
 $centerDb->tx($org,fn()=>$centerDb->update('role_grants',$centerDb->get('role_grants',$shortGrant),['valid_to'=>utc(time()+1800)],$centerCtx->actor));
 deny(fn()=>$recovery(sig($proof,$wrong)),'wrong branch node recovery signature refused');
+deny(fn()=>$recovery(sig(array_replace($proof,['partition'=>hex(newId())]),$node)),'wrong branch partition proof refused');
+deny(fn()=>$recovery(sig(array_replace($proof,['lease_sha256'=>str_repeat('a',64)]),$node)),'wrong current lease recovery proof refused');
+deny(fn()=>$recovery(sig(array_replace($proof,['issued_at'=>time()-121,'expires_at'=>time()-1]),$node)),'expired node recovery proof refused');
+deny(fn()=>$recovery(sig($proof,$node),array_replace($selection,['expected_user'=>hex($customer)])),'wrong selected external user recovery refused');
 deny(fn()=>$recovery(sig(array_replace($proof,['issued_at'=>$short['redeem_by']-1,'expires_at'=>min($short['redeem_by']-1+120,$lease['expires_at'])]),$node)),'recovery proof issued before prior redemption deadline refused');
 deny(fn()=>$recovery(sig(array_replace($proof,['prior_issue_sha256'=>str_repeat('b',64)]),$node)),'wrong selected latest issued wire recovery refused');
 deny(fn()=>$recovery(sig(array_replace($proof,['prior_issue_sha256'=>str_repeat('b',64)]),$node),array_replace($selection,['expected_prior_issue_sha256'=>str_repeat('b',64)])),'wrong actual latest issued wire recovery refused');
@@ -282,6 +286,20 @@ ck(!$revokeCaps['can_renew']&&!$revokeCaps['can_revoke']&&$revokeCaps['can_reexp
 $recoveryEvent=$centerDb->one("SELECT * FROM audit_events WHERE result_code='BRANCH_EXTERNAL_ACCESS_RECOVERED_V1' AND entity_id=? LIMIT 1",[bytes($otherCustomer)]);
 $recoveryPrivate=unpackJson($recoveryEvent['event_details']);
 ck(isset($recoveryPrivate['recovery_proof_ciphertext'],$recoveryPrivate['authorization_ciphertext'])&&!isset($recoveryPrivate['recovery_proof_wire'])&&!isset(safeRow('audit_events',$recoveryEvent)['event_details']['recovery_proof_ciphertext']),'recovery proof and replacement invitation encrypted and excluded from generic audit');
+// Deliberately corrupt only disposable test-store audit evidence; restore exact
+// records immediately. This is an engineering rejection, not a product flow.
+$markerId=hex($recoveryEvent['id']);
+$alter=$centerDb->pdo->prepare("UPDATE audit_events SET result_code=? WHERE id=UNHEX(?)");
+$alter->execute(['ALTERED_EXTERNAL_RECOVERY',$markerId]);
+try{deny(fn()=>BranchSeedExport::externalAccessOptions($cc,$o,$csrf),'altered recovery marker result cannot silently hide issuance history');}
+finally{$alter->execute(['BRANCH_EXTERNAL_ACCESS_RECOVERED_V1',$markerId]);}
+$alterDetails=$centerDb->pdo->prepare("UPDATE audit_events SET event_details=? WHERE id=UNHEX(?)");
+$wrongDetails=$recoveryPrivate;$wrongDetails['recovery_proof_ciphertext']='AAAA';
+$alterDetails->execute([packJson($wrongDetails),$markerId]);
+try{deny(fn()=>BranchSeedExport::externalAccessOptions($cc,$o,$csrf),'tampered encrypted node proof journal refused');}
+finally{$alterDetails->execute([$recoveryEvent['event_details'],$markerId]);}
+ck(BranchSeedExport::externalAccessOptions($cc,$o,$csrf)['org']===$o,'intact history remains verified after synthetic tamper rollback');
+
 
 echo "EXTERNAL ISSUER CONTRACT PASSED\n";
 ob_end_flush();
