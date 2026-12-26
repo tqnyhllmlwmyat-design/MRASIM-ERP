@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $root=Split-Path $PSScriptRoot
 . "$root\src\deployment\windows\Android-Branding.ps1"
@@ -42,7 +42,7 @@ try{
  $export=Get-Content -Raw "$root\src\deployment\windows\Export-Android.ps1"
  $manifest=Get-Content -Raw "$root\src\deployment\android\AndroidManifest.xml.template"
  $activity=Get-Content -Raw "$root\src\deployment\android\src\org\mrasim\app\MainActivity.java"
- $control=Get-Content -Raw "$root\src\public\setup\control.html"
+ $control=Get-Content -Raw -Encoding UTF8 "$root\src\public\setup\control.html"
  $controlJs=Get-Content -Raw "$root\src\public\js\desktop-control.js"
  Require ($manifest.Contains('@style/MrasimBrandTheme')) 'actual APK manifest uses brand theme'
  Require ($activity.Contains('brand_background') -and $activity.Contains('brand_foreground')) 'native splash and controls honor generated colors'
