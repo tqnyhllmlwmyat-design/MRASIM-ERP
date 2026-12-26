@@ -30,18 +30,32 @@ try{
  $ready=Get-Content -LiteralPath (Join-Path $root 'runtime\ready.json') -Raw -Encoding UTF8|ConvertFrom-Json
  if($ready.source -cne 'bundled offline QA runtime' -or $ready.networkDownload -ne $false -or $ready.attemptId -cnotmatch '^[a-f0-9]{32}$'){throw 'Exact Build42 runtime ready marker invalid'}
  Write-Host 'PASS immutable Build42 original runtime installed for engineering source overlay'
- $paths=@('Runtime-NativePowerShell.ps1','Setup-Bridge.ps1','Launch.ps1','Management-Bridge.ps1','Renew-BranchLease.ps1','Branch-Sync-Worker.ps1','Scheduled-Backup.ps1','Stop-ManagedServer.ps1','Server.ps1','Prepare-Offline.ps1','Provision-Runtime.ps1','Discovery.ps1','Export-Android.ps1','Complete-Setup.ps1','Invoke-Provision.ps1','Ensure-LocalCertificate.ps1','Local-Backup.ps1','Restore-NewServer.ps1','First-Run.ps1','Startup-Splash.ps1','Branch-Renewal-Actions.ps1')
- # Online-only script is not in the offline payload. It is covered in source
- # inventory/entrypoint tests, not injected into the actual offline fixture.
- $paths=@($paths|Where-Object{$_ -ne 'Provision-Runtime.ps1'})
+ # Overlay the complete reviewed offline product inventory, not a stale list of
+ # Windows scripts paired with older PHP/JS. Runtime and SDK remain immutable
+ # Build42 components; no installer construction and no customer data.
+ $sourceRoot=(Resolve-Path (Join-Path $PSScriptRoot '..\src')).Path
+ . (Join-Path $sourceRoot 'deployment\windows\Stage-InstallerSource.ps1')
+ $inventory=Read-MrasimInstallerInventory $sourceRoot
+ Assert-MrasimInstallerSourceCoverage $sourceRoot $inventory
+ $paths=@($inventory.common)+@($inventory.offline)
  $overlayRecords=@()
- foreach($name in $paths){
-  $from=Join-Path $src $name;$to=Join-Path $native $name
+ foreach($relative in $paths){
+  Assert-MrasimProductSourcePath $relative
+  $from=Get-MrasimInventoryFile $sourceRoot $relative
+  $to=Join-Path $root $relative.Replace('/','\')
+  $parent=Split-Path -Parent $to
+  if(!(Test-Path -LiteralPath $parent)){New-Item -ItemType Directory -Path $parent -Force|Out-Null}
+  Assert-MrasimUnredirected $parent
+  if(Test-Path -LiteralPath $to){Assert-MrasimUnredirected $to}
   Copy-Item -LiteralPath $from -Destination $to -Force
   $digest=(Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash.ToLowerInvariant()
   if((Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest){throw 'Source-overlay file bytes differ'}
-  $overlayRecords+=@{path=$name;sha256=$digest}
+  $overlayRecords+=@{path=$relative;sha256=$digest}
  }
+ foreach($required in @('deployment/windows/Invoke-IntentSchemaMaintenance.ps1','bin/windows-intent-schema.php','bin/windows-provision.php','sync/BranchIntentSchema.php','sync/BranchIntentStore.php','sync/BranchIntentCodec.php')){
+  if($required -cnotin @($overlayRecords.path)){throw "Required current provision dependency missing from source overlay: $required"}
+ }
+ Write-Host ("PASS exact complete offline product source inventory overlay: "+$overlayRecords.Count+" files")
  $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
  $hostFile=Join-Path $native 'MRASIM.Desktop.exe'
  $sourceHost=Join-Path $env:RUNNER_TEMP 'MRASIM.Desktop.SourceQA.exe'

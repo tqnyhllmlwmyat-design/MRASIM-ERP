@@ -2,7 +2,7 @@
 name: Local acceptance and binding public export wizard QA
 on:
   push:
-    branches: [feature/local-acceptance-wizard-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2, qa/native-powershell-module-boundary-v1, qa/installer-native-runtime-final-preflight, qa/installer-expanded-final-preflight]
+    branches: [feature/local-acceptance-wizard-qa, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2, qa/native-powershell-module-boundary-v1, qa/installer-native-runtime-final-preflight, qa/installer-expanded-final-preflight, qa/native-staged-schema-gate]
     paths:
       - 'src/deployment/windows/Setup-Bridge.ps1'
       - 'src/deployment/windows/DesktopHost.cs'
@@ -80,6 +80,8 @@ jobs:
           Move-Item (Join-Path $expanded 'mysql-8.4.13-winx64') "$root\runtime\mysql"
       - name: Actual staged local acceptance and signed proof export Windows MySQL
         shell: powershell
+        env:
+          MRASIM_TEST_STAGED_SCHEMA_NEGATIVE: '1'
         run: .\qa\test-local-acceptance-bridge.ps1
       - name: Compile changed native desktop host only (no packaging)
         shell: powershell
