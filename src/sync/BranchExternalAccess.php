@@ -54,9 +54,10 @@ final class BranchExternalAccess
     }
     /** Verify all durable extra identities, including expired/revoked history.
      * Does not grant authority; current lease/time/policy checked separately. */
-    public static function stored(Database $db,BranchRuntimeIdentity $id):array{
+    public static function stored(Database $db,BranchRuntimeIdentity $id):array{return self::readHistory($db,$id);}
+    private static function readHistory(Database $db,BranchRuntimeIdentity $id,?string $missing=null,bool $partial=false):array{
         $rows=$db->all("SELECT * FROM audit_events WHERE created_actor=? OR result_code=? ORDER BY occurred_at,id LIMIT ".(self::LIMIT+1),[self::ACTOR,self::CODE]);
-        if(count($rows)>self::LIMIT)self::fail();$chains=[];
+        if(count($rows)>self::LIMIT)self::fail();$chains=[];$anchors=[];
         foreach($rows as $r){
             $d=unpackJson($r['event_details']);
             if(count($d)!==2||!is_string($d['ciphertext']??null)||!self::hex($d['sha256']??null,64)||strlen($d['ciphertext'])>48000)self::fail();
@@ -80,6 +81,7 @@ final class BranchExternalAccess
             ksort($event);if(!hash_equals($r['event_digest'],hash('sha256',packJson([self::ACTOR,$event]),true)))self::fail();
             if(isset($chains[$b['user']][$b['sequence']]))self::fail();
             $chains[$b['user']][$b['sequence']]=['body'=>$b,'sha'=>$p['wire_sha256'],'receipt'=>$p];
+            $anchors[self::anchorName($b['user'],$b['sequence'])]=hash('sha256',$secret['receipt']);
         }
         $users=[];$roles=[];$grants=[];$invitations=[];
         foreach($chains as $u=>$chain){
@@ -118,8 +120,93 @@ final class BranchExternalAccess
             $expected=$b['audience']==='CUSTOMER'?0:1;
             if(count($db->all("SELECT id FROM role_grants WHERE user_id=? LIMIT 2",[bytes($row['id'])]))!==$expected)self::fail();
         }
-        return ['users'=>$users,'roles'=>$roles,'grants'=>$grants,'invitations'=>$invitations];
+        self::assertAnchors($db,$anchors,$missing,$partial);
+        return ['users'=>$users,'roles'=>$roles,'grants'=>$grants,'invitations'=>$invitations,'anchors'=>$anchors];
     }
+    /** Private append-only acceptance evidence; protects against DB-only
+     * suffix rollback. Whole-disk rollback is outside this filesystem boundary.
+     * Anchor stores only digest of the already node-signed receipt, never PII. */
+    private static function anchorName(string $user,int $seq):string{
+        if(!self::hex($user)||$seq<1||$seq>1024)self::fail();
+        return $user.'-'.sprintf('%04d',$seq).'.sha256';
+    }
+    private static function anchorDir(Database $db,bool $create):?string{
+        $storage=$db->config['storage']??null;$base=is_string($storage)?realpath($storage):false;
+        if($base===false||!is_dir($base)||is_link($storage))self::fail();
+        $dir=$base.DIRECTORY_SEPARATOR.'branch-external-acceptance-v1';
+        if(!file_exists($dir)&&!is_link($dir)){
+            if(!$create)return null;$old=umask(0077);
+            try{if(!@mkdir($dir,0700)&&!is_dir($dir))self::fail();}finally{umask($old);}
+        }
+        if(is_link($dir)||!is_dir($dir)||realpath($dir)===false||
+           (PHP_OS_FAMILY!=='Windows'&&((fileperms($dir)&0077)!==0||(function_exists('posix_geteuid')&&fileowner($dir)!==posix_geteuid()))))self::fail();
+        return $dir;
+    }
+    private static function anchorBytes(string $file):string{
+        clearstatcache(true,$file);
+        if(is_link($file)||!is_file($file)||!is_readable($file)||filesize($file)>65||
+           (PHP_OS_FAMILY!=='Windows'&&((fileperms($file)&0077)!==0||(function_exists('posix_geteuid')&&fileowner($file)!==posix_geteuid()))))self::fail();
+        $data=file_get_contents($file,false,null,0,66);
+        if(!is_string($data)||strlen($data)>65)self::fail();return $data;
+    }
+    private static function assertAnchors(Database $db,array $expected,?string $missing,bool $partial):void{
+        $dir=self::anchorDir($db,false);$seen=[];
+        if($dir!==null){
+            $files=scandir($dir);
+            if(!is_array($files)||count($files)>self::LIMIT+2)self::fail();
+            foreach($files as $name){
+                if($name==='.'||$name==='..')continue;
+                if(!preg_match('/\A[a-f0-9]{32}-[0-9]{4}\.sha256\z/D',$name)||!isset($expected[$name]))self::fail();
+                $seen[$name]=true;$actual=self::anchorBytes($dir.DIRECTORY_SEPARATOR.$name);$want=$expected[$name]."\n";
+                if(!hash_equals($want,$actual)&&!($partial&&$missing===$name&&str_starts_with($want,$actual)))self::fail();
+            }
+        }
+        foreach($expected as $name=>$digest)if(!isset($seen[$name])&&$name!==$missing)self::fail();
+    }
+    private static function publishAnchor(Database $db,string $name,string $digest,bool $repair):void{
+        if(!self::hex($digest,64)||!preg_match('/\A[a-f0-9]{32}-[0-9]{4}\.sha256\z/D',$name))self::fail();
+        $dir=self::anchorDir($db,true);$file=$dir.DIRECTORY_SEPARATOR.$name;$want=$digest."\n";
+        $exists=file_exists($file)||is_link($file);$old=umask(0077);$h=null;
+        try{
+            if($exists){
+                if(!$repair||!str_starts_with($want,self::anchorBytes($file)))self::fail();
+                $h=@fopen($file,'r+b');
+            }else $h=@fopen($file,'x+b');
+            if(!is_resource($h)||(PHP_OS_FAMILY!=='Windows'&&!chmod($file,0600))||!flock($h,LOCK_EX))self::fail();
+            rewind($h);$prefix=stream_get_contents($h,66);
+            if(!is_string($prefix)||!str_starts_with($want,$prefix)||(!$exists&&$prefix!=='')||fseek($h,0,SEEK_END)!==0)self::fail();
+            $at=strlen($prefix);
+            while($at<strlen($want)){$n=fwrite($h,substr($want,$at));if($n===false||$n===0)self::fail();$at+=$n;}
+            if(!fflush($h)||(function_exists('fsync')&&!fsync($h)))self::fail();
+        }finally{if(is_resource($h))fclose($h);umask($old);}
+        if(!hash_equals($want,self::anchorBytes($file)))self::fail();
+    }
+    /** Only exact just-committed signed event; no arbitrary path/digest supplied. */
+    public function publishAfterCommit(Database $db,BranchRuntimeBootstrap $runtime):void{
+        if($runtime!==BranchRuntimeBootstrap::verifiedFor($db)||$db->inManagedTransaction()||$db->pdo->inTransaction())self::fail();
+        $b=$this->body;$name=self::anchorName($b['user'],$b['sequence']);
+        $h=self::readHistory($db,$runtime->identity(),$name);$entry=$h['users'][$b['user']]??null;
+        if(!$entry||$entry['body']['sequence']!==$b['sequence']||$entry['sha']!==hash('sha256',$this->wire)||!isset($h['anchors'][$name]))self::fail();
+        self::publishAnchor($db,$name,$h['anchors'][$name],false);self::stored($db,$runtime->identity());
+    }
+    /** Only native maintenance after exact existing activation/lease history
+     * verification. Allows one latest missing/partial receipt, no orphan. */
+    public static function historyForRepair(Database $db,BranchRuntimeIdentity $id,string $user,int $seq):array{
+        if(PHP_SAPI!=='cli')self::fail();$name=self::anchorName($user,$seq);$h=self::readHistory($db,$id,$name,true);
+        $entry=$h['users'][$user]??null;
+        if(!$entry||$entry['body']['sequence']!==$seq||!isset($h['anchors'][$name]))self::fail();
+        $dir=self::anchorDir($db,false);$file=$dir===null?null:$dir.DIRECTORY_SEPARATOR.$name;
+        if($file!==null&&(file_exists($file)||is_link($file))&&hash_equals($h['anchors'][$name]."\n",self::anchorBytes($file)))self::fail();
+        return $h;
+    }
+    public static function repairEvidence(Database $db,BranchRuntimeIdentity $id,string $user,int $seq):string{
+        $name=self::anchorName($user,$seq);return self::historyForRepair($db,$id,$user,$seq)['anchors'][$name];
+    }
+    public static function publishRepair(Database $db,BranchRuntimeIdentity $id,string $user,int $seq,string $digest):void{
+        if(PHP_SAPI!=='cli'||$db->inManagedTransaction()||$db->pdo->inTransaction()||!hash_equals(self::repairEvidence($db,$id,$user,$seq),$digest))self::fail();
+        self::publishAnchor($db,self::anchorName($user,$seq),$digest,true);self::stored($db,$id);
+    }
+
     public static function permitted(Database $db,array $row):bool{
         $runtime=BranchRuntimeBootstrap::verifiedFor($db);
         if($runtime?->mode()!=='BRANCH_ACTIVE')return $row['created_actor']!==self::ACTOR;
@@ -135,6 +222,53 @@ final class BranchExternalAccess
             return $org&&moduleFlags($org)[$b['audience']==='CUSTOMER'?'customers':'suppliers'];
         }catch(Throwable $e){return false;}
     }
+    public static function sessionExpiry(Database $db,array $row,int $requested):int{
+        if(($row['created_actor']??null)!==self::ACTOR)return $requested;
+        $rt=BranchRuntimeBootstrap::verifiedFor($db);
+        if(!$rt||!self::permitted($db,$row))self::fail();
+        $e=self::stored($db,$rt->identity())['users'][hex($row['id'])]??null;
+        if(!$e)self::fail();
+        $expiry=min($requested,$e['body']['expires_at'],$rt->leaseExpiry()??0);
+        if($expiry<=time())self::fail();return $expiry;
+    }
+    public static function issuerBranches(Context $ctx):array{
+        $rt=BranchRuntimeBootstrap::verifiedFor($ctx->db);
+        if($rt?->mode()!=='CENTRAL_FENCED'||$ctx->user===null||$ctx->mustChangePassword()||!$ctx->can('*',$ctx->org['id']))return [];
+        $id=$rt->identity();$out=[];
+        foreach($id->peers() as $node=>$entry){
+            $p=$entry['profile']??null;
+            if($p instanceof BranchPeerProfile&&$p->sender()===$node&&$p->recipient()===$id->node()&&$id->authority()->permits($node,$p->partition(),$p->epoch()))$out[$p->partition()]=true;
+        }
+        return array_keys($out);
+    }
+    public static function canPrepareRecovery(Context $ctx):bool{
+        $rt=BranchRuntimeBootstrap::verifiedFor($ctx->db);
+        if($rt?->mode()!=='BRANCH_ACTIVE'||$ctx->user===null||$ctx->mustChangePassword())return false;
+        $partition=requireId($rt->identity()->partition());
+        foreach($ctx->grants as $g)if($g['audience']==='STAFF'&&$g['unit_id']===$partition&&$g['scope_mode']==='UNIT')return true;
+        return false;
+    }
+    /** Branch operator signs only actual accepted status, not arbitrary supplied
+     * sequence, identity or credentials. Center separately verifies proof/scope. */
+    public static function recoveryProof(Context $ctx,array $data):array{
+        $ctx->signedIn();
+        if(!self::canPrepareRecovery($ctx)||count($data)!==2||!self::hex($data['user']??null)||!self::hex($data['prior_issue_sha256']??null,64))self::fail();
+        $rt=BranchRuntimeBootstrap::verifiedFor($ctx->db);$id=$rt->identity();$db=$ctx->db;$user=$data['user'];
+        return $db->tx(requireId($id->organization()),function()use($ctx,$data,$rt,$id,$db,$user){
+            if(!self::canPrepareRecovery($ctx)||$rt!==BranchRuntimeBootstrap::verifiedFor($db)||($rt->leaseExpiry()??0)<=time()||!self::hex($rt->leaseDigest(),64))self::fail();
+            $h=self::stored($db,$id);$e=$h['users'][$user]??null;
+            if($e===null&&$db->get('users',requireId($user))!==null)self::fail();
+            $now=time();$expiry=min($now+120,$rt->leaseExpiry());if($expiry<=$now)self::fail();
+            $epoch=$id->peers()[$id->node()]['profile']->epoch();
+            $b=['v'=>1,'purpose'=>'MRASIM_BRANCH_EXTERNAL_RECOVERY_PROOF','org'=>$id->organization(),'partition'=>$id->partition(),'node'=>$id->node(),
+                'revision'=>$id->authority()->revision(),'epoch'=>$epoch,'lease_sha256'=>$rt->leaseDigest(),'lease_expires_at'=>$rt->leaseExpiry(),
+                'user'=>$user,'accepted_sequence'=>$e['body']['sequence']??0,'accepted_sha256'=>$e['sha']??null,'prior_issue_sha256'=>$data['prior_issue_sha256'],
+                'issued_at'=>$now,'expires_at'=>$expiry,'challenge'=>hex(newId())];
+            $raw=packJson($b);$wire=packJson(['body'=>base64_encode($raw),'sig'=>base64_encode(sodium_crypto_sign_detached($raw,$id->nodeSecret()))]);
+            return ['state'=>'EXTERNAL_RECOVERY_PROOF','wire'=>$wire,'sha256'=>hash('sha256',$wire),'filename'=>'mrasim-external-recovery-'.$b['challenge'].'.mrasimrecovery'];
+        });
+    }
+
     public static function redeem(Context $ctx,array $data):array{
         if(array_diff(array_keys($data),['wire','password'])||!is_string($data['wire']??null))self::fail();
         $runtime=BranchRuntimeBootstrap::verifiedFor($ctx->db);
@@ -186,7 +320,7 @@ final class BranchExternalAccess
         $cipher=base64_encode(encryptLocal($db->config,packJson(['wire'=>$this->wire,'receipt'=>$receipt])));
         audit($db,'DOMAIN_ACTION',requireId($b['org']),requireId($b['partition']),self::ACTOR,
             ['ciphertext'=>$cipher,'sha256'=>$p['wire_sha256']],['dedupe_key'=>$this->key(),'result_code'=>self::CODE,'entity_id'=>requireId($b['user'])]);
-        self::stored($db,$id); // exact signed shape readback before atomic commit
+        self::readHistory($db,$id,self::anchorName($b['user'],$b['sequence'])); // exact signed shape before commit; anchor published immediately after
         return ['state'=>match($b['action']){'ENROLL'=>'ENROLLED','RENEW'=>'RENEWED','REVOKE'=>'REVOKED'},'audience'=>$b['audience'],'alias'=>$b['username'],'expires_at'=>$b['expires_at']];
     }
 }

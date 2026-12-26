@@ -255,12 +255,15 @@ final class Context
             }
         }
         $user = $this->user === null ? null : safeRow('users', $this->user);
+        $externalBranches=class_exists('BranchExternalAccess')?BranchExternalAccess::issuerBranches($this):[];
         $totp = $this->user === null ? null : authCredential($this->db, $this->user['id'], 'TOTP');
         return [
             'user' => $user, 'org' => $this->safeUnit($this->org), 'staff' => $staff, 'supplier' => $supplier,
             'modules'=>moduleFlags($this->org),
             'branchExternalEnrollment'=>class_exists('BranchRuntimeBootstrap')&&BranchRuntimeBootstrap::verifiedFor($this->db)?->mode()==='BRANCH_ACTIVE',
             'branchExternalLocal'=>$this->user!==null&&class_exists('BranchExternalAccess')&&$this->user['created_actor']===BranchExternalAccess::ACTOR,
+            'branchExternalIssuer'=>$externalBranches!==[], 'branchExternalBranches'=>$externalBranches,
+            'branchExternalRecovery'=>class_exists('BranchExternalAccess')&&BranchExternalAccess::canPrepareRecovery($this),
             'roles' => array_keys($roles), 'roleLabels' => array_values($roles), 'supplierIds' => array_keys($supplierIds),
             'permissions' => array_keys($permissions), 'units' => array_keys($units), 'csrf' => $_SESSION['csrf'],
             'sessionId' => hex($this->sessionRecord['id'] ?? null), 'totpEnabled' => $totp !== null,
@@ -453,11 +456,13 @@ function authCreateSession(Database $db, array $user, bool $remember): array
         $agent = 'متصفح';
     }
     $actor = 'user:' . hex($user['id']);
+    $expiry=time()+($remember?2592000:43200);
+    if(class_exists('BranchExternalAccess'))$expiry=BranchExternalAccess::sessionExpiry($db,$user,$expiry);
     $row = $db->insert('auth_records', [
         'user_id' => $user['id'], 'credential_kind' => 'SESSION', 'issuer_key' => 'LOCAL',
         'selector_digest' => authDigest($db->config, 'session', $token),
         'auth_epoch_at_issue' => $user['auth_epoch'], 'state' => 'ACTIVE', 'used_at' => utc(),
-        'expires_at' => utc(time() + ($remember ? 2592000 : 43200)),
+        'expires_at' => utc($expiry),
         'public_metadata' => ['device_name' => $agent, 'user_agent' => $agent],
     ], $actor);
     return ['id' => hex($row['id']), 'token' => $token, 'remember' => $remember];
@@ -1183,6 +1188,7 @@ function authAction(Context $ctx, string $name, array $data): array
         'login', 'totpVerify' => authLogin($ctx, $data),
         'signup' => authSignup($ctx, $data),
         'branchExternalRedeem' => BranchExternalAccess::redeem($ctx,$data),
+        'branchExternalRecoveryProof' => BranchExternalAccess::recoveryProof($ctx,$data),
         'logout' => authLogout($ctx),
         'invite' => authInvite($ctx, $data),
         'password' => authPasswordChange($ctx, $data),

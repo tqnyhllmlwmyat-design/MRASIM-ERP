@@ -365,7 +365,7 @@ class Database
             $this->branchWriteFence===null || $this->branchMutationJournal===null) throw new Fault(403,'مرجعية الفرع غير متاحة.');
         $this->branchWriteFence->assertLeaseCurrent();
         $org=requireId($runtime->identity()->organization());$actor=BranchExternalAccess::ACTOR;
-        return $this->tx($org,function()use($runtime,$access,$password,$org,$actor){
+        $result=$this->tx($org,function()use($runtime,$access,$password,$org,$actor){
             $this->branchWriteFence->assertLeaseCurrent();
             $p=$access->plan($this,$runtime,$password);$b=$p['body'];$u=requireId($b['user']);$branch=requireId($b['partition']);
             if ($b['action']==='ENROLL') {
@@ -398,6 +398,10 @@ class Database
             $this->branchWriteFence->assertLeaseCurrent();
             return $access->record($this,$runtime,$p);
         });
+        // DB commit precedes private anchor publication. A missing/partial
+        // anchor quarantines normal runtime until explicit exact repair.
+        $access->publishAfterCommit($this,$runtime);
+        return $result;
     }
 
     /** Exact node-authorized central global policy import. No generic local
