@@ -235,12 +235,98 @@ final class BranchLocalRuntimeActivation
         if(count($rows)>self::MAX_RENEWALS)throw new Fault(409,'Lease renewal verification bound exceeded; verified rollover required.');
         return $rows;
     }
-    private function stored():?array{
+    /**
+     * Private, append-only external anchor protects against DB-only suffix
+     * truncation. Whole-disk/privileged OS rollback can remove both journals;
+     * this boundary is not a hardware monotonic register.
+     */
+    private function anchorDirectory(bool $create):?string{
+        $storage=$this->db->config['storage']??null;$base=is_string($storage)?realpath($storage):false;
+        if($base===false||!is_dir($base)||is_link($storage))throw new Fault(409,'Private lease anchor storage unavailable.');
+        $dir=$base.DIRECTORY_SEPARATOR.'branch-lease-renewals-v1';
+        if(!file_exists($dir)&&!is_link($dir)){
+            if(!$create)return null;
+            $old=umask(0077);
+            try{if(!@mkdir($dir,0700)&&!is_dir($dir))throw new Fault(409,'Unable to create private renewal anchor directory.');}
+            finally{umask($old);}
+        }
+        if(is_link($dir)||!is_dir($dir)||realpath($dir)===false||
+           (PHP_OS_FAMILY!=='Windows'&&((fileperms($dir)&0077)!==0||(function_exists('posix_geteuid')&&fileowner($dir)!==posix_geteuid()))))
+            throw new Fault(409,'Unsafe renewal anchor directory.');
+        return $dir;
+    }
+    private static function anchorName(int $sequence):string{return sprintf('%010d.receipt',$sequence);}
+    private function anchorBytes(string $file):string{
+        clearstatcache(true,$file);
+        if(is_link($file)||!is_file($file)||!is_readable($file)||filesize($file)>32768||
+           (PHP_OS_FAMILY!=='Windows'&&((fileperms($file)&0077)!==0||(function_exists('posix_geteuid')&&fileowner($file)!==posix_geteuid()))))
+            throw new Fault(409,'Unsafe renewal anchor file.');
+        $data=file_get_contents($file,false,null,0,32769);
+        if(!is_string($data)||strlen($data)>32768)throw new Fault(409,'Renewal anchor unreadable.');
+        return $data;
+    }
+    /** Only the exact latest sequence may be temporarily missing during the
+     * private DB transaction/self-verification or explicit operator repair.
+     * Every earlier anchor and any extra orphan are always rejected. */
+    private function anchors(array $expected,?int $missing=null,bool $partial=false):void{
+        $dir=$this->anchorDirectory(false);$seen=[];
+        if($dir!==null){
+            $files=scandir($dir);
+            if(!is_array($files)||count($files)>self::MAX_RENEWALS+2)throw new Fault(409,'Unexpected renewal anchor inventory.');
+            foreach($files as $name){
+                if($name==='.'||$name==='..')continue;
+                if(preg_match('/\A([0-9]{10})\.receipt\z/D',$name,$m)!==1)
+                    throw new Fault(409,'Unexpected renewal anchor filename.');
+                $sequence=(int)$m[1];
+                if(!isset($expected[$sequence])||$name!==self::anchorName($sequence))
+                    throw new Fault(409,'Orphaned renewal anchor: DB history rollback or incomplete repair.');
+                $seen[$sequence]=true;$data=$this->anchorBytes($dir.DIRECTORY_SEPARATOR.$name);
+                if(!hash_equals($expected[$sequence],$data)&&
+                   !($missing===$sequence&&$partial&&str_starts_with($expected[$sequence],$data)))
+                    throw new Fault(409,'Renewal anchor differs from signed DB history.');
+            }
+        }
+        foreach($expected as $sequence=>$wire)
+            if(!isset($seen[$sequence])&&$sequence!==$missing)
+                throw new Fault(409,'Renewal anchor missing; explicit signed-evidence repair required.');
+    }
+    /** Write only after the DB commit. A crash leaves an unavailable runtime
+     * rather than silently falling back. Repair can complete an exact prefix,
+     * never overwrite changed bytes or discard an orphan. */
+    private function publishAnchor(int $sequence,string $wire,bool $repair=false):void{
+        $dir=$this->anchorDirectory(true);$file=$dir.DIRECTORY_SEPARATOR.self::anchorName($sequence);
+        $exists=file_exists($file)||is_link($file);$old=umask(0077);$h=null;
+        try{
+            if($exists){
+                if(!$repair)throw new Fault(409,'Renewal anchor already exists; refusing replacement.');
+                $initial=$this->anchorBytes($file);
+                if(!str_starts_with($wire,$initial))throw new Fault(409,'Changed renewal anchor cannot be overwritten.');
+                $h=@fopen($file,'r+b');
+            }else $h=@fopen($file,'xb');
+            if(!is_resource($h))throw new Fault(409,'Cannot publish private renewal anchor.');
+            if(PHP_OS_FAMILY!=='Windows'&&!chmod($file,0600))throw new Fault(409,'Cannot secure renewal anchor.');
+            if(!flock($h,LOCK_EX))throw new Fault(409,'Renewal anchor lock unavailable.');
+            rewind($h);$prefix=stream_get_contents($h,32769);
+            if(!is_string($prefix)||strlen($prefix)>32768||!str_starts_with($wire,$prefix)||(!$exists&&$prefix!==''))
+                throw new Fault(409,'Renewal anchor changed during publication.');
+            if(fseek($h,0,SEEK_END)!==0)throw new Fault(409,'Renewal anchor append unavailable.');
+            $offset=strlen($prefix);
+            while($offset<strlen($wire)){
+                $w=fwrite($h,substr($wire,$offset));
+                if($w===false||$w===0)throw new Fault(409,'Incomplete anchor publication; explicit repair required.');
+                $offset+=$w;
+            }
+            if(!fflush($h)||(function_exists('fsync')&&!fsync($h)))throw new Fault(409,'Renewal anchor flush failed; explicit repair required.');
+        }finally{if(is_resource($h))fclose($h);umask($old);}
+        if(!hash_equals($wire,$this->anchorBytes($file)))throw new Fault(409,'Published renewal anchor does not match signed evidence.');
+    }
+    private function stored(?int $allowMissingAnchor=null,bool $allowPartialAnchor=false):?array{
         $rows=$this->db->all("SELECT org_id,unit_id,entity_id,event_kind,created_actor,result_code,reason_code,dedupe_key,event_details,occurred_at
                        FROM audit_events WHERE created_actor=? OR result_code LIKE 'BRANCH_LOCAL_RUNTIME_ACTIVE%' LIMIT 2",[self::ACTOR]);
         $renewals=$this->renewalRows();
         if(count($rows)===0){
             if($renewals!==[])throw new Fault(409,'Orphaned runtime lease renewal history.');
+            $this->anchors([]);
             return null;
         }
         if(count($rows)!==1)throw new Fault(409,'Competing local runtime activation markers.');
@@ -257,7 +343,7 @@ final class BranchLocalRuntimeActivation
         $v=$this->lease($d['lease_wire'],$at);$l=$v['lease'];$receipt=$v['receipt'];
         if($at<$l['issued_at']||$t>=$l['expires_at']||$r['reason_code']!==$l['lease_id']||$p!==$this->body($l,$at,$d['lease_wire']))
             throw new InvalidArgumentException('Original lease was not valid at signed activation.');
-        $initialSha=self::sha($d['activation_wire']);
+        $initialSha=self::sha($d['activation_wire']);$anchors=[];
         $previous=['lease'=>$l,'lease_wire'=>$d['lease_wire'],'sequence'=>1,'lease_ids'=>[$l['lease_id']=>true],
                    'last_accepted_at'=>$at,'initial_activation_sha256'=>$initialSha,'receipt'=>$receipt,'summary'=>$p];
         foreach($renewals as $row){
@@ -274,16 +360,19 @@ final class BranchLocalRuntimeActivation
             $checked=$this->lease($details['lease_wire'],$accepted,$previous);$next=$checked['lease'];
             if($accepted<$next['issued_at']||$occurred>=$next['expires_at']||$proof!==$this->renewalBody($next,$details['lease_wire'],$initialSha,$accepted))
                 throw new InvalidArgumentException('Local signed renewal acceptance mismatch.');
-            $ids=$previous['lease_ids'];$ids[$next['lease_id']]=true;
+            $ids=$previous['lease_ids'];$ids[$next['lease_id']]=true;$anchors[$sequence]=$details['renewal_wire'];
             $summary=array_replace($p,['lease_id'=>$next['lease_id'],'lease_sha256'=>self::sha($details['lease_wire']),'expires_at'=>$next['expires_at'],
                                        'lease_sequence'=>$sequence,'renewed_at'=>$accepted]);
             $previous=['lease'=>$next,'lease_wire'=>$details['lease_wire'],'sequence'=>$sequence,'lease_ids'=>$ids,
-                       'last_accepted_at'=>$accepted,'initial_activation_sha256'=>$initialSha,'receipt'=>$checked['receipt'],'summary'=>$summary];
+                       'last_accepted_at'=>$accepted,'initial_activation_sha256'=>$initialSha,'receipt'=>$checked['receipt'],'summary'=>$summary,'renewal_wire'=>$details['renewal_wire']];
         }
         // Historical cryptography does not bypass current local identity/policy.
         // If roles, aliases, grants or scope changed, fail closed even for a
         // mathematically valid chain. Only the frontier may confer live authority.
         $this->selected($previous['receipt'],$previous['lease'],false);
+        if($allowMissingAnchor!==null&&($previous['sequence']!==$allowMissingAnchor||$allowMissingAnchor<2))
+            throw new Fault(409,'Only exact latest signed renewal anchor may be repaired.');
+        $this->anchors($anchors,$allowMissingAnchor,$allowPartialAnchor);
         return $previous;
     }
     private function bind(array $p):void{
@@ -350,7 +439,7 @@ final class BranchLocalRuntimeActivation
         if($this->bound!==null)throw new Fault(409,'Renewal requires a fresh unbound maintenance connection.');
         // Raw SET also fails on a connection already guarded by another object.
         $this->db->execute('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
-        return $this->db->tx($this->rawOrg,function()use($wire){
+        $committed=$this->db->tx($this->rawOrg,function()use($wire){
             $v=$this->successor($wire);$l=$v['next'];$previous=$v['previous'];$at=time();
             if($at<$previous['last_accepted_at']||$at>=$l['expires_at'])throw new Fault(409,'Successor not live at local acceptance.');
             $p=$this->renewalBody($l,$wire,$previous['initial_activation_sha256'],$at);$body=packJson($p);
@@ -358,11 +447,52 @@ final class BranchLocalRuntimeActivation
             audit($this->db,'MIGRATION_EVENT',$this->rawOrg,requireId($this->partition),self::RENEWAL_ACTOR,
                 ['lease_wire'=>$wire,'renewal_wire'=>$signed],['entity_id'=>requireId($this->node),'result_code'=>self::RENEWED,
                  'reason_code'=>sprintf('%010d',$l['sequence']),'dedupe_key'=>$this->renewalKey($l['sequence'])]);
-            $checked=$this->stored();
-            if($checked===null||$checked['sequence']!==$l['sequence']||$checked['lease_wire']!==$wire||time()>=$l['expires_at'])
+            $checked=$this->stored($l['sequence']);
+            if($checked===null||$checked['sequence']!==$l['sequence']||$checked['lease_wire']!==$wire||
+               $checked['renewal_wire']!==$signed||time()>=$l['expires_at'])
                 throw new Fault(409,'Local renewal self-verification failed or successor expired before commit.');
-            return $this->verificationSummary($l,$wire,'LEASE_RENEWED',$l['sequence']);
+            return ['summary'=>$this->verificationSummary($l,$wire,'LEASE_RENEWED',$l['sequence']),
+                    'sequence'=>$l['sequence'],'signed'=>$signed];
         });
+        // DB is already committed. Anchor is exclusively published and synced;
+        // any failure is fail-closed and requires explicit signed repair.
+        $this->publishAnchor($committed['sequence'],$committed['signed']);
+        return $committed['summary'];
+    }
+    /** Explicit maintenance inspection. It does not grant a live lease or
+     * silently repair a partial write, and only the exact latest receipt is
+     * eligible. The operator must approve the returned receipt digest. */
+    public function inspectAnchorRepair(int $sequence):array{
+        $this->independent();$this->quarantine(false);$this->durableIdentity();
+        return $this->db->tx($this->rawOrg,function()use($sequence){
+            $entry=$this->stored($sequence,true);
+            if($entry===null||$entry['sequence']!==$sequence||!is_string($entry['renewal_wire']??null))
+                throw new Fault(409,'Exact latest signed renewal evidence unavailable.');
+            return ['state'=>'LEASE_ANCHOR_REPAIR_VERIFIED','write_authority'=>false,'replication_enabled'=>false,'login_enabled'=>false,
+                    'lease_sequence'=>$sequence,'renewal_receipt_sha256'=>self::sha($entry['renewal_wire']),
+                    'lease_sha256'=>self::sha($entry['lease_wire']),'expires_at'=>$entry['lease']['expires_at']];
+        });
+    }
+    public function repairLatestAnchor(int $sequence,string $expectedReceiptSha256):array{
+        $this->independent();$this->quarantine(false);$this->durableIdentity();
+        if($this->bound!==null||preg_match('/\A[a-f0-9]{64}\z/D',$expectedReceiptSha256)!==1)
+            throw new Fault(409,'Explicit signed-evidence repair requires unbound maintenance and exact receipt digest.');
+        // Independent maintenance only; an already-bound connection cannot use
+        // SET outside its classified business write path.
+        $this->db->execute('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+        $entry=$this->db->tx($this->rawOrg,function()use($sequence,$expectedReceiptSha256){
+            $v=$this->stored($sequence,true);
+            if($v===null||$v['sequence']!==$sequence||!is_string($v['renewal_wire']??null)||
+               !hash_equals($expectedReceiptSha256,self::sha($v['renewal_wire'])))
+                throw new Fault(409,'Approved signed renewal receipt does not match exact durable evidence.');
+            return $v;
+        });
+        $this->publishAnchor($sequence,$entry['renewal_wire'],true);
+        $checked=$this->db->tx($this->rawOrg,fn()=>$this->stored());
+        if($checked===null||$checked['sequence']!==$sequence||$checked['renewal_wire']!==$entry['renewal_wire'])
+            throw new Fault(409,'Repaired anchor verification failed.');
+        return ['state'=>'LEASE_ANCHOR_REPAIRED','write_authority'=>false,'replication_enabled'=>false,'login_enabled'=>false,
+                'lease_sequence'=>$sequence,'renewal_receipt_sha256'=>$expectedReceiptSha256,'expires_at'=>$entry['lease']['expires_at']];
     }
     public function activate(string $leaseWire):array{
         $this->independent();$this->durableIdentity();$this->quarantine(true);

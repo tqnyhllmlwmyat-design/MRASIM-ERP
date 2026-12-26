@@ -299,6 +299,26 @@ $update=$maintenanceDb->pdo->prepare("UPDATE audit_events SET event_details=? WH
 $update->execute([packJson(['tampered'=>true]),hex($renewEvent['id'])]);
 deny(fn()=>(new BranchLocalRuntimeActivation(db((string)getenv('SYNC_QA_PORT_B')),BranchRuntimeIdentity::load($maintenanceDb->config),$seed))->loadAndBind(),'tampered successor journal rejected');
 $update->execute([$renewEvent['event_details'],hex($renewEvent['id'])]);
+// Privileged isolated fixture deletion proves DB-only suffix rollback is
+// detected even while predecessor is still live by append-only private anchor.
+$anchor=$maintenanceDb->config['storage'].'/branch-lease-renewals-v1/0000000003.receipt';
+$anchorBytes=file_get_contents($anchor);$anchorSha=hash('sha256',$anchorBytes);
+ck(is_string($anchorBytes)&&$anchorBytes===unpackJson($renewEvent['event_details'])['renewal_wire'],'fsynced private anchor stores exact committed node-signed successor receipt');
+$maintenanceDb->pdo->prepare("DELETE FROM audit_events WHERE id=UNHEX(?)")->execute([hex($renewEvent['id'])]);
+deny(fn()=>(new BranchLocalRuntimeActivation(db((string)getenv('SYNC_QA_PORT_B')),BranchRuntimeIdentity::load($maintenanceDb->config),$seed))->loadAndBind(),'DB-only suffix deletion with orphan private anchor rejected before predecessor expiry');
+$maintenanceDb->insert('audit_events',$renewEvent,$renewEvent['created_actor']);
+unlink($anchor);
+deny(fn()=>(new BranchLocalRuntimeActivation(db((string)getenv('SYNC_QA_PORT_B')),BranchRuntimeIdentity::load($maintenanceDb->config),$seed))->loadAndBind(),'missing post-commit private anchor fails closed');
+$repair=$maint->inspectAnchorRepair(3);
+ck($repair['state']==='LEASE_ANCHOR_REPAIR_VERIFIED'&&$repair['renewal_receipt_sha256']===$anchorSha&&!$repair['write_authority'],'explicit repair inspection returns exact signed DB receipt fingerprint only');
+deny(fn()=>$maint->repairLatestAnchor(3,str_repeat('0',64)),'wrong approved repair fingerprint denied');
+ck($maint->repairLatestAnchor(3,$anchorSha)['state']==='LEASE_ANCHOR_REPAIRED'&&file_get_contents($anchor)===$anchorBytes,'explicit verified repair exclusively recreates missing anchor');
+file_put_contents($anchor,substr($anchorBytes,0,30));
+deny(fn()=>(new BranchLocalRuntimeActivation(db((string)getenv('SYNC_QA_PORT_B')),BranchRuntimeIdentity::load($maintenanceDb->config),$seed))->loadAndBind(),'partial anchor fails closed');
+ck($maint->repairLatestAnchor(3,$anchorSha)['state']==='LEASE_ANCHOR_REPAIRED'&&file_get_contents($anchor)===$anchorBytes,'explicit repair appends exact missing suffix without overwrite');
+$bad=$anchorBytes;$bad[0]=$bad[0]==='A'?'B':'A';file_put_contents($anchor,$bad);
+deny(fn()=>$maint->inspectAnchorRepair(3),'changed anchor bytes cannot be repaired as partial prefix');
+file_put_contents($anchor,$anchorBytes);
 $thirdDb=db((string)getenv('SYNC_QA_PORT_B'));$thirdRuntime=new BranchLocalRuntimeActivation($thirdDb,BranchRuntimeIdentity::load($thirdDb->config),$seed);
 ck($thirdRuntime->loadAndBind()['lease_sequence']===3,'reopened runtime verifies full successor chain');
 $wait=$third['expires_at']-time()+1;if($wait>0)sleep($wait);
