@@ -1,0 +1,32 @@
+name: Final installed recorder static preflight (no candidate or installer)
+on:
+  push:
+    branches: [qa/final-installed-standard]
+    paths: ['qa/final-installed-standard/**','.github/workflows/final-installed-standard-qa.yml','.github/workflows/final-installed-standard-preflight.yml','qa/final-ui/acceptance-plan.json']
+permissions:
+  contents: read
+jobs:
+  parse-only:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Static preflight only; no artifact, installer, server or UI launch
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
+          if($LASTEXITCODE -ne 0){throw 'Contract failed'}
+          python -m unittest discover -s qa/final-installed-standard -p 'test_*.py' -v
+          if($LASTEXITCODE -ne 0){throw 'Recorder static test failed'}
+          Get-ChildItem qa/final-installed-standard -Filter '*.py' | ForEach-Object {python -m py_compile $_.FullName;if($LASTEXITCODE -ne 0){throw "Python parse failed: $($_.Name)"}}
+          $utf8=[Text.UTF8Encoding]::new($false,$true)
+          Get-ChildItem qa/final-installed-standard -Filter '*.ps1' | ForEach-Object {
+            $bytes=[IO.File]::ReadAllBytes($_.FullName);$source=$utf8.GetString($bytes).TrimStart([char]0xFEFF)
+            if($source -match '[^\x00-\x7F]' -and !($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191)){throw "Missing BOM: $($_.Name)"}
+            $tokens=$null;$errors=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if($errors.Count){$errors|ForEach-Object{Write-Host $_.Message};throw "PowerShell parse failed: $($_.Name)"}
+          }
