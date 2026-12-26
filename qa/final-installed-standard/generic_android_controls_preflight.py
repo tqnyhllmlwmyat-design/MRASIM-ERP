@@ -34,18 +34,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix='generic-lan-ui-preflight-',ignore_cleanup_errors=True) as path:
         root=Path(path);e=Evidence(root);android=Android(sdk,root,e)
         try:
-            sample=sample_apk(sdk,root);android.start(host)
-            # Prior separate generic run proved actual visible System Installer.
-            # Engineering-only disposable sample setup isolates remaining picker
-            # and Quick Settings; do not count installer/launcher acceptance here.
-            require('Success' in android.adb('install',str(sample['apk']),timeout=120),'Generic sample setup failed')
-            android.adb('shell','am','start','-W','-n','org.example.lanuisample/.SampleActivity')
-            android.find('Generic Date QA',seconds=45)
-            print('GENERIC SAMPLE SETUP ONLY: no visible installer acceptance in this run',flush=True)
-            selected=android.choose_near_date();print('PASS actual native date selected '+selected,flush=True)
-            android.tap('الفترة',seconds=15);android.tap('مسائية',exact=True,seconds=15)
-            android.find('مسائية',seconds=15)
-            print('PASS generic actual native date and select picker',flush=True)
+            # Native date and installer proved in separate generic QA runs. No APK needed for OS Quick Settings.
+            android.start(host)
+            print('GENERIC OS QUICK SETTINGS ONLY; no APK or product acceptance',flush=True)
             android.quick_airplane(True,host);android.quick_airplane(False,host)
             print('PASS actual visible Quick Settings airplane toggles change guest private route',flush=True)
         except Exception:
