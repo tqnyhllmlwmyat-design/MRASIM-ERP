@@ -28,13 +28,53 @@ try{
  if(Get-NetTCPConnection -LocalPort 43306 -State Listen -ErrorAction SilentlyContinue){throw 'Isolated fixture port occupied'}
  & "$win\Server.ps1" -InstallRoot $root -DataRoot $data -Initialize -DatabaseOnly
  # Actual fresh provisioning and existing installation-only privilege finalization.
- $input=@{name='Intent schema fixture';branch='Main';owner='Synthetic owner';username='intent-owner';password='Synthetic-Owner-Password-2026!';mode='LOCAL';modules=@{customers=$true;suppliers=$true}}|ConvertTo-Json -Compress
+ $input=@{name='Intent schema fixture';branch='Main';owner='Synthetic owner';username='intent-owner';password='Synthetic-Owner-Password-2026!';mode='LOCAL';force_password=$true;modules=@{customers=$true;suppliers=$true}}|ConvertTo-Json -Compress
  $provisioned=(& "$win\Invoke-Provision.ps1" -InstallRoot $root -Payload $input|Select-Object -Last 1)|ConvertFrom-Json
  $org=[string]$provisioned.id
  Check ($org -match '^[a-f0-9]{32}$') 'actual fresh provisioning owner identity'
- @{orgId=$org;activeMode='LOCAL';nextVersion=1}|ConvertTo-Json|Set-Content -LiteralPath "$data\installation.json" -Encoding UTF8
  . "$win\Branch-Sync-Lifecycle.ps1"
  . "$win\Invoke-IntentSchemaMaintenance.ps1"
+ # Exact fresh journal format/security of the real visible Complete-Setup path.
+ $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+ & icacls $data /inheritance:r /grant:r "*$($sid):(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'|Out-Null
+ if($LASTEXITCODE){throw 'Fixture protected root ACL failed'}
+ Copy-Item -LiteralPath "$root\public\icons\icon-512.png" -Destination "$data\logo.png"
+ $pendingPath=Join-Path $data 'first-run.pending.json'
+ $prepared=@{kind='INSTITUTION';mode='LOCAL';remote=$false;name='Intent schema fixture';branch='Main';city='';owner='Synthetic owner';username='intent-owner';endpoint='';ip='127.0.0.1';logo="$data\logo.png";customers=$true;suppliers=$true;phase='PREPARED'}
+ function WritePending($value){[IO.File]::WriteAllText($pendingPath,($value|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))}
+ function FreshDenied([string]$id){try{Ensure-IntentJournalSchema -InstallRoot $root -DataRoot $data -FreshOrgId $id;return $false}catch{return $true}}
+ WritePending $prepared
+ Ensure-IntentJournalSchema -InstallRoot $root -DataRoot $data -FreshOrgId $org
+ Check (!(Test-Path "$data\installation.json")) 'fresh protected exact PREPARED inspect with CURRENT 24 allowed without publishing profile'
+ $denied=$false;try{Ensure-IntentJournalSchema -InstallRoot $root -DataRoot $data}catch{$denied=$true}
+ Check $denied 'normal startup schema probe without published profile still denied'
+ $denied=$false;try{& "$win\Server.ps1" -InstallRoot $root -DataRoot $data|Out-Null}catch{$denied=$true}
+ Check ($denied -and !(@(Get-NetTCPConnection -State Listen -LocalPort 43900,43789,43790 -ErrorAction SilentlyContinue).Count)) 'actual normal server startup cannot open web services without published profile'
+ Check (FreshDenied ('f'*32)) 'fresh wrong expected organization refused'
+ $bad=$prepared.Clone();$bad.phase='OTHER';WritePending $bad
+ Check (FreshDenied $org) 'fresh invalid pending phase refused'
+ $bad=$prepared.Clone();$bad.name='Wrong identity';WritePending $bad
+ Check (FreshDenied $org) 'fresh pending organization mismatch refused'
+ WritePending $prepared
+ $pendingCopy=Join-Path $data 'first-run.pending-fixture-copy'
+ Move-Item -LiteralPath $pendingPath -Destination $pendingCopy
+ try{
+  New-Item -ItemType SymbolicLink -Path $pendingPath -Target $pendingCopy|Out-Null
+  Check (FreshDenied $org) 'fresh redirected pending journal refused'
+ }finally{if(Test-Path -LiteralPath $pendingPath){Remove-Item -LiteralPath $pendingPath -Force};Move-Item -LiteralPath $pendingCopy -Destination $pendingPath}
+ $oldUser=$env:MRASIM_DB_USER;$env:MRASIM_DB_USER='root'
+ try{Check (FreshDenied $org) 'fresh inspection cannot run under root privilege'}finally{$env:MRASIM_DB_USER=$oldUser}
+ $null=AppSql "INSERT INTO mrasim_booking_peer_heartbeat_v1(org_id,unit_id,node_id,scope_sha256,request_sha256,pull_wire,reply_wire,issued_at,seen_at) VALUES(REPEAT('1',32),REPEAT('2',32),REPEAT('3',32),REPEAT('4',64),REPEAT('5',64),'synthetic-pull','synthetic-reply',100,101)"
+ Check (FreshDenied $org) 'fresh nonempty technical journal refused'
+ $null=AppSql 'DELETE FROM mrasim_booking_peer_heartbeat_v1'
+ $null=RootSql 'DROP TABLE mrasim_booking_intents_v1,mrasim_booking_intent_receipts_v1,mrasim_booking_peer_heartbeat_v1;'
+ Check (FreshDenied $org) 'fresh legacy noncurrent technical schema refused without upgrade'
+ Check (((RootSql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='mrasim' AND table_name LIKE 'mrasim_booking_%_v1'") -join '') -eq '0') 'fresh denied inspection added no physical tables'
+ # Explicit published-profile synthetic fixture only: the existing privileged
+ # additive migration must still work after the new inspect-only denial.
+ @{orgId=$org;activeMode='LOCAL';nextVersion=1}|ConvertTo-Json|Set-Content -LiteralPath "$data\installation.json" -Encoding UTF8
+ Remove-Item -LiteralPath $pendingPath -Force
+ Ensure-IntentJournalSchema -InstallRoot $root -DataRoot $data
  $status=Invoke-IntentSchemaPhp $root $data 'inspect'
  Check ($status -ceq 'INTENT_SCHEMA_CURRENT') 'fresh provision exact technical schema under restricted app'
  $probe=Assert-InstalledIntentSchema 'mrasim'

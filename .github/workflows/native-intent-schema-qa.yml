@@ -1,7 +1,7 @@
 name: Native intent journal schema provisioning QA (no packaging)
 on:
   push:
-    branches: [feature/native-intent-journal-schema-qa, feature/native-intent-journal-schema-qa-v2, feature/native-intent-journal-schema-qa-v3, qa/native-intent-packaging-gate, qa/installer-expanded-final-preflight]
+    branches: [feature/native-intent-journal-schema-qa, feature/native-intent-journal-schema-qa-v2, feature/native-intent-journal-schema-qa-v3, qa/native-intent-packaging-gate, qa/installer-expanded-final-preflight, qa/native-fresh-schema-startup-gate]
     paths: ['src/sync/BranchIntent*.php','src/sync/BranchFreshSeed.php','src/sync/test-native-intent*.php','src/bin/*.php','src/deployment/windows/*.ps1','src/deployment/windows/Installer-Source-Inventory.json','qa/test-native-intent-schema.ps1','.github/workflows/native-intent-schema-qa.yml']
 permissions:
   contents: read

@@ -57,9 +57,11 @@ function Complete-Installation {
   Write-SetupProgress 'identity' 'إنشاء الجداول وهوية المنشأة وحساب المالك…'
   $payload=@{name=$v.name;branch=$v.branch;city=[string]$v.city;owner=$v.owner;username=$v.username;password=$v.password;resume=[bool]$prior;mode=$v.mode;cloud_url=$v.endpoint;modules=$v.modules;force_password=$true}|ConvertTo-Json -Compress
   try{$result=& "$PSScriptRoot\Invoke-Provision.ps1" -InstallRoot $root -Payload $payload}finally{$v.password=$null;$v.confirm=$null;$payload=$null}
+  $org=($result|ConvertFrom-Json).id
+  if($org -cnotmatch '^[a-f0-9]{32}$'){throw 'هوية المؤسسة المهيأة غير صالحة.'}
   Write-SetupProgress 'server' 'تشغيل خادم مراسيم…'
-  & "$PSScriptRoot\Server.ps1" -InstallRoot $root -DataRoot $data | Out-Null
-  $org=($result|ConvertFrom-Json).id;$crt=[Security.Cryptography.X509Certificates.X509Certificate2]::new("$data\server.crt");$sha=[Security.Cryptography.SHA256]::Create();$pin=[Convert]::ToBase64String($sha.ComputeHash($crt.RawData))
+  & "$PSScriptRoot\Server.ps1" -InstallRoot $root -DataRoot $data -FreshOrgId $org | Out-Null
+  $crt=[Security.Cryptography.X509Certificates.X509Certificate2]::new("$data\server.crt");$sha=[Security.Cryptography.SHA256]::Create();$pin=[Convert]::ToBase64String($sha.ComputeHash($crt.RawData))
   Write-SetupState $settings @{orgId=$org;name=$v.name;logo=$logo;endpoint="https://$($v.ip):43790/";pin=$pin;nextVersion=1;requestedMode=$v.mode;activeMode='LOCAL'}
   Remove-Item $journal -Force
   }
