@@ -65,7 +65,7 @@ if($from->mysql){
     require_once __DIR__.'/BranchAttachmentReplica.php';
     $scope=['org'=>hex($org),'sender'=>$node,'recipient'=>$central,'partition'=>hex($a),'epoch'=>1];
     $changeRow=BranchAttachmentReplica::change(null,$old,$mid,$scope);
-    check(!isset($changeRow['row']['storage_key'],$changeRow['row']['encryption_key_ref']),'business row does not transmit private storage key or encryption ref');
+    check(!array_key_exists('storage_key',$changeRow['row'])&&!array_key_exists('encryption_key_ref',$changeRow['row']),'business row does not transmit private storage key or encryption ref');
     $outbox=new BranchBatchOutbox($from,$m,$node,$central,$source,1);
     $inbox=new BranchBatchInbox($to,$m,$central,$receiver);
     $app=new BranchAttachmentReplica($to,$m,$central,$r);

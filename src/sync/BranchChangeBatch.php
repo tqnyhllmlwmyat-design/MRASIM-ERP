@@ -56,7 +56,9 @@ final class BranchChangeBatch
             if(!is_array($c))throw new InvalidArgumentException('Invalid row change');
             $fields=['table','id','op','before_version','after_version','row'];
             if(($c['table']??null)==='bookings')$fields[]='contact_box';
+            if(($c['table']??null)==='attachments')$fields[]='attachment_transfer_id';
             self::fields($c,$fields);
+            if(($c['table']??null)==='attachments'&&!self::digest($c['attachment_transfer_id']))throw new InvalidArgumentException('Invalid attachment transfer identity');
             if(($c['table']??null)==='bookings'&&$c['contact_box']!==null){
                 $box=self::base64($c['contact_box']);
                 if(strlen($box)<SODIUM_CRYPTO_BOX_SEALBYTES||strlen($c['contact_box'])>16384)
