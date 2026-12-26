@@ -41,6 +41,8 @@ final class BranchOwnership
         self::rawId($org);$this->lookup=Closure::fromCallable($lookup);
     }
 
+    public function organization():string{return $this->org;}
+
     private static function rawId(mixed $value):string{
         if(!is_string($value)||strlen($value)!==16)throw new InvalidArgumentException('Invalid database identity for branch ownership');
         return $value;

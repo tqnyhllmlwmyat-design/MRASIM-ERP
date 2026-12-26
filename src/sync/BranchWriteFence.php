@@ -1,0 +1,54 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/BranchAuthorityManifest.php';
+require_once __DIR__.'/BranchOwnership.php';
+
+/**
+ * Additional authorization fence. It cannot grant business permissions; the
+ * existing actor/RBAC checks remain mandatory. Construction requires verified
+ * topology and the separately persisted revision/epoch of this local node.
+ * No independent mode is enabled until persistence and bootstrap integration.
+ */
+final class BranchWriteFence
+{
+    private readonly string $partition;
+    public function __construct(
+        private readonly BranchAuthorityManifest $manifest,
+        private readonly BranchOwnership $ownership,
+        private readonly string $org,
+        private readonly string $node,
+        private readonly int $epoch,
+        int $persistedRevision
+    ){
+        if(strlen($org)!==16||$ownership->organization()!==$org||$manifest->organization()!==hex($org))
+            throw new Fault(403,'هوية المنشأة غير متطابقة.');
+        $partition=$manifest->partitionForNode($node);
+        if($manifest->revision()!==$persistedRevision||$partition===null||!$manifest->permits($node,$partition,$epoch))
+            throw new Fault(409,'مرجعية كتابة غير صالحة أو منتهية.');
+        $this->partition=$partition;
+    }
+    private function check(string $owner):void{
+        // Local session and audit rows stay node-local, never replicated.
+        if($owner==='LOCAL')return;
+        $partition=$owner==='CENTRAL'?hex($this->org):$owner;
+        if($partition!==$this->partition||!$this->manifest->permits($this->node,$partition,$this->epoch))
+            throw new Fault(403,'يتطلب تعديل هذا السجل مرجعية كتابة أخرى.');
+    }
+    private function validated(callable $resolve):void{
+        try{$owner=$resolve();}catch(InvalidArgumentException $e){
+            throw new Fault(403,'تعذر التحقق من نطاق ملكية السجل.');
+        }
+        $this->check($owner);
+    }
+    public function assertInsert(string $table,array $row):void{
+        $this->validated(fn()=>$this->ownership->partition($table,$row));
+    }
+    public function assertUpdate(string $table,array $old,array $new):void{
+        $this->validated(fn()=>$this->ownership->assertSamePartition($table,$old,$new));
+    }
+    public function assertDelete(string $table,array $row):void{
+        if(!in_array($table,['document_lines','work_order_lines'],true))
+            throw new Fault(409,'الحذف المباشر غير مسموح في الوضع الموزع.');
+        $this->validated(fn()=>$this->ownership->partition($table,$row));
+    }
+}

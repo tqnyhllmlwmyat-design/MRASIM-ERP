@@ -77,6 +77,12 @@ final class BranchAuthorityManifest
     }
 
     public function revision():int{return $this->revision;}
+    public function organization():string{return $this->org;}
+    public function partitionForNode(string $node):?string{
+        if($node===$this->central)return $this->org;
+        foreach($this->branches as $partition=>$mapping)if($mapping['node']===$node)return $partition;
+        return null;
+    }
 
     public function writer(string $partition):?string{
         if($partition===$this->org)return $this->central;
