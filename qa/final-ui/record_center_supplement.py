@@ -4,6 +4,7 @@ import base64,datetime as dt,hashlib,http.client,ipaddress,json,os,pathlib,secre
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 from center_owner_visible import CenterOwner,CenterPartialRecorder,Handoff,FIXTURE_SCOPE,PARTIAL_RENEWAL_LABEL,verified_identity,digest
+from center_fixture_diagnostics import safe_mysql_diagnostic
 
 HERE=pathlib.Path(__file__).resolve().parent
 STD=HERE.parent/'final-installed-standard'
@@ -18,7 +19,7 @@ out.mkdir(parents=True)
 for name in ('source-identity.json','official-delivery-receipt.json'):shutil.copyfile(candidate/name,out/name)
 env=dict(os.environ,PYTHONUTF8='1',PYTHONIOENCODING='utf-8',QA_TEMP_PASSWORD='QaT!'+secrets.token_hex(18),QA_OWNER_PASSWORD='QaN!'+secrets.token_hex(18),MRASIM_PORTAL_MATRIX='00',MRASIM_REQUIRE_NON_LOOPBACK='1',MRASIM_FINAL_PORTAL_SESSION='0',MRASIM_MATRIX_ONLY='1',MRASIM_QA_INSTALL=str(root),MRASIM_QA_DATA=str(data),MRASIM_VIDEO_NAME='MRASIM_Final_Installed_Center_Partial.mp4')
 for key in ('GITHUB_TOKEN','GH_TOKEN','MRASIM_ARTIFACT_TOKEN'):env.pop(key,None)
-report={'v':1,'source_scope':FIXTURE_SCOPE,'native_or_physical_lan_credit':False,'pin_id':identity['pin_id'],'checks':{},'external_fixture_status':{}}
+report={'v':1,'source_scope':FIXTURE_SCOPE,'native_or_physical_lan_credit':False,'pin_id':identity['pin_id'],'checks':{},'external_fixture_status':{},'external_fixture_preparation':{}}
 save_lock=threading.Lock()
 def save():
     with save_lock:
@@ -63,24 +64,60 @@ class ExternalActors:
         self.mysqlroot=mysqlroot
         self.env=dict(env,QA_INSTALLED_ROOT=str(root),QA_CENTER_RECORD_PRIVATE=str(self.exchange),QA_REMOTE_DB_PASSWORD=self.password,QA_RECORD_BRANCH_PORT_1='44306',QA_RECORD_BRANCH_PORT_2='44307')
         for key in ('QA_TEMP_PASSWORD','QA_OWNER_PASSWORD','MYSQL_PWD','MRASIM_DB_PASSWORD','MRASIM_APP_KEY','MRASIM_STORAGE','MRASIM_DB_DSN'):self.env.pop(key,None)
+    def preparation(self,i,stage,status,exit_code=None,output=''):
+        key='AB'[i]+'-'+stage
+        # Store only a fixed stage, status, numeric exit and allowlisted category/codes.
+        value={'status':status,'scope':'ENGINEERING_EXTERNAL_FIXTURE'}
+        if status=='BLOCKED':value.update(safe_mysql_diagnostic(stage,exit_code,output))
+        report['external_fixture_preparation'][key]=value;save()
+        print('EXTERNAL FIXTURE PREPARATION',key,status, value.get('category',''),flush=True)
+    def prepare_check(self,i,stage,args,**kwargs):
+        self.preparation(i,stage,'STARTED')
+        try:r=quiet(args,**kwargs)
+        except (OSError,subprocess.TimeoutExpired):
+            self.preparation(i,stage,'BLOCKED');raise RuntimeError('External fixture preparation could not run') from None
+        if r.returncode!=0:
+            self.preparation(i,stage,'BLOCKED',r.returncode,(r.stdout or '')+'\n'+(r.stderr or ''))
+            raise RuntimeError('External fixture preparation failed')
+        self.preparation(i,stage,'PASS')
+        return r
+    def private_log_tail(self,i):
+        p=self.path/f'mysql-{i}.log'
+        try:
+            with p.open('rb') as f:
+                f.seek(max(0,p.stat().st_size-65536));return f.read(65536).decode('utf-8',errors='replace')
+        except OSError:return ''
     def start_database(self,i):
         port=44306+i
         assert port!=43306 and not listen(port)
         datadir=self.path/f'mysql-{i}';datadir.mkdir()
         common=['--no-defaults','--basedir='+str(self.mysqlroot),'--datadir='+str(datadir)]
-        need(quiet([self.mysqld,*common,'--initialize-insecure','--console'],cwd=self.mysqlroot,env=self.env,timeout=180),'Initial synthetic external MySQL')
+        self.prepare_check(i,'initialize',[self.mysqld,*common,'--initialize-insecure','--console'],cwd=self.mysqlroot,env=self.env,timeout=180)
         private_log=(self.path/f'mysql-{i}.log').open('wb')
-        proc=subprocess.Popen([str(self.mysqld),*common,'--port='+str(port),'--bind-address=127.0.0.1','--mysqlx=OFF','--skip-log-bin','--console'],cwd=self.mysqlroot,env=self.env,stdout=private_log,stderr=subprocess.STDOUT,creationflags=CREATE_NO_WINDOW)
-        self.processes.append((proc,private_log,port,i))
+        self.preparation(i,'launch','STARTED')
+        try:proc=subprocess.Popen([str(self.mysqld),*common,'--port='+str(port),'--bind-address=127.0.0.1','--mysqlx=OFF','--skip-log-bin','--console'],cwd=self.mysqlroot,env=self.env,stdout=private_log,stderr=subprocess.STDOUT,creationflags=CREATE_NO_WINDOW)
+        except OSError:
+            private_log.close();self.preparation(i,'launch','BLOCKED');raise RuntimeError('External fixture launch failed') from None
+        self.processes.append((proc,private_log,port,i));self.preparation(i,'launch','PASS')
+        self.preparation(i,'ready-probe','STARTED')
+        latest_probe=''
         deadline=time.monotonic()+100
         cmd=[self.mysql,'--no-defaults','--protocol=TCP','--host=127.0.0.1','--port='+str(port),'--user=root','--skip-password','--ssl-mode=DISABLED','--batch','--skip-column-names']
         while time.monotonic()<deadline:
-            if proc.poll() is not None:raise RuntimeError('Disposable external MySQL exited')
+            if proc.poll() is not None:
+                self.preparation(i,'ready-probe','BLOCKED',proc.returncode,self.private_log_tail(i))
+                raise RuntimeError('Disposable external MySQL exited')
             if listen(port):
-                r=quiet(cmd,cwd=self.mysqlroot,env=self.env,input='SELECT 1;\n',timeout=10)
-                if r.returncode==0:break
+                try:r=quiet(cmd,cwd=self.mysqlroot,env=self.env,input='SELECT 1;\n',timeout=10)
+                except (OSError,subprocess.TimeoutExpired):r=None
+                if r is not None:
+                    latest_probe=(r.stdout or '')+'\n'+(r.stderr or '')
+                    if r.returncode==0:break
             time.sleep(1)
-        else:raise TimeoutError('Disposable external MySQL did not start')
+        else:
+            self.preparation(i,'ready-probe','BLOCKED',None,latest_probe+'\n'+self.private_log_tail(i))
+            raise TimeoutError('Disposable external MySQL did not start')
+        self.preparation(i,'ready-probe','PASS')
         # ONLY new external fixture ports; no center configuration/credential.
         sql=("CREATE DATABASE transport CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;\n"
              "CREATE USER 'fixture_qa'@'127.0.0.1' IDENTIFIED BY '"+self.password+"';\n"
@@ -88,7 +125,7 @@ class ExternalActors:
              "GRANT ALL PRIVILEGES ON transport.* TO 'fixture_qa'@'127.0.0.1';\n"
              "GRANT ALL PRIVILEGES ON transport.* TO 'fixture_qa'@'localhost';\n"
              "ALTER USER 'root'@'localhost' IDENTIFIED BY '"+self.root_passwords[i]+"';\n")
-        need(quiet(cmd,cwd=self.mysqlroot,env=self.env,input=sql,timeout=30),'External fixture schema user')
+        self.prepare_check(i,'schema-user',cmd,cwd=self.mysqlroot,env=self.env,input=sql,timeout=30)
     def start(self):
         for i in range(2):self.start_database(i)
         # Read only physical UUIDs of disposable independent fixture servers;
@@ -96,8 +133,8 @@ class ExternalActors:
         digests=[]
         for i in range(2):
             local=dict(self.env,MYSQL_PWD=self.password)
-            r=quiet([self.mysql,'--no-defaults','--protocol=TCP','--host=127.0.0.1','--port='+str(44306+i),'--user=fixture_qa','--ssl-mode=DISABLED','--batch','--skip-column-names','transport'],cwd=self.mysqlroot,env=local,input='SELECT @@server_uuid;\n',timeout=15)
-            need(r,'External store identity');digests.append(hashlib.sha256(r.stdout.strip().encode()).hexdigest())
+            r=self.prepare_check(i,'uuid-probe',[self.mysql,'--no-defaults','--protocol=TCP','--host=127.0.0.1','--port='+str(44306+i),'--user=fixture_qa','--ssl-mode=DISABLED','--batch','--skip-column-names','transport'],cwd=self.mysqlroot,env=local,input='SELECT @@server_uuid;\n',timeout=15)
+            digests.append(hashlib.sha256(r.stdout.strip().encode()).hexdigest())
         assert len(set(digests))==2
         report['external_fixture_database_uuid_sha256']=digests;save()
         for i in range(2):
