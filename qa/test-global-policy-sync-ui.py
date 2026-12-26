@@ -101,7 +101,19 @@ def sync(page,key,expected,delivered,pending):
     if expected!='RETRY':
         check(s['global_policy']['status']=='APPLIED' and isinstance(s['global_policy']['root_version'],int) and isinstance(s['global_policy']['branch_version'],int) and bool(s['global_policy']['applied_at']),f'{key} actual local verified policy versions/date')
         panel.get_by_text('وقت التطبيق',exact=False).wait_for()
-    check('لا يثبت اتصال المركز أو حداثة السياسة الآن' in panel.inner_text(),f'{key} status explicitly does not assert live center or policy freshness')
+    digits=str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789')
+    # Visible panel is refreshed automatically by the real action. Compare
+    # rendered pending / acknowledged counts and policy versions with safe read.
+    for _ in range(30):
+        cells=panel.locator('table').last.locator('tbody tr').first.locator('td').all_inner_texts()
+        if len(cells)>=3 and cells[0].translate(digits).strip()==str(s['outbox']['pending']) and cells[1].translate(digits).strip()==str(s['outbox']['acknowledged']):break
+        time.sleep(.1)
+    check(len(cells)>=3 and cells[0].translate(digits).strip()==str(s['outbox']['pending']) and cells[1].translate(digits).strip()==str(s['outbox']['acknowledged']),f'{key} visible pending and acknowledged counts match durable state')
+    if s['outbox']['last_receipt_at']:check(cells[2].strip() not in ('','—'),f'{key} visible last verified receipt time')
+    gp=s['global_policy'];rendered=panel.inner_text().translate(digits)
+    if gp['status']=='APPLIED':
+        check('إصدار الجذر '+str(gp['root_version']) in rendered and 'إصدار الفرع '+str(gp['branch_version']) in rendered,f'{key} visible exact root and branch policy versions')
+    check('لا يثبت اتصال المركز أو حداثة السياسة الآن' in rendered,f'{key} status explicitly does not assert live center or policy freshness')
     return s
 def start_peer():
     ready=peerroot/'tls-ready';ready.unlink(missing_ok=True)
@@ -145,7 +157,7 @@ try:
         for key,g,h in [('A',ga,hA),('B',gb,hB)]:
             guest_flags(g,key,True,True,key+' both enabled');public_halls(g,key,[h],key+' both enabled')
         image(ga,'03-enabled-public-catalog-A.png');image(gb,'04-enabled-public-catalog-B.png')
-        public_halls(gc,'center',[hA,hB],'center aggregate')
+        guest_flags(gc,'center',True,True,'center both enabled');public_halls(gc,'center',[hA,hB],'center aggregate')
         # Independently toggle each module: a branch keeps last verified policy until a successful pull.
         set_flags(c,False,True);sync(a,'A','APPLIED',0,0)
         guest_flags(ga,'A',False,True,'A customer disabled supplier retained')
