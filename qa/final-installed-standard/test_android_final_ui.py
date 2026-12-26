@@ -79,6 +79,22 @@ class PublicMetadataContract(unittest.TestCase):
         with self.assertRaises(AssertionError):a.installer_state(nodes('<root>'+ui('App not installed','com.google.android.packageinstaller')+'</root>'))
         source=Path(m.__file__).read_text(encoding='utf8')
         self.assertLess(source.index('state=self.wait_installer()',source.index('def open_exact_apk')),source.index("self.snap('installer-'+stem+'-opened')"))
+    def test_native_loading_is_not_interactive_portal_and_exit_info_is_exact(self):
+        import xml.etree.ElementTree as ET
+        a=object.__new__(m.Android);pkg='org.mrasim.iaaa.hallbbb'
+        def nodes(xml):return list(ET.fromstring(xml).iter('node'))
+        def ui(label,klass='android.widget.TextView',package=pkg):
+            return f'<node text="{label}" package="{package}" class="{klass}" enabled="true" clickable="true" bounds="[0,0][100,100]"/>'
+        hall='قاعة الياسمين التجريبية'
+        self.assertFalse(a.interactive_portal_ready(nodes('<root>'+ui(hall)+ui('جار التحميل...')+'</root>'),pkg,hall))
+        self.assertFalse(a.interactive_portal_ready(nodes('<root>'+ui(hall)+ui('حسابي')+'</root>'),pkg,hall))
+        self.assertTrue(a.interactive_portal_ready(nodes('<root>'+ui('','android.webkit.WebView')+ui(hall)+ui('حسابي')+'</root>'),pkg,hall))
+        self.assertFalse(a.interactive_portal_ready(nodes('<root>'+ui('','android.webkit.WebView','other')+ui(hall)+ui('حسابي')+'</root>'),pkg,hall))
+        raw='ApplicationExitInfo #0:\n timestamp=2026-12-26 06:23:00 pid=123 realUid=12\n process='+pkg+' reason=4 (CRASH) subreason=0\nApplicationExitInfo #1:\n timestamp=2026-12-26 06:24:00 pid=456\n process='+pkg+'.other reason=6 (ANR)'
+        self.assertEqual(list(a.parse_exit_info(raw,pkg).values()),[4])
+        source=Path(m.__file__).read_text(encoding='utf8')
+        self.assertIn("self.wait_interactive_portal(hall);self.snap('01-android-venue-a-visible')",source)
+        self.assertIn("require(not reasons and not crashed",source)
     def test_no_hidden_business_api_or_js_mutation(self):
         s=Path(m.__file__).read_text(encoding='utf8')
         for forbidden in ('page.evaluate(','.request.post(','.request.put(','adb reverse','adb forward',"self.adb('install'","self.adb('shell','am','start'",'setWebContentsDebuggingEnabled','ignore_https_errors=True'):

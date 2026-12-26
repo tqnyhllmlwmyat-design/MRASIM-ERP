@@ -124,7 +124,7 @@ class Android:
     def __init__(self,sdk,temp,e):
         self.sdk=sdk;self.temp=temp;self.e=e;self.adb_path=sdk_tool(sdk,'adb.exe')
         self.emu=sdk/'emulator'/'emulator.exe';self.proc=None;self.log=None
-        self.frame_thread=None;self.stop_frames=threading.Event();self.ui_dumping=threading.Event();self.frames=[];self.os_wait_count=0
+        self.frame_thread=None;self.stop_frames=threading.Event();self.ui_dumping=threading.Event();self.frames=[];self.os_wait_count=0;self.current_app=None;self.exit_baseline={}
     def adb(self,*args,timeout=35,ok=True,binary=False):return run([self.adb_path,'-s',SERIAL,*args],timeout=timeout,ok=ok,binary=binary)
     def start(self,host):
         require(self.emu.is_file(),'Official emulator missing')
@@ -239,6 +239,84 @@ class Android:
                 if any(pkg+'/' in line for line in window.splitlines() if 'mCurrentFocus' in line):return
                 time.sleep(1)
             raise AssertionError('Visible launcher did not open exact installed activity')
+    def foreground_state(self,pkg):
+        activity=self.adb('shell','dumpsys','activity','activities',ok=False)
+        window=self.adb('shell','dumpsys','window','windows',ok=False)
+        lines=[x for x in activity.splitlines() if re.search(r'topResumedActivity|mResumedActivity|ResumedActivity',x)]
+        focus=[x for x in window.splitlines() if 'mCurrentFocus' in x]
+        # Prefer actual window focus; account for transient null focus.
+        selected=[x for x in focus if '/' in x] or lines
+        if any(pkg+'/' in x for x in selected):return 'target'
+        if any('com.google.android.apps.nexuslauncher/' in x or 'com.android.launcher3/' in x for x in selected):return 'home'
+        return 'other'
+    @staticmethod
+    def parse_exit_info(raw,pkg):
+        # Never persist raw OS dumps, PIDs or application data. Timestamp and
+        # PID used only in RAM to distinguish a new exit from prior history.
+        ret={}
+        for block in re.split(r'(?=ApplicationExitInfo\s*#\d+)',raw):
+            process=re.search(r'\bprocess=([^\s]+)',block)
+            reason=re.search(r'(?<!sub)\breason=(\d+)',block,re.I)
+            stamp=re.search(r'\btimestamp=([^\r\n]+?)\s+pid=(\d+)',block)
+            if not process or not reason or not stamp:continue
+            if not (process[1]==pkg or process[1].startswith(pkg+':')):continue
+            ret[(stamp[1],stamp[2],process[1])]=int(reason[1])
+        return ret
+    def exit_info(self,pkg):
+        raw=self.adb('shell','dumpsys','activity','exit-info',pkg,ok=False)
+        available='ApplicationExitInfo' in raw or 'Historical Process Exit' in raw
+        return available,self.parse_exit_info(raw,pkg)
+    def safe_app_diagnostic(self,pkg,nodes=None):
+        available,current=self.exit_info(pkg)
+        prev_available,previous=self.exit_baseline.get(pkg,(False,{}))
+        reasons=[v for k,v in current.items() if k not in previous] if prev_available and available else []
+        # Crash logcat is package-specific and inspected in memory only.
+        # No message/exception payload, account, stack, or PID is persisted.
+        crash=self.adb('logcat','-d','-b','crash','-s','AndroidRuntime',ok=False)
+        crashed=bool(re.search(r'Process:\s*'+re.escape(pkg)+r'(?::[\w.-]+)?,\s*PID:',crash))
+        provider=self.adb('shell','dumpsys','webviewupdate',ok=False)
+        match=re.search(r'Current WebView package[^\n]*?\b(com\.google\.android\.webview|com\.android\.webview|com\.android\.chrome)\b',provider,re.I)
+        categories={0:'unknown',1:'exit_self',2:'signaled',3:'low_memory',4:'crash',5:'crash_native',6:'anr',7:'initialization_failure',
+                    8:'permission_change',9:'excessive_resource',10:'user_requested',11:'user_stopped',
+                    12:'dependency_died',13:'other',14:'freezer',15:'package_state_change',16:'package_updated'}
+        value={'utc':utc(),'foreground':self.foreground_state(pkg),'exit_history_available':available and prev_available,
+               'new_exit_categories':sorted(set(categories.get(x,'other') for x in reasons)),
+               'package_androidruntime_crash':crashed,'webview_provider':match[1] if match else 'unavailable'}
+        if nodes is not None:
+            value['visible_webview']=any(self.visible(n) and n.get('package')==pkg and n.get('class')=='android.webkit.WebView' for n in nodes)
+            value['visible_native_loading']=any(self.visible(n) and 'جار التحميل' in self.desc(n) for n in nodes)
+        self.e.result.setdefault('android_app_diagnostics',[]).append(value)
+        if reasons or crashed:self.e.result['actual_package_exit_or_crash_observed']=True
+        self.e.write()
+        require(not reasons and not crashed,'Actual MRASIM package process exit/crash observed')
+        return value
+    def interactive_portal_ready(self,nodes,pkg,hall):
+        own=[n for n in nodes if self.visible(n) and n.get('package')==pkg]
+        if any('جار التحميل' in self.desc(n) for n in own):return False
+        if not any(n.get('class')=='android.webkit.WebView' for n in own):return False
+        labels=[self.desc(n) for n in own]
+        return any(hall in x for x in labels) and any(
+            x in ('حسابي','القائمة','تسجيل الدخول','دخول العملاء','حجوزاتي') for x in labels)
+    def wait_interactive_portal(self,hall):
+        require(self.current_app is not None,'Exact installed Android app identity unavailable')
+        name,pkg=self.current_app
+        deadline=time.monotonic()+180;reopened=0;snapshot=False
+        while time.monotonic()<deadline:
+            nodes=self.nodes();diag=self.safe_app_diagnostic(pkg,nodes)
+            if diag['foreground']=='target' and self.interactive_portal_ready(nodes,pkg,hall):
+                self.snap('android-interactive-'+str(len(self.e.result.get('android_app_diagnostics',[]))))
+                return
+            if not snapshot:
+                self.snap('android-native-loading-before-interactive');snapshot=True
+            if diag['foreground']=='home':
+                # HOME recovery is ordinary visible launcher UI only; never
+                # hide product process exits, crashes, or unavailable exit history.
+                require(diag['exit_history_available'],'Cannot distinguish package exit from home transition')
+                require(reopened<1,'Actual Android app repeatedly returned to HOME before interactive portal')
+                reopened+=1;self.snap('android-home-before-visible-reopen')
+                self.launcher_open(name,pkg);continue
+            time.sleep(3)
+        raise AssertionError('Actual interactive Android WebView portal not ready after bounded wait')
     def visible_exact(self,nodes,label):
         return [n for n in nodes if self.visible(n) and label in
                 (self.desc(n),n.get('text','').strip(),n.get('content-desc','').strip())]
@@ -380,6 +458,7 @@ class Android:
         self.e.check('visible_android_system_install_'+item['apk'].stem,{'package':pkg,'version':item['version'],'sha256':item['sha256']})
         self.e.result['actual_verified_apk_ids'].append(item['apk'].stem);self.e.write()
         self.e.case('android:android-install' if item['apk'].stem=='venue-a-first' else 'android:'+item['apk'].stem+'-install',started,'installer-'+item['apk'].stem+'-opened.png','installer-'+item['apk'].stem+'-installed.png',['Files Downloads exact APK','system install/update confirmation','App installed'],'adb_visible_tap')
+        self.current_app=(name,pkg);self.exit_baseline[pkg]=self.exit_info(pkg)
         launched=utc();self.launcher_open(name,pkg)
         self.snap('launcher-'+item['apk'].stem+'-opened')
         self.e.check('visible_android_launcher_'+item['apk'].stem,{'package':pkg})
@@ -460,7 +539,7 @@ class Android:
             require(len(edits)==1,'Expected one visible bookings search field');return edits[0]
     def customer_login(self,user,password,hall=None,staff_entry=False):
         if hall:
-            self.find(hall,seconds=50,scroll=True);self.snap('01-android-venue-a-visible')
+            self.wait_interactive_portal(hall);self.snap('01-android-venue-a-visible')
             try:self.tap('حسابي',seconds=12)
             except AssertionError:
                 self.tap('القائمة',seconds=12);self.tap('تسجيل الدخول',seconds=12)
@@ -818,6 +897,7 @@ def main(evidence):
                     e.phase('native_exact_exported_apk_a_first')
                     android.launch(a)
                     e.case('android:exported-apk-pinned',pin_started,'installer-venue-a-first-opened.png','installer-venue-a-first-installed.png',['exact visible export bytes and native receipt','actual trusted TLS leaf/SAN','system install exact APK'],'adb_visible_tap')
+                    e.phase('android_exact_interactive_portal_before_customer_login')
                     login_started=utc();android.customer_login(emails[0],passwd,halls[0]);android.snap('android-customer-login-bookings')
                     e.case('android:android-login',login_started,'01-android-venue-a-visible.png','android-customer-login-bookings.png',['visible account login','actual customer workspace'],'adb_visible_tap')
                     bidirectional_started=utc();android.booking(ref);android.snap('04-android-sees-pc-owner-draft');e.check('actual_android_saw_exact_pc_draft')
@@ -905,7 +985,7 @@ def main(evidence):
                     android.snap('09-android-update-same-venue-and-booking');e.check('actual_apk_update_preserves_venue_and_booking')
                     e.case('android:android-update',update_started,'20-android-reenabled-role-customer-only.png','09-android-update-same-venue-and-booking.png',['visible Files update','exact same signed package higher version','launcher icon','same prior booking visible'],'adb_visible_tap')
                     e.phase('native_exact_exported_apk_b_separate')
-                    second_started=utc();android.launch(b);android.find(halls[1],seconds=60,scroll=True)
+                    second_started=utc();android.launch(b);android.wait_interactive_portal(halls[1])
                     android.snap('10-android-distinct-venue-b')
                     packages=android.adb('shell','pm','list','packages')
                     require('package:'+a['metadata']['package'] in packages and 'package:'+b['metadata']['package'] in packages,'Both distinct APK packages not installed')
@@ -914,6 +994,9 @@ def main(evidence):
                 except Exception as pc_or_android_exc:
                     e.result['failure_phase']=e.result['phases'][-1]['name'] if e.result['phases'] else 'before_visible_pc_setup'
                     e.result['failure_stage_type']=type(pc_or_android_exc).__name__
+                    if android is not None and android.current_app:
+                        try:android.safe_app_diagnostic(android.current_app[1])
+                        except Exception:pass
                     e.write()
                     if active_page is not None and not active_page.is_closed():
                         try:e.pc(active_page,'failure-pc-visible')
