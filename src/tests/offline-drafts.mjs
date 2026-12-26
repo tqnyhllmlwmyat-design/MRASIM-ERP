@@ -106,7 +106,7 @@ test('rejects invalid requirements and those beyond the server limits', async ()
 
 test('saving the customer form twice updates one local draft', async () => {
     const account = 'customer';
-    globalThis.document = {getElementById:()=>null,querySelector:()=>null};
+    globalThis.document = Object.assign(new EventTarget(), {getElementById:()=>null,querySelector:()=>null});
     globalThis.location = {hash:'#/client-request'};
     const {state} = await import('../public/js/shared.js');
     const {privateSubmit} = await import('../public/js/portal-private.js');
@@ -122,6 +122,8 @@ test('saving the customer form twice updates one local draft', async () => {
     const draft = (await listDrafts(account,org))[0];
     assert.equal(form.dataset.local,draft.id);
     assert.equal(location.hash,'#/client-request?local='+draft.id);
+    document.dispatchEvent(new Event('mrasim:connection'));
+    assert.deepEqual(await listDrafts(account,org),[draft]);
     await privateSubmit('booking-request',{...data,requirements:'إضاءة بتجهيز مختلف'},form,button);
     const drafts = await listDrafts(account,org);
     assert.equal(drafts.length,1);
