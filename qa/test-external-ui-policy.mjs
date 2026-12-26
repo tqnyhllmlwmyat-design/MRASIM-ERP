@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {externalActionPolicy,externalInstantLabel} from '../src/public/js/branch-external-ui.js';
+import {externalActionPolicy,externalInstantLabel,recoveryRequestData,parseRecoveryRequest,recoveryOwnerPayload} from '../src/public/js/branch-external-ui.js';
 const user='a'.repeat(32),now=1760000000;
 const eligible={state:'ELIGIBLE',lease_expires_at:now+1000,eligible:[{user,audience:'SUPPLIER'}]};
 const issued={user,audience:'SUPPLIER',state:'ISSUED',redeem_by:now+100,expires_at:now+1000};
@@ -14,3 +14,15 @@ assert.equal(externalActionPolicy({...eligible,state:'FUTURE_UNKNOWN'},issued,no
 assert.notEqual(externalInstantLabel(now),'—');
 assert.ok(!externalInstantLabel(now).includes('1970'));
 console.log('PASS external access UI honors signed lease state/expiry and exact eligible account');
+
+const old='b'.repeat(64),node='c'.repeat(32),org='d'.repeat(32);
+const request=recoveryRequestData({user,sha256:old,username:'private alias',wire:'private wire'});
+assert.deepEqual(request,{user,prior_issue_sha256:old});
+assert.deepEqual(parseRecoveryRequest(JSON.stringify(request)),request);
+assert.throws(()=>parseRecoveryRequest(JSON.stringify({...request,wire:'secret'})));
+assert.throws(()=>parseRecoveryRequest(JSON.stringify({...request,prior_issue_sha256:'bad'})));
+assert.throws(()=>parseRecoveryRequest('x'.repeat(4097)));
+const owner=recoveryOwnerPayload(org,{node},{user,sha256:old},'signed-record');
+assert.deepEqual(owner,{org,proof_wire:'signed-record',confirm_recovery:true,expected_node:node,expected_user:user,expected_prior_issue_sha256:old});
+assert.throws(()=>recoveryOwnerPayload(org,{node},{user,sha256:old},'x'.repeat(16385)));
+console.log('PASS recovery request carries only exact safe frontier and owner confirmation scope');

@@ -21,6 +21,6 @@ window.renderRemoteFixture=({name='catalog',id='',query='',...options}={})=>{
  seed(options);
  const route={name,id,query:new URLSearchParams(query)};state.route=route;
  const app=document.getElementById('app');
- if(['branch-edit','branch-intents','branch-external-access'].includes(name))app.innerHTML=renderAdmin(route);
+ if(['branch-edit','branch-intents','branch-external-access','branch-external-recovery'].includes(name))app.innerHTML=renderAdmin(route);
  else app.innerHTML=renderPortal(route);
 };
