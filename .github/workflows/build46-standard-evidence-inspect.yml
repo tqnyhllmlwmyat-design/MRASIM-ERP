@@ -1,4 +1,4 @@
-name: Build46 failed password UI exact frame diagnosis (read-only)
+name: Build46 exact full core evidence inspection (read-only)
 on:
   push:
     branches: [qa/build46-standard-evidence-inspection]
@@ -11,66 +11,49 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Read-only frame OCR tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ara ffmpeg
-      - name: Verify exact portal archives and sealed status, diagnose one actual blocked frame
+      - name: Verify exact actual core archive, all case screenshot hashes and original video
         env:
           QA_ARTIFACT_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
-          import requests,hashlib,zipfile,json,tempfile,os,pathlib,subprocess
+          import requests,hashlib,zipfile,json,tempfile,os,pathlib
           from collections import Counter
-          repo='tqnyhllmlwmyat-design/MRASIM-ERP';headers={'Authorization':'Bearer '+os.environ['QA_ARTIFACT_TOKEN'],'Accept':'application/vnd.github+json'}
-          inputs={              '01':(17926660520,11530931,'9bb6055d9bc3392e4f45a7cdc3f8f56645b4e515ad0d2bafe5ac2563e1412bc3','397d96d69f9da3b361ffccb725189030761241c434a80470694076f3269b7ebf')}
-          for lane,(id,size,sha,mp4sha) in inputs.items():
-            endpoint=f'https://api.github.com/repos/{repo}/actions/artifacts/{id}'
-            m=requests.get(endpoint,headers=headers,timeout=30);m.raise_for_status();m=m.json()
-            assert m['workflow_run']['id']==51983625945 and m['workflow_run']['head_sha']=='f152b4e91635a7f3c6343b857020f8bea940ec43' and m['name']=='MRASIM-Final-Installed-'+lane
-            r=requests.get(endpoint+'/zip',headers=headers,allow_redirects=False,timeout=30)
-            assert r.status_code in (301,302,303,307,308) and r.headers['Location'].startswith('https://')
-            with tempfile.TemporaryDirectory() as tmp:
-              p=pathlib.Path(tmp)/'artifact.zip';h=hashlib.sha256()
-              with requests.get(r.headers['Location'],allow_redirects=False,stream=True,timeout=(30,120)) as source:
-                source.raise_for_status();assert source.status_code==200
-                with p.open('xb') as dest:
-                  for block in source.iter_content(4*1024*1024):
-                    if block:h.update(block);dest.write(block)
-              assert p.stat().st_size==size and h.hexdigest()==sha
-              with zipfile.ZipFile(p) as z:
-                read=lambda path:json.loads(z.read(path).decode('utf-8-sig'))
-                v=read('video-summary.json');st=read('standard-run.json')
-                video='MRASIM_Final_Installed_'+lane+'.mp4';data=z.read(video)
-                assert hashlib.sha256(data).hexdigest()==mp4sha==v['sha256'] and v['continuous'] and v['joined']
-                session=read('final-session.json') if 'final-session.json' in z.namelist() else {}
-                cases=session.get('cases',[])
-                print('MATRIX',json.dumps({'lane':lane,'duration':v['decodedSeconds'],'video_bytes':len(data),'video_sha256':mp4sha,'summary_pass':st.get('standard_segment_passed'),'counts':Counter(x['status'] for x in cases),'case_ids':[{k:x.get(k) for k in ('case_id','status')} for x in cases],'checks':{k:x.get('status') for k,x in st['checks'].items()}},ensure_ascii=False))
-                if lane=='01':
-                  outfile=pathlib.Path(tmp)/'actual.mp4';outfile.write_bytes(data);destination=pathlib.Path('portal01-debug');destination.mkdir(exist_ok=True)
-                  final=destination/'last-visible-frame.png'
-                  subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-sseof','-1','-i',str(outfile),'-frames:v','1',str(final)],check=True)
-                  png=final.read_bytes();print('EXACT_LAST_FRAME',len(png),hashlib.sha256(png).hexdigest())
-                  ocr=subprocess.run(['tesseract',str(final),'stdout','-l','ara+eng','--psm','11'],capture_output=True,text=True,timeout=30,check=True).stdout
-                  print('OCR_LAST_FRAME',ocr[:3000].replace('\n',' | '))
-                  if 'native-wizard.json' in z.namelist():
-                    print('WIZARD_PHASES',read('native-wizard.json').get('phases'))
-                  from datetime import datetime,timezone
-                  events=[json.loads(line) for line in z.read('capture-events.jsonl').decode('utf-8-sig').splitlines() if line.strip()]
-                  start=datetime.fromisoformat(next(e['utc'] for e in events if e['status']=='capture_process_started').replace('Z','+00:00'))
-                  login=datetime.fromisoformat('2026-12-26T17:41:01.3750104+00:00')
-                  offset=(login-start).total_seconds()
-                  print('LOGIN_VISIBLE_OFFSET',offset)
-                  # Sample actual frames from masked password interaction and subsequent visible state.
-                  for delta in (3,7,10,13,16,20,25,35,45,52,57):
-                    ts=offset+delta
-                    if ts<0 or ts>=v['decodedSeconds']:continue
-                    frame=destination/('password-stage-'+str(delta)+'.png')
-                    subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-ss',str(ts),'-i',str(outfile),'-frames:v','1',str(frame)],check=True)
-                    text=subprocess.run(['tesseract',str(frame),'stdout','-l','ara+eng','--psm','11'],capture_output=True,text=True,timeout=30,check=True).stdout
-                    print('ACTUAL_PASSWORD_STAGE',delta,hashlib.sha256(frame.read_bytes()).hexdigest(),text[:2500].replace('\n',' | '))
-
+          repo='tqnyhllmlwmyat-design/MRASIM-ERP';artifact=17926627324
+          endpoint=f'https://api.github.com/repos/{repo}/actions/artifacts/{artifact}'
+          headers={'Authorization':'Bearer '+os.environ['QA_ARTIFACT_TOKEN'],'Accept':'application/vnd.github+json'}
+          m=requests.get(endpoint,headers=headers,timeout=30);m.raise_for_status();m=m.json()
+          assert m['workflow_run']['id']==51983625945 and m['workflow_run']['head_sha']=='f152b4e91635a7f3c6343b857020f8bea940ec43' and m['id']==artifact and m['name']=='MRASIM-Final-Installed-core'
+          r=requests.get(endpoint+'/zip',headers=headers,allow_redirects=False,timeout=30)
+          assert r.status_code in (301,302,303,307,308) and r.headers['Location'].startswith('https://')
+          with tempfile.TemporaryDirectory() as d:
+            p=pathlib.Path(d)/'actual.zip';h=hashlib.sha256()
+            with requests.get(r.headers['Location'],allow_redirects=False,stream=True,timeout=(30,120)) as source:
+              source.raise_for_status();assert source.status_code==200
+              with p.open('xb') as dest:
+                for block in source.iter_content(4*1024*1024):
+                  if block:h.update(block);dest.write(block)
+            assert p.stat().st_size==203966107 and h.hexdigest()=='f87ac5295e9d309105ab9591c0a323a5d19c906f22fd9b30c59bf561d0b61273'
+            with zipfile.ZipFile(p) as z:
+              read=lambda name:json.loads(z.read(name).decode('utf-8-sig'))
+              s=read('final-session.json');b=read('browser/functional-audit.json');v=read('video-summary.json');st=read('standard-run.json');m=read('management-ui.json')
+              assert st['standard_segment_passed'] is True and b['acceptancePassed'] is True
+              checked=set()
+              def exact(ref):
+                name=ref['path'];assert not name.startswith('/') and '..' not in pathlib.PurePosixPath(name).parts
+                data=z.read(name);assert len(data)==ref['bytes'] and hashlib.sha256(data).hexdigest()==ref['sha256']
+                checked.add(name);return {k:ref[k] for k in ('path','bytes','sha256')}
+              video=exact(s['video']);assert video['sha256']==v['sha256']=='d554b814faa290b274a1ae0d8b99ce4ae06114d418acbe286d239cd418def55c' and v['continuous'] and v['joined']
+              exact(s['source_identity']);cases=s['cases'];counts=Counter(x['status'] for x in cases);assert len(cases)==len({x['case_id'] for x in cases})
+              for case in cases:
+                if case['status']!='PASS':continue
+                if case['case_id']=='installer-download-verified':exact(case['official_receipt']);continue
+                before=exact(case['before']);after=exact(case['after']);assert before['sha256']!=after['sha256']
+                assert 0<=case['video_start_seconds']<case['video_end_seconds']<=v['decodedSeconds']
+              print('EXACT ARCHIVE',p.stat().st_size,h.hexdigest())
+              print('VIDEO',json.dumps({**video,'duration_seconds':v['decodedSeconds'],'continuous':True}))
+              print('SEALED',json.dumps({'counts':counts,'unique_evidence_files_hashed':len(checked),'nonpass':[{'id':x['case_id'],'status':x['status']} for x in cases if x['status']!='PASS'],'session_cases':[{'id':x['case_id'],'status':x['status']} for x in cases if x['case_id'].startswith('session:')],'catalog_cases':[{'id':x['case_id'],'status':x['status']} for x in cases if x['case_id'].startswith('catalog:')]},ensure_ascii=False))
+              print('FUNCTIONAL',json.dumps({'passed':sum(x=='PASS' for x in b['finalCases'].values()),'total':len(b['finalCases']),'legacy':len(b['standardLegacyCoverage']['verifiedStandard']),'roles':sum(x is True for x in b['roleJourneys'].values()),'portal':b['portalSessionLifecycle'].get('accepted'),'mixed':b['portalSessionLifecycle'].get('mixedRoleUI',{}).get('accepted'),'catalog':b['expandedCatalog'],'pdf':b['pdfExportStatus'],'endurance':b['transportEndurance']},ensure_ascii=False))
+              print('RUNTIME',json.dumps({k:x.get('status') for k,x in st['checks'].items()}))
+              print('MANAGEMENT',json.dumps({k:x.get('status') for k,x in m.items() if isinstance(x,dict) and 'status' in x}))
+              if counts!={'PASS':176,'NOT_APPLICABLE':2,'NOT_APPROVED':1}:print('NOTE: exact sealed counts differ from nominal; do not inflate')
           PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Build46-portal01-exact-password-stage-frames
-          path: portal01-debug/*.png
-          if-no-files-found: error
