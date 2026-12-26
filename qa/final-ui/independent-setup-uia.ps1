@@ -101,14 +101,14 @@ function Focus-VisibleEdit {
  if(!(Is-FocusedEdit $target)){throw 'Expected actual visible Edit keyboard focus not verified'}
  return $target
 }
-function Confirm-TypedVisibleEdit([string]$expected){
+function Confirm-TypedVisibleEdit([string]$expectedValue){
  $target=VisibleTarget
  if(!(Is-FocusedEdit $target)){throw 'Visible Edit lost keyboard focus after paste'}
  $pattern=$null
  if(!$target.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)){throw 'Visible Edit readback unavailable'}
  # Read-only UIA value verification. The value is never output or logged,
  # and this is never called for a masked password.
- if($pattern.Current.Value -cne $expected){throw 'Visible Edit readback differs from pasted value'}
+ if($pattern.Current.Value -cne $expectedValue){throw 'Visible Edit readback differs from pasted value'}
 }
 $el=VisibleTarget;$v=$el.Current;$name=$v.Name
 if($Action -eq 'assert'){@{action=$Action;name=$name;visible=$true}|ConvertTo-Json -Compress;exit 0}

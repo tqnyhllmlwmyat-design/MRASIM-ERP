@@ -24,7 +24,7 @@ class NativeSetup:
         if result.returncode!=0:
             # Retain exact failed public control/action, not clipboard content
             # or raw exception data (passwords and private paths stay absent).
-            safe_errors=('Expected actual visible Edit keyboard focus not verified','Visible Edit focus changed before clipboard paste','Visible Edit lost keyboard focus after paste','Visible Edit readback unavailable','Visible Edit readback differs from pasted value','Masked Edit lost focus after paste','Required uniquely visible setup control not found')
+            safe_errors=('Expected actual visible Edit keyboard focus not verified','Visible Edit focus changed before clipboard paste','Visible Edit lost keyboard focus after paste','Visible Edit readback unavailable','Visible Edit readback differs from pasted value','Masked Edit lost focus after paste','Required uniquely visible setup control not found','Actual foreground not exact installed wizard','Actual installed setup window not foreground')
             diagnostic=result.stderr.decode('utf-8',errors='replace')+result.stdout.decode('utf-8',errors='replace')
             reason=next((x for x in safe_errors if x in diagnostic),'VISIBLE_UIA_REJECTED')
             if self.r.current is not None:self.r.current['failed_visible_action']={'action':action,'control':id or name or kind,'reason':reason}
