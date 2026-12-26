@@ -1,0 +1,34 @@
+name: MRASIM Branch Sync Worker Windows QA (no packaging)
+on:
+  push:
+    branches: [feature/branch-sync-worker-qa]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  branch-sync-worker:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download exact pinned production PHP 8.4.28 runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $file=Join-Path $env:RUNNER_TEMP 'mrasim-fresh-tls-php.zip'
+          curl.exe --fail --location --retry 3 --output "$file" 'https://downloads.php.net/~windows/releases/archives/php-8.4.28-nts-Win32-vs17-x64.zip'
+          if($LASTEXITCODE -ne 0){throw 'PHP download failed'}
+          if((Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant() -ne 'c1f9280588b7b6ad7b518969022f0b0175f106fab9d0639ad0e4ce7cd47ac1ed'){throw 'PHP digest mismatch'}
+          $php=Join-Path $env:RUNNER_TEMP 'mrasim-fresh-tls-php'
+          Expand-Archive $file $php
+          $ini=[IO.File]::ReadAllText((Resolve-Path 'src/deployment/windows/php.ini.template')).Replace('extension_dir="ext"','extension_dir="'+("$php\ext").Replace('\','/')+'"')
+          [IO.File]::WriteAllText("$php\php.ini",$ini,[Text.UTF8Encoding]::new($false))
+          "MRASIM_TEST_PHP=$php\php.exe" >> $env:GITHUB_ENV
+          "PHPRC=$php" >> $env:GITHUB_ENV
+      - name: Verify gated CLI and actual Windows background worker lifecycle
+        shell: powershell
+        run: |
+          python qa/test-branch-sync-worker.py "$env:MRASIM_TEST_PHP" powershell.exe
