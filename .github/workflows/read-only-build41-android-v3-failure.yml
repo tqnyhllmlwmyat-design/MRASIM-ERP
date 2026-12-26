@@ -1,0 +1,21 @@
+name: Read-only V3 actual Android failure evidence
+on:
+  push:
+    branches: [qa/read-only-build41-android-failure]
+    paths: ['qa/final-installed-standard/inspect_android_v3_failure.py','.github/workflows/read-only-build41-android-v3-failure.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect exact actual synthetic Android result and evidence filenames
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location --silent --show-error -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/tqnyhllmlwmyat-design/MRASIM-ERP/actions/artifacts/17893275209/zip" -o "$RUNNER_TEMP/core.zip"
+          python qa/final-installed-standard/inspect_android_v3_failure.py "$RUNNER_TEMP/core.zip"
