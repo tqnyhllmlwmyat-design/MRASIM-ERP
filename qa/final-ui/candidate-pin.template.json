@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "repository": "tqnyhllmlwmyat-design/MRASIM-ERP",
+  "scope": "FINAL_INSTALLER_UI",
+  "status": "AWAITING_FINAL_ARTIFACT",
+  "recorder_commit": null,
+  "plan_sha256": null,
+  "candidate": {
+    "build_run_id": null,
+    "build_commit": null,
+    "build_tree": null,
+    "artifact_id": null,
+    "artifact_name": null,
+    "zip_sha256": null,
+    "zip_bytes": null,
+    "exe_sha256": null,
+    "exe_bytes": null,
+    "metadata_member": null,
+    "exe_member": null
+  }
+}

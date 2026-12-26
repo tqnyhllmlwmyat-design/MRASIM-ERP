@@ -1,0 +1,19 @@
+name: MRASIM final UI evidence contract preflight (no recording or packaging)
+on:
+  push:
+    branches: [qa/final-ui-contract]
+    paths: ['qa/final-ui/**','.github/workflows/final-ui-contract-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify final candidate and visible evidence contract using only synthetic fixtures
+        run: python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
