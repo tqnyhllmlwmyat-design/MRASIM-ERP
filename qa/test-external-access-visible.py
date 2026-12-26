@@ -105,6 +105,7 @@ with tempfile.TemporaryDirectory(prefix='mrasim-external-private-') as td:
     snap(center,'recovery-already-accepted-no-new-authorization')
     expect(center.get_by_role('button',name='حفظ ملف الإذن الموقّع',exact=True)).to_have_count(0)
     expect(center.locator('[data-external-access-proof]')).to_be_hidden()
+    print('PASS no-wire reconciliation immediately removes old bearer download panel',flush=True)
     print('PASS actual visible safe recovery request, authorized node proof and ALREADY_ACCEPTED/no new permission',flush=True)
     # Owner explicitly revokes the customer; no assertion of instant propagation before signed file import.
     row=center.locator('.remote-intent-row').filter(has_text=customer_alias)
