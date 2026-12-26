@@ -1,4 +1,4 @@
-﻿param([ValidateSet('status','provision','prepare-branch')][string]$Action='status',[string]$DataRoot)
+﻿param([ValidateSet('status','provision','prepare-branch','preflight-branch-seed','import-branch-seed')][string]$Action='status',[string]$DataRoot)
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -77,6 +77,7 @@ function Prepare-BranchIdentity($payload){
  return $safe
 }
 
+. "$PSScriptRoot\Branch-Seed-Stage.ps1"
 try {
  if($Action -eq 'status') {
   $prior=$null
@@ -84,7 +85,9 @@ try {
   $ready=Test-Path "$root\runtime\ready.json" -PathType Leaf
   $disk=Get-PSDrive -Name ([IO.Path]::GetPathRoot($data).Substring(0,1))
   $prepared=Get-PublicIdentity
-  Send-Bridge @{kind='result';data=@{runtimeReady=$ready;addresses=@(Get-SetupAddresses);configured=((Test-Path "$data\installation.json") -or (Test-Path "$data\connected-workstation.json"));branchPreparationEligible=(FreshEligible);preparedBranchIdentity=$prepared;branchPreparationBlocked=((IdentityExists) -and !$prepared);prior=$prior;windows=[Environment]::OSVersion.VersionString;powershell=$PSVersionTable.PSVersion.ToString();freeBytes=$disk.Free}}
+  $branchSeed=Get-SeedStatus $prepared
+  $branchPending=Test-Path "$data\branch-seed.pending"
+  Send-Bridge @{kind='result';data=@{runtimeReady=$ready;addresses=@(Get-SetupAddresses);configured=(!$branchPending -and ((Test-Path "$data\installation.json") -or (Test-Path "$data\connected-workstation.json")));branchSeedState=$branchSeed.state;branchSeedResult=$branchSeed.result;branchPreparationEligible=(FreshEligible);preparedBranchIdentity=$prepared;branchPreparationBlocked=(((IdentityExists) -or $branchPending) -and !$prepared);prior=$prior;windows=[Environment]::OSVersion.VersionString;powershell=$PSVersionTable.PSVersion.ToString();freeBytes=$disk.Free}}
   exit 0
  }
  $reader=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.UTF8Encoding]::new($false),$true)
@@ -101,7 +104,21 @@ try {
   catch{Send-Bridge @{kind='error';message='تعذر إعداد هوية الفرع. تحقق من المعرّفين ومن كون الجهاز جديدًا. لم تستبدل أي هوية محفوظة.'};exit 1}
   exit 0
  }
- if(IdentityExists){throw 'هوية فرع محفوظة. لا يمكن تهيئة مؤسسة أخرى على هذا الجهاز.'}
+ if($Action -eq 'preflight-branch-seed' -or $Action -eq 'import-branch-seed'){
+  $script:seedStage='preflight'
+  try{
+   if($Action -eq 'preflight-branch-seed'){
+    $payload=Confirm-SeedRequest $p
+    $safe=Confirm-SeedSummary (Invoke-SeedPhp preflight $payload) (Get-PublicIdentity) $payload.seedSha256
+   }else{$safe=Import-BranchSeed $p}
+   Send-Bridge @{kind='result';data=$safe}
+  }catch{
+   Send-Bridge @{kind='error';message=('تعذر التحقق أو الاستيراد الآمن للحزمة ('+$script:seedStage+'). لا تستبدل أي بيانات محفوظة.')}
+   exit 1
+  }
+  exit 0
+ }
+ if((IdentityExists) -or (Test-Path "$data\branch-seed.pending")){throw 'هوية فرع محفوظة. لا يمكن تهيئة مؤسسة أخرى على هذا الجهاز.'}
  $v=@{kind=[string]$p.kind;mode=[string]$p.mode;remote=([string]$p.kind -eq 'BRANCH' -or [string]$p.mode -eq 'CLOUD');cloudNew=[bool]$p.cloudNew;ip=[string]$p.ip;endpoint=[string]$p.endpoint;key=[string]$p.key;name=[string]$p.name;branch=[string]$p.branch;owner=[string]$p.owner;username=[string]$p.username;password=[string]$p.password;confirm=[string]$p.confirm;logo='';modules=@{customers=[bool]$p.customers;suppliers=[bool]$p.suppliers}}
  Confirm-SetupData $v
  $v.city=[string]$p.city

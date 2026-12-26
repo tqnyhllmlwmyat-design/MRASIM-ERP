@@ -1,5 +1,6 @@
 ﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[Parameter(Mandatory=$true)][string]$DataRoot,[switch]$Initialize,[switch]$DatabaseOnly)
 $ErrorActionPreference='Stop'
+if(!$DatabaseOnly -and (Test-Path "$DataRoot\branch-seed.pending")){throw 'Staged branch seed remains quarantined; web services must not start.'}
 $rt="$InstallRoot\runtime";$php="$rt\php\php.exe";$mysql="$rt\mysql\bin\mysql.exe";$mysqld="$rt\mysql\bin\mysqld.exe"
 $env:PHPRC="$rt\php";$env:MRASIM_STORAGE="$DataRoot\storage";$env:MRASIM_DB_DSN='mysql:host=127.0.0.1;port=43306;dbname=mrasim;charset=utf8mb4';$env:MRASIM_DB_USER='mrasim_app';$env:MRASIM_MAIL_ENABLED='0';$env:MRASIM_PUBLIC_SLUG='mrasim';$env:MRASIM_DEMO='0';$env:MRASIM_TRUST_PROXY='1'
 function RandomHex{ $b=New-Object byte[] 32;[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b);return ([BitConverter]::ToString($b)).Replace('-','').ToLowerInvariant() }

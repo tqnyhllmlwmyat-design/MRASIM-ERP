@@ -85,7 +85,7 @@ function Complete-Installation {
 
 try {
     if(!$v.remote -and !(Test-Path "$root\runtime\ready.json" -PathType Leaf)){throw 'مكونات التشغيل المحلية غير جاهزة. أعد تشغيل مثبّت مراسيم.'}
-    if(Test-Path "$data\recovery.pending"){throw 'استعادة البيانات قيد التنفيذ. أكملها قبل متابعة التهيئة.'}
+    if((Test-Path "$data\recovery.pending") -or (Test-Path "$data\branch-seed.pending")){throw 'استعادة البيانات قيد التنفيذ. أكملها قبل متابعة التهيئة.'}
     Complete-Installation | ForEach-Object {
         if($_.Kind -eq 'Progress'){Write-Output $_}
         elseif($_ -is [hashtable] -and $_.login_url){$script:setupResult=$_}
