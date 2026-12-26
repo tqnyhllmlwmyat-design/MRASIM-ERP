@@ -1,0 +1,28 @@
+name: Worker process role classifier QA-only preflight
+on:
+  push:
+    branches: [qa/final-worker-role-classifier]
+    paths: ['qa/final-installed-standard/worker-count.ps1','qa/final-installed-standard/record.py','.github/workflows/final-worker-role-classifier-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  windows-pure:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact read-only role classification on synthetic args and syntax only
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $path=(Resolve-Path qa/final-installed-standard/worker-count.ps1).Path
+          $tokens=$null;$errors=$null
+          [void][System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
+          if($errors.Count){throw ($errors.Message -join '; ')}
+          & $path -SelfTest
+          if($LASTEXITCODE -ne 0){throw 'Synthetic role classification failed'}
+          python -m py_compile qa/final-installed-standard/record.py
+          if($LASTEXITCODE -ne 0){throw 'Recorder syntax failed'}

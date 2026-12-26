@@ -96,10 +96,10 @@ def check_zip(z):
 def verify_candidate(*,pin,plan_path,archive,run_meta,artifact_meta,commit_meta,recorder_commit,dest):
     c=validate_pin(pin,plan_path)
     require(recorder_commit==pin["recorder_commit"],"Recorder checkout is not pinned")
-    require(run_meta.get("id")==c["build_run_id"] and run_meta.get("head_sha")==c["build_commit"] and run_meta.get("status")=="completed" and run_meta.get("conclusion")=="success" and run_meta.get("repository",{}).get("full_name")==REPO,"Unverified build run")
+    require(run_meta.get("id")==c["build_run_id"] and run_meta.get("head_sha")==c["build_commit"] and run_meta.get("status")=="completed" and run_meta.get("conclusion")=="success" and run_meta.get("repository",{}).get("full_name")==REPO and run_meta.get("head_branch")=="release/mrasim-corrected-final" and run_meta.get("event")=="push" and run_meta.get("run_attempt")==1,"Unverified final build run")
     require(commit_meta.get("sha")==c["build_commit"] and commit_meta.get("tree",{}).get("sha")==c["build_tree"],"Build source tree mismatch")
     wr=artifact_meta.get("workflow_run",{})
-    require(artifact_meta.get("id")==c["artifact_id"] and artifact_meta.get("name")==c["artifact_name"] and artifact_meta.get("expired") is False and artifact_meta.get("digest")=="sha256:"+c["zip_sha256"] and artifact_meta.get("size_in_bytes")==c["zip_bytes"] and wr.get("id")==c["build_run_id"] and wr.get("head_sha")==c["build_commit"],"Artifact provenance mismatch")
+    require(artifact_meta.get("id")==c["artifact_id"] and artifact_meta.get("name")==c["artifact_name"] and artifact_meta.get("expired") is False and artifact_meta.get("digest")=="sha256:"+c["zip_sha256"] and artifact_meta.get("size_in_bytes")==c["zip_bytes"] and wr.get("id")==c["build_run_id"] and wr.get("head_sha")==c["build_commit"] and wr.get("head_branch")=="release/mrasim-corrected-final","Artifact provenance mismatch")
     archive=pathlib.Path(archive);dest=pathlib.Path(dest)
     require(archive.is_file() and not archive.is_symlink() and archive.stat().st_size==c["zip_bytes"] and digest_file(archive)==c["zip_sha256"],"Artifact ZIP mismatch")
     require(not dest.exists() and not dest.is_symlink(),"Destination must be fresh")
@@ -113,7 +113,7 @@ def verify_candidate(*,pin,plan_path,archive,run_meta,artifact_meta,commit_meta,
         raw=z.read(mi)
         try: meta=json.loads(raw.decode("utf-8-sig"))
         except ValueError as exc: raise ContractError("Invalid embedded installer metadata") from exc
-        require(str(meta.get("runId"))==str(c["build_run_id"]) and meta.get("commit")==c["build_commit"] and meta.get("bytes")==c["exe_bytes"] and meta.get("sha256")==c["exe_sha256"],"Embedded installer metadata mismatch")
+        require(str(meta.get("runId"))==str(c["build_run_id"]) and meta.get("commit")==c["build_commit"] and meta.get("bytes")==c["exe_bytes"] and meta.get("sha256")==c["exe_sha256"] and meta.get("tree")==c["build_tree"] and meta.get("ref")=="refs/heads/release/mrasim-corrected-final" and str(meta.get("runAttempt"))=="1" and meta.get("distributionApproved") is False and meta.get("published") is False,"Embedded final installer metadata mismatch")
         # Verify stream hash before creating output. A second verified copy
         # prevents a partially extracted candidate being used as ready.
         with z.open(ei) as f: require(hashlib.file_digest(f,"sha256").hexdigest()==c["exe_sha256"],"Installer EXE hash mismatch")
@@ -169,6 +169,14 @@ def gate_evidence(pin,plan_path,evidence_root,sessions):
         require(session.get("v")==1 and session.get("pin_id")==pin_id(pin) and session.get("candidate")==candidate and session.get("recorder_commit")==pin["recorder_commit"] and session.get("source_scope")==SCOPE,"Mixed candidate, stale or engineering-only evidence")
         lane=lanes.get(session.get("lane_id"))
         require(lane and session.get("environment") in lane["environment"] and positive(session.get("run_id")),"Unsupported lane environment")
+        coverage_lanes={lane["id"]}
+        combined=session.get("additional_lanes",[])
+        require(isinstance(combined,list),"Malformed combined-lane evidence")
+        for extra in combined:
+            exact(extra,("lane_id","environment"),"Malformed combined-lane evidence")
+            other=lanes.get(extra["lane_id"])
+            require(lane["id"]=="windows-core" and other and other["id"] in {"portal-session","android-lan"} and other["id"] not in coverage_lanes and extra["environment"] in other["environment"],"Only actual same-host portal/Android lanes may share core recording")
+            coverage_lanes.add(other["id"])
         sid=session.get("session_id")
         require(isinstance(sid,str) and sid and sid not in seen_sessions,"Repeated recording session");seen_sessions.add(sid)
         start=utc(session.get("started_utc"));end=utc(session.get("ended_utc"));require(end>start,"Recording chronology reversed")
@@ -176,7 +184,7 @@ def gate_evidence(pin,plan_path,evidence_root,sessions):
         require(source=={"v":1,"pin_id":pin_id(pin),"candidate":candidate,"recorder_commit":pin["recorder_commit"],"verified":True,"scope":SCOPE},"Session lacks exact verified installer provenance")
         video=session.get("video",{});proof_file(root,video,{".mp4",".mkv",".webm"})
         duration=video.get("duration_seconds");require(isinstance(duration,(int,float)) and not isinstance(duration,bool) and duration>0 and duration<=(end-start).total_seconds()+5 and video.get("continuous") is True and video["sha256"] not in seen_videos,"Video not distinct continuous recording or invalid duration")
-        seen_videos.add(video["sha256"]);timeline.append({"lane_id":lane["id"],"session_id":sid,"started_utc":session["started_utc"],"ended_utc":session["ended_utc"],"video":video["path"]})
+        seen_videos.add(video["sha256"]);timeline.append({"lane_id":lane["id"],"covered_lanes":sorted(coverage_lanes),"session_id":sid,"started_utc":session["started_utc"],"ended_utc":session["ended_utc"],"video":video["path"]})
         if lane["id"]=="windows-core":
             if "registered_actions" in session:
                 require(registry is None,"Duplicate registry inventory")
@@ -188,7 +196,7 @@ def gate_evidence(pin,plan_path,evidence_root,sessions):
                 pdf=proof_file(root,session["pdf_output"],{".pdf"})
                 with pdf.open("rb") as f:require(f.read(5)==b"%PDF-","Native PDF output not PDF")
                 pdf_seen=True
-        if lane["id"]=="android-lan":
+        if "android-lan" in coverage_lanes:
             android_inputs.extend(session.get("apk_inputs",[]))
             require(session.get("network_scope") in {"physical-private-lan","emulated-private-lan","emulator-actual-private-endpoint"} and session.get("endpoint_scheme")=="https" and sha64(session.get("pinned_leaf_sha256")),"Android real endpoint/provenance not established")
             android_leaves.add(session['pinned_leaf_sha256'])
@@ -198,7 +206,7 @@ def gate_evidence(pin,plan_path,evidence_root,sessions):
             topology=sorted((x['role'],x['host_id'],x['server_uuid_sha256']) for x in h)
             require(branch_topology is None or topology==branch_topology,"Branch activation and synchronization used different host/store topology")
             branch_topology=topology
-        allowed_ids={x["id"] for x in lane["cases"]}
+        allowed_ids={x["id"] for l in coverage_lanes for x in lanes[l]["cases"]}
         for item in session.get("cases",[]):
             k=item.get("case_id");require(k in allowed_ids and k not in results,"Unknown, wrong-lane or duplicate case")
             status=item.get("status");require(status in {"PASS","FAIL","BLOCKED","NOT_RUN","NOT_APPLICABLE","NOT_APPROVED"},"Invalid case status")
@@ -210,10 +218,17 @@ def gate_evidence(pin,plan_path,evidence_root,sessions):
                 actions=item.get("actions",[])
                 require(isinstance(actions,list) and actions and all(isinstance(a,dict) and a.get("method") in METHODS and isinstance(a.get("visible_control"),str) and a["visible_control"].strip() for a in actions),"Backend, hidden or unrecorded action cannot prove UI acceptance")
                 require(all(a["method"]!="artifact_verification" for a in actions) or definition["proof"]=="artifact-integrity","Artifact verification is not business UI proof")
-                b=proof_file(root,item.get("before"),{".png",".jpg",".jpeg"});a=proof_file(root,item.get("after"),{".png",".jpg",".jpeg"})
-                require(b!=a and item["before"]["sha256"]!=item["after"]["sha256"],"Distinct visible before/after evidence required")
-                s=item.get("video_start_seconds");e=item.get("video_end_seconds")
-                require(type(s) in (int,float) and type(e) in (int,float) and 0<=s<e<=duration,"Case video interval missing/outside recording")
+                if definition["proof"]=="artifact-integrity":
+                    require(item["mutation_origin"]=="none" and len(actions)==1 and actions[0]["method"]=="artifact_verification","Prelaunch integrity proof must not claim UI mutation")
+                    receipt=read_json(proof_file(root,item.get("official_receipt"),{".json"}))
+                    require(receipt.get("commit")==candidate["build_commit"] and receipt.get("tree")==candidate["build_tree"] and str(receipt.get("runId"))==str(candidate["build_run_id"]) and str(receipt.get("runAttempt"))=="1" and receipt.get("ref")=="refs/heads/release/mrasim-corrected-final","Official release receipt provenance missing")
+                    p=receipt.get("package",{});exe=receipt.get("installer",{})
+                    require(str(p.get("artifactId"))==str(candidate["artifact_id"]) and p.get("sha256")==candidate["zip_sha256"] and p.get("bytes")==candidate["zip_bytes"] and exe.get("sha256")==candidate["exe_sha256"] and exe.get("bytes")==candidate["exe_bytes"],"Official release receipt bytes mismatch")
+                else:
+                    b=proof_file(root,item.get("before"),{".png",".jpg",".jpeg"});a=proof_file(root,item.get("after"),{".png",".jpg",".jpeg"})
+                    require(b!=a and item["before"]["sha256"]!=item["after"]["sha256"],"Distinct visible before/after evidence required")
+                    s=item.get("video_start_seconds");e=item.get("video_end_seconds")
+                    require(type(s) in (int,float) and type(e) in (int,float) and 0<=s<e<=duration,"Case video interval missing/outside recording")
             else:
                 require(status in {"FAIL","BLOCKED","NOT_RUN"} and isinstance(item.get("reason"),str) and item["reason"].strip(),"Required case cannot be silently excluded")
             results[k]=status

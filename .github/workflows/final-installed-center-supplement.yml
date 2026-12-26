@@ -1,0 +1,62 @@
+name: MRASIM Final Installed Center Owner Supplement (partial only, no packaging)
+on:
+  push:
+    branches: [qa/final-installed-corrected-standard-v2]
+    paths: ['qa/final-ui/candidate-pin.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual-installed-center-supplement:
+    runs-on: windows-latest
+    timeout-minutes: 80
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      MRASIM_VIDEO_NAME: MRASIM_Final_Installed_Center_Partial.mp4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install recorder-only dependencies
+        run: |
+          python -m pip install requests Playwright imageio-ffmpeg pillow
+          python -m playwright install chromium
+      - name: Verify and download exact same official final pin
+        env:
+          MRASIM_ARTIFACT_TOKEN: ${{ github.token }}
+        run: python qa/final-installed-standard/pin_fetch.py verified-center-candidate
+      - name: Actual visible installer and center owner partial recording
+        run: python qa/final-ui/record_center_supplement.py verified-center-candidate center-review
+      - name: Finalize genuine continuous capture
+        if: always()
+        shell: pwsh
+        run: |
+          if(Test-Path center-review/capture-events.jsonl){
+            python qa/final-installed-standard/capture.py finalize center-review
+            python qa/final-ui/finalize_center_supplement.py center-review
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MRASIM-Final-Installed-Center-Partial-External-Fixtures
+          path: |
+            center-review/source-identity.json
+            center-review/official-delivery-receipt.json
+            center-review/center-supplement-status.json
+            center-review/center-owner-partial.json
+            center-review/native-events.jsonl
+            center-review/native-install-destination.json
+            center-review/native-install-readiness.json
+            center-review/native-wizard.json
+            center-review/native-*.png
+            center-review/screenshots/*.png
+            center-review/capture-events.jsonl
+            center-review/video-summary.json
+            center-review/MRASIM_Final_Installed_Center_Partial.mp4
+            center-review/segments/*.mkv
+          if-no-files-found: ignore
+          retention-days: 7

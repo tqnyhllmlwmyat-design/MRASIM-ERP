@@ -1,0 +1,94 @@
+name: MRASIM corrected final installed UI recording
+on:
+  push:
+    branches: [qa/final-installed-corrected-standard-v2]
+    paths: ['qa/final-ui/candidate-pin.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mrasim-final-installed-ct-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  genuine-windows-ui:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [core, '00', '01', '10', '11']
+    defaults:
+      run:
+        shell: powershell
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: 'utf-8'
+      MRASIM_VIDEO_NAME: MRASIM_Final_Installed_${{ matrix.lane }}.mp4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate recorder before artifact download
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m pip install --disable-pip-version-check imageio-ffmpeg==0.6.0 playwright==1.51.0 requests==2.32.5 pillow==11.2.1
+          if($LASTEXITCODE -ne 0){throw 'QA dependency install failed'}
+          python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
+          if($LASTEXITCODE -ne 0){throw 'Final evidence contract failed'}
+          Get-ChildItem qa/final-installed-standard -Filter '*.py' | ForEach-Object {python -m py_compile $_.FullName;if($LASTEXITCODE -ne 0){throw "Python parse failed: $($_.Name)"}}
+          Get-ChildItem qa/final-installed-standard -Filter '*.ps1' | ForEach-Object {
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if($errors.Count){$errors|ForEach-Object{Write-Host $_.Message};throw "PowerShell parse failed: $($_.Name)"}
+          }
+      - name: Download exact final successful release archive and verify official receipt and EXE
+        env:
+          MRASIM_ARTIFACT_TOKEN: ${{ github.token }}
+        run: |
+          python -u qa/final-installed-standard/pin_fetch.py verified-candidate
+          if($LASTEXITCODE -ne 0){throw 'Final candidate provenance failed; no installer or recording started'}
+      - name: START actual GUI installation and recorded visible workflow
+        run: |
+          python -u qa/final-installed-standard/record.py verified-candidate ui-evidence '${{ matrix.lane }}'
+          if($LASTEXITCODE -ne 0){throw 'Actual visible acceptance incomplete; retain evidence without backend substitution'}
+      - name: Finalize original continuous desktop recording
+        if: always()
+        run: |
+          if(Test-Path ui-evidence/capture-events.jsonl){
+            python -u qa/final-installed-standard/capture.py finalize ui-evidence
+            if($LASTEXITCODE -ne 0){throw 'Recording incomplete'}
+          }
+      - name: Verify video and report acceptance without inventing case results
+        if: always()
+        run: |
+          if(Test-Path ui-evidence/standard-run.json){
+            python -u qa/final-installed-standard/summarize.py ui-evidence
+            if($LASTEXITCODE -ne 0){throw 'Visible standard segment incomplete'}
+          }else{throw 'No actual candidate recording available'}
+      - name: Seal exact case evidence against original continuous video
+        if: always()
+        run: |
+          if(Test-Path ui-evidence/video-summary.json){
+            python -u qa/final-installed-standard/seal_evidence.py ui-evidence
+            if($LASTEXITCODE -ne 0){throw 'No valid original continuous evidence manifest'}
+          }else{throw 'No original video summary'}
+      - name: Retain original video, public APKs and synthetic UI proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-Final-Installed-${{ matrix.lane }}
+          path: |
+            ui-evidence/**
+            !ui-evidence/**/*.mrasim.enc
+            !ui-evidence/**/*.sql
+            !ui-evidence/**/*.p12
+            !ui-evidence/**/*.key
+            !ui-evidence/**/*.dpapi
+            !ui-evidence/**/capture.stop
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: warn
