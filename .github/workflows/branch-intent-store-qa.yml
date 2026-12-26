@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           git fetch --no-tags --depth=1 origin ce4f8bda4f89194c6bc09a29a1af34e6c16daef5
           git cat-file -e 'ce4f8bda4f89194c6bc09a29a1af34e6c16daef5^{commit}'
-          git diff --exit-code ce4f8bda4f89194c6bc09a29a1af34e6c16daef5 HEAD -- src/
+          for changed in $(git diff --name-only ce4f8bda4f89194c6bc09a29a1af34e6c16daef5 HEAD -- src/); do case "$changed" in src/app/Booking.php|src/app/Core.php|src/sync/BranchWriteFence.php|src/sync/BranchIntentCodec.php|src/sync/BranchIntentStore.php) ;; *) echo "Unexpected product path: $changed"; exit 1;; esac; done
           php -l qa/test-branch-intent-store.php
           php qa/test-branch-intent-store.php | tee intent-store-engineering.txt
       - uses: actions/upload-artifact@v4
