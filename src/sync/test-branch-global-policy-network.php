@@ -4,6 +4,8 @@ if(!is_file(__DIR__.'/BranchGlobalPolicy.php'))throw new RuntimeException('RED: 
 require_once __DIR__.'/BranchGlobalPolicy.php';
 require_once __DIR__.'/BranchCenterLeaseGate.php';
 require_once __DIR__.'/../app/Manage.php';
+require_once __DIR__.'/../app/BranchSyncManual.php';
+require_once __DIR__.'/../app/BranchSyncStatus.php';
 require_once __DIR__.'/../app/BranchSeedExport.php';
 require_once __DIR__.'/BranchRuntimeBootstrap.php';
 if(!method_exists(BranchRuntimeSender::class,'synchronize'))throw new RuntimeException('RED: verified network policy pull absent');
@@ -210,6 +212,13 @@ ck($rawHttp('/branch-policy.php',$good)===200,'actual fixed TLS policy route acc
 ck($rawHttp('/branch-policy.php?x=1',$good)===404,'actual TLS policy query path denied');
 ck($rawHttp('/branch-policy.php',sig($gb,$wrong))===403,'actual TLS policy wrong node key denied');
 $gb['issued_at']=time()-200;ck($rawHttp('/branch-policy.php',sig($gb,$node))===403,'actual TLS policy stale node request denied');
+$manualDb=new Database($lc);$manualRuntime=BranchRuntimeBootstrap::open($manualDb);
+authActivateSession($localStaffSession);$manualCtx=new Context($manualDb);$csrf=$_SESSION['csrf'];
+$status=branchSyncStatus($manualCtx);
+ck($status['global_policy']['status']==='APPLIED'&&$status['manual_sync_allowed']===true&&!str_contains(packJson($status),'snapshot_wire'),'actual staff status exposes only safe last applied policy metadata');
+$mr=branchSyncManual($manualCtx,['org'=>$o],$csrf);
+ck($mr['policy']['status']==='UNCHANGED'&&$mr['policy']['verified_at']!==null&&$mr['delivered']===0&&$mr['pending']===0,'actual authenticated manual sync verifies policy first on released runtime');
+authClearSession();
 $offlineHall=$b->tx($org,fn()=>$b->insert('catalog_items',['org_id'=>$org,'unit_id'=>$branch,'item_kind'=>'HALL','item_code'=>'POLICY-OFFLINE','name'=>'Offline policy retry fixture','state'=>'ACTIVE'],'fixture'));
 proc_terminate($proc);proc_close($proc);
 $offline=$sender->synchronize(1);
