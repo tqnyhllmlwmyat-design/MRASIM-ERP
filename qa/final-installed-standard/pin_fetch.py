@@ -60,6 +60,6 @@ if __name__=='__main__':
         zip_path=tmp/'candidate.zip';download(c['artifact_id'],zip_path)
         verify_candidate(pin=pin,plan_path=PLAN,archive=zip_path,run_meta=run,artifact_meta=artifact,commit_meta=commit,recorder_commit=recorder,dest=dest)
     m=read_json(dest/'offline-installer-build.json')
-    assert m['tree']==c['build_tree'] and m['ref']=='refs/heads/release/mrasim-independent-final' and str(m['runAttempt'])=='1'
+    assert m['tree']==c['build_tree'] and m['ref']=='refs/heads/release/mrasim-independent-final' and str(m['runAttempt'])=='1' and m['distributionApproved'] is False and m['published'] is False and m['sha256']==c['exe_sha256']
     (dest/'official-delivery-receipt.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
     print('Exact final successful release ZIP/EXE and official receipt verified; no installer launched.')

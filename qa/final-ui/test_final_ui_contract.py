@@ -10,14 +10,14 @@ class Contract(unittest.TestCase):
   self.plan_path=HERE/'acceptance-plan.json';self.plan=json.loads(self.plan_path.read_text(encoding='utf-8'))
   self.pin=json.loads((HERE/'candidate-pin.template.json').read_text(encoding='utf-8'))
   self.pin.update(status='PINNED',recorder_commit='a'*40,plan_sha256=sha(self.plan_path.read_bytes()))
-  self.exe=b'MZ synthetic non-executable fixture';self.meta={'runId':123456,'commit':'b'*40,'bytes':len(self.exe),'sha256':sha(self.exe)}
+  self.exe=b'MZ synthetic non-executable fixture';self.meta={'runId':123456,'commit':'b'*40,'bytes':len(self.exe),'sha256':sha(self.exe),'tree':'c'*40,'ref':'refs/heads/release/mrasim-independent-final','runAttempt':'1','distributionApproved':False,'published':False}
   self.zip=self.root/'fixture.zip'
   with zipfile.ZipFile(self.zip,'w') as z:
    z.writestr('package/MRASIM_Setup_Offline_QA.exe',self.exe)
    z.writestr('package/offline-installer-build.json',json.dumps(self.meta))
   self.pin['candidate'].update(build_run_id=123456,build_commit='b'*40,build_tree='c'*40,artifact_id=456789,artifact_name='synthetic-fixture',zip_sha256=sha(self.zip.read_bytes()),zip_bytes=self.zip.stat().st_size,exe_sha256=sha(self.exe),exe_bytes=len(self.exe),metadata_member='package/offline-installer-build.json',exe_member='package/MRASIM_Setup_Offline_QA.exe')
-  self.run={'id':123456,'head_sha':'b'*40,'status':'completed','conclusion':'success','repository':{'full_name':self.pin['repository']}}
-  self.art={'id':456789,'name':'synthetic-fixture','digest':'sha256:'+self.pin['candidate']['zip_sha256'],'size_in_bytes':self.pin['candidate']['zip_bytes'],'expired':False,'workflow_run':{'id':123456,'head_sha':'b'*40}}
+  self.run={'id':123456,'head_sha':'b'*40,'status':'completed','conclusion':'success','repository':{'full_name':self.pin['repository']},'head_branch':'release/mrasim-independent-final','event':'push','run_attempt':1}
+  self.art={'id':456789,'name':'synthetic-fixture','digest':'sha256:'+self.pin['candidate']['zip_sha256'],'size_in_bytes':self.pin['candidate']['zip_bytes'],'expired':False,'workflow_run':{'id':123456,'head_sha':'b'*40,'head_branch':'release/mrasim-independent-final'}}
   self.commit={'sha':'b'*40,'tree':{'sha':'c'*40}}
  def tearDown(self):self.tmp.cleanup()
  def verify(self,**override):
@@ -47,6 +47,15 @@ class Contract(unittest.TestCase):
     z.writestr(self.pin['candidate']['exe_member'],self.exe);z.writestr(self.pin['candidate']['metadata_member'],json.dumps(self.meta));z.writestr(extra,b'bad')
    self.repin_zip()
    with self.assertRaises(ContractError):self.verify()
+ def test_final_release_scope_and_embedded_flags(self):
+  for bad in ({'head_branch':'main'},{'event':'workflow_dispatch'},{'run_attempt':2}):
+   with self.assertRaises(ContractError):self.verify(run_meta={**self.run,**bad})
+  for bad in ({'tree':'f'*40},{'ref':'refs/heads/main'},{'runAttempt':'2'},{'distributionApproved':True},{'published':True},{'sha256':self.meta['sha256'].upper()}):
+   with zipfile.ZipFile(self.zip,'w') as z:
+    z.writestr(self.pin['candidate']['exe_member'],self.exe);z.writestr(self.pin['candidate']['metadata_member'],json.dumps({**self.meta,**bad}))
+   self.repin_zip()
+   with self.assertRaises(ContractError):self.verify()
+  self.assertFalse((self.root/'verified').exists())
  def test_wrong_embedded_metadata_and_fresh_destination(self):
   with zipfile.ZipFile(self.zip,'w') as z:
    z.writestr(self.pin['candidate']['exe_member'],self.exe);z.writestr(self.pin['candidate']['metadata_member'],json.dumps({**self.meta,'runId':999}))
