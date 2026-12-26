@@ -1,0 +1,97 @@
+name: MRASIM Online Exact Candidate Visible Acceptance
+on:
+  push:
+    branches: [qa/mrasim-online-b46-replay]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-online-visible:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and verify immutable Online installer and earlier engineering acceptance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force reports\online|Out-Null
+          $candidate=Join-Path $env:RUNNER_TEMP 'online-candidate.zip'
+          $evidence=Join-Path $env:RUNNER_TEMP 'online-engineering.zip'
+          curl.exe -fsSL --retry 3 --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $env:GH_TOKEN" -H 'Accept: application/vnd.github+json' -o $candidate 'https://api.github.com/repos/tqnyhllmlwmyat-design/MRASIM-ERP/actions/artifacts/17941561247/zip'
+          if($LASTEXITCODE -ne 0 -or (Get-Item $candidate).Length -ne 5229220 -or (Get-FileHash $candidate -Algorithm SHA256).Hash -ne 'e5eab011c00a1663b092565d6f734a108114a4cd932b8cda2aeb0e6063b1633e'){throw 'Exact original candidate ZIP validation failed'}
+          curl.exe -fsSL --retry 3 --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $env:GH_TOKEN" -H 'Accept: application/vnd.github+json' -o $evidence 'https://api.github.com/repos/tqnyhllmlwmyat-design/MRASIM-ERP/actions/artifacts/17940663747/zip'
+          if($LASTEXITCODE -ne 0 -or (Get-Item $evidence).Length -ne 23356767 -or (Get-FileHash $evidence -Algorithm SHA256).Hash -ne 'bfa6aeba78ec427141fd8f088ca217722100dfa30ee5dba35819087f75513f2d'){throw 'Earlier engineering ZIP validation failed'}
+          Expand-Archive -LiteralPath $candidate -DestinationPath reports\online\candidate
+          $exe=(Resolve-Path reports\online\candidate\MRASIM_Setup_Online_QA.exe).Path
+          if((Get-Item $exe).Length -ne 5733618 -or (Get-FileHash $exe -Algorithm SHA256).Hash -ne '2957c3b31262f30bd6223ab7b264bb93417b013268084638fbbceb305058ff8d'){throw 'Exact original installer EXE mismatch'}
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z=[IO.Compression.ZipFile]::OpenRead($evidence)
+          try{
+            foreach($name in @('windows-online-smoke.json','online-installer-build.json','installed-admin-routes.json','installed-guest-routes.json','online-ready.json','silent-refusal.json')){
+              $entry=$z.GetEntry($name)
+              if(!$entry){throw "Earlier evidence missing $name"}
+              [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,(Join-Path (Resolve-Path reports\online).Path ('prior-'+$name)),$false)
+            }
+          }finally{$z.Dispose()}
+          $build=Get-Content -Raw reports\online\prior-online-installer-build.json|ConvertFrom-Json
+          $smoke=Get-Content -Raw reports\online\prior-windows-online-smoke.json|ConvertFrom-Json
+          $admin=Get-Content -Raw reports\online\prior-installed-admin-routes.json|ConvertFrom-Json
+          $guest=Get-Content -Raw reports\online\prior-installed-guest-routes.json|ConvertFrom-Json
+          if($build.sha256 -ne '2957c3b31262f30bd6223ab7b264bb93417b013268084638fbbceb305058ff8d' -or $build.runId -ne '52022952200' -or !$smoke.onlineRuntimeVerified -or !$smoke.ownerLogin -or !$smoke.firstPasswordChange -or !$smoke.installedApkExport -or !$smoke.installedUiOperations -or !$smoke.reinstallPreservedData -or !$smoke.replacementServerRecovery -or !$smoke.nativeWebViewRendered -or $admin.checks.Count -ne 156 -or $guest.checks.Count -ne 20){throw 'Earlier exact candidate acceptance insufficient'}
+          "MRASIM_ONLINE_EXE=$exe" >> $env:GITHUB_ENV
+          Write-Host 'Exact 5,733,618-byte installer and original engineering acceptance verified. No construction.'
+      - name: Verify targeted QA source and PowerShell parse
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($file in @('qa/online-visible-wizard.ps1','qa/test-online-ui.ps1')){
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file),[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw ($errors.Message -join '; ')}
+          }
+          $s=Get-Content -Raw -Encoding UTF8 qa\online-visible-wizard.ps1
+          if($s -notmatch 'back-link-to-workspace-invoked' -or $s -notmatch 'ControlType\]::Hyperlink'){throw 'Missing visible route correction'}
+          $portal=Get-Content -Raw -Encoding UTF8 src\public\js\portal-identity.js
+          $main=Get-Content -Raw -Encoding UTF8 src\public\js\main.js
+          if(!$portal.Contains("notify('حُفظت كلمة المرور الجديدة.');") -or !$main.Contains("state.session.mustChangePassword && route.name!=='security'")){throw 'Pinned product navigation contract changed'}
+      - name: Real fresh Online installation and visible workspace navigation
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\qa\test-online-ui.ps1 -Installer $env:MRASIM_ONLINE_EXE -ReportDirectory (Resolve-Path reports\online).Path
+          $journey=Get-Content -Raw reports\online\online-visible-wizard.json|ConvertFrom-Json
+          if($journey.phases -notcontains 'real administration overview visible'){throw 'Visible dashboard was not demonstrated'}
+          $cleanup=Get-Content -Raw reports\online\online-cleanup.json|ConvertFrom-Json
+          if(!$cleanup.cleaned){throw 'Synthetic cleanup failed'}
+          if((Get-FileHash $env:MRASIM_ONLINE_EXE -Algorithm SHA256).Hash -ne '2957c3b31262f30bd6223ab7b264bb93417b013268084638fbbceb305058ff8d'){throw 'Candidate changed during replay'}
+          @{candidateRun=52022952200;candidateArtifact=17941561247;previousEngineeringArtifact=17940663747;exeBytes=5733618;exeSha256='2957c3b31262f30bd6223ab7b264bb93417b013268084638fbbceb305058ff8d';actualVisible=true;networkDownload=true;engineeringAccepted=true;applicationCleanInstall=true;cleanWindowsImage=$false;distributionApproved=$false;published=$false;replayRun=$env:GITHUB_RUN_ID}|ConvertTo-Json|Set-Content reports\online\verified-online-delivery.json
+      - name: Upload exact candidate replay evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrasim-online-visible-replay-evidence
+          path: |
+            reports/online/*.json
+            reports/online/*.log
+            reports/online/*.png
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Deliver exact verified online installer (private QA)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrasim-online-v2-build46-private-qa
+          path: |
+            reports/online/candidate/MRASIM_Setup_Online_QA.exe
+            reports/online/candidate/runtime-manifest.json
+            reports/online/verified-online-delivery.json
+            reports/online/prior-windows-online-smoke.json
+            reports/online/online-ready.json
+            reports/online/online-visible-wizard.json
+          if-no-files-found: error
+          retention-days: 7

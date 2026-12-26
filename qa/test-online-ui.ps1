@@ -74,7 +74,7 @@ try{
   Start-Sleep -Milliseconds 800
  }
  if(!$finishClicked){throw 'Visible Inno installer did not complete in the allowed time'}
- & "$PSScriptRoot\b35-resilient\wizard.ps1" -Report (Join-Path $ReportDirectory 'online-visible-wizard.json')
+ & "$PSScriptRoot\online-visible-wizard.ps1" -Report (Join-Path $ReportDirectory 'online-visible-wizard.json')
  Snap 'admin-overview'
 }catch{
  $journeyFailure = $_
@@ -87,7 +87,7 @@ try{
   foreach($p in @(Get-Process 'MRASIM.Desktop' -ErrorAction SilentlyContinue|Where-Object MainWindowHandle -ne 0)){
    $window=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
    foreach($el in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)){
-    try{$c=$el.Current;if(!$c.IsOffscreen -and !$c.IsPassword -and $c.ControlType.ProgrammaticName -in @('ControlType.Button','ControlType.Text','ControlType.CheckBox')){$labels+=@{pid=$p.Id;type=$c.ControlType.ProgrammaticName;label=$c.Name;enabled=$c.IsEnabled}}}catch [System.Windows.Automation.ElementNotAvailableException]{}
+    try{$c=$el.Current;if(!$c.IsOffscreen -and !$c.IsPassword -and $c.ControlType.ProgrammaticName -in @('ControlType.Button','ControlType.Text','ControlType.CheckBox','ControlType.Hyperlink')){$labels+=@{pid=$p.Id;type=$c.ControlType.ProgrammaticName;label=$c.Name;enabled=$c.IsEnabled}}}catch [System.Windows.Automation.ElementNotAvailableException]{}
    }
   }
   @{controls=$labels}|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 (Join-Path $ReportDirectory 'online-visible-controls.json')
