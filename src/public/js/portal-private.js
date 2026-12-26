@@ -1,6 +1,6 @@
 import {
     esc, attr, icon, num, dt, api, act, state, go, link, htmlLink, notify, rows, pub, org, orgName, asMoney, currentUser, accountRoute,
-    isHall, publicItem, unitOf, nameOf, zoneInput, field, check, hidden, form, section, panel, pageHead, routeBtn, actionBtn, iconBtn,
+    isHall, catalogItemKind, publicItem, unitOf, nameOf, zoneInput, field, check, hidden, form, section, panel, pageHead, routeBtn, actionBtn, iconBtn,
     empty, status, statusName, eventTypes, docKinds, opKinds, channelLabels, detailsList, dataList, rowCard, printLink, attachmentLinks,
     routeMissing, showSheet, closeSheet, setMessage, upload, isOnline, documentRef, orderRef, phoneLink, contactPhone, localDay, currency,
     updateData
@@ -141,10 +141,10 @@ function clientBooking(route) {
 }
 function useType(item) { return String(item.offering || '').toUpperCase(); }
 function matchingPackages(item,publicItems) {
-    return publicItems.filter(option=>option.item_kind==='SERVICE' && ['PACKAGE','OFFER'].includes(useType(option)) && (!item || [item.unit_id,org().id].includes(option.unit_id)));
+    return publicItems.filter(option=>['PACKAGE','OFFER'].includes(catalogItemKind(option)) && (!item || [item.unit_id,org().id].includes(option.unit_id)));
 }
 function matchingExtras(item,publicItems) {
-    return publicItems.filter(option=>['SERVICE','AMENITY'].includes(option.item_kind) && !['PACKAGE','OFFER'].includes(useType(option)) && (!item || [item.unit_id,org().id].includes(option.unit_id)));
+    return publicItems.filter(option=>catalogItemKind(option)==='SERVICE' && (!item || [item.unit_id,org().id].includes(option.unit_id)));
 }
 function selectHalls(all) {
     return [['','اختر القاعة'],...all.map(row=>[row.id,`${row.name}${unitOf(row) ? ` · ${nameOf(unitOf(row))}` : ''}`])];
@@ -172,7 +172,7 @@ function requestSource(route) {
     const date=query.get('date') || '';
     const [start,end]=periodTimes(query.get('period'));
     const intendedOffer=!draft&&!saved&&Boolean(packageId);
-    const validOffer=expectedPackage && ['SERVICE','AMENITY'].includes(expectedPackage.item_kind);
+    const validOffer=expectedPackage && ['SERVICE','OFFER','PACKAGE'].includes(catalogItemKind(expectedPackage));
     const invalidOffer=intendedOffer&&!validOffer;
     const allowedHalls=pub('items').filter(item=>isHall(item)&&(!intendedOffer||(validOffer&&[item.unit_id,org().id].includes(expectedPackage.unit_id))));
     const preSelected=payload.resource_id || draft?.resource_id || draft?.policy_snapshot?.primary_resource_id || route.id || '';
@@ -432,7 +432,7 @@ export async function privateAction(key,button) {
         const data=Object.fromEntries(new FormData(element));
         const payload=bookingPayload(data);
         const answer=await api('availability',{query:{resource_id:payload.resource_id,start:payload.start,end:payload.end,expected_guests:payload.expected_guests || ''}});
-        setMessage(element,answer.available?'القاعة متاحة في هذا الموعد عند التحقق.':answer.reason || 'القاعة غير متاحة في هذا الموعد.',answer.available?'success':'danger');
+        setMessage(element,answer.available?'القاعة متاحة في هذا الموعد عند التحقق.':answer.reason || 'القاعة غير متاحة في هذا الموعد.',answer.available?'success':answer.authority_status==='REMOTE_UNVERIFIED'?'info':'danger');
         return;
     }
     if (key==='submit-draft') {

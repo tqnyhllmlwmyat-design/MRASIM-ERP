@@ -21,6 +21,15 @@ export const accountRoute = () => !currentUser() ? 'login' : state.session.staff
 export const customerLogin = next => link(currentUser() ? next : 'login','',currentUser() ? {} : {next,mode:'customer'});
 export const itemPhoto = item => /^assets\/[\w.-]+\.(webp|avif|jpe?g|png)$/i.test(item?.photo || '') ? item.photo : 'assets/hall.webp';
 export const isHall = item => item.item_kind === 'HALL' || item.item_kind === 'HALL_SECTION';
+// Keep public selection classification identical to Booking.php, including legacy EXTRA/blank.
+export function catalogItemKind(item) {
+    if(!item)return 'UNSUPPORTED';
+    if(isHall(item))return 'HALL';
+    const offering=String(item.offering??item.price_rules?.offering??'').trim().toUpperCase();
+    if(item.item_kind==='SERVICE'&&['OFFER','PACKAGE'].includes(offering))return offering;
+    if(['SERVICE','AMENITY'].includes(item.item_kind)&&['','SERVICE','ADDON','EXTRA'].includes(offering))return 'SERVICE';
+    return 'UNSUPPORTED';
+}
 export const unitOf = item => pub('branches').find(branch => branch.id === item?.unit_id);
 export const documentRef = row => row?.document_ref || row?.doc_ref || row?.document_no || row?.doc_number || '—';
 export const orderRef = row => row?.order_no || row?.work_ref || row?.order_ref || row?.work_code || '—';
