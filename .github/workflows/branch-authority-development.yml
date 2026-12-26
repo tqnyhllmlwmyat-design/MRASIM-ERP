@@ -84,3 +84,5 @@ jobs:
           php src/sync/test-branch-independent-fence.php
           php -l src/sync/test-branch-catalog-replica.php
           php src/sync/test-branch-catalog-replica.php
+          php -l src/sync/test-branch-booking-replica.php
+          php src/sync/test-branch-booking-replica.php
