@@ -99,7 +99,7 @@ $leaseGate=new BranchCenterLeaseGate($a,$centerId,$boundManifest,$actualFence);
 $respond=fn(string $wire):string=>BranchGlobalPolicy::respond($a,$centerId,$boundManifest,$boundFence,$leaseGate,$wire);
 // Before actual root lease issuance, a cryptographically valid enrolled node
 // still cannot read global policy. No HTTP body can substitute a lease.
-$preBody=['v'=>1,'purpose'=>'MRASIM_BRANCH_GLOBAL_POLICY_REQUEST','org'=>$o,'partition'=>$br,'node'=>$bn,'center'=>$cn,'epoch'=>1,
+$preBody=['v'=>1,'purpose'=>'MRASIM_BRANCH_GLOBAL_POLICY_REQUEST_V1','org'=>$o,'partition'=>$br,'node'=>$bn,'center'=>$cn,'epoch'=>1,
  'manifest_sha256'=>hash('sha256',$manifest),'profile_sha256'=>hash('sha256',$profile),'nonce'=>hex(newId()),'issued_at'=>time()];
 deny(fn()=>$respond(sig($preBody,$node)),'valid node signed request before root lease denied');
 $result=BranchOfflineLeaseIssuer::issue($centerCtx,$root,$runtime,$receiptWire,600);
@@ -119,6 +119,7 @@ $hallId=$hall['id'];
 $req=$request();$snapshot=$respond($req);$body=unpackJson(base64_decode(unpackJson($snapshot)['body']));
 ck(!str_contains(packJson($body),'CENTRAL-CONTACT')&&!str_contains(packJson($body),'CENTRAL-UNKNOWN')&&!str_contains(packJson($body),'CENTRAL-CHANNEL')&&!str_contains(packJson($body),'central-private')&&!str_contains(packJson($body),hex($staff))&&!str_contains(packJson($body),hex($sibling)),'response excludes unapproved fields, sibling and auth identities');
 $first=$apply($req,$snapshot);
+$localStaffSession=$b->tx($org,fn()=>authCreateSession($b,$b->get('users',$staff),false));
 ck($first['status']==='APPLIED'&&moduleFlags($b->get('org_units',$org))===['customers'=>true,'suppliers'=>true],'first authenticated policy snapshot enables exact modules');
 $pub=$read()->publicInfo();ck($pub['org']!==null&&count($pub['branches'])===1&&count($pub['items'])===1&&$pub['items'][0]['id']===hex($hallId),'actual public landing shows only matching listed branch and local catalog');
 ck($b->get('org_units',$sibling)===null,'no other branch data imported');
@@ -140,11 +141,18 @@ $badReq=unpackJson(base64_decode(unpackJson($req)['body']));$badReq['profile_sha
 $centerDb->tx($org,fn()=>$centerDb->update('role_permissions',$centerDb->get('role_permissions',$perm),['state'=>'REVOKED'],'fixture'));
 deny(fn()=>$respond($request()),'current central grant policy revocation blocks read');
 $centerDb->tx($org,fn()=>$centerDb->update('role_permissions',$centerDb->get('role_permissions',$perm),['state'=>'ENABLED'],'fixture'));
+// Existing center portal account fixture: verifies the shared revocation
+// helper preserves org.update behavior. Independent local topology remains
+// staff-only; this does not provision or claim a branch customer account.
+$customer=newId();$centerDb->tx($org,fn()=>$centerDb->insert('users',['id'=>$customer,'display_name'=>'Synthetic customer','state'=>'ACTIVE'],'fixture'));
+$customerSession=$centerDb->tx($org,fn()=>authCreateSession($centerDb,$centerDb->get('users',$customer),false));
 authActivateSession($ownerSession);$centerCtx=new Context($centerDb);
 $centerDb->tx($org,fn()=>orgSave($centerCtx,['customers'=>false,'suppliers'=>false,'hold_minutes'=>50,'deposit_percent'=>25]));
 $offReq=$request();$offSnap=$respond($offReq);$off=$apply($offReq,$offSnap);authClearSession();
 ck($off['status']==='APPLIED'&&moduleFlags($b->get('org_units',$org))===['customers'=>false,'suppliers'=>false]&&$read()->publicInfo()['org']===null,'actual module disable closes local customer landing and supplier flag');
 ck($b->get('catalog_items',$hallId)['name']==='Local Hall'&&$b->get('users',$staff)['state']==='ACTIVE'&&$b->get('role_grants',$staffGrant)['state']==='ACTIVE','local catalog, staff and exact grant unchanged by disabled portals');
+ck($centerDb->get('auth_records',requireId($customerSession['id']))['state']==='REVOKED','existing center customer session revoked by shared helper');
+authActivateSession($localStaffSession);ck($read()->user['id']===$staff&&$b->get('auth_records',requireId($localStaffSession['id']))['state']==='ACTIVE','actual local staff session remains authorized when both portals disabled');authClearSession();
 ck((int)$b->get('org_units',$org)['hold_minutes']===50&&unpackJson($b->get('org_units',$org)['booking_policy'])['deposit_percent']===25,'whitelisted root booking policy synchronized');
 deny(fn()=>$apply($req,$snapshot),'older version pair rejected after newer policy');
 authActivateSession($ownerSession);$centerCtx=new Context($centerDb);
