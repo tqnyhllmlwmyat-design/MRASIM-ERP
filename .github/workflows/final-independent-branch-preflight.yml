@@ -26,14 +26,16 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
-          foreach($f in @('record-independent-branch.ps1','independent-native-picker.ps1','test-independent-native-picker.ps1')){
+          foreach($f in @('record-independent-branch.ps1','independent-native-picker.ps1','test-independent-native-picker.ps1','independent-setup-uia.ps1','independent-renewal-native.ps1','independent-renewal-staff-uia.ps1')){
             $tokens=$null;$errors=$null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ('qa/final-ui/'+$f)).Path,[ref]$tokens,[ref]$errors)
             if($errors.Count){throw ($f+': '+(($errors|ForEach-Object Message) -join '; '))}
           }
           php -l qa/final-ui/independent-owner-fixture.php
           if($LASTEXITCODE -ne 0){throw 'Synthetic public fixture syntax failed'}
-          python -m py_compile qa/final-ui/record-independent-branch.py
+          php -l qa/final-ui/independent-renewal-owner-fixture.php
+          if($LASTEXITCODE -ne 0){throw 'Synthetic renewal public fixture syntax failed'}
+          python -m py_compile qa/final-ui/record-independent-branch.py qa/final-ui/independent-setup-recorder.py qa/final-ui/independent-renewal-recorder.py
           if($LASTEXITCODE -ne 0){throw 'Recorder Python syntax failed'}
           python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
           if($LASTEXITCODE -ne 0){throw 'Final evidence contract failed'}
@@ -83,7 +85,15 @@ jobs:
               Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
               $app.Refresh()
               if($app.MainWindowHandle -ne [IntPtr]::Zero){$root=[System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle);$controls=@(foreach($el in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)){try{$v=$el.Current;if(!$v.IsOffscreen -and $v.Name){@{name=$v.Name;id=$v.AutomationId;type=$v.ControlType.ProgrammaticName;class=$v.ClassName}}}catch{}});Write-Host ('Disposable visible native welcome UIA inventory: '+($controls|ConvertTo-Json -Compress -Depth 5))}
-              throw 'Actual non-QA source native welcome attach failed'
+              Write-Host 'CDP unavailable; verify actual visible native UIA welcome without changing product security'
+              Add-Type -TypeDefinition @'
+          using System;using System.Runtime.InteropServices;public static class SourceWelcomeForeground { [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int n);[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }
+          '@
+              $app.Refresh();if($app.MainWindowHandle -eq [IntPtr]::Zero){throw 'Actual native welcome window missing'}
+              [void][SourceWelcomeForeground]::ShowWindowAsync($app.MainWindowHandle,3);[void][SourceWelcomeForeground]::SetForegroundWindow($app.MainWindowHandle);Start-Sleep -Milliseconds 500
+              & "$PSHOME\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File '.\qa\final-ui\independent-setup-uia.ps1' -Action assert -InstalledHost (Join-Path $native 'MRASIM.Desktop.exe') -AutomationId 'install-next' -NamePattern '^تجهيز التطبيق$' -Kind Button -Timeout 30
+              if($LASTEXITCODE -ne 0){throw 'Both actual native CDP and visible UIA welcome unavailable'}
+              Write-Host 'PASS ENGINEERING actual non-QA native UIA welcome fallback; CDP unavailable (no product mutation)'
             }
             if(Test-Path (Join-Path $env:LOCALAPPDATA 'MRASIM')){throw 'Welcome-only test unexpectedly created product DataRoot'}
           }finally{

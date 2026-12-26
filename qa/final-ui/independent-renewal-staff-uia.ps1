@@ -1,0 +1,114 @@
+﻿# Actual installed staff login fallback through visible WebView2 UIAutomation.
+# Synthetic password enters only via stdin and masked input; never args/log.
+param([Parameter(Mandatory=$true)][string]$Install,[Parameter(Mandatory=$true)][string]$EvidencePrefix)
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System;using System.Runtime.InteropServices;
+public static class StaffRecorderInput {
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint data,UIntPtr info);
+}
+'@
+[Console]::InputEncoding=[Text.UTF8Encoding]::new($false);[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+$reader=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.UTF8Encoding]::new($false),$true)
+try{$password=$reader.ReadToEnd().TrimEnd([char]13,[char]10)}finally{$reader.Dispose()}
+if($password -cnotmatch '\ASynthetic-[a-f0-9]{36}!\z'){throw 'Only disposable synthetic QA password accepted'}
+$expected=Join-Path (Get-Item -LiteralPath $Install -Force).FullName 'deployment\windows\MRASIM.Desktop.exe'
+function Window{
+ $h=[StaffRecorderInput]::GetForegroundWindow();if($h -eq [IntPtr]::Zero){throw 'No actual installed foreground'}
+ $e=[System.Windows.Automation.AutomationElement]::FromHandle($h)
+ if(!$e -or $e.Current.Name -cne 'مراسيم' -or $e.Current.IsOffscreen){throw 'Actual installed app is not foreground'}
+ $p=Get-CimInstance Win32_Process -Filter "ProcessId=$($e.Current.ProcessId)"
+ if(!$p.ExecutablePath -or [IO.Path]::GetFullPath($p.ExecutablePath) -ine $expected -or !$p.CommandLine -or $p.CommandLine -notmatch '--app'){throw 'Exact installed staff host required'}
+ return @{handle=$h;element=$e}
+}
+function Visible($e){try{$v=$e.Current;$r=$v.BoundingRectangle;return (!$v.IsOffscreen -and $v.IsEnabled -and $r.Width -ge 4 -and $r.Height -ge 4)}catch{return $false}}
+function Desc($w){return @(foreach($e in $w.element.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)){$e})}
+function Click($w,$e){
+ if([StaffRecorderInput]::GetForegroundWindow() -ne $w.handle -or !(Visible $e)){throw 'Visible installed staff control not foreground'}
+ $r=$e.Current.BoundingRectangle
+ [void][StaffRecorderInput]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2));[StaffRecorderInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero);[StaffRecorderInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero);Start-Sleep -Milliseconds 250
+}
+function Shot($suffix){
+ $screen=[Windows.Forms.SystemInformation]::VirtualScreen;$bmp=[Drawing.Bitmap]::new($screen.Width,$screen.Height);$g=[Drawing.Graphics]::FromImage($bmp)
+ try{$g.CopyFromScreen($screen.Left,$screen.Top,0,0,$bmp.Size);$bmp.Save($EvidencePrefix+'-'+$suffix+'.png',[Drawing.Imaging.ImageFormat]::Png)}finally{$g.Dispose();$bmp.Dispose()}
+}
+function Paste($w,$e,[string]$value,[bool]$masked){
+ if($e.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit -or $e.Current.IsPassword -ne $masked){throw 'Actual visible input masking differs'}
+ Click $w $e;$null=Window
+ [Windows.Forms.Clipboard]::SetText($value)
+ try{[Windows.Forms.SendKeys]::SendWait('^a');[Windows.Forms.SendKeys]::SendWait('^v');Start-Sleep -Milliseconds 250}finally{[Windows.Forms.Clipboard]::Clear()}
+}
+function ReadValue($e){
+ $pattern=$null
+ if($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)){return $pattern.Current.Value}
+ return ''
+}
+$end=[DateTime]::UtcNow.AddSeconds(90);$w=$null;$user=$null;$pass=$null;$login=$null
+while([DateTime]::UtcNow -lt $end){
+ try{
+  $q=Window;$all=Desc $q
+  $u=@($all|Where-Object {try{(Visible $_) -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and !$_.Current.IsPassword -and $_.Current.Name -match '^اسم المستخدم(\s*\*)?$'}catch{$false}})
+  $pw=@($all|Where-Object {try{(Visible $_) -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $_.Current.IsPassword -and $_.Current.Name -match '^كلمة المرور(\s*\*)?$'}catch{$false}})
+  $b=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'تسجيل الدخول' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button}catch{$false}})
+  if($u.Count -eq 1 -and $pw.Count -eq 1 -and $b.Count -eq 1){$w=$q;$user=$u[0];$pass=$pw[0];$login=$b[0];break}
+ }catch{}
+ Start-Sleep -Milliseconds 300
+}
+if(!$w){throw 'Visible installed staff form controls missing'}
+Shot 'staff-login-before'
+Paste $w $user 'localqa' $false
+if((ReadValue $user) -cne 'localqa'){throw 'Visible username input differs'}
+try{Paste $w $pass $password $true}finally{$password=$null}
+# Password control must still be masked; no plaintext input read.
+if(!$pass.Current.IsPassword){throw 'Staff password input no longer masked'}
+Shot 'staff-login-masked'
+Click $w $login
+$end=[DateTime]::UtcNow.AddSeconds(90);$scope=$null
+while([DateTime]::UtcNow -lt $end){
+ try{
+  $q=Window;$all=Desc $q
+  $staff=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'Synthetic worker'}catch{$false}})
+  $role=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'Synthetic branch role'}catch{$false}})
+  $combo=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'نطاق الفرع' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ComboBox}catch{$false}})
+  if($staff.Count -ge 1 -and $role.Count -ge 1 -and $combo.Count -eq 1){$w=$q;$scope=$combo[0];break}
+ }catch{}
+ Start-Sleep -Milliseconds 300
+}
+if(!$scope){throw 'Visible authenticated staff, branch role and scope not jointly observed'}
+Shot 'staff-dashboard'
+# Actual visible dropdown, not hidden DOM or backend session. Confirm only
+# available branch option matches known disposable seed, then select it.
+Click $w $scope
+$end=[DateTime]::UtcNow.AddSeconds(12);$branch=$null
+while([DateTime]::UtcNow -lt $end){
+ try{
+  $q=Window;$all=Desc $q
+  $visibleItems=@($all|Where-Object {try{(Visible $_) -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem}catch{$false}})
+  $matches=@($visibleItems|Where-Object {$_.Current.Name -ceq 'Synthetic branch'})
+  $wrong=@($visibleItems|Where-Object {$_.Current.Name -ceq 'Synthetic organization'})
+  if($wrong.Count){throw 'Unexpected visible root organization scope option'}
+  if($matches.Count -eq 1){$w=$q;$branch=$matches[0];break}
+ }catch{}
+ Start-Sleep -Milliseconds 250
+}
+if(!$branch){throw 'Actual visible independent branch option unavailable'}
+Shot 'staff-branch-options';Click $w $branch
+$end=[DateTime]::UtcNow.AddSeconds(20);$selected=$false
+while([DateTime]::UtcNow -lt $end){
+ try{
+  $q=Window;$all=Desc $q
+  $combo=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'نطاق الفرع' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ComboBox}catch{$false}})
+  if($combo.Count -eq 1){
+   $sp=$null;$selectedNames=@()
+   if($combo[0].TryGetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern,[ref]$sp)){$selectedNames=@($sp.GetCurrentSelection()|ForEach-Object {$_.Current.Name})}
+   if((ReadValue $combo[0]) -ceq 'Synthetic branch' -or ($selectedNames.Count -eq 1 -and $selectedNames[0] -ceq 'Synthetic branch')){$selected=$true;break}
+  }
+ }catch{}
+ Start-Sleep -Milliseconds 250
+}
+if(!$selected){throw 'Visible branch selection not confirmed'}
+Shot 'staff-branch-selected'
+[Console]::WriteLine((@{state='VISIBLE_STAFF_ACCESS';staff_name='Synthetic worker';branch_name='Synthetic branch';role_name='Synthetic branch role';scope_method='actual_visible_ui_names_only';exact_session_ids_observed=$false}|ConvertTo-Json -Compress))

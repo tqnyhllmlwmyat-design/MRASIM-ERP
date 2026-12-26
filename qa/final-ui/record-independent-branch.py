@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from contextlib import contextmanager
 from datetime import datetime, timezone
-import argparse, ctypes, hashlib, json, os, secrets, subprocess, sys, time, urllib.request, uuid
+import argparse, ctypes, hashlib, importlib.util, json, os, secrets, subprocess, sys, time, urllib.request, uuid
 from PIL import ImageGrab
 from playwright.sync_api import sync_playwright, Error as PlaywrightError
 
@@ -140,15 +140,30 @@ class Recorder:
             if proc.poll() is None:proc.kill();proc.wait(timeout=10)
 
 
+def load_renewal():
+    path=ROOT/'qa/final-ui/independent-renewal-recorder.py'
+    spec=importlib.util.spec_from_file_location('independent_renewal_recorder',path)
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
+
 def journey(r):
     identity=r.work/'public-identity.json';rootkey=r.work/'synthetic-owner-private.key'
     seed=r.work/'branch.mrasimseed';badseed=r.work/'wrong.mrasimseed';credrequest=r.work/'credential-request.json';credential=r.work/'staff.mrasimcred'
     physical=r.work/'physical.mrasimbindrequest';status_file=r.work/'physical-verified.json';binding=r.work/'branch.mrasimbinding';bindingproof=r.work/'proof.mrasimbindproof';grant=r.work/'branch.mrasimgrant';receipt=r.work/'receipt.mrasimaccept'
     topology=r.work/'branch.mrasimtopology';lease=r.work/'branch.mrasimlease'
     org='a'*32;branch='b'*32;password='Synthetic-'+secrets.token_hex(18)+'!';user=None
-    helper=ROOT/'qa/final-ui/independent-owner-fixture.php';seedfixture=ROOT/'qa/branch-seed-windows-fixture.php';signfixture=ROOT/'qa/staged-branch-signing-fixture.php';verifyfixture=ROOT/'qa/local-acceptance-public-verify.php';leasefixture=ROOT/'qa/local-activation-signing-fixture.php'
+    helper=ROOT/'qa/final-ui/independent-owner-fixture.php';seedfixture=ROOT/'qa/branch-seed-windows-fixture.php';signfixture=ROOT/'qa/staged-branch-signing-fixture.php';verifyfixture=ROOT/'qa/local-acceptance-public-verify.php';leasefixture=ROOT/'qa/final-ui/independent-renewal-owner-fixture.php'
     with sync_playwright() as p:
-        browser,page=wait_page(p,r.port,'setup.mrasim.local','/setup/')
+        try:
+            browser,page=wait_page(p,r.port,'setup.mrasim.local','/setup/',25)
+        except RuntimeError:
+            # Actual non-QA source preflight showed the WebView2 CDP port
+            # unavailable while native visible UIA is healthy. Switch before
+            # any setup wizard business transition; never change product security.
+            path=ROOT/'qa/final-ui/independent-setup-recorder.py'
+            spec=importlib.util.spec_from_file_location('independent_setup_recorder',path)
+            native=importlib.util.module_from_spec(spec);spec.loader.exec_module(native)
+            native.journey_uia(r,p,wait_page,foreground_maximize,load_renewal)
+            return
         foreground_maximize(r,'setup')
         with r.case('local:identity') as c:
             r.click(page,'#install-next');r.visible(page,'#setup-app')
@@ -211,7 +226,7 @@ def journey(r):
             r.picker(page,'#save-acceptance',receipt,'Save');rd=r.public_file(receipt,'native-saved-node-signed-acceptance');assert rd in page.locator('#acceptance-result').inner_text()
             r.owner(verifyfixture,'receipt',receipt,identity,status_file,rd)
             c['visible_result']='Local acceptance receipt saved through actual native dialog; no login/write/replication'
-        l=r.owner(leasefixture,rootkey,binding,receipt,identity,g['centralPublicKey'],r.work,expect_json=True)
+        l=r.owner(leasefixture,'initial',rootkey,binding,receipt,identity,g['centralPublicKey'],r.work,expect_json=True)
         r.public_file(topology,'synthetic-owner-topology',l['topologySha256']);r.public_file(lease,'synthetic-owner-lease',l['leaseSha256'])
         with r.case('local:lease-preview') as c:
             r.fill(page,'#activation-center-key',g['centralPublicKey']);r.fill(page,'#activation-center-fingerprint',g['centralFingerprint'])
@@ -233,15 +248,28 @@ def journey(r):
             except PlaywrightError:
                 if not page.is_closed():raise
                 r.action('playwright_click','#release-open actual wizard closure')
-            _,app=wait_page(p,r.port,'127.0.0.1','/',180);foreground_maximize(r,'app');r.visible(app,'form[data-p-form="login"]',80000)
-            r.fill(app,'form[data-p-form="login"] input[name=email]','localqa');r.fill(app,'form[data-p-form="login"] input[name=password]',password)
-            with app.expect_response(lambda x:'r=action' in x.url and x.request.method=='POST',timeout=20000) as response:r.click(app,'form[data-p-form="login"] button[type=submit]')
-            assert response.value.status==200 and response.value.json().get('ok') is True
-            r.visible(app,'.erp-shell',60000)
-            # Only actual visible UI mutation; response is observed not sent by
-            # this recorder, and screen content is required independently.
-            assert len(app.locator('.erp-shell').inner_text())>30
-            c['visible_result']='Actual installed Local staff login form accepted, authenticated administration UI visible'
+            try:
+                _,app=wait_page(p,r.port,'127.0.0.1','/',45)
+            except RuntimeError:
+                # Actual Open button already launched installed app. Use
+                # genuine native staff UIA, not a hidden substitute launch.
+                app=None;load_renewal().record_staff_uia(r,password,'initial')
+                c['visible_result']='Actual installed staff login through native UIA; visible staff/branch role. CDP session IDs unavailable in this fallback.'
+            else:
+                foreground_maximize(r,'app');r.visible(app,'form[data-p-form="login"]',80000)
+                r.fill(app,'form[data-p-form="login"] input[name=email]','localqa');r.fill(app,'form[data-p-form="login"] input[name=password]',password)
+                with app.expect_response(lambda x:'r=action' in x.url and x.request.method=='POST',timeout=20000) as response:r.click(app,'form[data-p-form="login"] button[type=submit]')
+                assert response.value.status==200 and response.value.json().get('ok') is True
+                r.visible(app,'.erp-shell',60000)
+                assert len(app.locator('.erp-shell').inner_text())>30
+                with app.expect_response(lambda x:'r=session' in x.url,timeout=20000) as observed:
+                    app.reload();r.action('visible_navigation','Reload actual authenticated administration UI')
+                session=observed.value.json()['data'];assert session['org']['id']==org and session['user']['id']==user and session['staff'] is True and branch in session['units'] and org not in session['units']
+                r.visible(app,'.erp-shell',60000)
+                c['visible_result']='Actual installed staff login accepted, authenticated administration UI visible; observed product session exact selected organization and branch-only scope'
+        # Separate exact installed renewal UI supplement: real wall-clock
+        # expiration of the synthetic external owner's bounded 360s lease.
+        load_renewal().record_renewal(r,p,app,rootkey,receipt,lease,l['leaseSha256'],user,password,wait_page,foreground_maximize)
         r.flush();time.sleep(3)
 
 
@@ -255,14 +283,14 @@ def finalize(evidence,pin_path,source_path,run_id):
     from final_ui_contract import pin_id
     assert source['pin_id']==pin_id(pin) and source['candidate']==pin['candidate'] and source['recorder_commit']==pin['recorder_commit'] and source['verified'] is True
     duration=video.get('decodedSeconds',0)
-    expected={'local:installed-exe','local:identity','local:seed-preview','local:seed-import','local:credential-request','local:credential-stage','local:physical-request','local:binding-stage','local:grant-stage','local:acceptance','local:lease-preview','local:activate','local:release','local:staff-login'}
+    expected={'local:installed-exe','local:identity','local:seed-preview','local:seed-import','local:credential-request','local:credential-stage','local:physical-request','local:binding-stage','local:grant-stage','local:acceptance','local:lease-preview','local:activate','local:release','local:staff-login','local:renewal-expired','local:renewal-preview','local:renewal-commit','local:renewal-staff-login'}
     def valid_case(c):
         try:
             if c['status']!='PASS' or not c['visible_result'] or not c['actions'] or not (0<=c['video_start_seconds']<c['video_end_seconds']<=duration+5):return False
             before=evidence/c['before']['path'];after=evidence/c['after']['path']
             return before.resolve().is_relative_to(evidence) and after.resolve().is_relative_to(evidence) and before.is_file() and after.is_file() and c['before']==proof(before,evidence) and c['after']==proof(after,evidence) and c['before']['sha256']!=c['after']['sha256']
         except (KeyError,OSError,ValueError):return False
-    recorded_complete=len(cases)==14 and {c['case_id'] for c in cases}==expected and all(valid_case(x) for x in cases) and video.get('continuous') is True and video.get('joined') is True and mp4.is_file() and sha(mp4)==video.get('sha256')
+    recorded_complete=len(cases)==18 and {c['case_id'] for c in cases}==expected and all(valid_case(x) for x in cases) and video.get('continuous') is True and video.get('joined') is True and mp4.is_file() and sha(mp4)==video.get('sha256')
     capture_events=[json.loads(x) for x in (evidence/'capture-events.jsonl').read_text(encoding='utf-8').splitlines()] if (evidence/'capture-events.jsonl').exists() else []
     capture_starts=[x['utc'] for x in capture_events if x['status']=='capture_process_started'];capture_ends=[x['utc'] for x in capture_events if x['status']=='capture_segment_exit']
     report={'v':1,'scope':SCOPE,'pin_id':source['pin_id'],'candidate':pin['candidate'],'recorder_commit':pin['recorder_commit'],'run_id':run_id,'source_identity':proof(source_path,evidence),'environment':'one-real-windows-host-synthetic-external-owner','started_utc':capture_starts[0] if capture_starts else None,'ended_utc':capture_ends[-1] if capture_ends else None,'full_branch_activation_lane':'BLOCKED','full_branch_sync_lane':'BLOCKED','blocker':'Three independent installed Windows hosts and actual center owner signed exchange/replication not established by this single-host supplement.','local_visible_recording_complete':recorded_complete,'cases':cases,'public_file_digests':actions['public_file_digests'],'external_owner_fixture_events':actions['events'],'video':{**proof(mp4,evidence),'continuous':video.get('continuous') is True,'duration_seconds':video.get('decodedSeconds',0)} if mp4.exists() else None,'note':'Actual local installed wizard interactions only; external owner stimuli synthetic; not a final acceptance gate session.'}

@@ -5,7 +5,7 @@ import json,os,sys,time,urllib.request
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright,Error as PlaywrightError
 port=int(sys.argv[1]);url=f"http://127.0.0.1:{port}";op=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-end=time.monotonic()+50
+end=time.monotonic()+20
 endpoint_seen=False;target_seen=False;last_error='none';last_targets=[]
 with sync_playwright() as p:
     while time.monotonic()<end:

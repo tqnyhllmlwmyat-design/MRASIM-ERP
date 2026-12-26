@@ -12,6 +12,14 @@ class IndependentRecorderContract(unittest.TestCase):
         self.assertFalse(methods & forbidden)
         cases=[x.args[0].value for x in ast.walk(tree) if isinstance(x,ast.Call) and isinstance(x.func,ast.Attribute) and x.func.attr=='case' and x.args and isinstance(x.args[0],ast.Constant)]
         self.assertEqual(len(cases),13);self.assertEqual(len(set(cases)),13)
+        fallback=ast.parse((ROOT/'qa/final-ui/independent-setup-recorder.py').read_text(encoding='utf-8'))
+        fallback_cases=[x.args[0].value for x in ast.walk(fallback) if isinstance(x,ast.Call) and isinstance(x.func,ast.Attribute) and x.func.attr=='case' and x.args and isinstance(x.args[0],ast.Constant)]
+        self.assertEqual(set(fallback_cases),set(cases));self.assertEqual(len(fallback_cases),13)
+        fallback_methods={x.func.attr for x in ast.walk(fallback) if isinstance(x,ast.Call) and isinstance(x.func,ast.Attribute)}
+        self.assertFalse(fallback_methods & forbidden)
+        renewal=ast.parse((ROOT/'qa/final-ui/independent-renewal-recorder.py').read_text(encoding='utf-8'))
+        renewal_cases=[x.args[0].value for x in ast.walk(renewal) if isinstance(x,ast.Call) and isinstance(x.func,ast.Attribute) and x.func.attr=='case' and x.args and isinstance(x.args[0],ast.Constant)]
+        self.assertEqual(len(renewal_cases),4);self.assertFalse(set(cases)&set(renewal_cases))
         source=PY.read_text(encoding='utf-8')
         self.assertIn('FULL',source.upper())
         self.assertIn('FINAL_INSTALLER_LOCAL_BRANCH_UI_SUPPLEMENT',source)
