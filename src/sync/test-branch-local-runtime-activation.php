@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+ob_start();
 require_once __DIR__.'/BranchFreshSeed.php';
 require_once __DIR__.'/BranchLocalCredential.php';
 require_once __DIR__.'/BranchActivationGrant.php';
@@ -11,6 +12,9 @@ require_once __DIR__.'/BranchAttachmentDelivery.php';
 if(!is_file(__DIR__.'/BranchLocalRuntimeActivation.php'))throw new RuntimeException('RED: local runtime activation and lease missing');
 require_once __DIR__.'/BranchLocalRuntimeActivation.php';
 require_once __DIR__.'/BranchRuntimeBootstrap.php';
+if(!is_file(__DIR__.'/../app/BranchSyncManual.php'))throw new RuntimeException('RED: actual manual branch sync action missing');
+require_once __DIR__.'/../app/BranchSyncManual.php';
+require_once __DIR__.'/../app/BranchSyncStatus.php';
 function ck(bool $ok,string $name):void{if(!$ok)throw new RuntimeException($name);echo "PASS $name\n";}
 function deny(callable $f,string $name):void{try{$f();}catch(Fault|InvalidArgumentException $e){echo "PASS $name\n";return;}throw new RuntimeException("Expected refusal: $name");}
 function db(string $p):Database{
@@ -213,8 +217,26 @@ deny(fn()=>BranchRuntimeBootstrap::open(db((string)getenv('SYNC_QA_PORT_B'))),'o
 $verification=BranchRuntimeBootstrap::preflightBranch(db((string)getenv('SYNC_QA_PORT_B')));
 ck($verification->mode()==='BRANCH_ACTIVE'&&$verification->sender() instanceof BranchRuntimeSender,'private setup preflight binds verified local source while quarantine remains');
 unlink($pending);unlink($recovery); // disposable QA release simulation, not product activation path
-$released=BranchRuntimeBootstrap::open(db((string)getenv('SYNC_QA_PORT_B')));
+$releasedDb=db((string)getenv('SYNC_QA_PORT_B'));$released=BranchRuntimeBootstrap::open($releasedDb);
 ck($released?->mode()==='BRANCH_ACTIVE'&&$released->sender() instanceof BranchRuntimeSender,'ordinary fresh branch bootstrap binds local source after both markers absent');
+startAppSession($releasedDb->config);
+$login=authLogin(new Context($releasedDb),['email'=>'qa-local-staff','password'=>'Local-only-QA-password-2026!']);
+$staffCtx=new Context($releasedDb);
+ck($staffCtx->user!==null&&$staffCtx->user['id']===$user&&$staffCtx->can('bookings',$branch),'real local staff login succeeds on verified ordinary runtime');
+$status=branchSyncStatus($staffCtx);
+ck($status['mode']==='BRANCH_ACTIVE'&&$status['manual_sync_allowed']===true&&$status['local_partition']===$br,'verified branch staff sees own manual sync status');
+$csrf=$_SESSION['csrf'];
+deny(fn()=>branchSyncManual($staffCtx,['org'=>$o],'invalid'),'manual sync CSRF rejection');
+deny(fn()=>branchSyncManual($staffCtx,['org'=>hex(newId())],$csrf),'manual sync cross-org rejection');
+$lock=BranchSyncRunLock::acquire($releasedDb->config['storage']);
+deny(fn()=>branchSyncManual($staffCtx,['org'=>$o],$csrf),'manual sync refuses overlapping worker lock');
+BranchSyncRunLock::release($lock);
+$stop=dirname($releasedDb->config['storage']).'/.branch-sync-stop';file_put_contents($stop,'stop');
+deny(fn()=>branchSyncManual($staffCtx,['org'=>$o],$csrf),'manual sync refuses service stop in progress');unlink($stop);
+$res=branchSyncManual($staffCtx,['org'=>$o],$csrf);
+ck($res['delivered']===0&&$res['pending']===1&&$res['retry']===1,'actual manual offline send retains pending and reports retry');
+authLogout(new Context($releasedDb));
+
 file_put_contents($pending,'STAGED');file_put_contents($recovery,'BRANCH_SEED_STAGED');
 
 unlink($recovery);
