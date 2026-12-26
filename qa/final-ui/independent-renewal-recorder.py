@@ -91,13 +91,14 @@ def record_staff_uia(r, password, label='renewed', foreground_maximize=None):
                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     if completed.returncode != 0:
         diagnostic=err_path.read_text(encoding='utf-8',errors='replace')
-        allowed=('Visible installed staff form controls missing','Actual visible input masking differs','Actual visible staff input keyboard focus not verified','Visible username input differs','Visible authenticated staff, branch role and scope not jointly observed','Actual visible independent branch option unavailable','Visible branch selection not confirmed','Actual installed app is not foreground','Exact installed staff host required','Unexpected visible root organization scope option')
+        allowed=('Visible installed staff form controls missing','Actual visible input masking differs','Actual visible staff input keyboard focus not verified','Visible username input differs','Visible authenticated staff, branch role and scope not jointly observed','Actual visible independent branch option unavailable','Visible branch selection not confirmed','Actual installed app is not foreground','Exact installed staff host required','Unexpected visible root organization scope option','Unexpected visible branch scope option list')
         reason=next((x for x in allowed if x in diagnostic),'VISIBLE_STAFF_UIA_REJECTED')
         if r.current is not None:r.current['failed_visible_action']={'action':'staff_login','control':'exact installed staff GUI','reason':reason}
         raise RuntimeError('Actual visible installed UIA staff login/branch scope failed: '+reason)
     status = json.loads(out_path.read_text(encoding='utf-8-sig').strip())
     assert status == {'state': 'VISIBLE_STAFF_ACCESS', 'staff_name': 'Synthetic worker',
-                      'branch_name': 'Synthetic branch', 'role_name': 'Synthetic branch role',
+                      'branch_name': 'Synthetic branch', 'role_code': 'QA_BRANCH',
+                      'visible_scope_options': ['جميع الفروع','Synthetic branch'],
                       'scope_method': 'actual_visible_ui_names_only', 'exact_session_ids_observed': False}
     r.action('uia_click', 'Actual visible username, masked password, login button and independent branch selector')
     for suffix in ('staff-login-before', 'staff-login-masked', 'staff-dashboard', 'staff-branch-options', 'staff-branch-selected'):
@@ -166,7 +167,7 @@ def record_renewal(r, p, app, rootkey, receipt, lease, initial_sha, user, passwo
             status = record_staff_uia(r,password,'renewed',foreground_maximize)
             case['scope_method'] = status['scope_method']
             case['exact_session_ids_observed'] = False
-            case['visible_result'] = 'Actual native Open MRASIM action; fresh visible UIA staff login, exact synthetic staff/role names and independent branch option selected; raw session UUIDs not observed (CDP unavailable)'
+            case['visible_result'] = 'Actual native Open MRASIM action; fresh visible UIA staff login, exact Synthetic worker and QA_BRANCH role code, only all-authorized-branches filter plus independent branch option selected; raw session UUIDs not observed (CDP unavailable)'
         else:
             wait_actual_app_foreground(r,foreground_maximize)
             form = 'form[data-p-form="login"]'

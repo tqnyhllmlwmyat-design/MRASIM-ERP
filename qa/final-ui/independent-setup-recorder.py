@@ -145,6 +145,6 @@ def journey_uia(r,p,wait_page,foreground_maximize,load_renewal):
     with r.case('local:staff-login') as c:
         ui.click('release-open');time.sleep(2)
         renewal.record_staff_uia(r,password,'initial',foreground_maximize)
-        c['visible_result']='Actual installed staff login via visible native UIA; Synthetic worker, branch-specific role and branch selector observed. CDP session IDs not available in this fallback.'
+        c['visible_result']='Actual installed staff login via visible native UIA; Synthetic worker, QA_BRANCH role code, exact visible all-authorized filter plus Synthetic branch option selected. CDP session IDs not available in this fallback.'
     renewal.record_renewal(r,p,None,rootkey,receipt,lease,l['leaseSha256'],user,password,wait_page,foreground_maximize)
     r.flush()

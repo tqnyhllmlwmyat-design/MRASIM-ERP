@@ -91,7 +91,7 @@ while([DateTime]::UtcNow -lt $end){
  try{
   $q=Window;$all=Desc $q
   $staff=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'Synthetic worker'}catch{$false}})
-  $role=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'Synthetic branch role'}catch{$false}})
+  $role=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'QA_BRANCH'}catch{$false}})
   $combo=@($all|Where-Object {try{(Visible $_) -and $_.Current.Name -ceq 'نطاق الفرع' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ComboBox}catch{$false}})
   if($staff.Count -ge 1 -and $role.Count -ge 1 -and $combo.Count -eq 1){$w=$q;$scope=$combo[0];break}
  }catch{}
@@ -127,6 +127,10 @@ while([DateTime]::UtcNow -lt $end){
 }
 if($wrongSeen){throw 'Unexpected visible root organization scope option'}
 if(!$branch -or !$ordered.Count -or $ordered.Count -gt 100){throw 'Actual visible independent branch option unavailable'}
+# The actual product caption "جميع الفروع" is the all-authorized-branches
+# filter. This fixture exposes exactly its one allowed branch, never root.
+$visibleScopeNames=@($ordered|ForEach-Object {$_.Current.Name})
+if($visibleScopeNames.Count -ne 2 -or $visibleScopeNames[0] -cne 'جميع الفروع' -or $visibleScopeNames[1] -cne 'Synthetic branch'){throw 'Unexpected visible branch scope option list'}
 $positions=@(for($i=0;$i -lt $ordered.Count;$i++){if($ordered[$i].Current.Name -ceq 'Synthetic branch'){$i}})
 if($positions.Count -ne 1){throw 'Actual visible independent branch option unavailable'}
 Shot 'staff-branch-options'
@@ -154,4 +158,4 @@ while([DateTime]::UtcNow -lt $end){
 }
 if(!$selected){throw 'Visible branch selection not confirmed'}
 Shot 'staff-branch-selected'
-[Console]::WriteLine((@{state='VISIBLE_STAFF_ACCESS';staff_name='Synthetic worker';branch_name='Synthetic branch';role_name='Synthetic branch role';scope_method='actual_visible_ui_names_only';exact_session_ids_observed=$false}|ConvertTo-Json -Compress))
+[Console]::WriteLine((@{state='VISIBLE_STAFF_ACCESS';staff_name='Synthetic worker';branch_name='Synthetic branch';role_code='QA_BRANCH';visible_scope_options=@('جميع الفروع','Synthetic branch');scope_method='actual_visible_ui_names_only';exact_session_ids_observed=$false}|ConvertTo-Json -Compress))
