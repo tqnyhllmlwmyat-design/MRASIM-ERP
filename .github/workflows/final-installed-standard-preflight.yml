@@ -1,0 +1,51 @@
+name: Final installed recorder static preflight (no candidate or installer)
+on:
+  push:
+    branches: [qa/final-installed-corrected-standard]
+    paths: ['qa/final-installed-standard/**','.github/workflows/final-installed-standard-qa.yml','.github/workflows/final-installed-standard-preflight.yml','qa/final-ui/acceptance-plan.json']
+permissions:
+  contents: read
+jobs:
+  parse-only:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Static preflight only; no artifact, installer, server or UI launch
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $product='1d317049a2e6aa5f069bde2531a4b4853295e634'
+          if((git rev-parse "$product^{tree}").Trim() -ne '1e68b1d1b4ee68824512e6a7afbf32aae4cc1eee'){throw 'Exact final product source commit/tree mismatch'}
+          if((git rev-parse "${product}:src").Trim() -ne (git rev-parse HEAD:src).Trim()){throw 'Recorder src differs from exact final product'}
+          $changed=@(git diff --name-only $product HEAD)
+          if(@($changed|Where-Object{$_ -notmatch '^(qa/final-(installed-standard|ui)/|\.github/workflows/(final-(installed-standard|installed-center|center-owner|worker-role)|native-install-readiness))'}).Count){throw 'Non-recorder source changed outside QA allowlist'}
+          git diff --exit-code $product HEAD -- src
+          if($LASTEXITCODE -ne 0){throw 'Recorder altered product source'}
+          python qa/final-installed-standard/plan_blob.py 51751081ecdd727edb6c3c8ef7be0c59f1545bbfe0eb2cebcc694d8ca332e5b9
+          if($LASTEXITCODE -ne 0){throw 'Exact raw committed plan proof failed'}
+          python -m unittest discover -s qa/final-ui -p 'test_*.py' -v
+          if($LASTEXITCODE -ne 0){throw 'Contract failed'}
+          python -m pip install --disable-pip-version-check playwright==1.51.0
+          if($LASTEXITCODE -ne 0){throw 'Recorder test dependency install failed'}
+          python -m unittest discover -s qa/final-installed-standard -p 'test_*.py' -v
+          if($LASTEXITCODE -ne 0){throw 'Recorder static test failed'}
+          & qa/final-installed-standard/test-native-readiness.ps1
+          & qa/final-installed-standard/worker-count.ps1 -SelfTest
+          Get-ChildItem qa/final-installed-standard -Filter '*.py' | ForEach-Object {python -m py_compile $_.FullName;if($LASTEXITCODE -ne 0){throw "Python parse failed: $($_.Name)"}}
+          $utf8=[Text.UTF8Encoding]::new($false,$true)
+          Get-ChildItem qa/final-installed-standard -Filter '*.ps1' | ForEach-Object {
+            $bytes=[IO.File]::ReadAllBytes($_.FullName);$source=$utf8.GetString($bytes).TrimStart([char]0xFEFF)
+            if($source -match '[^\x00-\x7F]' -and !($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191)){throw "Missing BOM: $($_.Name)"}
+            $tokens=$null;$errors=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if($errors.Count){$errors|ForEach-Object{Write-Host $_.Message};throw "PowerShell parse failed: $($_.Name)"}
+          }
