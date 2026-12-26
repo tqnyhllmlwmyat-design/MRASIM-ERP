@@ -13,6 +13,7 @@ public static class UiWin {
 '@
 $checks=[ordered]@{}
 $script:managementPid=$null
+$script:excludedManagerPids=@()
 $script:managementHwnd=[IntPtr]::Zero
 $script:matchedHostPid=$null
 $script:matchedHostHwnd=[IntPtr]::Zero
@@ -25,7 +26,7 @@ function Check([string]$name,[scriptblock]$fn) {
  finally{$checks[$name]['utc_start']=$started;$checks[$name]['utc_end']=[DateTime]::UtcNow.ToString('o');CaptureScreen ('management-'+$name+'-after.png');if($checks[$name].status -eq 'FAIL'){CaptureManagementFailure $name};Save;Write-Host "VISIBLE MANAGEMENT $name $($checks[$name].status)"}
 }
 function Find([string]$kind,[string]$pattern,[switch]$AllowOffscreen) {
- foreach($p in @(Get-Process -Name 'MRASIM.Desktop' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and (!$script:managementPid -or $_.Id -eq $script:managementPid) } | Sort-Object StartTime -Descending)){
+ foreach($p in @(Get-Process -Name 'MRASIM.Desktop' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and (!$script:managementPid -or $_.Id -eq $script:managementPid) -and $_.Id -notin $script:excludedManagerPids } | Sort-Object StartTime -Descending)){
   try{
    $root=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
    if(!$root){continue}
@@ -134,8 +135,13 @@ Check 'open_actual_control_center' {
  if(!$EngineeringSourceExportOnly -and !$shortcut){throw 'Installed user-facing shortcut not found'}
  if($EngineeringSourceExportOnly){
   if(!$NativeHost -or !(Test-Path -LiteralPath $NativeHost -PathType Leaf)){throw 'Source native host missing'}
-  Start-Process -FilePath $NativeHost -ArgumentList '--manage'
- }else{Start-Process -FilePath $shortcut.FullName}
+  $newCenter=Start-Process -FilePath $NativeHost -ArgumentList '--manage' -PassThru
+  $script:managementPid=$newCenter.Id
+  Write-Host ('Explicit new native source maintenance PID: '+$newCenter.Id)
+ }else{
+  $script:excludedManagerPids=@(Get-Process -Name 'MRASIM.Desktop' -ErrorAction SilentlyContinue|ForEach-Object Id)
+  Start-Process -FilePath $shortcut.FullName
+ }
  $center=Later 'Button' '^إنشاء نسخة احتياطية مشفرة$' 90 -AllowOffscreen
  $script:managementPid=$script:matchedHostPid
  $script:managementHwnd=$script:matchedHostHwnd
