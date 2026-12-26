@@ -7,7 +7,8 @@ require_once __DIR__.'/BranchWriteFence.php';
 /**
  * Internal local maintenance transition, never an HTTP endpoint. Root-signed
  * offline lease is distinct from the grant's initial acceptance expiry.
- * It is deliberately at most 24 hours; renewal is not implemented here.
+ * It is deliberately at most 24 hours; only an exact root-signed successor
+ * may renew, through a separate immutable local acceptance journal.
  * Clock tampering/full-disk clones are outside the protection of local wall time.
  * Activation does NOT start the application, create a session, remove the native
  * quarantine markers, bind the replication journal, or verify a live remote
@@ -17,6 +18,9 @@ final class BranchLocalRuntimeActivation
 {
     public const RESULT='BRANCH_LOCAL_RUNTIME_ACTIVE_V1';
     public const MAX_LEASE_SECONDS=86400;
+    public const RENEWED='BRANCH_LOCAL_RUNTIME_LEASE_RENEWED_V1';
+    private const RENEWAL_ACTOR='sync-local-runtime-lease-renewal:v1';
+    private const MAX_RENEWALS=1024;
     private const ACTOR='sync-local-runtime-activation:v1';
     private const BUSINESS=['suppliers','catalog_items','bookings','calendar_blocks','documents','document_lines','work_orders','work_order_lines','approvals',
                              'financial_accounts','financial_operations','ledger_entries','attachments','notifications'];
@@ -28,6 +32,7 @@ final class BranchLocalRuntimeActivation
     private readonly string $centerPublic;
     private readonly BranchLocalActivationProof $proof;
     private ?BranchWriteFence $bound=null;
+    private ?string $boundLeaseSha=null;
 
     public function __construct(private readonly Database $db,private readonly BranchRuntimeIdentity $runtime,private readonly string $seed){
         $this->org=$runtime->organization();$this->rawOrg=requireId($this->org);$this->partition=$runtime->partition();$this->node=$runtime->node();
@@ -44,7 +49,7 @@ final class BranchLocalRuntimeActivation
             $runtime->nodePublic(),$runtime->nodeSecret(),$this->centerPublic,$seed);
     }
     public static function markerPresent(Database $db):bool{
-        return $db->one("SELECT id FROM audit_events WHERE created_actor=? OR result_code LIKE 'BRANCH_LOCAL_RUNTIME_ACTIVE%' LIMIT 1",[self::ACTOR])!==null;
+        return $db->one("SELECT id FROM audit_events WHERE created_actor IN (?,?) OR result_code LIKE 'BRANCH_LOCAL_RUNTIME_ACTIVE%' OR result_code LIKE 'BRANCH_LOCAL_RUNTIME_LEASE_RENEWED%' LIMIT 1",[self::ACTOR,self::RENEWAL_ACTOR])!==null;
     }
     private static function fields(array $a,array $names):void{
         $keys=array_keys($a);sort($keys);sort($names);
@@ -107,8 +112,10 @@ final class BranchLocalRuntimeActivation
         if(($required&&$present!==2)||(!$required&&$present===1))
             throw new Fault(409,'Missing or partially released branch quarantine.');
     }
-    private function lease(string $wire):array{
-        $this->durableIdentity();
+    // A historical timestamp is supplied ONLY internally after verifying a
+    // durable local node signature and exact persisted acceptance time.
+    private function lease(string $wire,?int $historicalAt=null,?array $previous=null,bool $durable=true):array{
+        if($durable)$this->durableIdentity();
         $receipt=$this->proof->current();
         if($receipt===null)throw new InvalidArgumentException('Verified durable local acceptance proof required.');
         $receiptWire=$this->proof->receiptWire();
@@ -119,10 +126,22 @@ final class BranchLocalRuntimeActivation
            $this->runtime->authority()->revision()!==$receipt['revision'])
             throw new InvalidArgumentException('Runtime identity does not match accepted signed local topology.');
         $l=self::signed($wire,$this->runtime->rootPublic());
-        self::fields($l,['v','purpose','org','partition','node','revision','epoch','manifest_sha256','receipt_sha256','seed_sha256','grant_sha256',
-                         'center_fence_sha256','profile_sha256','server_uuid','database_name','user','role_ids','grant_ids','issued_at','expires_at','lease_id']);
-        self::id($l['lease_id']);$now=time();
-        if($l['v']!==1||$l['purpose']!=='MRASIM_BRANCH_OFFLINE_LEASE'||$l['org']!==$this->org||$l['partition']!==$this->partition||$l['node']!==$this->node||
+        $fields=['v','purpose','org','partition','node','revision','epoch','manifest_sha256','receipt_sha256','seed_sha256','grant_sha256',
+                         'center_fence_sha256','profile_sha256','server_uuid','database_name','user','role_ids','grant_ids','issued_at','expires_at','lease_id'];
+        if($previous!==null)$fields=array_merge($fields,['previous_lease_sha256','sequence']);
+        self::fields($l,$fields);
+        self::id($l['lease_id']);$now=$historicalAt??time();
+        if($historicalAt!==null&&($historicalAt<1||$historicalAt>time()))
+            throw new InvalidArgumentException('Historical signed acceptance time outside local clock.');
+        if($previous!==null){
+            $prior=$previous['lease'];
+            if($l['previous_lease_sha256']!==self::sha($previous['lease_wire'])||
+               $l['sequence']!==$previous['sequence']+1||$l['sequence']>self::MAX_RENEWALS+1||
+               !is_int($l['issued_at'])||!is_int($l['expires_at'])||$l['issued_at']<=$prior['issued_at']||
+               $l['expires_at']<=$prior['expires_at']||isset($previous['lease_ids'][$l['lease_id']]))
+                throw new InvalidArgumentException('Lease successor sequence, predecessor, issue/expiry or identity rejected.');
+        }
+        if($l['v']!==1||$l['purpose']!==($previous===null?'MRASIM_BRANCH_OFFLINE_LEASE':'MRASIM_BRANCH_OFFLINE_LEASE_RENEWAL')||$l['org']!==$this->org||$l['partition']!==$this->partition||$l['node']!==$this->node||
            $l['revision']!==$receipt['revision']||$l['epoch']!==$receipt['epoch']||$l['manifest_sha256']!==$staged['manifest_sha256']||
            $l['receipt_sha256']!==self::sha($receiptWire)||$l['seed_sha256']!==$this->seed||$l['grant_sha256']!==$receipt['grant_sha256']||
            $l['center_fence_sha256']!==$receipt['center_fence_sha256']||$l['profile_sha256']!==$this->profileSha||
@@ -200,32 +219,83 @@ final class BranchLocalRuntimeActivation
                 'central_key_sha256'=>self::sha($this->centerPublic),'lease_id'=>$l['lease_id'],'lease_sha256'=>self::sha($leaseWire),
                 'activated_at'=>$at,'expires_at'=>$l['expires_at']];
     }
+    private function renewalKey(int $sequence):string{
+        return hash('sha256',packJson(['MRASIM:branch-local-runtime-renewal:v1',$this->org,$sequence]),true);
+    }
+    private function renewalBody(array $l,string $leaseWire,string $initialActivationSha,int $at):array{
+        return ['v'=>1,'purpose'=>'MRASIM_BRANCH_LOCAL_LEASE_ACCEPTANCE','org'=>$this->org,'partition'=>$this->partition,'node'=>$this->node,
+                'revision'=>$l['revision'],'epoch'=>$l['epoch'],'sequence'=>$l['sequence'],'previous_lease_sha256'=>$l['previous_lease_sha256'],
+                'lease_sha256'=>self::sha($leaseWire),'lease_id'=>$l['lease_id'],'initial_activation_sha256'=>$initialActivationSha,
+                'receipt_sha256'=>$l['receipt_sha256'],'profile_sha256'=>$l['profile_sha256'],'server_uuid'=>$l['server_uuid'],'database_name'=>$l['database_name'],
+                'accepted_at'=>$at,'expires_at'=>$l['expires_at']];
+    }
+    private function renewalRows():array{
+        $rows=$this->db->all("SELECT org_id,unit_id,entity_id,event_kind,created_actor,result_code,reason_code,dedupe_key,event_details,occurred_at
+                FROM audit_events WHERE created_actor=? OR result_code LIKE 'BRANCH_LOCAL_RUNTIME_LEASE_RENEWED%' ORDER BY reason_code ASC,id ASC LIMIT ".(self::MAX_RENEWALS+1),[self::RENEWAL_ACTOR]);
+        if(count($rows)>self::MAX_RENEWALS)throw new Fault(409,'Lease renewal verification bound exceeded; verified rollover required.');
+        return $rows;
+    }
     private function stored():?array{
         $rows=$this->db->all("SELECT org_id,unit_id,entity_id,event_kind,created_actor,result_code,reason_code,dedupe_key,event_details,occurred_at
                        FROM audit_events WHERE created_actor=? OR result_code LIKE 'BRANCH_LOCAL_RUNTIME_ACTIVE%' LIMIT 2",[self::ACTOR]);
-        if(count($rows)===0)return null;
+        $renewals=$this->renewalRows();
+        if(count($rows)===0){
+            if($renewals!==[])throw new Fault(409,'Orphaned runtime lease renewal history.');
+            return null;
+        }
         if(count($rows)!==1)throw new Fault(409,'Competing local runtime activation markers.');
         $r=$rows[0];$d=unpackJson($r['event_details']);self::fields($d,['lease_wire','activation_wire']);
         if(!is_string($d['lease_wire'])||!is_string($d['activation_wire']))throw new InvalidArgumentException('Missing signed runtime evidence.');
-        $v=$this->lease($d['lease_wire']);$l=$v['lease'];$receipt=$v['receipt'];
+        // Verify durable local marker and its immutable timestamp before
+        // evaluating the original root lease as of that acceptance.
         $p=self::signed($d['activation_wire'],$this->runtime->nodePublic());$at=$p['activated_at']??null;$t=self::eventTime($r['occurred_at']);
-        if(!is_int($at)||$at<$l['issued_at']||$at>$t||$t-$at>2||$t>=$l['expires_at']||$p!==$this->body($l,$at,$d['lease_wire'])||
+        if(!is_int($at)||$at<1||$at>time()||$at>$t||$t-$at>2||
            $r['org_id']!==$this->rawOrg||$r['unit_id']!==requireId($this->partition)||$r['entity_id']!==requireId($this->node)||
            $r['event_kind']!=='MIGRATION_EVENT'||$r['created_actor']!==self::ACTOR||$r['result_code']!==self::RESULT||
-           $r['reason_code']!==$l['lease_id']||!is_string($r['dedupe_key'])||!hash_equals($this->key(),$r['dedupe_key']))
+           !is_string($r['dedupe_key'])||!hash_equals($this->key(),$r['dedupe_key']))
             throw new InvalidArgumentException('Durable local runtime activation evidence mismatch.');
-        $this->selected($receipt,$l,false);
-        return ['summary'=>$p,'lease_wire'=>$d['lease_wire']];
+        $v=$this->lease($d['lease_wire'],$at);$l=$v['lease'];$receipt=$v['receipt'];
+        if($at<$l['issued_at']||$t>=$l['expires_at']||$r['reason_code']!==$l['lease_id']||$p!==$this->body($l,$at,$d['lease_wire']))
+            throw new InvalidArgumentException('Original lease was not valid at signed activation.');
+        $initialSha=self::sha($d['activation_wire']);
+        $previous=['lease'=>$l,'lease_wire'=>$d['lease_wire'],'sequence'=>1,'lease_ids'=>[$l['lease_id']=>true],
+                   'last_accepted_at'=>$at,'initial_activation_sha256'=>$initialSha,'receipt'=>$receipt,'summary'=>$p];
+        foreach($renewals as $row){
+            $details=unpackJson($row['event_details']);self::fields($details,['lease_wire','renewal_wire']);
+            if(!is_string($details['lease_wire'])||!is_string($details['renewal_wire']))
+                throw new InvalidArgumentException('Missing signed renewal evidence.');
+            $proof=self::signed($details['renewal_wire'],$this->runtime->nodePublic());$accepted=$proof['accepted_at']??null;
+            $occurred=self::eventTime($row['occurred_at']);$sequence=$previous['sequence']+1;
+            if(!is_int($accepted)||$accepted<$previous['last_accepted_at']||$accepted>time()||$accepted>$occurred||$occurred-$accepted>2||
+               $row['org_id']!==$this->rawOrg||$row['unit_id']!==requireId($this->partition)||$row['entity_id']!==requireId($this->node)||
+               $row['event_kind']!=='MIGRATION_EVENT'||$row['created_actor']!==self::RENEWAL_ACTOR||$row['result_code']!==self::RENEWED||
+               $row['reason_code']!==sprintf('%010d',$sequence)||!is_string($row['dedupe_key'])||!hash_equals($this->renewalKey($sequence),$row['dedupe_key']))
+                throw new InvalidArgumentException('Durable renewal journal scope or acceptance time rejected.');
+            $checked=$this->lease($details['lease_wire'],$accepted,$previous);$next=$checked['lease'];
+            if($accepted<$next['issued_at']||$occurred>=$next['expires_at']||$proof!==$this->renewalBody($next,$details['lease_wire'],$initialSha,$accepted))
+                throw new InvalidArgumentException('Local signed renewal acceptance mismatch.');
+            $ids=$previous['lease_ids'];$ids[$next['lease_id']]=true;
+            $summary=array_replace($p,['lease_id'=>$next['lease_id'],'lease_sha256'=>self::sha($details['lease_wire']),'expires_at'=>$next['expires_at'],
+                                       'lease_sequence'=>$sequence,'renewed_at'=>$accepted]);
+            $previous=['lease'=>$next,'lease_wire'=>$details['lease_wire'],'sequence'=>$sequence,'lease_ids'=>$ids,
+                       'last_accepted_at'=>$accepted,'initial_activation_sha256'=>$initialSha,'receipt'=>$checked['receipt'],'summary'=>$summary];
+        }
+        // Historical cryptography does not bypass current local identity/policy.
+        // If roles, aliases, grants or scope changed, fail closed even for a
+        // mathematically valid chain. Only the frontier may confer live authority.
+        $this->selected($previous['receipt'],$previous['lease'],false);
+        return $previous;
     }
     private function bind(array $p):void{
         if(time()>=$p['expires_at'])throw new Fault(409,'Offline lease expired before write-fence binding.');
         if($this->bound!==null){
-            if(!$this->db->hasBoundBranchFence($this->bound))throw new Fault(409,'Local bound fence identity mismatch.');
+            if(!$this->db->hasBoundBranchFence($this->bound)||$this->boundLeaseSha!==$p['lease_sha256'])
+                throw new Fault(409,'New verified connection required for latest lease.');
             return;
         }
         $fence=new BranchWriteFence($this->runtime->authority(),new BranchOwnership($this->rawOrg,fn($table,$id)=>$this->db->get($table,$id)),
                                     $this->rawOrg,$this->node,$p['epoch'],$p['revision'],$p['expires_at']);
-        $this->db->bindBranchWriteFence($fence);$this->bound=$fence;
+        $this->db->bindBranchWriteFence($fence);$this->bound=$fence;$this->boundLeaseSha=$p['lease_sha256'];
     }
     public function boundFence():BranchWriteFence{
         if($this->bound===null||!$this->db->hasBoundBranchFence($this->bound))throw new Fault(409,'Local runtime guard not yet bound.');
@@ -238,13 +308,69 @@ final class BranchLocalRuntimeActivation
         if($entry===null)throw new Fault(409,'Durable local runtime activation marker missing.');
         $this->bind($entry['summary']);return $entry['summary'];
     }
+    /** Pure pre-activation check for explicit native operator confirmation.
+     * No private runtime file is created and no DB row is changed here. */
+    public function inspectLease(string $leaseWire):array{
+        $this->independent();$this->quarantine(true);
+        return $this->db->tx($this->rawOrg,function()use($leaseWire){
+            if(self::markerPresent($this->db))throw new Fault(409,'Local runtime has prior activation history.');
+            $v=$this->lease($leaseWire,null,null,false);$this->fresh();$this->selected($v['receipt'],$v['lease'],true);
+            return $this->verificationSummary($v['lease'],$leaseWire,'LEASE_VERIFIED',1);
+        });
+    }
+    private function verificationSummary(array $l,string $wire,string $state,int $sequence):array{
+        return ['state'=>$state,'write_authority'=>false,'replication_enabled'=>false,'login_enabled'=>false,'session_created'=>false,
+                'org'=>$this->org,'partition'=>$this->partition,'node'=>$this->node,'revision'=>$l['revision'],'epoch'=>$l['epoch'],
+                'lease_sequence'=>$sequence,'lease_id'=>$l['lease_id'],'lease_sha256'=>self::sha($wire),'receipt_sha256'=>$l['receipt_sha256'],
+                'profile_sha256'=>$l['profile_sha256'],'issued_at'=>$l['issued_at'],'expires_at'=>$l['expires_at'],
+                'user'=>$l['user'],'role_ids'=>$l['role_ids'],'grant_ids'=>$l['grant_ids']];
+    }
+    private function successor(string $wire):array{
+        $previous=$this->stored();
+        if($previous===null)throw new Fault(409,'Original local runtime activation required before renewal.');
+        if($previous['sequence']>=self::MAX_RENEWALS+1)throw new Fault(409,'Verified lease rollover required.');
+        $v=$this->lease($wire,null,$previous);$this->selected($v['receipt'],$v['lease'],false);
+        return ['previous'=>$previous,'next'=>$v['lease']];
+    }
+    public function inspectRenewal(string $wire):array{
+        $this->independent();$this->quarantine(false);$this->durableIdentity();
+        return $this->db->tx($this->rawOrg,function()use($wire){
+            $v=$this->successor($wire);
+            return $this->verificationSummary($v['next'],$wire,'RENEWAL_VERIFIED',$v['next']['sequence']);
+        });
+    }
+    /**
+     * Native maintenance only. No clock-based renewal, no local issuer, no
+     * state or session changes, no fence rebind. Operator must quiesce running
+     * connections, persist this root-signed successor, then open a fresh
+     * verified runtime connection. Expired existing guards remain expired.
+     */
+    public function renew(string $wire):array{
+        $this->independent();$this->quarantine(false);$this->durableIdentity();
+        if($this->bound!==null)throw new Fault(409,'Renewal requires a fresh unbound maintenance connection.');
+        // Raw SET also fails on a connection already guarded by another object.
+        $this->db->execute('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+        return $this->db->tx($this->rawOrg,function()use($wire){
+            $v=$this->successor($wire);$l=$v['next'];$previous=$v['previous'];$at=time();
+            if($at<$previous['last_accepted_at']||$at>=$l['expires_at'])throw new Fault(409,'Successor not live at local acceptance.');
+            $p=$this->renewalBody($l,$wire,$previous['initial_activation_sha256'],$at);$body=packJson($p);
+            $signed=packJson(['body'=>base64_encode($body),'sig'=>base64_encode(sodium_crypto_sign_detached($body,$this->runtime->nodeSecret()))]);
+            audit($this->db,'MIGRATION_EVENT',$this->rawOrg,requireId($this->partition),self::RENEWAL_ACTOR,
+                ['lease_wire'=>$wire,'renewal_wire'=>$signed],['entity_id'=>requireId($this->node),'result_code'=>self::RENEWED,
+                 'reason_code'=>sprintf('%010d',$l['sequence']),'dedupe_key'=>$this->renewalKey($l['sequence'])]);
+            $checked=$this->stored();
+            if($checked===null||$checked['sequence']!==$l['sequence']||$checked['lease_wire']!==$wire||time()>=$l['expires_at'])
+                throw new Fault(409,'Local renewal self-verification failed or successor expired before commit.');
+            return $this->verificationSummary($l,$wire,'LEASE_RENEWED',$l['sequence']);
+        });
+    }
     public function activate(string $leaseWire):array{
         $this->independent();$this->durableIdentity();$this->quarantine(true);
         if($this->bound===null)$this->db->execute('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
         $summary=$this->db->tx($this->rawOrg,function()use($leaseWire){
             $old=$this->stored();
             if($old!==null){
-                if($old['lease_wire']!==$leaseWire)throw new Fault(409,'Runtime activation lease replacement is not implemented.');
+                if($old['sequence']!==1||$old['lease_wire']!==$leaseWire)throw new Fault(409,'Original activation cannot replace or roll back a renewed lease.');
                 return $old['summary'];
             }
             $v=$this->lease($leaseWire);$l=$v['lease'];$this->fresh();$selected=$this->selected($v['receipt'],$l,true);
