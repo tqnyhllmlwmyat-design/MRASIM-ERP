@@ -1,6 +1,7 @@
 import {esc, icon, link, rerender, notify, act, api, go, state, formDialog, updateData} from './shared.js';
 import {saveDraft,listDrafts,removeDraft,syncDrafts} from './offline.js';
 import {branchSyncPanel} from './admin-branch-sync.js';
+import {branchSeedAvailable,openBranchSeedDialog} from './admin-branch-seed.js';
 import {org,session,list,get,can,scoped,localDay,lastDays,addDays,rawTime,displayDate,queryRows,filterBar,txt,panel,directory,table,pageHead,action,printLink,textLink,money,ident,badge,label,count,details,missing,field,area,check,formGrid,transaction} from './admin-screens.js';
 
 const reports=[
@@ -117,6 +118,7 @@ function deploymentPanel(){
     return panel('إعدادات نمط التشغيل', '<p>النمط الفعلي: '+esc(d.active_mode)+' — الحالة: '+esc(d.status)+'</p>'
         +'<p>النمط المطلوب: '+esc(d.requested_mode)+' — '+esc(d.cloud_url||'محلي')+'</p>'
         +action('gov-deployment','تعديل خطة الربط','','settings')+action('gov-enrollment','إصدار مفتاح ربط جهاز','','lock')+(can('*')?action('gov-branch-node','اعتماد هوية خادم فرع','','server'):'')
+        +(branchSeedAvailable()?action('gov-branch-seed','تصدير حزمة تهيئة فرع جديد','','download'):'')
         +'<p>لا يتم تفعيل السحابة قبل التحقق من ترحيل البيانات والمزامنة.</p>');
 }
 function syncPage(route) {
@@ -152,6 +154,7 @@ export const governanceScreens={
     backups:['النسخ الاحتياطي',['settings'],backups],
 };
 export const governanceActions={
+    'gov-branch-seed':openBranchSeedDialog,
     'gov-branch-node':async()=>{
         if(!can('*'))throw new Error('إعداد الخوادم متاح لمالك المنشأة فقط.');
         const orgId=session().org?.id;
