@@ -76,6 +76,7 @@ internal static class InstallerEntry {
 
 internal static class InstallerReadiness {
     internal const string MarkerSource="bundled offline QA runtime";
+    internal static bool CanForwardEngineStage(string stage,string state) {return stage!="finish"||state!="DONE";}
     internal static void RequireSafeDestination(string destination) {
         string path=Path.GetFullPath(destination);
         if(!Path.IsPathRooted(path)||path.StartsWith(@"\\")||path==Path.GetPathRoot(path))
@@ -230,8 +231,10 @@ internal sealed class InstallerWindow : Form {
                             string[] parts=line.Substring(marker).Split('|');
                             if(parts.Length>=3){
                                 string stage=parts[1], state=parts[2].Trim();
-                                if(state=="RUNNING")currentStage=stage;
-                                Send(new {kind="stage",stage=stage,state=state});
+                                if(InstallerReadiness.CanForwardEngineStage(stage,state)) {
+                                    if(state=="RUNNING")currentStage=stage;
+                                    Send(new {kind="stage",stage=stage,state=state});
+                                }
                             }
                         }
                         int checkedFile=line.IndexOf("MRASIM_FILE|",StringComparison.Ordinal);
@@ -288,6 +291,8 @@ internal sealed class InstallerWindow : Form {
                 engineExit=process.ExitCode;
                 if(engineExit!=0 && engineExit!=3010)throw new InvalidOperationException("فشل التثبيت. رمز "+engineExit);
             }
+            currentStage="finish";
+            Send(new {kind="stage",stage="finish",state="RUNNING"});
             InstallerReadiness.RequireReady(destination,attempt,startedUtc,engineExit);
             installed=destination;installedAttempt=attempt;installedStartedUtc=startedUtc;installedEngineExit=engineExit;
             Send(new {kind="stage",stage="finish",state="DONE"});
