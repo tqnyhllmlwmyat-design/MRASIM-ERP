@@ -1,0 +1,53 @@
+name: MRASIM Android Export Authority Dual MySQL QA (no packaging)
+on:
+  push:
+    branches: [feature/android-target-authority-qa, feature/independent-branch-sync]
+    paths: ['src/bin/android-targets.php','src/sync/test-android-target-authority.php','src/sync/test-branch-global-policy-network.php','.github/workflows/android-target-authority-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  global-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: fixture-root-QA
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: fixture-dual-QA
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pfixture-root-QA"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      mysql-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: fixture-root-QA
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: fixture-dual-QA
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pfixture-root-QA"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, sodium, openssl
+          coverage: none
+      - name: Verify real pinned HTTPS global policy and actual guarded MySQL stores
+        env:
+          ANDROID_TARGET_AUTHORITY_QA: '1'
+          SYNC_QA_PASSWORD: fixture-dual-QA
+          SYNC_QA_PORT_A: ${{ job.services.mysql-a.ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services.mysql-b.ports[3306] }}
+        run: php src/sync/test-branch-global-policy-network.php

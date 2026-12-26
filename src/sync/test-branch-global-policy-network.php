@@ -46,6 +46,11 @@ $a->tx(null,function()use($a,$org,$branch,$sibling,$owner,$staff,$ownerRole,$sta
   $a->insert('role_grants',['id'=>$gid,'org_id'=>$org,'unit_id'=>$unit,'user_id'=>$usr,'role_id'=>$r,'audience'=>'STAFF','scope_mode'=>$mode,'valid_from'=>utc(),'valid_to'=>$usr===$staff?utc(time()+7200):null,'state'=>'ACTIVE'],'fixture');
  }
 });
+if(getenv('ANDROID_TARGET_AUTHORITY_QA')==='1'){
+    require __DIR__.'/test-android-target-authority.php';
+    $standalone=$runTarget($cc,$o);
+    ck(count($standalone)===3&&in_array($o,array_column($standalone,'id'),true)&&in_array($br,array_column($standalone,'id'),true)&&in_array(hex($sibling),array_column($standalone,'id'),true),'standalone real MySQL retains prior export target scope');
+}
 $ownerSession=authCreateSession($a,$a->get('users',$owner),false);authActivateSession($ownerSession);$csrf=$_SESSION['csrf'];$ctx=new Context($a);
 $np=base64_encode(pub($node));$proof=base64_encode(sodium_crypto_sign_detached(BranchNodeRegistration::challenge($o,$br,$bn,$np),$node));
 $a->tx($org,fn()=>BranchNodeRegistration::stage($ctx,['branch'=>$br,'node'=>$bn,'public_key'=>$np,'proof'=>$proof]));
@@ -112,7 +117,7 @@ $respond=fn(string $wire):string=>BranchGlobalPolicy::respond($a,$centerId,$boun
 $preBody=['v'=>1,'purpose'=>'MRASIM_BRANCH_GLOBAL_POLICY_REQUEST_V1','org'=>$o,'partition'=>$br,'node'=>$bn,'center'=>$cn,'epoch'=>1,
  'manifest_sha256'=>hash('sha256',$manifest),'profile_sha256'=>hash('sha256',$profile),'nonce'=>hex(newId()),'issued_at'=>time()];
 deny(fn()=>$respond(sig($preBody,$node)),'valid node signed request before root lease denied');
-$result=BranchOfflineLeaseIssuer::issue($centerCtx,$root,$runtime,$receiptWire,600);
+$result=BranchOfflineLeaseIssuer::issue($centerCtx,$root,$runtime,$receiptWire,getenv('ANDROID_TARGET_AUTHORITY_QA')==='1'?45:600);
 file_put_contents(dirname($lc['storage']).'/branch-seed.pending','STAGED');
 file_put_contents(dirname($lc['storage']).'/recovery.pending','BRANCH_SEED_STAGED');
 $activation=new BranchLocalRuntimeActivation($b,$localId,$seed);
@@ -225,4 +230,5 @@ $offline=$sender->synchronize(1);
 ck($offline['policy']['status']==='RETRY'&&$offline['delivered']===0&&$offline['pending']===1&&$centerDb->get('catalog_items',$offlineHall['id'])===null,
    'actual offline center retains encrypted queue and does not claim current policy');
 ck($sender->policyStatus()['status']==='APPLIED','last verified applied policy remains local evidence independent of connectivity');
+if(getenv('ANDROID_TARGET_AUTHORITY_QA')==='1')require __DIR__.'/test-android-target-authority.php';
 echo "Global policy HTTPS actual dual MySQL contract passed.\n";
