@@ -9,6 +9,8 @@ public static class PrintUI {
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int command);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint id);
+ [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
 }
 '@
 function Surface([switch]$SaveDialog) {
@@ -53,6 +55,25 @@ function InvokeButton($e){
  $p=$null
  if(!$e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$p) -or !$p){throw 'UI control has no InvokePattern'}
  $p.Invoke()
+}
+function ActualDialog($root){
+ return $root -and ([string]$root.Current.Name).Trim() -match '^(Save As|Save Print Output As|حفظ باسم)$'
+}
+function NativePane($root,[string]$id,[string]$label) {
+ foreach($n in (Nodes $root)){
+  try{
+   if($n.Current.AutomationId -eq $id -and ([string]$n.Current.Name).Trim() -eq $label -and !$n.Current.IsOffscreen -and $n.Current.IsEnabled){return $n}
+  }catch{}
+ }
+}
+function ClickConfirmedPane($element,$expectedWindow){
+ if(!$element -or [PrintUI]::GetForegroundWindow() -ne $expectedWindow -or !(ActualDialog (Surface -SaveDialog))){throw 'Confirmed file dialog lost foreground'}
+ $r=$element.Current.BoundingRectangle
+ if($r.IsEmpty -or $r.Width -lt 8 -or $r.Height -lt 8){throw 'Native control not visibly reachable'}
+ [void][PrintUI]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))
+ [PrintUI]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+ [PrintUI]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+ Start-Sleep -Milliseconds 350
 }
 function Snap([string]$name){
  try{
@@ -107,7 +128,7 @@ try{
  $stage='save-dialog'
  InvokeButton $save
  $deadline=(Get-Date).AddSeconds(25)
- $edit=$null;$saveFile=$null
+ $edit=$null;$saveFile=$null;$filenamePane=$null;$savePane=$null;$saveHandle=[IntPtr]::Zero
  while((Get-Date) -lt $deadline){
   $root=Surface -SaveDialog
   if($root -and ([string]$root.Current.Name) -match 'Save As|Save Print Output As|حفظ باسم'){
@@ -141,16 +162,36 @@ try{
    }
    $saveFile=Visible $root '^Save$|^حفظ$' 'Button'
    if($edit -and $saveFile){break}
+   $filenamePane=NativePane $root 'FileNameControlHost' 'File name:'
+   $savePane=NativePane $root '1' 'Save'
+   if($filenamePane -and $savePane -and (ActualDialog $root)){
+    $saveHandle=[PrintUI]::GetForegroundWindow();break
+   }
   }
   Start-Sleep -Milliseconds 250
  }
- if(!$edit -or !$saveFile){throw 'Actual foreground Save As dialog unavailable'}
- $value=$null
- if(!$edit.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$value) -or !$value){throw 'File name field unavailable'}
- $value.SetValue($OutputFile)
- if($value.Current.Value -cne $OutputFile){throw 'Filename field did not retain requested path'}
- Snap 'native-print-save-dialog.png'
- InvokeButton $saveFile
+ if($edit -and $saveFile){
+  $value=$null
+  if(!$edit.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$value) -or !$value){throw 'File name field unavailable'}
+  $value.SetValue($OutputFile)
+  if($value.Current.Value -cne $OutputFile){throw 'Filename field did not retain requested path'}
+  Snap 'native-print-save-dialog.png'
+  InvokeButton $saveFile
+ }elseif($filenamePane -and $savePane -and $saveHandle -ne [IntPtr]::Zero){
+  # Verified Win32 Save Print Output As dialog exposes both controls as
+  # panes on this runner. The screenshot shows the actual filename editor.
+  ClickConfirmedPane $filenamePane $saveHandle
+  if([PrintUI]::GetForegroundWindow() -ne $saveHandle){throw 'File dialog lost focus'}
+  $focus=[System.Windows.Automation.AutomationElement]::FocusedElement
+  if(!$focus){throw 'File name focus not exposed'}
+  $fr=$focus.Current.BoundingRectangle;$pr=$filenamePane.Current.BoundingRectangle
+  if(!$pr.IntersectsWith($fr) -or $fr.IsEmpty){throw 'Focus did not land in filename pane'}
+  [Windows.Forms.Clipboard]::SetText($OutputFile)
+  try{[Windows.Forms.SendKeys]::SendWait('^a');[Windows.Forms.SendKeys]::SendWait('^v');Start-Sleep -Milliseconds 350}
+  finally{[Windows.Forms.Clipboard]::Clear()}
+  Snap 'native-print-save-dialog.png'
+  ClickConfirmedPane $savePane $saveHandle
+ }else{throw 'Actual foreground Save As dialog unavailable'}
  $stage='pdf-output'
  $deadline=(Get-Date).AddSeconds(25)
  do{
