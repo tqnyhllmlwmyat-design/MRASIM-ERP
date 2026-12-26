@@ -2,7 +2,7 @@
 name: MRASIM Native WebView Compatibility (test only)
 on:
   push:
-    branches: [feature/android-webview-compatibility, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2, qa/installer-native-runtime-final-preflight, qa/installer-expanded-final-preflight]
+    branches: [feature/android-webview-compatibility, feature/independent-branch-sync, qa/installer-corrected-final-preflight-v2, qa/installer-native-runtime-final-preflight, qa/installer-expanded-final-preflight, qa/installer-expanded-final-preflight-v2, qa/native-webview-saf-compile-fix]
     paths:
       - src/deployment/android/**
       - src/deployment/windows/Export-Android.ps1
@@ -50,7 +50,12 @@ jobs:
         run: |
           set -eu
           mkdir -p "$RUNNER_TEMP/compat-native"
-          javac -encoding UTF-8 -source 8 -target 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d "$RUNNER_TEMP/compat-native" src/deployment/android/src/org/mrasim/app/MainActivity.java src/deployment/android/src/org/mrasim/app/WebViewCompatibility.java
+          source_dir=src/deployment/android/src/org/mrasim/app
+          javac -encoding UTF-8 -source 8 -target 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d "$RUNNER_TEMP/compat-native" "$source_dir"/*.java
           test -f "$RUNNER_TEMP/compat-native/org/mrasim/app/MainActivity.class"
           test -f "$RUNNER_TEMP/compat-native/org/mrasim/app/WebViewCompatibility.class"
+          test -f "$RUNNER_TEMP/compat-native/org/mrasim/app/MobileFilePolicy.class"
+          test -f "$RUNNER_TEMP/compat-native/org/mrasim/app/MobileFileProvider.class"
+          echo 'Native source compile entry-point audit:'
+          git grep -n -E 'MainActivity\.java|javac.*deployment/android|javac.*android-35/android.jar' -- .github/workflows qa src/deployment/windows || true
           echo 'PASS actual Android native Java source compile; no package build'
