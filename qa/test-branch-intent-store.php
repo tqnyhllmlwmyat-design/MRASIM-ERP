@@ -15,7 +15,16 @@ foreach([$a,$b] as $d){$d->install();$d->tx(null,function()use($d,$org,$unit){
 });}
 ck($a->one('SELECT @@server_uuid s')['s']!==$b->one('SELECT @@server_uuid s')['s'],'actual two independent MySQL intent stores');
 deny(fn()=>$a->tx($org,fn()=>BranchIntentStore::ensure($a)),'schema creation never in business transaction');
+ck(BranchIntentStore::existingShapeValid($a)&&!BranchIntentStore::installed($a),'legacy schema has no technical tables yet');
+$a->pdo->exec("CREATE TABLE mrasim_booking_intents_v1 (malicious INT PRIMARY KEY) ENGINE=InnoDB");
+ck(!BranchIntentStore::existingShapeValid($a),'malformed present technical table refused');
+try{BranchIntentStore::ensure($a);throw new RuntimeException('malformed table unexpectedly accepted');}catch(Fault $e){ck($e->status===503,'existing malformed technical shape blocks all additions');}
+ck((int)$a->one("SELECT COUNT(*) n FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name LIKE 'mrasim_booking_%_v1'")['n']===1,'malformed test did not add other tables');
+$a->pdo->exec('DROP TABLE mrasim_booking_intents_v1'); // disposable test-only
 BranchIntentStore::ensure($a);BranchIntentStore::ensure($a);BranchIntentStore::ensure($b);
+$b->pdo->exec('DROP TABLE mrasim_booking_peer_heartbeat_v1'); // empty disposable table, simulate interrupted additive migration
+ck(BranchIntentStore::existingShapeValid($b)&&!BranchIntentStore::installed($b),'known valid partial technical schema detected');
+BranchIntentStore::ensure($b);ck(BranchIntentStore::installed($b),'repeat additive initialization completes only missing known table');
 ck(count(MRASIM_ENTITIES)===21&&(int)$a->one("SELECT COUNT(*) n FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name LIKE 'mrasim_booking_%_v1'")['n']===3,'additive technical tables, idempotent initializer and 21 business entities intact');
 $sa=new BranchIntentStore($a);$sb=new BranchIntentStore($b);
 $hall=hex(newId());$req=['unit_id'=>hex($unit),'resource_id'=>$hall,'resource_ids'=>[$hall],'start'=>'2027-01-15T10:00:00Z','end'=>'2027-01-15T11:00:00Z','expected_guests'=>2,'event_type'=>'WEDDING','package_id'=>null,'extras'=>[],'requirements'=>'private requirements','note'=>'private note','customer_name'=>'private guest','phone'=>'+967700000000','email'=>'guest@qa.invalid'];

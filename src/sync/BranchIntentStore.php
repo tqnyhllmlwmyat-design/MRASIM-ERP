@@ -76,10 +76,12 @@ final class BranchIntentStore
     public static function tableNames():array{return array_keys(self::S);}
     /** Read-only exact known technical schema assertion; no DDL. */
     public static function installed(Database $db):bool{return $db->mysql&&self::schemaValid($db);}
-    private static function schemaValid(Database $db):bool{
+    public static function existingShapeValid(Database $db):bool{return $db->mysql&&self::schemaValid($db,true);}
+    private static function schemaValid(Database $db,bool $missingAllowed=false):bool{
         foreach(self::S as $table=>$columns){
             $engine=$db->one('SELECT ENGINE e FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?',[$table]);
-            if(!$engine||strcasecmp((string)$engine['e'],'InnoDB')!==0)return false;
+            if(!$engine){if($missingAllowed)continue;return false;}
+            if(strcasecmp((string)$engine['e'],'InnoDB')!==0)return false;
             $rows=$db->all('SELECT COLUMN_NAME n,COLUMN_TYPE t,IS_NULLABLE nullable FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? ORDER BY ORDINAL_POSITION',[$table]);
             if(array_column($rows,'n')!==$columns)return false;
             foreach($rows as $r){
@@ -102,6 +104,7 @@ final class BranchIntentStore
     public static function ensure(Database $db):void{
         if(!$db->mysql||$db->inManagedTransaction()||$db->pdo->inTransaction())throw new Fault(409,'Technical intent schema requires independent MySQL outside a transaction.');
         if(self::schemaValid($db))return;
+        if(!self::existingShapeValid($db))throw new Fault(503,'Existing technical intent schema shape invalid; no changes applied.');
         // Never alter or replace a present table; complete only missing
         // additive tables, then require the whole exact shape. Old stores stay intact.
         foreach(self::schemaSql() as $name=>$sql){
