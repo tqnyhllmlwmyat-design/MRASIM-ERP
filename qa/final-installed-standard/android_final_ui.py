@@ -200,13 +200,64 @@ class Android:
     def snap(self,stage):
         raw=self.adb('exec-out','screencap','-p',binary=True);require(raw.startswith(b'\x89PNG'),'Actual screenshot invalid')
         (self.e.root/(stage+'.png')).write_bytes(raw)
+    def launcher_open(self,name,pkg=None):
+        # Ordinary visible Android launcher; no am start product shortcut.
+        self.adb('shell','input','keyevent','3');time.sleep(1)
+        self.adb('shell','input','swipe','520','2100','520','400','450');time.sleep(.8)
+        try:self.tap(name,exact=True,seconds=12,scroll=True)
+        except AssertionError:self.tap(name,seconds=15,scroll=True)
+        if pkg:
+            deadline=time.monotonic()+20
+            while time.monotonic()<deadline:
+                activities=self.adb('shell','dumpsys','activity','activities')
+                if any(pkg+'/' in line for line in activities.splitlines() if re.search(r'topResumedActivity|mResumedActivity|ResumedActivity',line)):return
+                window=self.adb('shell','dumpsys','window','windows')
+                if any(pkg+'/' in line for line in window.splitlines() if 'mCurrentFocus' in line):return
+                time.sleep(1)
+            raise AssertionError('Visible launcher did not open exact installed activity')
+    def choose_downloads(self):
+        try:self.tap('Downloads',exact=True,seconds=6);return
+        except AssertionError:pass
+        for nav in ('Show roots','Open navigation drawer','Menu','Navigation drawer'):
+            try:self.tap(nav,seconds=4);break
+            except AssertionError:continue
+        else:raise AssertionError('Visible Files navigation drawer unavailable')
+        self.tap('Downloads',exact=True,seconds=15)
     def launch(self,item,update=False):
-        flags=['install','-r'] if update else ['install']
-        require('Success' in self.adb(*flags,str(item['apk']),timeout=120),'Actual exported APK install rejected')
-        pkg=item['metadata']['package'];info=self.adb('shell','dumpsys','package',pkg)
+        pkg=item['metadata']['package'];name=item['metadata']['name']
+        guest='/sdcard/Download/'+item['apk'].name
+        # Engineering transfer of the exact exported bytes only. Installation
+        # and launch are accepted solely from actual visible Android controls.
+        self.adb('push',str(item['apk']),guest,timeout=120)
+        check=self.adb('shell','toybox','sha256sum',guest)
+        require(check.split()[0].lower()==item['sha256'],'Transferred APK differs from actual UI export')
+        self.launcher_open('Files')
+        self.choose_downloads()
+        self.tap(item['apk'].stem,seconds=30,scroll=True)
+        self.snap('installer-'+item['apk'].stem+'-opened')
+        try:
+            self.tap('Settings',exact=True,seconds=8)
+            self.find('Install unknown apps',seconds=15)
+            n=self.find('Allow from this source',seconds=15)
+            self.tap_node(n)
+            self.snap('installer-'+item['apk'].stem+'-source-permission')
+            self.adb('shell','input','keyevent','4')
+        except AssertionError:pass
+        # System confirmation is always required. An already-installed package
+        # may say Update or Install depending on Android Package Installer UI.
+        labels=('Update','Install') if update else ('Install',)
+        for label in labels:
+            try:self.tap(label,exact=True,seconds=12);break
+            except AssertionError:continue
+        else:raise AssertionError('Visible Android system install/update confirmation unavailable')
+        self.find('App installed',seconds=90)
+        self.snap('installer-'+item['apk'].stem+'-installed')
+        self.tap('Done',exact=True,seconds=15)
+        info=self.adb('shell','dumpsys','package',pkg)
         require(re.search(r'\bversionCode='+str(item['version'])+r'\b',info),'Installed package version differs from exported APK')
-        self.adb('shell','am','start','-W','-n',pkg+'/org.mrasim.app.MainActivity')
-        require(pkg in self.adb('shell','dumpsys','activity','activities'),'Actual exported activity not running')
+        self.e.check('visible_android_system_install_'+item['apk'].stem,{'package':pkg,'version':item['version'],'sha256':item['sha256']})
+        self.launcher_open(name,pkg)
+        self.e.check('visible_android_launcher_'+item['apk'].stem,{'package':pkg})
     @staticmethod
     def desc(n):return (n.get('text','')+' '+n.get('content-desc','')).strip()
     @staticmethod
@@ -238,7 +289,11 @@ class Android:
         raise AssertionError('Visible Android control missing: '+label)
     def tap(self,label,**kw):self.tap_node(self.find(label,**kw))
     def edit(self,n,value):
-        self.tap_node(n);self.adb('shell','input','text',value);self.adb('shell','input','keyevent','4')
+        self.tap_node(n)
+        # Real visible keyboard actions clear a stale search value without
+        # DOM access, clipboard injection, or app internals.
+        self.adb('shell','input','keyevent','123',*(['67']*max(1,min(128,len(n.get('text',''))+1))))
+        self.adb('shell','input','text',value);self.adb('shell','input','keyevent','4')
     def search_field(self):
         try:return self.find('رقم الحجز أو اسم القاعة',seconds=6)
         except AssertionError:
@@ -399,7 +454,7 @@ def main(evidence):
                     e.pc(owner,'07-pc-owner-foreign-draft-unchanged');e.check('pc_foreign_booking_unchanged')
                     # Android activity may be in background after PC screenshot;
                     # actual visible launcher resumes same installed instance.
-                    android.adb('shell','am','start','-W','-n',a['metadata']['package']+'/org.mrasim.app.MainActivity')
+                    android.launcher_open(a['metadata']['name'],a['metadata']['package'])
                     android.tap('حجوزاتي',seconds=25)
                     android.edit(android.search_field(),other_ref)
                     android.tap('بحث',exact=True,seconds=20)
@@ -425,7 +480,9 @@ def main(evidence):
             e.phase('native_android_ui_acceptance_completed')
             e.result['ui_completed']=True;e.write()
         except Exception as exc:
-            e.result['failure']=type(exc).__name__;e.write()
+            e.result['failure']=type(exc).__name__
+            if isinstance(exc,AssertionError):e.result['failure_reason']=str(exc)[:180]
+            e.write()
             if android:
                 try:android.snap('failure-android-visible')
                 except Exception:pass
