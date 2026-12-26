@@ -183,19 +183,171 @@ final class BranchSeedExport
         return self::maintenance($config,$org,$csrf,function(Context $ctx,string $dir)use($org,$branch,$node){
             $key=self::stagedKey($ctx,$org,$branch,$node);$secret=self::secret($ctx,$dir);
             try{
-                $expires=time()+600;
-                try{$wire=BranchFreshSeed::export($ctx->db,$org,$branch,$node,$key,$secret,$expires);}
+                $expires=time()+600;$selection=null;
+                try{$wire=BranchFreshSeed::export($ctx->db,$org,$branch,$node,$key,$secret,$expires,$selection);}
                 catch(InvalidArgumentException $e){throw new Fault(409,$e->getMessage());}
                 $digest=hash('sha256',$wire);$identity=self::publicIdentity($org,$secret);
-                $ctx->db->tx(hex2bin($org),function()use($ctx,$org,$branch,$node,$digest,$expires,$identity){
+                $ctx->db->tx(hex2bin($org),function()use($ctx,$org,$branch,$node,$digest,$expires,$identity,$selection){
                     audit($ctx->db,'EXPORT',hex2bin($org),hex2bin($branch),$ctx->actor,[
                         'purpose'=>'MRASIM_BRANCH_FRESH_SEED','branch'=>$branch,'recipient_node'=>$node,'sha256'=>$digest,
                         'root_key_sha256'=>$identity['root_key_sha256'],'expires_at'=>$expires,'write_authority'=>false,'replication_enabled'=>false
                     ],['result_code'=>'BRANCH_FRESH_SEED_EXPORTED','entity_id'=>hex2bin($node)]);
+                    if(!is_array($selection))throw new Fault(409,'Seed credential selection unavailable.');
+                    audit($ctx->db,'EXPORT',requireId($org),requireId($branch),$ctx->actor,[
+                        'v'=>1,'purpose'=>'MRASIM_BRANCH_FRESH_SEED_SELECTION','org'=>$org,'branch'=>$branch,'recipient_node'=>$node,
+                        'seed_sha256'=>$digest,'root_key_sha256'=>$identity['root_key_sha256'],
+                        'grant_bindings'=>$selection['grant_bindings'],'role_bindings'=>$selection['role_bindings']
+                    ],['result_code'=>'BRANCH_FRESH_SEED_SELECTION_V1','entity_id'=>requireId($node),
+                        'dedupe_key'=>self::selectionKey($org,$branch,$node,$digest)]);
                 });
                 return $identity+['branch'=>$branch,'recipient_node'=>$node,'expires_at'=>$expires,'sha256'=>$digest,
                     'filename'=>'mrasim-branch-fresh-'.$branch.'-'.$node.'.seed','wire'=>$wire,'write_authority'=>false,'replication_enabled'=>false];
             }finally{sodium_memzero($secret);}
+        });
+    }
+
+    private static function selectionKey(string $org,string $branch,string $node,string $seed):string{
+        return hash('sha256',packJson(['MRASIM:branch-fresh-seed-selection:v1',$org,$branch,$node,$seed]),true);
+    }
+    private static function credentialKey(string $org,string $node,string $challenge):string{
+        return hash('sha256',packJson(['MRASIM:branch-local-credential-authorized:v1',$org,$node,$challenge]),true);
+    }
+    private static function credentialDigest(mixed $s):string{
+        if(!is_string($s)||!preg_match('/\A[a-f0-9]{64}\z/D',$s))throw new Fault(422,'Invalid credential digest.');
+        return $s;
+    }
+    private static function credentialList(mixed $v,bool $digest=false,bool $allowEmpty=false):array{
+        if(!is_array($v)||!array_is_list($v)||(!$allowEmpty&&count($v)<1)||count($v)>128)throw new Fault(422,'Invalid credential selection.');
+        foreach($v as $x){if($digest)self::credentialDigest($x);else self::id($x);}
+        $sorted=$v;sort($sorted,SORT_STRING);
+        if($sorted!==$v||count(array_unique($v))!==count($v))throw new Fault(422,'Noncanonical credential selection.');
+        return $v;
+    }
+    private static function credentialDecode(string $s):array{
+        try{$v=json_decode($s,true,10,JSON_THROW_ON_ERROR);}catch(JsonException){throw new Fault(422,'Invalid credential request.');}
+        if(!is_array($v)||packJson($v)!==$s)throw new Fault(422,'Noncanonical credential request.');
+        return $v;
+    }
+    private static function credentialB64(mixed $s):string{
+        if(!is_string($s)||$s===''||($b=base64_decode($s,true))===false||base64_encode($b)!==$s)throw new Fault(422,'Invalid credential encoding.');
+        return $b;
+    }
+    private static function credentialTime(array $v):void{
+        $now=time();
+        if(!is_int($v['issued_at'])||!is_int($v['expires_at'])||$v['issued_at']>$now||$v['expires_at']<=$now||$v['expires_at']<=$v['issued_at']||$v['expires_at']-$v['issued_at']>300)
+            throw new Fault(409,'Credential challenge expired or outside allowed time.');
+    }
+    private static function credentialRequest(Context $ctx,string $org,string $wire):array{
+        if(strlen($wire)>32768)throw new Fault(422,'Credential challenge too large.');
+        $f=self::credentialDecode($wire);self::fields($f,['body','sig']);
+        $body=self::credentialB64($f['body']);$sig=self::credentialB64($f['sig']);$v=self::credentialDecode($body);
+        self::fields($v,['v','purpose','org','branch','node','seed_sha256','user','role_ids','grant_ids','username','challenge','issued_at','expires_at']);
+        if($v['v']!==1||$v['purpose']!=='MRASIM_BRANCH_LOCAL_CREDENTIAL_AUTHORIZATION'||$v['org']!==$org)throw new Fault(403,'Credential scope rejected.');
+        foreach(['branch','node','user'] as $k)self::id($v[$k]);self::credentialDigest($v['seed_sha256']);self::credentialDigest($v['challenge']);
+        self::credentialList($v['role_ids']);self::credentialList($v['grant_ids']);
+        if(!is_string($v['username'])||!preg_match('/\A[a-z0-9][a-z0-9_.-]{2,63}\z/D',$v['username'])||authNormalizedEmail($v['username'])!==$v['username'].'@local.mrasim.invalid')throw new Fault(422,'Local alias required.');
+        self::credentialTime($v);
+        $key=self::stagedKey($ctx,$org,$v['branch'],$v['node']);
+        if(strlen($sig)!==SODIUM_CRYPTO_SIGN_BYTES||!sodium_crypto_sign_verify_detached($sig,$body,$key))throw new Fault(403,'Registered node credential signature rejected.');
+        return ['body'=>$body,'request'=>$v,'node_key'=>$key];
+    }
+    private static function eventIntegrity(array $r,array $expected,?string $dedupe):void{
+        $actual=unpackJson($r['event_details']);ksort($actual);$sorted=$expected;ksort($sorted);
+        if($actual!==$sorted||($r['dedupe_key']??null)!==$dedupe||!preg_match('/\Auser:[a-f0-9]{32}\z/D',$r['created_actor']))throw new Fault(409,'Credential provenance event rejected.');
+        $di=['id'=>$r['id'],'org_id'=>$r['org_id'],'unit_id'=>$r['unit_id'],'event_kind'=>$r['event_kind'],'event_details'=>$expected,
+            'trace_id'=>$r['trace_id'],'occurred_at'=>$r['occurred_at'],'result_code'=>$r['result_code'],'entity_id'=>$r['entity_id']];
+        if($dedupe!==null)$di['dedupe_key']=$dedupe;
+        foreach($di as $k=>$v)if(is_string($v)&&binaryField($k))$di[$k]=bin2hex($v);
+        ksort($di);
+        if(!is_string($r['event_digest'])||!hash_equals($r['event_digest'],hash('sha256',packJson([$r['created_actor'],$di]),true)))
+            throw new Fault(409,'Credential provenance event integrity rejected.');
+    }
+    private static function exportedSelection(Context $ctx,array $v,array $pin):array{
+        $db=$ctx->db;$org=requireId($v['org']);$branch=requireId($v['branch']);$node=requireId($v['node']);$seed=$v['seed_sha256'];
+        $cols='id,org_id,unit_id,event_kind,event_details,trace_id,occurred_at,dedupe_key,result_code,entity_id,event_digest,created_actor';
+        $base=$db->all("SELECT $cols FROM audit_events WHERE org_id=? AND unit_id=? AND entity_id=? AND event_kind='EXPORT' AND result_code='BRANCH_FRESH_SEED_EXPORTED' AND JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.sha256'))=? LIMIT 2",
+            [bytes($org),bytes($branch),bytes($node),$seed]);
+        if(count($base)!==1)throw new Fault(409,'Exact seed export provenance unavailable.');
+        $d=unpackJson($base[0]['event_details']);$expiry=$d['expires_at']??null;
+        if(!is_int($expiry)||$expiry<=0)throw new Fault(409,'Seed export expiry evidence missing.');
+        $export=['purpose'=>'MRASIM_BRANCH_FRESH_SEED','branch'=>$v['branch'],'recipient_node'=>$v['node'],'sha256'=>$seed,
+            'root_key_sha256'=>$pin['root_key_sha256'],'expires_at'=>$expiry,'write_authority'=>false,'replication_enabled'=>false];
+        self::eventIntegrity($base[0],$export,null);
+        $recorded=(new DateTimeImmutable($base[0]['occurred_at'],new DateTimeZone('UTC')))->getTimestamp();
+        if($v['issued_at']<$recorded||$expiry<=$recorded)throw new Fault(409,'Credential challenge predates seed export.');
+        $key=self::selectionKey($v['org'],$v['branch'],$v['node'],$seed);
+        $r=$db->one("SELECT $cols FROM audit_events WHERE org_id=? AND unit_id=? AND entity_id=? AND event_kind='EXPORT' AND result_code='BRANCH_FRESH_SEED_SELECTION_V1' AND dedupe_key=?",
+            [bytes($org),bytes($branch),bytes($node),bytes($key)]);
+        if(!$r)throw new Fault(409,'Exact seed staff selection evidence missing; prepare a new verified fresh seed.');
+        $details=unpackJson($r['event_details']);
+        $grants=self::credentialList($details['grant_bindings']??null,true,true);$roles=self::credentialList($details['role_bindings']??null,true,true);
+        $expected=['v'=>1,'purpose'=>'MRASIM_BRANCH_FRESH_SEED_SELECTION','org'=>$v['org'],'branch'=>$v['branch'],'recipient_node'=>$v['node'],
+            'seed_sha256'=>$seed,'root_key_sha256'=>$pin['root_key_sha256'],'grant_bindings'=>$grants,'role_bindings'=>$roles];
+        self::eventIntegrity($r,$expected,$key);
+        return $expected;
+    }
+    private static function verifyCentralSelection(Context $ctx,array $v,array $proof):void{
+        $db=$ctx->db;$org=requireId($v['org']);$branch=requireId($v['branch']);$user=requireId($v['user']);
+        $u=$db->get('users',$user);if(!$u||$u['state']!=='ACTIVE')throw new Fault(403,'Active selected central staff user required.');
+        $roles=[];
+        foreach($v['role_ids'] as $id){
+            $role=$db->get('roles',requireId($id));
+            if(!$role||$role['org_id']!==$org||$role['state']!=='ACTIVE'||$role['audience']!=='STAFF'||$role['scope_allowed']!=='UNIT_ONLY'||$role['unit_kind_allowed']!=='BRANCH')
+                throw new Fault(403,'Current branch-local staff role rejected.');
+            $perms=$db->all('SELECT permission_code,state FROM role_permissions WHERE org_id=? AND role_id=?',[bytes($org),bytes($role['id'])]);
+            if(!in_array(BranchFreshSeed::credentialRoleBinding($id,$perms),$proof['role_bindings'],true))throw new Fault(409,'Current role permissions differ from verified exported seed.');
+            $roles[$id]=false;
+        }
+        $now=utc();
+        foreach($v['grant_ids'] as $id){
+            $g=$db->get('role_grants',requireId($id));$role=$g?hex($g['role_id']):null;
+            if(!$g||$g['org_id']!==$org||$g['unit_id']!==$branch||$g['user_id']!==$user||$g['state']!=='ACTIVE'||$g['audience']!=='STAFF'||$g['scope_mode']!=='UNIT'||
+                $g['supplier_id']!==null||$g['parent_grant_id']!==null||!array_key_exists($role,$roles)||$g['valid_from']>$now||($g['valid_to']!==null&&$g['valid_to']<=$now))
+                throw new Fault(403,'Current selected branch staff grant rejected.');
+            $binding=BranchFreshSeed::credentialGrantBinding(['id'=>$id,'user_id'=>$v['user'],'role_id'=>$role,'unit_id'=>$v['branch'],
+                'valid_from'=>$g['valid_from'],'valid_to'=>$g['valid_to'],'seat_no'=>$g['seat_no']===null?null:(int)$g['seat_no']]);
+            if(!in_array($binding,$proof['grant_bindings'],true))throw new Fault(409,'Selected grant absent from exact exported seed.');
+            $roles[$role]=true;
+        }
+        if(in_array(false,$roles,true))throw new Fault(403,'Each selected role requires a matching grant.');
+    }
+    /** Owner-only, scoped signing of the node's exact local credential request. */
+    public static function authorizeCredential(array $config,array $input,string $csrf):array{
+        self::fields($input,['org','challenge_wire','confirm_local_credential']);$org=self::id($input['org']);
+        if($input['confirm_local_credential']!==true||!is_string($input['challenge_wire'])||strlen($input['challenge_wire'])>32768)
+            throw new Fault(422,'Explicit local credential authorization required.');
+        $nodeWire=$input['challenge_wire'];
+        return self::maintenance($config,$org,$csrf,function(Context $ctx,string $dir)use($org,$nodeWire){
+            $verified=self::credentialRequest($ctx,$org,$nodeWire);$v=$verified['request'];$body=$verified['body'];
+            return $ctx->db->tx(requireId($org),function()use($ctx,$dir,$v,$body,$nodeWire,$verified){
+                self::credentialTime($v);$pin=self::pinnedIdentity($ctx);
+                if($pin===null||hash_equals(self::publicKey($pin['root_public_key']),$verified['node_key']))throw new Fault(409,'Independent existing root signer required.');
+                $proof=self::exportedSelection($ctx,$v,$pin);self::verifyCentralSelection($ctx,$v,$proof);
+                $key=self::credentialKey($v['org'],$v['node'],$v['challenge']);$requestHash=hash('sha256',$nodeWire);
+                $prior=$ctx->db->one("SELECT id,org_id,unit_id,event_kind,event_details,trace_id,occurred_at,dedupe_key,result_code,entity_id,event_digest,created_actor FROM audit_events WHERE dedupe_key=?",[bytes($key)]);
+                if($prior!==null){
+                    $p=unpackJson($prior['event_details']);
+                    if($prior['org_id']!==requireId($v['org'])||$prior['unit_id']!==requireId($v['branch'])||$prior['entity_id']!==requireId($v['user'])||
+                        $prior['event_kind']!=='DOMAIN_ACTION'||$prior['result_code']!=='BRANCH_LOCAL_CREDENTIAL_AUTHORIZED_V1'||($p['request_sha256']??null)!==$requestHash)
+                        throw new Fault(409,'Conflicting credential challenge replay.');
+                }
+                $secret=self::secret($ctx,$dir);
+                try{
+                    self::credentialTime($v);
+                    $wire=packJson(['body'=>base64_encode($body),'sig'=>base64_encode(sodium_crypto_sign_detached($body,$secret))]);
+                    $sha=hash('sha256',$wire);
+                    $summary=['v'=>1,'org'=>$v['org'],'branch'=>$v['branch'],'node'=>$v['node'],'seed_sha256'=>$v['seed_sha256'],'user'=>$v['user'],
+                        'role_ids'=>$v['role_ids'],'grant_ids'=>$v['grant_ids'],'challenge_sha256'=>hash('sha256',$v['challenge']),
+                        'request_sha256'=>$requestHash,'authorization_sha256'=>$sha,'expires_at'=>$v['expires_at'],'login_enabled'=>false];
+                    if($prior!==null)self::eventIntegrity($prior,$summary,$key);
+                    else audit($ctx->db,'DOMAIN_ACTION',requireId($v['org']),requireId($v['branch']),$ctx->actor,$summary,
+                        ['entity_id'=>requireId($v['user']),'result_code'=>'BRANCH_LOCAL_CREDENTIAL_AUTHORIZED_V1','dedupe_key'=>$key]);
+                    self::credentialTime($v);
+                    return ['state'=>'CREDENTIAL_AUTHORIZED','login_enabled'=>false,'org'=>$v['org'],'branch'=>$v['branch'],'node'=>$v['node'],'seed_sha256'=>$v['seed_sha256'],
+                        'user'=>$v['user'],'role_ids'=>$v['role_ids'],'grant_ids'=>$v['grant_ids'],'username'=>$v['username'],'expires_at'=>$v['expires_at'],
+                        'sha256'=>$sha,'filename'=>'mrasim-branch-credential-'.$v['user'].'.mrasimcred','wire'=>$wire];
+                }finally{sodium_memzero($secret);}
+            });
         });
     }
 }
