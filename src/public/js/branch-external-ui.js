@@ -126,7 +126,8 @@ export async function externalAccessAction(source){
             const requested=recoveryOwnerPayload(state.session.org.id,row,previous,wire);
             const result=await api('branch-external-recover',{body:requested});
             if(result?.state==='ALREADY_ACCEPTED'||result?.state==='NO_LOCAL_ACCOUNT_REVOKED'){
-                await loadExternalOptions();return {message:result.state==='ALREADY_ACCEPTED'?'الإذن السابق قُبل بالفعل؛ لم يُصدر إذن مكرر.':'أثبت الفرع عدم وجود حساب محلي صالح لهذا الإذن؛ سُجّل الإلغاء.'};
+                // A reconciliation has no new bearer. Remove any older same-route download immediately.
+                proof=null;proofPanel();await loadExternalOptions();return {message:result.state==='ALREADY_ACCEPTED'?'الإذن السابق قُبل بالفعل؛ لم يُصدر إذن مكرر.':'أثبت الفرع عدم وجود حساب محلي صالح لهذا الإذن؛ سُجّل الإلغاء.'};
             }
             if(!['ENROLL','RENEW','REVOKE'].includes(result?.action))throw new Error('تعذر التحقق من نتيجة الاسترداد.');
             await acceptWire(result,{node:row.node,user:previous.user,audience:previous.audience,username:previous.username,action:result.action},key,false,row.branch);
