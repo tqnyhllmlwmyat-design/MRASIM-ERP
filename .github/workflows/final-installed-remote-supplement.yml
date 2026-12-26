@@ -1,7 +1,7 @@
-name: Expanded final installed remote same-host UI supplement (no packaging)
+name: Exact installed attachment and global policy visible sync (no packaging)
 on:
   push:
-    branches: [qa/final-installed-attachment-remote-recovery]
+    branches: [qa/final-installed-attachment-policy-sync]
     paths: ['qa/final-ui/candidate-pin.json']
 permissions:
   contents: read
@@ -15,9 +15,7 @@ jobs:
       matrix:
         include:
           - lane: intent
-            video: MRASIM_Final_Installed_Remote_Intent_Partial.mp4
-          - lane: external
-            video: MRASIM_Final_Installed_Remote_External_Partial.mp4
+            video: MRASIM_Build46_Attachment_Global_Policy.mp4
     env:
       PYTHONUTF8: '1'
       PYTHONIOENCODING: utf-8
@@ -51,7 +49,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MRASIM-Final-Installed-Remote-${{ matrix.lane }}-Partial-SameHostFixtures
+          name: MRASIM-Build46-Attachment-Global-Policy-SameHostFixtures
           path: |
             remote-review/source-identity.json
             remote-review/official-delivery-receipt.json

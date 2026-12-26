@@ -1,7 +1,7 @@
 name: Expanded installed remote fixture recorder static QA (no package)
 on:
   push:
-    branches: [qa/final-installed-attachment-remote-recovery]
+    branches: [qa/final-installed-attachment-policy-sync]
     paths: ['qa/final-installed-remote/**','qa/final-installed-standard/**','qa/final-ui/**','.github/workflows/final-installed-remote-supplement.yml','.github/workflows/final-installed-remote-preflight.yml','!qa/final-ui/candidate-pin.json']
 permissions:
   contents: read

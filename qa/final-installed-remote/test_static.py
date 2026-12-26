@@ -4,7 +4,7 @@ ROOT=HERE.parents[1]
 class RemoteInstalledContract(unittest.TestCase):
  def test_pin_only_and_no_package(self):
   w=(ROOT/'.github/workflows/final-installed-remote-supplement.yml').read_text()
-  self.assertIn('branches: [qa/final-installed-attachment-remote-recovery]',w);self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
+  self.assertIn('branches: [qa/final-installed-attachment-policy-sync]',w);self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
   self.assertNotIn('workflow_dispatch:',w);self.assertNotIn('Build-Installer',w)
   self.assertIn('pin_fetch.py verified-remote-candidate',w)
  def test_exact_installed_assets_and_real_visible_browser(self):
@@ -47,4 +47,13 @@ class RemoteInstalledContract(unittest.TestCase):
    self.assertIn('release/mrasim-attachment-final',s)
   self.assertIn("EXPECTED_PRODUCT_COMMIT='5509c4d65bddb174127dcc218ff0dd174cb6332c'",pin)
   self.assertIn("EXPECTED_PRODUCT_TREE='82b90273e843d6ed0eb4555abd1d39ea1b9edc78'",pin)
+ def test_attachment_and_policy_are_visible_and_same_host(self):
+  s=(HERE/'intent_visible.py').read_text()
+  for marker in ("name='رفع مرفق'","staff.expect_file_chooser()","owner.expect_download(","received.read_bytes()==proof_bytes","expected_delivered=1","expected_delivered=0","visible_flags(owner,False)","visible_flags(owner,True)","branch_guest_flags(guest,False","branch_guest_flags(guest,True"):
+   self.assertIn(marker,s)
+  r=(HERE/'record.py').read_text()
+  self.assertIn('PASS actual branch attachment visible upload signed sync center download exact bytes and no duplicate',r)
+  self.assertIn('PASS actual center visible global policy disable and reenable via branch manual sync and guest links',r)
+  w=(ROOT/'.github/workflows/final-installed-remote-supplement.yml').read_text()
+  self.assertNotIn('- lane: external',w)
 if __name__=='__main__':unittest.main()

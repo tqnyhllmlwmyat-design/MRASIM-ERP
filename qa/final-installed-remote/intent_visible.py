@@ -1,7 +1,8 @@
 """Actual source UI on two verified independently writable MySQL stores with signed HTTPS transport.
 The engineering fixture creates only runtime and catalog. Business mode/intent/decision operations are visible UI.
 CLI pump only schedules exact authenticated transport; no direct business action, no private manifest in artifacts."""
-import os,json,tempfile,subprocess,time,datetime
+import os,json,tempfile,subprocess,time,datetime,hashlib
+from PIL import Image
 from pathlib import Path
 APP=Path(os.environ['QA_INSTALLED_ROOT'])/'public'
 PHP=os.environ['QA_REMOTE_PHP'];INI=os.environ['QA_REMOTE_PHP_INI']
@@ -28,6 +29,39 @@ def login(page,url,account,mode):
  form=page.locator('form[data-p-form=login]');form.locator('[name=email]').fill(account['login']);form.locator('[name=password]').fill(account['password']);form.locator('button[type=submit]').click()
  if mode=='staff':page.locator('.erp-shell').wait_for(state='visible',timeout=30000)
  else:expect(page.locator('.p-private-brand')).to_contain_text('حساب العميل',timeout=30000)
+def visible_sync(page,name,expected_delivered=None,expected_policy=None):
+ page.bring_to_front();click(page,'a[href="#/sync"]:visible')
+ button=page.get_by_role('button',name='مزامنة خوادم الفروع الآن',exact=True)
+ button.wait_for(state='visible',timeout=30000);snap(page,name+'-before')
+ time.sleep(1.1)
+ with page.expect_response(lambda r:'r=branch-sync-now' in r.url and r.request.method=='POST',timeout=60000) as event:button.click()
+ response=event.value;assert response.status==200
+ evidence=response.json()['data']
+ assert evidence['retry']==0 and evidence['pending']==0
+ if expected_delivered is not None:assert evidence['delivered']==expected_delivered
+ if expected_policy is not None:assert evidence['policy']['status']==expected_policy
+ expect(page.get_by_text('تم التحقق من سياسة المركز',exact=False).first).to_be_visible(timeout=30000)
+ snap(page,name+'-after')
+ print('SAFE visible signed sync result delivered='+str(evidence['delivered'])+' retry='+str(evidence['retry'])+' pending='+str(evidence['pending'])+' policy='+str(evidence['policy']['status']),flush=True)
+ return evidence
+def visible_flags(page,enabled):
+ page.bring_to_front();click(page,'a[href="#/policies"]:visible')
+ page.locator('[data-erp-do="org-policy"]').click()
+ dialog=page.locator('#dialog[open]')
+ dialog.locator('input[name=customers]').set_checked(enabled);dialog.locator('input[name=suppliers]').set_checked(enabled)
+ legal=dialog.locator('input[name=legal_name]')
+ if not legal.input_value():legal.fill('QA Distributed Organization')
+ with page.expect_response(lambda r:'r=action' in r.url and r.request.method=='POST',timeout=30000) as result:
+  dialog.locator('button[type=submit]').click()
+ assert result.value.status==200;expect(dialog).to_have_count(0,timeout=30000)
+def branch_guest_flags(page,enabled,label):
+ page.bring_to_front();page.goto(local+'/#/login?mode=staff');page.reload()
+ page.locator('form[data-p-form=login]').wait_for(state='visible',timeout=30000)
+ for name in ('دخول العملاء','دخول الموردين'):
+  links=page.get_by_role('link',name=name,exact=True)
+  if enabled:expect(links.first).to_be_visible(timeout=15000)
+  else:expect(links).to_have_count(0,timeout=15000)
+ snap(page,label)
 def owner_branch(page):
  page.bring_to_front()
  if '/branch-edit/' not in page.url:
@@ -135,6 +169,36 @@ with tempfile.TemporaryDirectory(prefix='mrasim-intent-ui-private-',dir=os.envir
     pump();refresh_customer(customer)
     expect(customer.locator('[data-remote-intent-row="'+first+'"]')).to_contain_text('تحت المراجعة',timeout=30000)
     snap(customer,'07-center-under-review');print('PASS signed accepted intent actual branch booking with full selected offer/extra/requirements, not confirmed',flush=True)
+    # Existing authorized bookings role: actual visible attachment upload on the accepted booking.
+    staff.bring_to_front();click(staff,'a[href="#/bookings"]:visible');click(staff,'a[href="#/booking/'+booking_id+'"]:visible')
+    proof_file=private/'synthetic-attachment-46.png'
+    Image.new('RGB',(16,16),(12,105,164)).save(proof_file,format='PNG')
+    proof_bytes=proof_file.read_bytes();proof_sha=hashlib.sha256(proof_bytes).hexdigest()
+    staff.get_by_role('button',name='رفع مرفق',exact=True).click()
+    dialog=staff.locator('#dialog[open]');dialog.locator('[name=file_purpose]').select_option('CUSTOMER_DOCUMENT')
+    with staff.expect_file_chooser() as fc:dialog.locator('[name=attachment]').click()
+    fc.value.set_files(str(proof_file));snap(staff,'attachment-visible-selected')
+    with staff.expect_response(lambda r:'r=action' in r.url and r.request.method=='POST',timeout=30000) as uploaded:
+     dialog.locator('button[type=submit]').click()
+    assert uploaded.value.status==200;expect(dialog).to_have_count(0,timeout=30000)
+    expect(staff.get_by_role('link',name=proof_file.name,exact=True)).to_be_visible(timeout=30000)
+    snap(staff,'attachment-visible-branch-stored')
+    # Actual visible signed delivery, no hidden pump for this attachment.
+    visible_sync(staff,'attachment-manual-signed',expected_delivered=1)
+    owner.bring_to_front();click(owner,'a[href="#/bookings"]:visible')
+    owner.reload();owner.locator('.erp-shell').wait_for()
+    click(owner,'a[href="#/booking/'+booking_id+'"]:visible')
+    link=owner.get_by_role('link',name=proof_file.name,exact=True)
+    expect(link).to_have_count(1,timeout=30000);snap(owner,'attachment-visible-center-link')
+    with owner.expect_download(timeout=30000) as got:link.click()
+    received=private/'downloaded-center-attachment.png';got.value.save_as(str(received))
+    assert received.read_bytes()==proof_bytes and hashlib.sha256(received.read_bytes()).hexdigest()==proof_sha
+    visible_sync(staff,'attachment-replay-no-duplicate',expected_delivered=0)
+    owner.reload();owner.locator('.erp-shell').wait_for()
+    expect(owner.get_by_role('link',name=proof_file.name,exact=True)).to_have_count(1,timeout=30000)
+    snap(owner,'attachment-center-one-after-retry')
+    print('PASS actual branch attachment visible upload signed sync center download exact bytes and no duplicate',flush=True)
+
     set_mode(owner,'STOP_WHEN_UNVERIFIED');customer.bring_to_front();customer.reload()
     f,_,_=request(customer,8,'طلب مباشر مرئي للاختبار')
     expect(f.locator('button[data-mode=intent]')).to_be_disabled()
@@ -161,6 +225,17 @@ with tempfile.TemporaryDirectory(prefix='mrasim-intent-ui-private-',dir=os.envir
     time.sleep(32);refresh_customer(customer)
     expect(customer.locator('[data-remote-intent-row="'+third+'"]')).to_contain_text('انتهت مدة الطلب',timeout=30000)
     snap(customer,'11-real-expired-contacting');print('PASS visible genuine STOP live/REJECTED/EXPIRED states; no false confirmation',flush=True)
+    # Real owner global portal policy and branch manual synchronization, same-host only.
+    guest=qaPage(browser,viewport={'width':1200,'height':800})
+    branch_guest_flags(guest,True,'global-policy-originally-enabled')
+    visible_flags(owner,False);snap(owner,'global-policy-center-disabled')
+    visible_sync(staff,'global-policy-disabled-sync',expected_policy='APPLIED')
+    branch_guest_flags(guest,False,'global-policy-branch-denied')
+    visible_flags(owner,True);snap(owner,'global-policy-center-reenabled')
+    visible_sync(staff,'global-policy-reenabled-sync',expected_policy='APPLIED')
+    branch_guest_flags(guest,True,'global-policy-branch-reenabled')
+    print('PASS actual center visible global policy disable and reenable via branch manual sync and guest links',flush=True)
+
     browser.close()
   except Exception:
    for label,page in [('owner',locals().get('owner')),('customer',locals().get('customer')),('staff',locals().get('staff'))]:
