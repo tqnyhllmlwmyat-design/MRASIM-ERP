@@ -40,3 +40,45 @@ jobs:
       - name: Synthetic actual Windows native picker smoke only (no MRASIM installation)
         shell: powershell
         run: .\qa\final-ui\test-independent-native-picker.ps1
+  source-webview-cdp-smoke:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fallback exact integrated product source for early recorder branch (no installer)
+        if: hashFiles('src/deployment/windows/Branch-Release.ps1') == ''
+        uses: actions/checkout@v4
+        with:
+          ref: 64f8aa5347dceeacf783aa92032e76598441573b
+          path: native-integrated-source
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check playwright
+      - name: Compile actual non-QA native DesktopHost and attach to visible welcome only
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $src=if(Test-Path 'src/deployment/windows/Branch-Release.ps1'){(Resolve-Path 'src').Path}else{(Resolve-Path 'native-integrated-source/src').Path}
+          $port=9333
+          if((Test-Path (Join-Path $env:LOCALAPPDATA 'MRASIM')) -or (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)){throw 'Fresh isolated source-smoke runner required'}
+          $sdkZip=Join-Path $env:RUNNER_TEMP 'webview2-cdp-smoke-sdk.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $sdkZip 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg'
+          if($LASTEXITCODE -ne 0){throw 'Pinned WebView2 SDK unavailable'}
+          $sdk=Join-Path $env:RUNNER_TEMP 'webview2-cdp-smoke-sdk';Expand-Archive $sdkZip $sdk
+          $native=Join-Path $src 'deployment\windows'
+          & "$native\Build-DesktopHost.ps1" -SdkDirectory $sdk -OutputDirectory $native
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=$port --remote-debugging-address=127.0.0.1 --force-renderer-accessibility"
+          $app=Start-Process (Join-Path $native 'MRASIM.Desktop.exe') -PassThru
+          try{
+            python qa/final-ui/test-independent-cdp-welcome.py $port
+            if($LASTEXITCODE -ne 0){throw 'Actual non-QA source native welcome attach failed'}
+            if(Test-Path (Join-Path $env:LOCALAPPDATA 'MRASIM')){throw 'Welcome-only test unexpectedly created product DataRoot'}
+          }finally{
+            Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
+            if(!$app.HasExited){[void]$app.CloseMainWindow();if(!$app.WaitForExit(8000)){$app.Kill();$app.WaitForExit()}}
+            $app.Dispose()
+          }

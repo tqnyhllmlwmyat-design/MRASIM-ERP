@@ -41,6 +41,9 @@ def run():
     require(git("rev-parse","HEAD")==pin["recorder_commit"] and not pathlib.Path(PIN_PATH).exists(),"Actual recorder parent checkout mismatch")
     validate_pin(pin,pathlib.Path("qa/final-ui/acceptance-plan.json"))
     repo=pin["repository"];base=f"repos/{repo}"
+    download_gh(f"{base}/actions/workflows/final-independent-branch-preflight.yml/runs?head_sha={before}&event=push&per_page=100",dest/"recorder-preflight.json")
+    pre=json.loads((dest/"recorder-preflight.json").read_text());rows=pre.get("workflow_runs",[])
+    require(pre.get("total_count")==len(rows) and any(x.get("head_sha")==before and x.get("head_branch")==REF.removeprefix("refs/heads/") and x.get("event")=="push" and x.get("run_attempt")==1 and x.get("status")=="completed" and x.get("conclusion")=="success" for x in rows),"Exact pre-pin recorder source preflight not independently GREEN")
     for leaf,api in [("run.json",f"{base}/actions/runs/{c['build_run_id']}"),("artifact.json",f"{base}/actions/artifacts/{c['artifact_id']}"),("commit.json",f"{base}/git/commits/{c['build_commit']}"),("artifacts.json",f"{base}/actions/runs/{c['build_run_id']}/artifacts?per_page=100")]:
         download_gh(api,dest/leaf)
     run_meta=json.loads((dest/"run.json").read_text());require(run_meta.get("head_branch")==RELEASE_REF.removeprefix("refs/heads/") and run_meta.get("event")=="push" and run_meta.get("run_attempt")==1 and run_meta.get("status")=="completed" and run_meta.get("conclusion")=="success","Package is not the single controlled final build")
