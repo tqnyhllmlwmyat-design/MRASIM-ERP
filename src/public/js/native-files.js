@@ -3,12 +3,17 @@
 (() => {
   'use strict';
   if (window.top!==window || location.origin!=='https://app.mrasim.invalid' || !globalThis.MrasimNative) return;
-  let port=null;
+  let port=null,nonce=null;
+  function arm(value){
+    if(port||nonce||typeof value!=='string'||!/^[a-f0-9]{32}$/.test(value))return false;
+    nonce=value;return true;
+  }
   const waiting=new Map();
   const ready=new Promise(resolve=>{
     window.addEventListener('message',function attach(event){
-      if(event.data!=='MRASIM_FILES_V1'||!event.ports||event.ports.length!==1||port)return;
-      port=event.ports[0];window.removeEventListener('message',attach);
+      if(!nonce||event.data!=='MRASIM_FILES_V1:'+nonce||!event.isTrusted||event.source!==null||
+         !['','null',location.origin].includes(event.origin)||!event.ports||event.ports.length!==1||port)return;
+      nonce=null;port=event.ports[0];window.removeEventListener('message',attach);
       port.onmessage=event=>{
         try{const answer=JSON.parse(event.data);const reply=waiting.get(answer.id);
           if(reply){waiting.delete(answer.id);reply(answer.ok===true);}
@@ -36,7 +41,7 @@
     let binary='';for(let i=0;i<bytes.length;i+=4096)binary+=String.fromCharCode(...bytes.subarray(i,i+4096));
     return send({kind:'save',name,mime,data:btoa(binary)});
   }
-  Object.defineProperty(globalThis,'MrasimFiles',{value:Object.freeze({saveBytes}),writable:false,configurable:false});
+  Object.defineProperty(globalThis,'MrasimFiles',{value:Object.freeze({saveBytes,arm}),writable:false,configurable:false});
   document.addEventListener('click',event=>{
     if(!event.isTrusted||event.defaultPrevented||event.button!==0)return;
     const a=event.target?.closest?.('a[href]');if(!a)return;

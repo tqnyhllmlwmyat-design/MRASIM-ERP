@@ -38,6 +38,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileInput;
     private String[] fileAccept;
     private WebMessagePort filePort;
+    private boolean fileChannelArming;
     private PendingSave pendingSave;
     private AlertDialog fileConfirm;
     private boolean destroyed;
@@ -163,7 +164,7 @@ public final class MainActivity extends Activity {
     }
     private boolean liveDocument(){return !destroyed&&web!=null&&trustedDocument(web.getUrl());}
     private void resetFileDocument(){
-        fileGeneration++;
+        fileGeneration++;fileChannelArming=false;
         if(fileConfirm!=null){fileConfirm.dismiss();fileConfirm=null;}
         if(fileInput!=null){fileInput.onReceiveValue(null);fileInput=null;fileAccept=null;}
         if(pendingSave!=null){PendingSave p=pendingSave;pendingSave=null;if(!p.writing&&p.data!=null)Arrays.fill(p.data,(byte)0);}
@@ -171,19 +172,28 @@ public final class MainActivity extends Activity {
         MobileFileProvider.clear(this);
     }
     private void bindFileChannel(WebView view,String url){
-        if(view!=web||!trustedDocument(url)||!liveDocument()||filePort!=null)return;
-        try{
-            WebMessagePort[] channel=view.createWebMessageChannel();
-            filePort=channel[0];
-            filePort.setWebMessageCallback(new WebMessagePort.WebMessageCallback(){
-                @Override public void onMessage(WebMessagePort port,WebMessage message){
-                    if(port==filePort&&liveDocument())handleFileMessage(port,message);
-                }
-            });
-            // Framework API23 delivers the transferred port to the exact
-            // main-frame origin only. No added JavascriptInterface methods.
-            view.postWebMessage(new WebMessage("MRASIM_FILES_V1",new WebMessagePort[]{channel[1]}),Uri.parse("https://app.mrasim.invalid"));
-        }catch(Exception ignored){if(filePort!=null){try{filePort.close();}catch(Exception e){}filePort=null;}}
+        if(view!=web||!trustedDocument(url)||!liveDocument()||filePort!=null||fileChannelArming)return;
+        // A native-only random document challenge is armed by a fixed
+        // top-level evaluation before transferring the origin-bound port.
+        // Foreign frame/window messages cannot learn this nonce. The client
+        // also rejects synthetic events and WindowProxy senders explicitly.
+        fileChannelArming=true;final long generation=fileGeneration;
+        final String nonce=java.util.UUID.randomUUID().toString().replace("-","");
+        String arm="Boolean(globalThis.MrasimFiles && MrasimFiles.arm("+JSONObject.quote(nonce)+"))";
+        view.evaluateJavascript(arm,result->{
+            if(generation!=fileGeneration||view!=web||!liveDocument())return;
+            fileChannelArming=false;if(!"true".equals(result)||filePort!=null)return;
+            try{
+                WebMessagePort[] channel=view.createWebMessageChannel();
+                filePort=channel[0];
+                filePort.setWebMessageCallback(new WebMessagePort.WebMessageCallback(){
+                    @Override public void onMessage(WebMessagePort port,WebMessage message){
+                        if(port==filePort&&liveDocument())handleFileMessage(port,message);
+                    }
+                });
+                view.postWebMessage(new WebMessage("MRASIM_FILES_V1:"+nonce,new WebMessagePort[]{channel[1]}),Uri.parse("https://app.mrasim.invalid"));
+            }catch(Exception ignored){if(filePort!=null){try{filePort.close();}catch(Exception e){}filePort=null;}}
+        });
     }
     private static boolean exactFields(JSONObject j,String... names){
         if(j.length()!=names.length)return false;for(String n:names)if(!j.has(n))return false;return true;
