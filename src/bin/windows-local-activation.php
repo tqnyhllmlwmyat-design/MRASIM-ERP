@@ -92,15 +92,16 @@ function verifiedBoundResult(array $config,BranchRuntimeIdentity $expected,array
 
 $q=null;$nodeSecret=null;$prepared=null;$lock=null;$code=1;$phase='request';
 try{
-    if($argc!==2||!in_array($argv[1],['activation-preflight','activation-commit','activation-status'],true))localReject();
+    if($argc!==2||!in_array($argv[1],['activation-preflight','activation-commit','activation-status','release-verify'],true))localReject();
     $action=$argv[1];$q=json_decode(stream_get_contents(STDIN,65537),true,12,JSON_THROW_ON_ERROR);
     if(!is_array($q))localReject();
     $fields=['rootPublicKey','centralPublicKey','centralFingerprint','org','branch','node','nodePublicKey','seedSha256','dataRoot'];
-    if($action!=='activation-status')$fields=array_merge($fields,['topologyPath','topologySha256','leasePath','leaseSha256']);
-    localFields($q,$fields);foreach($q as $v)if(!is_string($v))localReject();
+    if($action==='release-verify')$fields=array_merge($fields,['localIp','certificateRequired']);
+    elseif($action!=='activation-status')$fields=array_merge($fields,['topologyPath','topologySha256','leasePath','leaseSha256']);
+    localFields($q,$fields);foreach($q as $k=>$v)if($k==='certificateRequired'?!is_bool($v):!is_string($v))localReject();
     $phase='quarantine';$root=realpath($q['dataRoot']);$default=realpath(getenv('LOCALAPPDATA').'/MRASIM');
     if(!$root||!$default||strcasecmp($root,$default)!==0||localFile($root.'/branch-seed.pending',32)!=='STAGED'||
-       localFile($root.'/recovery.pending',64)!=='BRANCH_SEED_STAGED'||file_exists($root.'/installation.json')||file_exists($root.'/connected-workstation.json')||
+       localFile($root.'/recovery.pending',64)!=='BRANCH_SEED_STAGED'||($action!=='release-verify'&&file_exists($root.'/installation.json'))||file_exists($root.'/connected-workstation.json')||
        file_exists($root.'/installation.json.pending'))localReject();
     $storage=realpath($root.'/storage');
     if(!$storage||is_link($root.'/storage')||file_exists($storage.'/.migration-quarantine')||is_link($storage.'/.migration-quarantine'))localReject();
@@ -117,7 +118,7 @@ try{
     $password=getenv('MRASIM_DB_PASSWORD');if(!is_string($password)||!preg_match('/\A[a-f0-9]{64}\z/D',$password))localReject();
     $context=['v'=>1,'org'=>$q['org'],'branch'=>$q['branch'],'node'=>$q['node'],'seed_sha256'=>localDigest($q['seedSha256']),
         'root_key_sha256'=>hash('sha256',$rootPublic),'central_key_sha256'=>hash('sha256',$centerPublic)];
-    $files=$action==='activation-status'?null:['topology_sha256'=>localDigest($q['topologySha256']),'lease_sha256'=>localDigest($q['leaseSha256'])];
+    $files=in_array($action,['activation-status','release-verify'],true)?null:['topology_sha256'=>localDigest($q['topologySha256']),'lease_sha256'=>localDigest($q['leaseSha256'])];
     $phase='journal';$prepared=preparationJournal($storage,$context,$files);
     $config=localConfig($storage,$prepared['secret']??'',$password);
     $phase='database';$db=new Database($config);
@@ -130,7 +131,7 @@ try{
     if($seed['branch']!==$context['branch'])localReject();
     $phase='receipt';$proof=new BranchLocalActivationProof($db,$context['org'],$rootPublic,$context['node'],$nodePublic,$nodeSecret,$centerPublic,$context['seed_sha256']);
     if($proof->current()===null)localReject();
-    if($action==='activation-status'){
+    if(in_array($action,['activation-status','release-verify'],true)){
         if(!$prepared)$result=['state'=>'NOT_PREPARED'];
         elseif(!$active){
             if(BranchRuntimeIdentity::exists($config)){
@@ -194,9 +195,25 @@ try{
             $phase='sender-preflight';$result=verifiedBoundResult($config,$stored,$summary,$prepared['journal']);
         }
     }
+    if($action==='release-verify'){
+        $phase='release-review';
+        if(($result['state']??null)!=='LOCAL_ACTIVE'||!preg_match('/\A(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)/',$q['localIp'])||!filter_var($q['localIp'],FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))localReject();
+        $org=$db->get('org_units',requireId($context['org']));$branch=$db->get('org_units',requireId($context['branch']));
+        if(!$org||!$branch||$org['state']!=='ACTIVE'||$branch['state']!=='ACTIVE'||$branch['org_id']!==$org['id']||$branch['parent_id']!==$org['id'])localReject();
+        $result['org_name']=$org['display_name'];$result['branch_name']=$branch['display_name'];$result['local_ip']=$q['localIp'];
+        if($q['certificateRequired']){
+            $leaf=openssl_x509_read(localFile($root.'/server.crt',32768));$ca=openssl_x509_read(localFile($root.'/server-ca.crt',32768));
+            if(!$leaf||!$ca||openssl_x509_verify($ca,$ca)!==1||openssl_x509_verify($leaf,$ca)!==1)localReject();
+            $parsed=openssl_x509_parse($leaf);$now=time();
+            if(!is_array($parsed)||($parsed['validFrom_time_t']??PHP_INT_MAX)>$now||($parsed['validTo_time_t']??0)<=$now||
+               !in_array('IP Address:'.$q['localIp'],array_map('trim',explode(',',(string)($parsed['extensions']['subjectAltName']??''))),true))localReject();
+            $pin=openssl_x509_fingerprint($leaf,'sha256',true);if(!is_string($pin)||strlen($pin)!==32)localReject();
+            $result['pin']=base64_encode($pin);
+        }
+    }
     // Never clear isolation or publish ordinary installation from this helper.
     if(localFile($root.'/branch-seed.pending',32)!=='STAGED'||localFile($root.'/recovery.pending',64)!=='BRANCH_SEED_STAGED'||
-       file_exists($root.'/installation.json')||file_exists($root.'/connected-workstation.json'))localReject();
+       ($action!=='release-verify'&&file_exists($root.'/installation.json'))||file_exists($root.'/connected-workstation.json'))localReject();
     echo packJson($result).PHP_EOL;$code=0;
 }catch(Throwable $e){
     // Fixed phase and code location only: no exception message, SQL, key, path or signed body.

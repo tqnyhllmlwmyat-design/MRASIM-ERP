@@ -45,8 +45,10 @@ function Open-MrasimWindow([string]$Url) {
 try{
  $splash = Open-StartupSplash
  if(!(Test-Path "$root\runtime\ready.json") -or !(Test-Path "$root\runtime\php\php.exe") -or !(Test-Path "$root\runtime\mysql\bin\mysqld.exe")){throw 'Runtime not prepared. Run MRASIM setup again and complete the prerequisite wizard.'}
- if(Test-Path "$data\branch-seed.pending"){
-  # Staged seed data is quarantined permanently. Reopen only the setup view to display its status.
+ if((Test-Path "$data\branch-seed.pending") -or ((Test-Path "$data\storage\branch-release.json") -and !(Test-Path "$data\storage\branch-release-complete.json"))){
+  # Staged or interrupted release remains quarantined even if a crash removed both markers. Reopen the setup view for verified repair.
+  Remove-Item Env:MRASIM_DB_PASSWORD -ErrorAction SilentlyContinue
+  Remove-Item Env:MRASIM_APP_KEY -ErrorAction SilentlyContinue
   $desktopHost=Join-Path $PSScriptRoot 'MRASIM.Desktop.exe'
   if(!(Test-Path $desktopHost -PathType Leaf)){throw 'Staged branch must remain offline. Native setup status is unavailable.'}
   Close-StartupSplash $splash
