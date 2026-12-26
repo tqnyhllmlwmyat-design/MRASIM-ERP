@@ -53,6 +53,9 @@ def main(exe):
     runtime_snapshot('before-browser')
     child('visible-browser-functional-and-inventory',[sys.executable,str(HERE/'browser.py'),str(OUT/'browser')],timeout=1600)
     runtime_snapshot('after-browser')
+    if os.environ.get('MRASIM_PORTAL_SESSION_ONLY')=='1':
+        event('windows-journey','COMPLETED')
+        return
     # Native control center via installed shortcut, all operations via UIA controls.
     child('native-management-ui',['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','RemoteSigned','-File',str(HERE/'management-ui.ps1'),'-Evidence',str(OUT)],timeout=1000)
     runtime_snapshot('after-management')

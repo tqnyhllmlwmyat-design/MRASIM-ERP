@@ -228,5 +228,15 @@ def run_roles(page,h,booking_id,out):
         route('overview')
     if fixture.get('order'):chapter('الإدارة: فحص تسليم المورد واعتماده وإقفال التكليف والعودة للوحة',inspect)
     else:mark('فحص التسليم','blocked','Supplier order unavailable');results['inspect']=False
+    if os.environ.get('MRASIM_PORTAL_SESSION_ONLY')=='1':
+        from portal_session_lifecycle import run_lifecycle
+        try:
+            assert all(results.values()) and fixture.get('customerBooking') and fixture.get('order')
+            h['report']['portalSessionLifecycle']=run_lifecycle(h,fixture,customer_password,supplier_password)
+        except Exception as e:
+            h['report'].setdefault('portalSessionLifecycle',{})['accepted']=False
+            h['report']['portalSessionLifecycle']['reason']=type(e).__name__+': '+str(e)[:180]
+            capture_failure()
+        h['write']()
     return results
 

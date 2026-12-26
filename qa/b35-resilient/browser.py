@@ -777,6 +777,14 @@ with sync_playwright() as pw:
         report['networkErrors'].append({'status':'NETWORK_FAILED','path':request.url.split('?')[0].split('#')[0],'error':request.failure,'elapsedSeconds':round(time.monotonic()-began,1)})
     page.on('requestfailed',observe_failed_request)
     login_owner();mark('لوحة الإدارة عبر Edge على الخادم المثبت (ليست نافذة Native)','verified')
+    if os.environ.get('MRASIM_PORTAL_SESSION_ONLY')=='1':
+        for title,fn in [('سياسة المنشأة',manage_policy),('فرع تجريبي',branch_demo),('قاعة تجريبية',halls),('حجز تجريبي',reservations),('تفعيل بوابة العملاء',enable_customer_portal)]:
+            step(title,fn)
+        if report.get('bookingId'):
+            from role_journeys import run_roles
+            report['roleJourneys']=run_roles(page,globals(),report['bookingId'],out)
+        report['acceptancePassed']=report.get('portalSessionLifecycle',{}).get('accepted') is True and all_roles_passed(report.get('roleJourneys'))
+        write();browser.close();sys.exit(0 if report['acceptancePassed'] else 2)
     for title,fn in [('إعداد سياسة المؤسسة',manage_policy),('إنشاء وتعديل الفرع',branch_demo),
         ('إنشاء وتعديل دور مراجعة التقارير',role_demo),('إنشاء وتعديل القاعة والسعر والسعة',halls),
         ('إنشاء القاعة الثانية بهوية مستقلة',second_hall),('إضافة خدمة للفرع',lambda:catalog('SERVICE','تنسيق القاعة','DEMOSVC',5000)),
