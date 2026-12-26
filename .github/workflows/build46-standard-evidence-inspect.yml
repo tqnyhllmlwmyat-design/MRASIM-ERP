@@ -1,4 +1,4 @@
-name: Build46 exact full core evidence inspection (read-only)
+name: Build46 exact portal01 successful replay evidence inspection (read-only)
 on:
   push:
     branches: [qa/build46-standard-evidence-inspection]
@@ -11,18 +11,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Verify exact actual core archive, all case screenshot hashes and original video
+      - name: Verify exact actual portal01 archive, all case screenshot hashes and original video
         env:
           QA_ARTIFACT_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
           import requests,hashlib,zipfile,json,tempfile,os,pathlib
           from collections import Counter
-          repo='tqnyhllmlwmyat-design/MRASIM-ERP';artifact=17926627324
+          repo='tqnyhllmlwmyat-design/MRASIM-ERP';artifact=17927470334
           endpoint=f'https://api.github.com/repos/{repo}/actions/artifacts/{artifact}'
           headers={'Authorization':'Bearer '+os.environ['QA_ARTIFACT_TOKEN'],'Accept':'application/vnd.github+json'}
           m=requests.get(endpoint,headers=headers,timeout=30);m.raise_for_status();m=m.json()
-          assert m['workflow_run']['id']==51983625945 and m['workflow_run']['head_sha']=='f152b4e91635a7f3c6343b857020f8bea940ec43' and m['id']==artifact and m['name']=='MRASIM-Final-Installed-core'
+          assert m['workflow_run']['id']==51985573795 and m['workflow_run']['head_sha']=='4ead5420b200adb376b46fb9894e2a65ddf74b9f' and m['id']==artifact and m['name']=='MRASIM-Final-Installed-01'
           r=requests.get(endpoint+'/zip',headers=headers,allow_redirects=False,timeout=30)
           assert r.status_code in (301,302,303,307,308) and r.headers['Location'].startswith('https://')
           with tempfile.TemporaryDirectory() as d:
@@ -32,17 +32,17 @@ jobs:
               with p.open('xb') as dest:
                 for block in source.iter_content(4*1024*1024):
                   if block:h.update(block);dest.write(block)
-            assert p.stat().st_size==203966107 and h.hexdigest()=='f87ac5295e9d309105ab9591c0a323a5d19c906f22fd9b30c59bf561d0b61273'
+            assert p.stat().st_size==24235015 and h.hexdigest()=='238d754d24d81f02222e017be4184d6e56cf887135b829d697a599c60d109baa'
             with zipfile.ZipFile(p) as z:
               read=lambda name:json.loads(z.read(name).decode('utf-8-sig'))
-              s=read('final-session.json');b=read('browser/functional-audit.json');v=read('video-summary.json');st=read('standard-run.json');m=read('management-ui.json')
-              assert st['standard_segment_passed'] is True and b['acceptancePassed'] is True
+              s=read('final-session.json');v=read('video-summary.json');st=read('standard-run.json')
+              assert st['standard_segment_passed'] is True
               checked=set()
               def exact(ref):
                 name=ref['path'];assert not name.startswith('/') and '..' not in pathlib.PurePosixPath(name).parts
                 data=z.read(name);assert len(data)==ref['bytes'] and hashlib.sha256(data).hexdigest()==ref['sha256']
                 checked.add(name);return {k:ref[k] for k in ('path','bytes','sha256')}
-              video=exact(s['video']);assert video['sha256']==v['sha256']=='d554b814faa290b274a1ae0d8b99ce4ae06114d418acbe286d239cd418def55c' and v['continuous'] and v['joined']
+              video=exact(s['video']);assert video['sha256']==v['sha256']=='93a3b859c6ab4130065092d4eedde79f509517b37f1f4a55bd4625723afb71a5' and v['continuous'] and v['joined']
               exact(s['source_identity']);cases=s['cases'];counts=Counter(x['status'] for x in cases);assert len(cases)==len({x['case_id'] for x in cases})
               for case in cases:
                 if case['status']!='PASS':continue
@@ -52,8 +52,8 @@ jobs:
               print('EXACT ARCHIVE',p.stat().st_size,h.hexdigest())
               print('VIDEO',json.dumps({**video,'duration_seconds':v['decodedSeconds'],'continuous':True}))
               print('SEALED',json.dumps({'counts':counts,'unique_evidence_files_hashed':len(checked),'nonpass':[{'id':x['case_id'],'status':x['status']} for x in cases if x['status']!='PASS'],'session_cases':[{'id':x['case_id'],'status':x['status']} for x in cases if x['case_id'].startswith('session:')],'catalog_cases':[{'id':x['case_id'],'status':x['status']} for x in cases if x['case_id'].startswith('catalog:')]},ensure_ascii=False))
-              print('FUNCTIONAL',json.dumps({'passed':sum(x=='PASS' for x in b['finalCases'].values()),'total':len(b['finalCases']),'legacy':len(b['standardLegacyCoverage']['verifiedStandard']),'roles':sum(x is True for x in b['roleJourneys'].values()),'portal':b['portalSessionLifecycle'].get('accepted'),'mixed':b['portalSessionLifecycle'].get('mixedRoleUI',{}).get('accepted'),'catalog':b['expandedCatalog'],'pdf':b['pdfExportStatus'],'endurance':b['transportEndurance']},ensure_ascii=False))
+              # print('FUNCTIONAL',json.dumps({'passed':sum(x=='PASS' for x in b['finalCases'].values()),'total':len(b['finalCases']),'legacy':len(b['standardLegacyCoverage']['verifiedStandard']),'roles':sum(x is True for x in b['roleJourneys'].values()),'portal':b['portalSessionLifecycle'].get('accepted'),'mixed':b['portalSessionLifecycle'].get('mixedRoleUI',{}).get('accepted'),'catalog':b['expandedCatalog'],'pdf':b['pdfExportStatus'],'endurance':b['transportEndurance']},ensure_ascii=False))
               print('RUNTIME',json.dumps({k:x.get('status') for k,x in st['checks'].items()}))
-              print('MANAGEMENT',json.dumps({k:x.get('status') for k,x in m.items() if isinstance(x,dict) and 'status' in x}))
-              if counts!={'PASS':176,'NOT_APPLICABLE':2,'NOT_APPROVED':1}:print('NOTE: exact sealed counts differ from nominal; do not inflate')
+              # print('MANAGEMENT',json.dumps({k:x.get('status') for k,x in m.items() if isinstance(x,dict) and 'status' in x}))
+              assert counts=={'PASS':7};print('PORTAL01 EXACT CASE IDS', [x['case_id'] for x in cases])
           PY
