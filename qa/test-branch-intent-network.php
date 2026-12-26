@@ -143,7 +143,7 @@ $centerRuntime=BranchRuntimeBootstrap::verifiedFor($centerDb);
 ck($localRuntime->mode()==='BRANCH_ACTIVE'&&$centerRuntime->mode()==='CENTRAL_FENCED','verified independent runtime identities');
 $localStaff=$localDb->tx($org,fn()=>authCreateSession($localDb,$localDb->get('users',$staff),false));
 $c=newId();$c2=newId();$centerDb->tx($org,function()use($centerDb,$c,$c2){
- foreach([[$c,'Synthetic Central Customer','customer@qa.invalid'],[$c2,'Other Central Customer','other@qa.invalid']] as [$uid,$n,$e])$centerDb->insert('users',['id'=>$uid,'display_name'=>$n,'email_normalized'=>$e,'phone_e164'=>'+967700000000','state'=>'ACTIVE'],'fixture');
+ foreach([[$c,'Synthetic Central Customer','customer@qa.invalid','+967700000000'],[$c2,'Other Central Customer','other@qa.invalid','+967700000002']] as [$uid,$n,$e,$phone])$centerDb->insert('users',['id'=>$uid,'display_name'=>$n,'email_normalized'=>$e,'phone_e164'=>$phone,'state'=>'ACTIVE'],'fixture');
 });
 $customer=$centerDb->tx($org,fn()=>authCreateSession($centerDb,$centerDb->get('users',$c),false));
 $otherCustomer=$centerDb->tx($org,fn()=>authCreateSession($centerDb,$centerDb->get('users',$c2),false));
