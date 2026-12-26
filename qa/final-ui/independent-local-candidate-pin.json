@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "repository": "tqnyhllmlwmyat-design/MRASIM-ERP",
+  "scope": "FINAL_INSTALLER_UI",
+  "status": "PINNED",
+  "recorder_commit": "a567cd1a05f90a2cb2a96109a49492d9fa9ad7a6",
+  "plan_sha256": "f54dba626f9969e09d33daf92b5c7483025cd6cbe4634d61061d5d929534611d",
+  "candidate": {
+    "build_run_id": 51978226031,
+    "build_commit": "5509c4d65bddb174127dcc218ff0dd174cb6332c",
+    "build_tree": "82b90273e843d6ed0eb4555abd1d39ea1b9edc78",
+    "artifact_id": 17923748722,
+    "artifact_name": "mrasim-offline-web-v2-private-qa",
+    "zip_sha256": "04cb8755fb3e3bb2c9f9b49cb0e425d46c136feb20ebd4639f1643d2466242a5",
+    "zip_bytes": 1196421349,
+    "exe_sha256": "13ee211cd23c6d565bdb169d1088b132bd57b84621e5804a60c71d4e1dffe829",
+    "exe_bytes": 1149532672,
+    "metadata_member": "offline-review/offline-installer-build.json",
+    "exe_member": "offline-review/MRASIM_Setup_Offline_QA.exe"
+  }
+}
