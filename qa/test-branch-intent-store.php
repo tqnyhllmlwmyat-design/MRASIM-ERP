@@ -21,7 +21,17 @@ ck(!BranchIntentStore::existingShapeValid($a),'malformed present technical table
 try{BranchIntentStore::ensure($a);throw new RuntimeException('malformed table unexpectedly accepted');}catch(Fault $e){ck($e->status===503,'existing malformed technical shape blocks all additions');}
 ck((int)$a->one("SELECT COUNT(*) n FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name LIKE 'mrasim_booking_%_v1'")['n']===1,'malformed test did not add other tables');
 $a->pdo->exec('DROP TABLE mrasim_booking_intents_v1'); // disposable test-only
-BranchIntentStore::ensure($a);BranchIntentStore::ensure($a);BranchIntentStore::ensure($b);
+try{BranchIntentStore::ensure($a);}catch(Throwable $e){
+ foreach(BranchIntentStore::tableNames() as $tn){
+  echo 'SYNTHETIC DDL metadata '.$tn.' '.packJson([
+  'columns'=>$a->all('SELECT COLUMN_NAME n,COLUMN_TYPE t,IS_NULLABLE nullable,CHARACTER_SET_NAME cs,COLLATION_NAME coll,COLUMN_DEFAULT def,EXTRA extra,GENERATION_EXPRESSION gen FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? ORDER BY ORDINAL_POSITION',[$tn]),
+  'indexes'=>$a->all('SELECT INDEX_NAME name,COLUMN_NAME n,NON_UNIQUE u,COLLATION dir,SUB_PART part,INDEX_TYPE typ,IS_VISIBLE visible,EXPRESSION expr FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name=? ORDER BY INDEX_NAME,SEQ_IN_INDEX',[$tn]),
+  'constraints'=>$a->all('SELECT tc.CONSTRAINT_TYPE typ,tc.ENFORCED enforced,cc.CHECK_CLAUSE clause FROM information_schema.TABLE_CONSTRAINTS tc LEFT JOIN information_schema.CHECK_CONSTRAINTS cc ON cc.CONSTRAINT_SCHEMA=tc.CONSTRAINT_SCHEMA AND cc.CONSTRAINT_NAME=tc.CONSTRAINT_NAME WHERE tc.TABLE_SCHEMA=DATABASE() AND tc.TABLE_NAME=?',[$tn])
+  ])."\n";
+ }
+ throw $e;
+}
+BranchIntentStore::ensure($a);BranchIntentStore::ensure($b);
 $a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 MODIFY wire MEDIUMTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL');
 ck(!BranchIntentStore::installed($a)&&!BranchIntentStore::existingShapeValid($a),'present same-type wrong wire charset/collation rejected');
 $a->pdo->exec('ALTER TABLE mrasim_booking_intents_v1 MODIFY wire MEDIUMTEXT CHARACTER SET ascii COLLATE ascii_bin NOT NULL');
