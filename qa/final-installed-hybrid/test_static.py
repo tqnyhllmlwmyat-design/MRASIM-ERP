@@ -3,7 +3,7 @@ HERE=pathlib.Path(__file__).resolve().parent;ROOT=HERE.parents[1]
 class HybridStatic(unittest.TestCase):
  def test_actual_pin_and_scope(self):
   w=(ROOT/'.github/workflows/final-installed-hybrid-supplement.yml').read_text()
-  self.assertIn('branches: [qa/final-installed-attachment-hybrid-recovery]',w)
+  self.assertIn('branches: [qa/final-installed-attachment-hybrid-retry]',w)
   self.assertIn("paths: ['qa/final-ui/candidate-pin.json']",w)
   self.assertNotIn('Build-Installer',w);self.assertNotIn('workflow_dispatch:',w)
   p=(ROOT/'qa/final-installed-standard/pin_fetch.py').read_text()
@@ -41,4 +41,14 @@ class HybridStatic(unittest.TestCase):
   self.assertIn('item.install()',r);self.assertIn('item.remove()',r)
   self.assertIn('verify_tls_listener',r);self.assertIn("protocol_version='HTTP/1.1'",r)
   self.assertNotIn("'certutil.exe','-user'",r);self.assertNotIn('ignore_https_errors',r)
+ def test_visible_retry_after_enable_real_fresh_boot(self):
+  u=(HERE/'hybrid_visible.py').read_text()
+  self.assertIn("name='إعادة المحاولة',exact=True",u)
+  self.assertIn("with page.expect_response(lambda r:route_of(r)=='session'",u)
+  self.assertIn('button.click()',u)
+  self.assertIn("pending.value.status==200",u)
+  self.assertIn("('session',200) in observed and ('public',200) in observed",u)
+  self.assertIn('retry_enabled_cloud(b)',u)
+  self.assertIn('login(b,base_cloud,fresh_boot=True)',u)
+  self.assertLess(u.index('retry_enabled_cloud(b)'),u.index('login(b,base_cloud,fresh_boot=True)'))
 if __name__=='__main__':unittest.main()

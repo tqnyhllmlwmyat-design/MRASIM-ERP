@@ -2,6 +2,7 @@
 reported engineering steps, not UI credit; no page.request or hidden action."""
 from playwright.sync_api import sync_playwright,expect
 import pathlib,time
+from urllib.parse import urlsplit,parse_qs
 
 def run_visible(env,out,owner,password,ops,mark):
     screenshots=out/'screenshots';screenshots.mkdir(exist_ok=True)
@@ -14,12 +15,40 @@ def run_visible(env,out,owner,password,ops,mark):
         snap(page,shot);mark(label,shot+'.png')
     def go(page,base,route,selector):
         page.bring_to_front();page.goto(base+'#/'+route);page.locator(selector).first.wait_for(state='visible',timeout=30000)
-    def login(page,base):
-        go(page,base,'login?mode=staff','form[data-p-form="login"]')
+    def login(page,base,fresh_boot=False):
+        if not fresh_boot:go(page,base,'login?mode=staff','form[data-p-form="login"]')
         form=page.locator('form[data-p-form="login"]')
         form.locator('[name=email]').fill(owner);form.locator('[name=password]').fill(password)
         form.locator('button[type=submit]').click()
         page.locator('.erp-shell').wait_for(state='visible',timeout=45000)
+    def retry_enabled_cloud(page):
+        # Before enable the boot screen correctly remained quarantined.
+        # The browser is already at the same route; a hash goto is NOT a
+        # new boot. Exercise the actual product retry control exactly once.
+        button=page.get_by_role('button',name='إعادة المحاولة',exact=True)
+        expect(button).to_be_visible(timeout=15000)
+        snap(page,'04a-cloud-visible-retry-before')
+        observed=[]
+        def route_of(response):
+            u=urlsplit(response.url)
+            if u.scheme=='https' and u.hostname=='localhost' and (u.port or 443)==443 and u.path.endswith('/api.php') and response.request.method=='GET':
+                value=(parse_qs(u.query).get('r') or [''])[0]
+                if value in ('session','public'):return value
+            return ''
+        def on_response(response):
+            name=route_of(response)
+            if name:
+                observed.append((name,response.status));print('HYBRID_VISIBLE_BOOT_RESPONSE',name,response.status,flush=True)
+        page.on('response',on_response)
+        try:
+            with page.expect_response(lambda r:route_of(r)=='session',timeout=30000) as pending:
+                button.click()
+            assert pending.value.status==200,'Fresh visible retry session did not succeed'
+            expect(page.locator('form[data-p-form="login"]')).to_be_visible(timeout=30000)
+            assert ('session',200) in observed and ('public',200) in observed,'Fresh visible retry did not receive both public and session'
+            report(page,'PASS visible retry after relay enable received fresh session/public and login form','04b-cloud-fresh-login-form')
+        finally:
+            page.remove_listener('response',on_response)
     def submit(page,dialog,status=200):
         with page.expect_response(lambda r:'api.php?r=action' in r.url and r.request.method=='POST',timeout=45000) as observed:
             dialog.locator('button[type=submit]').click()
@@ -72,7 +101,8 @@ def run_visible(env,out,owner,password,ops,mark):
             ops['enable']()
             go(a,base_local,'sync','[data-erp-do="gov-deployment"]');a.reload();expect(a.get_by_text('النمط الفعلي: HYBRID',exact=False).first).to_be_visible(timeout=30000)
             report(a,'PASS visible actual HYBRID active after engineering operator enable','04-local-hybrid-active')
-            login(b,base_cloud);report(b,'PASS actual visible owner login through authenticated cloud relay','05-cloud-owner')
+            retry_enabled_cloud(b)
+            login(b,base_cloud,fresh_boot=True);report(b,'PASS actual visible owner login through authenticated cloud relay','05-cloud-owner')
             d=form(b,base_cloud,'Hybrid QA CLOUD-WRITE','HYBCLD');snap(b,'06-cloud-visible-write-before');submit(b,d)
             row(a,base_local,'Hybrid QA CLOUD-WRITE');assert ops['count']('Hybrid QA CLOUD-WRITE')=={'local':1,'cloud':0}
             report(a,'PASS visible cloud write local readback; read-only stores prove only local authority wrote','07-local-readback')
