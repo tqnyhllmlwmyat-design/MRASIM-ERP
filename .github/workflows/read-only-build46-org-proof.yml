@@ -1,0 +1,40 @@
+name: Read-only exact Build46 installed organization APK artifact verification
+on:
+  push:
+    branches: [qa/read-only-build46-org-proof]
+    paths: ['qa/read-only-build46-org-proof.py','.github/workflows/read-only-build46-org-proof.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect-existing-artifacts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - run: python -m pip install --disable-pip-version-check requests==2.32.5 pillow==11.2.1
+      - name: Verify exact existing ZIPs and actual signed APKs without any new installation/export
+        env:
+          QA_GITHUB_TOKEN: ${{ github.token }}
+        run: python -u qa/read-only-build46-org-proof.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MRASIM-Build46-Org-Read-Only-Public-Verifier
+          path: org46-read-only-verification.json
+          if-no-files-found: warn
+          retention-days: 14
