@@ -1,0 +1,42 @@
+name: Installed Build46 hybrid private fixture recorder static (no package)
+on:
+  push:
+    branches: [qa/final-installed-attachment-hybrid]
+    paths: ['qa/final-installed-hybrid/**','qa/final-installed-standard/**','qa/final-ui/**','.github/workflows/final-installed-hybrid-preflight.yml','.github/workflows/final-installed-hybrid-supplement.yml','!qa/final-ui/candidate-pin.json']
+permissions:
+  contents: read
+jobs:
+  hybrid-static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: openssl, sodium
+          coverage: none
+      - name: Exact QA-only source and strict release contract, no installer
+        run: |
+          test ! -e qa/final-ui/candidate-pin.json
+          test "$(git rev-parse HEAD:src)" = "6ffbf8db654c0bba91c3e460d68e1e92db7c5160"
+          changed=$(git diff --name-only 5509c4d65bddb174127dcc218ff0dd174cb6332c HEAD)
+          for path in $changed; do case "$path" in qa/final-ui/*|qa/final-installed-standard/*|qa/final-installed-hybrid/*|.github/workflows/final-installed-hybrid-supplement.yml|.github/workflows/final-installed-hybrid-preflight.yml) ;; *) echo "Unexpected path: $path"; exit 1;; esac; done
+          python qa/final-installed-standard/plan_blob.py 81585073e679ba0b720d114ad818b6f6bc0fa1410db6414ba06d632b195452ef
+          python -m py_compile qa/final-installed-hybrid/*.py
+          python qa/final-installed-hybrid/test_static.py
+          python qa/final-ui/test_final_ui_contract.py
+          for p in qa/final-installed-hybrid/*.php; do php -l "$p"; done
+      - name: Verify private synthetic TLS material only
+        run: |
+          d=$(mktemp -d)
+          chmod 700 "$d"
+          trap 'rm -rf "$d"' EXIT
+          php -r 'require "qa/final-installed-hybrid/fixture_scope.php";qaCreateTls($argv[1]);' "$d"
+          openssl verify -CAfile "$d/cert.pem" "$d/cert.pem"
+          openssl x509 -in "$d/cert.pem" -noout -ext subjectAltName | grep -F 'DNS:localhost'

@@ -1,0 +1,62 @@
+name: MRASIM Build46 installed hybrid private fixture visible supplemental recording
+on:
+  push:
+    branches: [qa/final-installed-attachment-hybrid]
+    paths: ['qa/final-ui/candidate-pin.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual-installed-hybrid-partial:
+    runs-on: windows-latest
+    timeout-minutes: 85
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      MRASIM_VIDEO_NAME: MRASIM_Build46_Installed_Hybrid_Private_Fixture.mp4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Recorder only dependencies
+        run: |
+          python -m pip install requests playwright==1.51.0 imageio-ffmpeg pillow
+          python -m playwright install chromium
+      - name: Verify exact successful official artifact, receipt and source
+        env:
+          MRASIM_ARTIFACT_TOKEN: ${{ github.token }}
+        run: python qa/final-installed-standard/pin_fetch.py verified-hybrid-candidate
+      - name: Actual installed private hybrid UI journey and separately labeled operator fixture
+        run: python qa/final-installed-hybrid/record.py verified-hybrid-candidate hybrid-review
+      - name: Finalize actual continuous desktop capture
+        if: always()
+        shell: pwsh
+        run: |
+          if(Test-Path hybrid-review/capture-events.jsonl){
+            python qa/final-installed-standard/capture.py finalize hybrid-review
+            if($LASTEXITCODE -ne 0){throw 'Actual capture finalization failed'}
+            python qa/final-installed-hybrid/finalize.py hybrid-review
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MRASIM-Build46-Installed-Hybrid-Private-SameHost-Fixture
+          path: |
+            hybrid-review/source-identity.json
+            hybrid-review/official-delivery-receipt.json
+            hybrid-review/hybrid-supplement-status.json
+            hybrid-review/native-events.jsonl
+            hybrid-review/native-install-destination.json
+            hybrid-review/native-install-readiness.json
+            hybrid-review/native-wizard.json
+            hybrid-review/native-*.png
+            hybrid-review/screenshots/*.png
+            hybrid-review/capture-events.jsonl
+            hybrid-review/video-summary.json
+            hybrid-review/MRASIM_Build46_Installed_Hybrid_Private_Fixture.mp4
+            hybrid-review/segments/*.mkv
+          if-no-files-found: ignore
+          retention-days: 7

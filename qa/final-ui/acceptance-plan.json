@@ -78,7 +78,20 @@
     "gov-branch-grant",
     "gov-branch-lease",
     "gov-branch-sync",
-    "gov-branch-lease-renew"
+    "gov-branch-lease-renew",
+    "branch-remote-mode",
+    "remote-intent-refresh",
+    "remote-intent-decision",
+    "external-access-enroll",
+    "external-access-renew",
+    "external-access-revoke",
+    "external-access-reexport",
+    "external-access-download",
+    "external-access-refresh",
+    "external-access-recovery-request",
+    "external-access-recover",
+    "external-recovery-create",
+    "external-recovery-download"
   ],
   "lanes": [
     {
@@ -327,13 +340,6 @@
           "readiness": "MODE_SPECIFIC_SQLITE_ONLY",
           "exclusion_status": "NOT_APPLICABLE",
           "exclusion_reason": "SQLite-only legacy UI; installed Windows MySQL uses native encrypted backup; no hidden SQLite fixture."
-        },
-        {
-          "id": "command:gov-branch-node",
-          "label": "gov-branch-node",
-          "required": true,
-          "proof": "visible-ui",
-          "readiness": "REQUIRED"
         },
         {
           "id": "command:gov-channels",
@@ -1043,13 +1049,6 @@
           "readiness": "REQUIRED"
         },
         {
-          "id": "functional:68",
-          "label": "اعتماد هوية عامة موقعة لخادم فرع (مرحلة التسجيل فقط)",
-          "required": true,
-          "proof": "visible-ui",
-          "readiness": "REQUIRED"
-        },
-        {
           "id": "functional:69",
           "label": "إنشاء نسخة SQLite وتنزيلها من الواجهة",
           "required": false,
@@ -1191,6 +1190,55 @@
           "label": "Second venue exports independent package ID and signing identity",
           "required": true,
           "proof": "visible-file-output",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:confirmed_visible_stop",
+          "label": "Confirm session closure and stop actual managed services via native UI",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:visible_restart",
+          "label": "Relaunch installed shortcut and visibly verify owner login, persisted data and TLS identity",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "management:standalone_worker_inactive",
+          "label": "Standalone visible sync panel disabled; worker process absent before/after restart",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "catalog:owner-two-branch-publish",
+          "label": "نشر القاعات والعروض والباقات والخدمات في فرعين من الإدارة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "catalog:public-all-search-filter",
+          "label": "دليل المنشأة الموحد: جميع الفروع والتصنيف والبحث والقاعة وإعادة الضبط",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "catalog:responsive-no-overflow",
+          "label": "دليل المنشأة على سطح المكتب والهاتف دون قص أفقي",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "catalog:correct-branch-booking",
+          "label": "عميل فعلي من الدليل يختار عرض الفرع والقاعة المتوافقة ويرسل مسودة صحيحة",
+          "required": true,
+          "proof": "visible-ui",
           "readiness": "REQUIRED"
         }
       ]
@@ -1828,6 +1876,20 @@
           "required": true,
           "proof": "visible-ui",
           "readiness": "REQUIRED"
+        },
+        {
+          "id": "command:gov-branch-node",
+          "label": "gov-branch-node",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "functional:68",
+          "label": "اعتماد هوية عامة موقعة لخادم فرع (مرحلة التسجيل فقط)",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
         }
       ]
     },
@@ -1957,6 +2019,97 @@
           "required": true,
           "proof": "visible-ui",
           "readiness": "REQUIRED"
+        },
+        {
+          "id": "expanded-branch:branch-remote-mode",
+          "label": "تغيير وضع استقبال الفرع المستقل من المالك",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "expanded-branch:remote-intent-refresh",
+          "label": "تحديث طلبات الفروع الواردة من الواجهة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "expanded-branch:remote-intent-decision",
+          "label": "قرار موظف الفرع المخوّل على الطلب غير المؤكد",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "expanded-branch:external-access-enroll",
+          "label": "إصدار إذن وصول محلي موقّع من المالك",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "expanded-branch:external-access-renew",
+          "label": "تجديد الإذن الموقع من المالك",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "expanded-branch:external-access-revoke",
+          "label": "إلغاء الوصول المحلي بملف موقّع",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "expanded-branch:external-access-reexport",
+          "label": "إعادة حفظ إذن الوصول نفسه",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "expanded-branch:external-access-download",
+          "label": "حفظ ملف إذن الوصول من الواجهة",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "expanded-branch:external-access-refresh",
+          "label": "تحديث الخيارات الموثقة للوصول",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "expanded-branch:external-access-recovery-request",
+          "label": "حفظ طلب إثبات الاسترداد الآمن",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "expanded-branch:external-access-recover",
+          "label": "استيراد إثبات الاسترداد والتحقق",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "expanded-branch:external-recovery-create",
+          "label": "إصدار إثبات موقع من موظف الفرع",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
+        },
+        {
+          "id": "expanded-branch:external-recovery-download",
+          "label": "حفظ إثبات الفرع الموقّع",
+          "required": true,
+          "proof": "visible-ui",
+          "readiness": "REQUIRED"
         }
       ]
     },
@@ -2083,6 +2236,19 @@
     "gov-branch-grant": "branch:gov-branch-grant",
     "gov-branch-lease": "branch:gov-branch-lease",
     "gov-branch-sync": "sync:manual-a",
-    "gov-branch-lease-renew": "sync:renewal-ui"
+    "gov-branch-lease-renew": "sync:renewal-ui",
+    "branch-remote-mode": "expanded-branch:branch-remote-mode",
+    "remote-intent-refresh": "expanded-branch:remote-intent-refresh",
+    "remote-intent-decision": "expanded-branch:remote-intent-decision",
+    "external-access-enroll": "expanded-branch:external-access-enroll",
+    "external-access-renew": "expanded-branch:external-access-renew",
+    "external-access-revoke": "expanded-branch:external-access-revoke",
+    "external-access-reexport": "expanded-branch:external-access-reexport",
+    "external-access-download": "expanded-branch:external-access-download",
+    "external-access-refresh": "expanded-branch:external-access-refresh",
+    "external-access-recovery-request": "expanded-branch:external-access-recovery-request",
+    "external-access-recover": "expanded-branch:external-access-recover",
+    "external-recovery-create": "expanded-branch:external-recovery-create",
+    "external-recovery-download": "expanded-branch:external-recovery-download"
   }
 }
