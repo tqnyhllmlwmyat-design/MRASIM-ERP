@@ -3,10 +3,16 @@ on:
   push:
     branches: [feature/branch-outbox-confidentiality-qa, feature/independent-branch-sync]
     paths:
-      - 'src/sync/**'
       - 'src/app/Core.php'
-      - 'src/app/Booking.php'
-      - 'src/app/Operations.php'
+      - 'src/app/Auth.php'
+      - 'src/app/MigrationControl.php'
+      - 'src/app/bootstrap.php'
+      - 'src/sync/BranchBatchOutbox.php'
+      - 'src/sync/BranchChangeBatch.php'
+      - 'src/sync/BranchMutationJournal.php'
+      - 'src/sync/BranchReplicaDispatcher.php'
+      - 'src/sync/BranchContactSeal.php'
+      - 'src/sync/test-branch-outbox-confidentiality.php'
       - '.github/workflows/branch-outbox-confidentiality-qa.yml'
   workflow_dispatch:
 permissions:

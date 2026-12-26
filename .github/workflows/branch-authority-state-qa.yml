@@ -3,7 +3,12 @@ on:
   push:
     branches: [feature/branch-authority-state-qa, feature/independent-branch-sync]
     paths:
-      - 'src/sync/BranchAuthorityState.php'
+      - 'src/app/Core.php'
+      - 'src/app/Auth.php'
+      - 'src/app/MigrationControl.php'
+      - 'src/app/bootstrap.php'
+      - 'src/sync/BranchAuthority*.php'
+      - 'src/sync/BranchImportedSeedEvidence.php'
       - 'src/sync/test-branch-authority-state.php'
       - '.github/workflows/branch-authority-state-qa.yml'
   workflow_dispatch:

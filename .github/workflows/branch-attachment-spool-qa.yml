@@ -3,9 +3,15 @@ on:
   push:
     branches: [feature/branch-attachment-spool-qa, feature/independent-branch-sync]
     paths:
-      - 'src/sync/**'
       - 'src/app/Core.php'
-      - 'src/app/Booking.php'
+      - 'src/app/Auth.php'
+      - 'src/app/MigrationControl.php'
+      - 'src/app/bootstrap.php'
+      - 'src/sync/BranchAttachment*.php'
+      - 'src/sync/BranchBatchOutbox.php'
+      - 'src/sync/BranchBatchNetwork.php'
+      - 'src/sync/BranchRuntimeSender.php'
+      - 'src/sync/test-branch-attachment*'
       - 'src/app/Operations.php'
       - '.github/workflows/branch-attachment-spool-qa.yml'
   workflow_dispatch:

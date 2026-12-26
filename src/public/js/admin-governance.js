@@ -6,6 +6,7 @@ import {branchCredentialAvailable,openBranchCredentialDialog} from './admin-bran
 import {centralTopologyAvailable,openCentralTopologyDialog} from './admin-central-topology.js';
 import {centralFenceControlsAvailable,openBranchBindingDialog,openCenterFenceDialog,openBranchGrantDialog} from './admin-central-fence.js';
 import {branchLeaseAvailable,openBranchLeaseDialog} from './admin-branch-offline-lease.js';
+import {openBranchLeaseRenewalDialog} from './admin-branch-lease-renewal.js';
 import {org,session,list,get,can,scoped,localDay,lastDays,addDays,rawTime,displayDate,queryRows,filterBar,txt,panel,directory,table,pageHead,action,printLink,textLink,money,ident,badge,label,count,details,missing,field,area,check,formGrid,transaction} from './admin-screens.js';
 
 const reports=[
@@ -127,6 +128,7 @@ function deploymentPanel(){
         +(centralTopologyAvailable()?action('gov-central-topology','تجهيز مرجعية خوادم الفروع','','server'):'')
         +(centralFenceControlsAvailable()?action('gov-branch-binding','إصدار الربط الفعلي للفرع','','file-check')+action('gov-center-fence','تثبيت مرجعية المؤسسة','','shield')+action('gov-branch-grant','إصدار منحة فرع بعد التثبيت','','key'):'')
         +(branchLeaseAvailable()?action('gov-branch-lease','إصدار تفويض تشغيل فرع دون اتصال','','clock'):'')
+        +(branchLeaseAvailable()?action('gov-branch-lease-renew','تجديد تفويض تشغيل فرع دون اتصال','','refresh-cw'):'')
         +'<p>لا يتم تفعيل السحابة قبل التحقق من ترحيل البيانات والمزامنة.</p>');
 }
 function syncPage(route) {
@@ -169,6 +171,7 @@ export const governanceActions={
     'gov-center-fence':openCenterFenceDialog,
     'gov-branch-grant':openBranchGrantDialog,
     'gov-branch-lease':openBranchLeaseDialog,
+    'gov-branch-lease-renew':openBranchLeaseRenewalDialog,
     'gov-branch-node':async()=>{
         if(!can('*'))throw new Error('إعداد الخوادم متاح لمالك المنشأة فقط.');
         const orgId=session().org?.id;

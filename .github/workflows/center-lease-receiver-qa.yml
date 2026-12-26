@@ -2,7 +2,23 @@ name: MRASIM Center Lease Receiver (no packaging)
 on:
   push:
     branches: [feature/center-lease-receiver-qa, feature/independent-branch-sync]
-    paths: ['src/sync/**','src/app/Core.php','.github/workflows/center-lease-receiver-qa.yml']
+    paths:
+      - 'src/app/Core.php'
+      - 'src/app/Auth.php'
+      - 'src/app/MigrationControl.php'
+      - 'src/app/bootstrap.php'
+      - 'src/sync/BranchRuntimeReceiver.php'
+      - 'src/sync/BranchRuntimeBootstrap.php'
+      - 'src/sync/BranchCenterLeaseGate.php'
+      - 'src/sync/BranchCentralFence.php'
+      - 'src/sync/BranchOfflineLeaseIssuer.php'
+      - 'src/sync/BranchBatchInbox.php'
+      - 'src/sync/BranchWriteFence.php'
+      - 'src/sync/BranchAttachment*.php'
+      - 'src/sync/BranchReplicaDispatcher.php'
+      - 'src/sync/test-branch-runtime-receiver*'
+      - 'src/sync/test-branch-center-lease-gate.php'
+      - '.github/workflows/center-lease-receiver-qa.yml'
   workflow_dispatch:
 permissions:
   contents: read

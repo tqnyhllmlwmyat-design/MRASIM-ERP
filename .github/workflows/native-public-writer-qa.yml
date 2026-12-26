@@ -3,6 +3,7 @@ on:
   push:
     branches: [feature/local-acceptance-wizard-qa, feature/independent-branch-sync]
     paths:
+      - 'src/deployment/windows/DesktopHost.cs'
       - 'qa/test-staged-public-save.ps1'
       - 'qa/StagedPublicSaveProbe.cs'
       - '.github/workflows/native-public-writer-qa.yml'

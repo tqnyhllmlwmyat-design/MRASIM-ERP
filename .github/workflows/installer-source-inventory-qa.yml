@@ -2,7 +2,13 @@ name: MRASIM installer source inventory preflight (no packaging)
 on:
   push:
     branches: [feature/installer-source-inventory-qa, feature/independent-branch-sync]
-    paths: ['src/**','qa/test-installer-source-inventory.ps1','.github/workflows/installer-source-inventory-qa.yml']
+    paths:
+      - 'src/**'
+      - '!src/sync/test-*'
+      - '!src/tests/**'
+      - 'qa/test-installer-source-inventory.ps1'
+      - '.github/workflows/windows-ci.yml'
+      - '.github/workflows/installer-source-inventory-qa.yml'
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,7 +1,18 @@
 name: Branch local offline lease renewal QA (no packaging)
 on:
   push:
-    branches: [feature/branch-local-lease-renewal-qa, feature/independent-branch-sync, feature/independent-branch-sync, feature/independent-branch-sync]
+    branches: [feature/branch-local-lease-renewal-qa, feature/independent-branch-sync]
+    paths:
+      - 'src/app/Core.php'
+      - 'src/app/Auth.php'
+      - 'src/app/MigrationControl.php'
+      - 'src/app/bootstrap.php'
+      - 'src/sync/BranchLocalRuntimeActivation.php'
+      - 'src/sync/BranchLocalActivationProof.php'
+      - 'src/sync/BranchRuntimeIdentity.php'
+      - 'src/sync/BranchWriteFence.php'
+      - 'src/sync/test-branch-local-lease-renewal.php'
+      - '.github/workflows/branch-local-lease-renewal-qa.yml'
   workflow_dispatch:
 permissions:
   contents: read

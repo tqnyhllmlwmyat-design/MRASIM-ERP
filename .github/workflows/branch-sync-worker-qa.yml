@@ -2,6 +2,14 @@ name: MRASIM Branch Sync Worker Windows QA (no packaging)
 on:
   push:
     branches: [feature/branch-sync-worker-qa, feature/independent-branch-sync]
+    paths:
+      - 'src/bin/branch-sync-worker.php'
+      - 'src/sync/BranchSyncRunLock.php'
+      - 'src/deployment/windows/Branch-Sync-*.ps1'
+      - 'src/deployment/windows/Server.ps1'
+      - 'src/deployment/windows/Stop-ManagedServer.ps1'
+      - 'qa/test-branch-sync-worker.py'
+      - '.github/workflows/branch-sync-worker-qa.yml'
   workflow_dispatch:
 permissions:
   contents: read

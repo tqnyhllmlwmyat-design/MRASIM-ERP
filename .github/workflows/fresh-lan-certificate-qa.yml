@@ -2,6 +2,14 @@ name: MRASIM Fresh LAN Certificate Windows QA (no packaging)
 on:
   push:
     branches: [feature/fresh-lan-certificate-qa, feature/independent-branch-sync]
+    paths:
+      - 'src/bin/local-certificate.php'
+      - 'src/deployment/windows/Ensure-LocalCertificate.ps1'
+      - 'src/deployment/windows/Server.ps1'
+      - 'src/deployment/windows/Restore-NewServer.ps1'
+      - 'src/bin/mysql-backup.php'
+      - 'qa/test-fresh-lan-certificate.py'
+      - '.github/workflows/fresh-lan-certificate-qa.yml'
   workflow_dispatch:
 permissions:
   contents: read

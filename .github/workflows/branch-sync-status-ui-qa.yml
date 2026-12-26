@@ -2,6 +2,21 @@ name: MRASIM branch status read-only UI QA (no installer)
 on:
   push:
     branches: [feature/branch-sync-status-ui-qa, feature/independent-branch-sync]
+    paths:
+      - 'src/app/Core.php'
+      - 'src/app/Auth.php'
+      - 'src/app/MigrationControl.php'
+      - 'src/app/bootstrap.php'
+      - 'src/app/BranchSyncStatus.php'
+      - 'src/app/BranchSyncManual.php'
+      - 'src/app/Read.php'
+      - 'src/public/js/admin-branch-sync.js'
+      - 'src/public/js/admin-governance.js'
+      - 'src/sync/BranchRuntimeBootstrap.php'
+      - 'src/sync/BranchRuntimeSender.php'
+      - 'qa/branch_sync_status.php'
+      - 'qa/test-branch-sync-status-ui.py'
+      - '.github/workflows/branch-sync-status-ui-qa.yml'
   workflow_dispatch:
 permissions:
   contents: read

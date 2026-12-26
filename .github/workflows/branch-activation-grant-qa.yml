@@ -2,6 +2,16 @@ name: Branch activation grant QA (no packaging)
 on:
   push:
     branches: [feature/branch-activation-grant-qa, feature/independent-branch-sync]
+    paths:
+      - 'src/app/Core.php'
+      - 'src/app/Auth.php'
+      - 'src/app/MigrationControl.php'
+      - 'src/app/bootstrap.php'
+      - 'src/sync/BranchActivationGrant.php'
+      - 'src/sync/BranchAuthority*.php'
+      - 'src/sync/BranchImportedSeedEvidence.php'
+      - 'src/sync/test-branch-activation-grant.php'
+      - '.github/workflows/branch-activation-grant-qa.yml'
   workflow_dispatch:
 permissions:
   contents: read
