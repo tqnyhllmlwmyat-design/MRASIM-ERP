@@ -13,6 +13,8 @@ final class BranchOfflineLeaseIssuer
 {
     public const MAX_SECONDS=86400;
     public const RESULT='BRANCH_OFFLINE_LEASE_ISSUED_V1';
+    public const RENEWED='BRANCH_OFFLINE_LEASE_RENEWED_V1';
+    private const MAX_CHAIN=4096;
     private const GRANT='BRANCH_CENTER_GRANT_ISSUED_V1';
     private static function fail(string $s):never{throw new Fault(409,$s);}
     private static function fields(array $a,array $f):void{$k=array_keys($a);sort($k);sort($f);if($k!==$f)self::fail('Unexpected offline lease evidence fields.');}
@@ -189,9 +191,80 @@ final class BranchOfflineLeaseIssuer
             'issued_at'=>$issued,'expires_at'=>$expires,'lease_id'=>$leaseId];
     }
     private static function result(array $l,string $wire):array{
-        return ['state'=>'LEASE_ISSUED','remote_activated'=>false,'org'=>$l['org'],'branch'=>$l['partition'],'node'=>$l['node'],'receipt_sha256'=>$l['receipt_sha256'],
+        $renewed=$l['purpose']==='MRASIM_BRANCH_OFFLINE_LEASE_RENEWAL';
+        $v=['state'=>$renewed?'LEASE_RENEWED':'LEASE_ISSUED','remote_activated'=>false,'org'=>$l['org'],'branch'=>$l['partition'],'node'=>$l['node'],'receipt_sha256'=>$l['receipt_sha256'],
             'issued_at'=>$l['issued_at'],'expires_at'=>$l['expires_at'],'lease_id'=>$l['lease_id'],'sha256'=>self::sha($wire),
-            'filename'=>'mrasim-offline-lease-'.$l['node'].'.mrasimlease','wire'=>$wire];
+            'filename'=>'mrasim-offline-lease-'.$l['node'].($renewed?'-'.$l['sequence']:'').'.mrasimlease','wire'=>$wire];
+        if($renewed)$v+=['previous_lease_sha256'=>$l['previous_lease_sha256'],'sequence'=>$l['sequence']];
+        return $v;
+    }
+    private static function renewalKey(string $org,string $node,int $sequence):string{
+        return hash('sha256',packJson(['MRASIM:branch-offline-lease-renewal:v1',$org,$node,$sequence]),true);
+    }
+    private static function scope(array $l):array{
+        $out=[];foreach(['org','partition','node','revision','epoch','manifest_sha256','receipt_sha256','seed_sha256','grant_sha256',
+            'center_fence_sha256','profile_sha256','server_uuid','database_name','user','role_ids','grant_ids'] as $k)$out[$k]=$l[$k];
+        return $out;
+    }
+    /** Verified immutable lease history. Historical expiry is intentionally
+     * not a rejection; callers enforce current time and current policy on
+     * exactly the latest entry, never a supplied older lease. The durable
+     * journal is trusted not to be rolled back or deleted as a whole; no
+     * independent external monotonic counter is provided by this pilot. */
+    public static function verifiedLeaseChain(Database $db,string $org,string $branch,string $node,string $rootPublic):array{
+        foreach([$org,$branch,$node] as $x)self::id($x);
+        if($org===$branch||strlen($rootPublic)!==SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES)self::fail('Lease chain scope rejected.');
+        $rows=$db->all("SELECT * FROM audit_events WHERE dedupe_key=?
+            OR (org_id=? AND entity_id=? AND result_code IN (?,?))
+            OR (org_id=? AND JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.node'))=? AND JSON_EXTRACT(event_details,'$.lease_wire') IS NOT NULL)
+            LIMIT ".(self::MAX_CHAIN+1),
+            [bytes(self::leaseKey($org,$node)),bytes(requireId($org)),bytes(requireId($node)),self::RESULT,self::RENEWED,bytes(requireId($org)),$node]);
+        if(!$rows||count($rows)>self::MAX_CHAIN)self::fail('Lease history missing or exceeds verification bound.');
+        $entries=[];$seenIds=[];
+        foreach($rows as $r){
+            if(!in_array($r['result_code'],[self::RESULT,self::RENEWED],true)||$r['reason_code']!==null)self::fail('Unexpected lease marker metadata.');
+            $renewed=$r['result_code']===self::RENEWED;$d=unpackJson($r['event_details']);
+            $baseFields=['v','org','branch','node','receipt_sha256','lease_sha256','lease_wire','authorization_sha256','permission_snapshot_sha256','issued_at','expires_at','lease_id'];
+            self::fields($d,$renewed?[...$baseFields,'previous_lease_sha256','sequence']:$baseFields);
+            if(!is_string($d['lease_wire']))self::fail('Stored signed lease wire missing.');
+            $l=self::signed($d['lease_wire'],$rootPublic);
+            $leaseFields=['v','purpose','org','partition','node','revision','epoch','manifest_sha256','receipt_sha256','seed_sha256','grant_sha256',
+                'center_fence_sha256','profile_sha256','server_uuid','database_name','user','role_ids','grant_ids','issued_at','expires_at','lease_id'];
+            self::fields($l,$renewed?[...$leaseFields,'previous_lease_sha256','sequence']:$leaseFields);
+            foreach(['org','partition','node','user','lease_id'] as $k)self::id($l[$k]);
+            foreach(['manifest_sha256','receipt_sha256','seed_sha256','grant_sha256','center_fence_sha256','profile_sha256'] as $k)self::digest($l[$k]);
+            self::list($l['role_ids']);self::list($l['grant_ids']);
+            $when=self::timestamp($r['occurred_at']);$sequence=$renewed?($l['sequence']??null):1;
+            if($l['v']!==1||$l['purpose']!==($renewed?'MRASIM_BRANCH_OFFLINE_LEASE_RENEWAL':'MRASIM_BRANCH_OFFLINE_LEASE')||
+                $l['org']!==$org||$l['partition']!==$branch||$l['node']!==$node||
+                !is_int($l['revision'])||$l['revision']<1||!is_int($l['epoch'])||$l['epoch']<1||
+                !is_string($l['server_uuid'])||!preg_match('/\A[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\z/D',$l['server_uuid'])||
+                !is_string($l['database_name'])||!preg_match('/\A[a-zA-Z0-9_]{1,64}\z/D',$l['database_name'])||
+                !is_int($l['issued_at'])||!is_int($l['expires_at'])||$l['issued_at']<1||$l['issued_at']>$when||$when>=$l['expires_at']||
+                $l['expires_at']<=$l['issued_at']||$l['expires_at']-$l['issued_at']>self::MAX_SECONDS||
+                !is_int($sequence)||$sequence<($renewed?2:1)||$sequence>self::MAX_CHAIN||isset($entries[$sequence])||isset($seenIds[$l['lease_id']]))
+                self::fail('Invalid signed lease history scope, sequence or time.');
+            $key=$renewed?self::renewalKey($org,$node,$sequence):self::leaseKey($org,$node);
+            $expected=['v'=>1,'org'=>$org,'branch'=>$branch,'node'=>$node,'receipt_sha256'=>$l['receipt_sha256'],
+                'lease_sha256'=>self::sha($d['lease_wire']),'lease_wire'=>$d['lease_wire'],'authorization_sha256'=>self::digest($d['authorization_sha256']),
+                'permission_snapshot_sha256'=>self::digest($d['permission_snapshot_sha256']),'issued_at'=>$l['issued_at'],'expires_at'=>$l['expires_at'],'lease_id'=>$l['lease_id']];
+            if($renewed)$expected+=['previous_lease_sha256'=>self::digest($l['previous_lease_sha256']),'sequence'=>$sequence];
+            self::integrity($r,$expected,$org,$branch,$node,$renewed?self::RENEWED:self::RESULT,'DOMAIN_ACTION',$key);
+            $entries[$sequence]=['lease'=>$l,'marker'=>$expected];$seenIds[$l['lease_id']]=true;
+        }
+        ksort($entries,SORT_NUMERIC);$old=null;$expectedSequence=1;
+        foreach($entries as $seq=>$entry){
+            if($seq!==$expectedSequence++)self::fail('Lease history sequence missing.');
+            if($old!==null){
+                $l=$entry['lease'];$prior=$old['lease'];$m=$entry['marker'];$pm=$old['marker'];
+                if($l['previous_lease_sha256']!==$pm['lease_sha256']||!self::same(self::scope($l),self::scope($prior))||
+                    $m['authorization_sha256']!==$pm['authorization_sha256']||$m['permission_snapshot_sha256']!==$pm['permission_snapshot_sha256']||
+                    $l['issued_at']<=$prior['issued_at']||$l['expires_at']<=$prior['expires_at'])
+                    self::fail('Lease successor scope, predecessor or monotonic time rejected.');
+            }
+            $old=$entry;
+        }
+        return array_values($entries);
     }
     public static function issue(Context $ctx,string $rootSecret,BranchRuntimeBootstrap $runtime,string $receiptWire,int $ttl=self::MAX_SECONDS):array{
         deploymentOwner($ctx);$db=$ctx->db;
@@ -211,8 +284,12 @@ final class BranchOfflineLeaseIssuer
             if($p['accepted_at']<$policy['authorized_at'])self::fail('Receipt predates current credential authorization.');
             $key=self::leaseKey($p['org'],$p['node']);
             $rows=$db->all("SELECT * FROM audit_events WHERE org_id=? AND (dedupe_key=? OR (result_code=? AND entity_id=?)) LIMIT 2",[bytes(requireId($p['org'])),bytes($key),self::RESULT,bytes(requireId($p['node']))]);
+            if($db->one("SELECT id FROM audit_events WHERE org_id=? AND ((entity_id=? AND result_code=?) OR
+                (JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.node'))=? AND JSON_EXTRACT(event_details,'$.sequence') IS NOT NULL AND JSON_EXTRACT(event_details,'$.lease_wire') IS NOT NULL)) LIMIT 1",
+                [bytes(requireId($p['org'])),bytes(requireId($p['node'])),self::RENEWED,$p['node']]))
+                self::fail('Initial lease has successors; explicit latest renewal required.');
             if($rows){
-                $r=self::unique($rows,'Conflicting durable lease history.');$d=unpackJson($r['event_details']);
+                $r=self::unique($rows,'Conflicting durable lease history.');if($r['reason_code']!==null)self::fail('Unexpected lease marker reason.');$d=unpackJson($r['event_details']);
                 self::fields($d,['v','org','branch','node','receipt_sha256','lease_sha256','lease_wire','authorization_sha256','permission_snapshot_sha256','issued_at','expires_at','lease_id']);
                 $issued=$d['issued_at'];$expires=$d['expires_at'];$lid=self::id($d['lease_id']);
                 if(!is_int($issued)||!is_int($expires)||$issued<$p['accepted_at']||$issued>$now||$expires<=$now||$expires<=$issued||$expires-$issued>self::MAX_SECONDS||$expires>$policy['cap']||!is_string($d['lease_wire']))
@@ -232,6 +309,55 @@ final class BranchOfflineLeaseIssuer
             else audit($db,'DOMAIN_ACTION',requireId($p['org']),requireId($p['partition']),$ctx->actor,$details,
                 ['result_code'=>self::RESULT,'entity_id'=>requireId($p['node']),'dedupe_key'=>$key]);
             if(time()>=$expires)self::fail('Offline lease expired before issuance commit.');
+            return self::result($lease,$wire);
+        });}finally{sodium_memzero($rootSecret);}
+    }
+
+    /** Specific root-signed successor. Never automatic and never changes
+     * scope. The original acceptance may be historical, but current central
+     * policy is verified again and the explicit predecessor must be latest. */
+    public static function renew(Context $ctx,string $rootSecret,BranchRuntimeBootstrap $runtime,string $receiptWire,string $previousLeaseSha256,int $ttl=self::MAX_SECONDS):array{
+        deploymentOwner($ctx);$db=$ctx->db;self::digest($previousLeaseSha256);
+        if($runtime!==BranchRuntimeBootstrap::verifiedFor($db)||$runtime->mode()!=='CENTRAL_FENCED'||$db->inManagedTransaction()||$db->pdo->inTransaction())
+            self::fail('Independent verified guarded center runtime required.');
+        $id=$runtime->identity();
+        if($ttl<1||$ttl>self::MAX_SECONDS||strlen($rootSecret)!==SODIUM_CRYPTO_SIGN_SECRETKEYBYTES||
+            $id->partition()!==$id->organization()||$id->organization()!==hex($ctx->org['id'])||!hash_equals(sodium_crypto_sign_publickey_from_secretkey($rootSecret),$id->rootPublic()))
+            self::fail('Lease renewal root or duration rejected.');
+        $challenge=random_bytes(32);
+        if(!sodium_crypto_sign_verify_detached(sodium_crypto_sign_detached($challenge,$rootSecret),$challenge,$id->rootPublic()))self::fail('Root signing possession rejected.');
+        $v=self::receipt($receiptWire,$id);$p=$v['receipt'];$profile=$v['profile'];$profileSha=$v['profile_sha256'];$receiptSha=self::sha($receiptWire);
+        $e=$runtime->centralEvidence();$fence=$e['fenceWire']??null;if(!is_string($fence))self::fail('Verified central fence evidence missing.');
+        try{return $db->tx(requireId($p['org']),function()use($ctx,$db,$id,$rootSecret,$p,$profile,$profileSha,$receiptSha,$fence,$ttl,$previousLeaseSha256){
+            self::registration($db,$p,$profile);self::grant($db,$p,$id,$fence);
+            $now=time();$candidate=self::body($p,$id,$profileSha,$receiptSha,$now,$now+1,hex(newId()));
+            $policy=self::policy($db,$candidate,$id->rootPublic(),$p['credential_authorization_sha256'],$p['permission_snapshot_sha256']);
+            if($p['accepted_at']<$policy['authorized_at'])self::fail('Receipt predates current credential authorization.');
+            $chain=self::verifiedLeaseChain($db,$p['org'],$p['partition'],$p['node'],$id->rootPublic());$head=$chain[count($chain)-1];$old=$head['lease'];$marker=$head['marker'];
+            if(!self::same(self::scope($candidate),self::scope($old))||$marker['authorization_sha256']!==$p['credential_authorization_sha256']||
+                $marker['permission_snapshot_sha256']!==$p['permission_snapshot_sha256'])self::fail('Renewal cannot change receipt, staff scope or topology.');
+            // Exactly one retry for the same direct predecessor returns the
+            // immutable latest signed successor, never adds another period.
+            if(($old['previous_lease_sha256']??null)===$previousLeaseSha256){
+                if($old['expires_at']<=$now||$old['expires_at']>$policy['cap'])self::fail('Prior successor expired or exceeds current grant.');
+                return self::result($old,$marker['lease_wire']);
+            }
+            if($marker['lease_sha256']!==$previousLeaseSha256||count($chain)>=self::MAX_CHAIN)self::fail('Only the exact latest predecessor can renew.');
+            $expires=min($now+$ttl,$policy['cap']);
+            if($now<=$old['issued_at']||$expires<=$old['expires_at']||$expires<=time())self::fail('Renewal cannot extend within current grant cap or monotonic time.');
+            $sequence=count($chain)+1;$lease=self::body($p,$id,$profileSha,$receiptSha,$now,$expires,hex(newId()));
+            $lease['purpose']='MRASIM_BRANCH_OFFLINE_LEASE_RENEWAL';
+            $lease+=['previous_lease_sha256'=>$previousLeaseSha256,'sequence'=>$sequence];
+            $raw=packJson($lease);$wire=packJson(['body'=>base64_encode($raw),'sig'=>base64_encode(sodium_crypto_sign_detached($raw,$rootSecret))]);
+            if(!self::same(self::signed($wire,$id->rootPublic()),$lease))self::fail('Offline lease successor signer verification failed.');
+            $details=['v'=>1,'org'=>$p['org'],'branch'=>$p['partition'],'node'=>$p['node'],'receipt_sha256'=>$receiptSha,'lease_sha256'=>self::sha($wire),
+                'lease_wire'=>$wire,'authorization_sha256'=>$p['credential_authorization_sha256'],'permission_snapshot_sha256'=>$p['permission_snapshot_sha256'],
+                'issued_at'=>$now,'expires_at'=>$expires,'lease_id'=>$lease['lease_id'],'previous_lease_sha256'=>$previousLeaseSha256,'sequence'=>$sequence];
+            audit($db,'DOMAIN_ACTION',requireId($p['org']),requireId($p['partition']),$ctx->actor,$details,
+                ['result_code'=>self::RENEWED,'entity_id'=>requireId($p['node']),'dedupe_key'=>self::renewalKey($p['org'],$p['node'],$sequence)]);
+            $rechecked=self::verifiedLeaseChain($db,$p['org'],$p['partition'],$p['node'],$id->rootPublic());
+            if(count($rechecked)!==$sequence||!self::same($rechecked[$sequence-1]['marker'],$details)||time()>=$expires)
+                self::fail('Lease successor persistence invariant failed.');
             return self::result($lease,$wire);
         });}finally{sodium_memzero($rootSecret);}
     }

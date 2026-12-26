@@ -347,23 +347,28 @@ function authPortalAudience(Database $db, string $orgId, string $userId, ?array 
  */
 function authRevokeDisabledPortalSessions(Context $ctx, array $before, array $after): void
 {
+    authRevokeDisabledPortalSessionsFor($ctx->db,$ctx->org['id'],$before,$after,$ctx->actor);
+}
+
+function authRevokeDisabledPortalSessionsFor(Database $db,string $orgId,array $before,array $after,string $actor): void
+{
     $disableCustomer=$before['customers'] && !$after['customers'];
     $disableSupplier=$before['suppliers'] && !$after['suppliers'];
     if(!$disableCustomer && !$disableSupplier)return;
     // Context permits exactly one active organization per installation. Session
     // records identify users, not a separate portal or organization.
-    $sessions=$ctx->db->all("SELECT * FROM auth_records WHERE credential_kind='SESSION' AND state='ACTIVE' ORDER BY user_id,id");
+    $sessions=$db->all("SELECT * FROM auth_records WHERE credential_kind='SESSION' AND state='ACTIVE' ORDER BY user_id,id");
     $affected=[];
     $now=utc();
     foreach($sessions as $row){
         $user=$row['user_id'];
         $key=hex($user);
         if(!array_key_exists($key,$affected)){
-            [$staff, , $historicalSupplier]=authPortalAudience($ctx->db,$ctx->org['id'],$user);
+            [$staff, , $historicalSupplier]=authPortalAudience($db,$orgId,$user);
             $affected[$key]=!$staff && ($historicalSupplier ? $disableSupplier : $disableCustomer);
         }
         if($affected[$key]){
-            $ctx->db->update('auth_records',$row,['state'=>'REVOKED','revoked_at'=>$now],$ctx->actor);
+            $db->update('auth_records',$row,['state'=>'REVOKED','revoked_at'=>$now],$actor);
         }
     }
 }
