@@ -18,6 +18,22 @@ try {
         $result=BranchSeedExport::export($config,$data,$csrf);
         outJson(['ok'=>true,'data'=>$result]);
     }
+    // Credential signing uses the same exclusive owner maintenance boundary as
+    // seed export; never enter ordinary Context/action transaction first.
+    if ($route==='branch-credential-authorize') {
+        ensureMethod('POST');
+        $max=49152;
+        if (!str_starts_with((string)($_SERVER['CONTENT_TYPE']??''),'application/json')) throw new Fault(415,'نوع المحتوى غير مدعوم.');
+        if ((int)($_SERVER['CONTENT_LENGTH']??0)>$max) throw new Fault(413,'حجم طلب التفويض يتجاوز الحد المسموح.');
+        $raw=file_get_contents('php://input',false,null,0,$max+1);
+        if ($raw===false||strlen($raw)>$max) throw new Fault(413,'حجم طلب التفويض يتجاوز الحد المسموح.');
+        $data=json_decode($raw,true,12,JSON_THROW_ON_ERROR);
+        if (!is_array($data)) throw new Fault(422,'أرسل بيانات طلب صحيحة.');
+        require_once __DIR__.'/../app/BranchSeedExport.php';
+        try {$result=BranchSeedExport::authorizeCredential($config,$data,(string)($_SERVER['HTTP_X_CSRF_TOKEN']??''));}
+        catch (InvalidArgumentException) {throw new Fault(409,'تعذر التحقق من سياق التفويض أو مصدر بيانات الفرع.');}
+        outJson(['ok'=>true,'data'=>$result]);
+    }
     ensureMethod($route==='action'?'POST':'GET');
     $ctx=bootContext();
     if ($route==='file') serveAttachment($ctx,(string)($_GET['id'] ?? ''));
