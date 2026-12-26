@@ -67,7 +67,7 @@ $bad=$v;$bad['rows']['users'][0]['secret_digest']='SYNTHETIC-UNAPPROVED';
 reject(fn()=>badSeed($bad,$receiverPub,$root,$import,hex($org),hex($branch),$node,$receiver,$rootPub),'valid signature cannot authorize unknown protected field');
 $bad=$v;$bad['rows']['org_units'][1]['unit_code']=$bad['rows']['org_units'][0]['unit_code'];
 reject(fn()=>badSeed($bad,$receiverPub,$root,$import,hex($org),hex($branch),$node,$receiver,$rootPub),'database constraint conflict rejects entire signed seed');
-check(num($b,'org_units')===0&&num($b,'audit_events')===0,'constraint conflict rolls back prior root and audit insert');
+check(num($b,'org_units')===0&&num($b,'audit_events')===0,'constraint conflict rolls back prior root and audit insert including seed provenance');
 $existing=newId();$b->execute('INSERT INTO auth_records (id,credential_kind,issuer_key,state,created_actor,updated_actor) VALUES (?,?,?,?,?,?)',[bytes($existing),'EMAIL_VERIFY','LOCAL','ACTIVE','fixture','fixture']);
 reject(fn()=>$import($wire,$digest,hex($org),hex($branch),$node,$receiver,$rootPub),'unrelated existing identity row blocks empty-target seed');
 check(num($b,'auth_records')===1&&num($b,'org_units')===0,'unrelated existing row preserved without partial topology');
@@ -88,6 +88,8 @@ reject(fn()=>$import($wire,$digest,hex($org),hex($branch),$node,$receiver,$rootP
 $b->execute('SET SESSION FOREIGN_KEY_CHECKS=1');
 
 $import($wire,$digest,hex($org),hex($branch),$node,$receiver,$rootPub);
+$seedMarker=$b->one("SELECT event_details FROM audit_events WHERE result_code='BRANCH_FRESH_SEED_IMPORTED_V1'");
+check($seedMarker!==null&&unpackJson($seedMarker['event_details'])['seed_sha256']===$digest,'successful import durable seed digest marker');
 check(num($b,'org_units')===2&&$b->get('org_units',$branch)['parent_id']===$org&&$b->get('org_units',$sibling)===null,'exact organization and selected branch hierarchy only');
 check($b->get('org_units',$org)['public_contact']===null&&(int)$b->get('org_units',$org)['public_listing']===0&&$b->get('org_units',$branch)['state']==='RESTRICTED','no public/private contact or public activation');
 check(num($b,'users')===1&&$b->get('users',$otherUser)===null&&$b->get('users',$user)['display_name']==='Approved branch employee','only selected branch user metadata');
