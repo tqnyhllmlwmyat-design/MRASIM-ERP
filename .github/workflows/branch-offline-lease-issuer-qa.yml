@@ -1,0 +1,44 @@
+name: MRASIM central offline lease issuance QA (no installer)
+on:
+  push:
+    branches: [feature/branch-offline-lease-issuer-qa]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lease:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      branch-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-test-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-test-only -D transport -e 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+      branch-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-test-only
+        ports: [3306/tcp]
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-test-only -D transport -e 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify root-signed lease and isolated local activation verifier
+        env:
+          SYNC_QA_PASSWORD: qa-test-only
+          SYNC_QA_PORT_A: ${{ job.services['branch-a'].ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
+        run: |
+          php -l src/sync/test-branch-offline-lease-issuer.php
+          php src/sync/test-branch-offline-lease-issuer.php

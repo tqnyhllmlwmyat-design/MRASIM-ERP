@@ -193,20 +193,21 @@ class Database
         if ($this->branchWriteFence !== null || $this->depth !== 0) {
             throw new Fault(409, 'لا يمكن استبدال مرجعية الكتابة أو تفعيلها داخل معاملة.');
         }
+        $fence->assertLeaseCurrent();
         $this->branchWriteFence = $fence;
     }
 
     /** Receiver guard: exact bound fence, not an equivalent standalone object. */
     public function hasBoundBranchFence(BranchWriteFence $expected): bool
     {
-        return $this->mysql && $this->branchWriteFence === $expected && $this->branchMutationJournal === null
+        return $expected->leaseIsCurrent() && $this->mysql && $this->branchWriteFence === $expected && $this->branchMutationJournal === null
             && $this->depth === 0 && !$this->pdo->inTransaction();
     }
 
     /** Exact source runtime binding; null journal is the one-shot pre-bind gate. */
     public function hasBoundBranchSource(BranchWriteFence $expected, ?BranchMutationJournal $journal): bool
     {
-        return $this->mysql && $this->branchWriteFence === $expected && $this->branchMutationJournal === $journal
+        return $expected->leaseIsCurrent() && $this->mysql && $this->branchWriteFence === $expected && $this->branchMutationJournal === $journal
             && $this->depth === 0 && !$this->pdo->inTransaction();
     }
 
@@ -215,6 +216,7 @@ class Database
         if ($this->branchWriteFence === null || $this->branchMutationJournal !== null || $this->depth !== 0) {
             throw new Fault(409, 'يتطلب سجل المزامنة مرجعية كتابة موثقة ولا يمكن استبداله.');
         }
+        $this->branchWriteFence->assertLeaseCurrent();
         $this->branchMutationJournal=$journal;
     }
 
@@ -408,6 +410,7 @@ class Database
 
     public function tx(?string $rawOrgId, callable $callable): mixed
     {
+        $this->branchWriteFence?->assertLeaseCurrent();
         $level = $this->depth;
         $journalCheckpoint=$this->branchMutationJournal?->checkpoint();
         $savepoint = 'mrasim_' . $level;
@@ -424,9 +427,13 @@ class Database
                 $this->one('SELECT id FROM org_units WHERE id = ? FOR UPDATE', [bytes($rawOrgId)]);
             }
             $result = $callable();
+            $this->branchWriteFence?->assertLeaseCurrent();
             // Queue the exact committed changes in the same outer database
             // transaction. Nested calls only extend the ordered buffer.
             if ($level===0) $this->branchMutationJournal?->flush();
+            // An operation crossing the offline lease boundary must roll back,
+            // including any outbox rows flushed in this same transaction.
+            $this->branchWriteFence?->assertLeaseCurrent();
             if ($level > 0) {
                 $this->pdo->exec("RELEASE SAVEPOINT $savepoint");
             } elseif ($this->mysql) {

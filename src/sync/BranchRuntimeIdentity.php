@@ -76,7 +76,7 @@ final class BranchRuntimeIdentity
             $trust=[$p->endpoint(),$p->certificatePin(),hash('sha256',$ca),$spki];
             if($endpoint!==null&&$endpoint!==$trust)throw new InvalidArgumentException('Inconsistent central endpoint identity');
             $endpoint=$trust;
-            $peers[$p->sender()]=['profile'=>$p,'ca'=>$ca,'leaf'=>$leaf,'spki'=>$spki];
+            $peers[$p->sender()]=['profile'=>$p,'ca'=>$ca,'leaf'=>$leaf,'spki'=>$spki,'wire_sha256'=>hash('sha256',$entry['wire'])];
         }
         return new self($org,$node,$root,$secret,$a['manifest'],$m,$peers);
     }
