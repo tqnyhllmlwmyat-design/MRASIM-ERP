@@ -1,0 +1,40 @@
+name: Native Windows PowerShell module boundary source QA (no packaging)
+on:
+  push:
+    branches: [qa/native-powershell-module-boundary-v1]
+permissions:
+  contents: read
+jobs:
+  actual-native-module:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reproduce original and validate actual Windows PowerShell child commands
+        shell: pwsh
+        run: .\qa\test-native-module-boundary.ps1
+  actual-native-host-child:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile exact actual native host sources and launch real system PowerShell child (no package)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $sdkZip=Join-Path $env:RUNNER_TEMP 'webview2-sdk.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $sdkZip 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg'
+          if($LASTEXITCODE -ne 0){throw 'WebView2 SDK download failed'}
+          $sdk=Join-Path $env:RUNNER_TEMP 'webview2-sdk'
+          Expand-Archive $sdkZip $sdk -Force
+          $core=Join-Path $sdk 'lib\net462\Microsoft.Web.WebView2.Core.dll'
+          $forms=Join-Path $sdk 'lib\net462\Microsoft.Web.WebView2.WinForms.dll'
+          $out=Join-Path $env:RUNNER_TEMP 'native-boundary-tests'
+          New-Item -ItemType Directory -Path $out|Out-Null
+          Copy-Item $core,$forms $out
+          $exe=Join-Path $out 'NativeShellStartInfoTest.exe'
+          $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /codepage:65001 /target:exe /platform:x64 /main:NativeShellStartInfoTest "/out:$exe" /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/reference:$core" "/reference:$forms" (Resolve-Path src/deployment/windows/InstallerHost.cs).Path (Resolve-Path src/deployment/windows/DesktopHost.cs).Path (Resolve-Path qa/test-native-shell-startinfo.cs).Path
+          if($LASTEXITCODE -ne 0){throw 'Actual native source test compilation failed'}
+          & $exe
+          if($LASTEXITCODE -ne 0){throw 'Actual native child factory test failed'}
