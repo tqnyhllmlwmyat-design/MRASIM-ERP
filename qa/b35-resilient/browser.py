@@ -680,9 +680,19 @@ def guest_inventory():
                 write()
     finally:guest.close()
 with sync_playwright() as pw:
-    browser=pw.chromium.launch(channel="msedge",headless=False,args=['--start-maximized','--no-first-run','--disable-features=Translate,TranslateUI','--disable-translate'])
-    context=browser.new_context(viewport={'width':1440,'height':1000},accept_downloads=True)
-    page=context.new_page();page.set_default_timeout(10000);page_errors=[]
+    native_port=os.environ.get('MRASIM_RECORD_NATIVE_PORT')
+    if native_port:
+        browser=pw.chromium.connect_over_cdp('http://127.0.0.1:'+native_port,timeout=20000)
+        candidates=[(ctx,p) for ctx in browser.contexts for p in ctx.pages if p.url.startswith(base+'/')]
+        if not candidates:raise RuntimeError('No genuine installed native application WebView2 target')
+        context,page=candidates[0];page.bring_to_front();page.goto(base+'/index.php#/overview',wait_until='domcontentloaded',timeout=30000)
+        page.locator('.erp-shell, form[data-p-form="login"]').first.wait_for(timeout=45000)
+        report['surface']='actual installed native WebView2; retained legacy owner and portal routes, explicitly entered'
+    else:
+        browser=pw.chromium.launch(channel="msedge",headless=False,args=['--start-maximized','--no-first-run','--disable-features=Translate,TranslateUI','--disable-translate'])
+        context=browser.new_context(viewport={'width':1440,'height':1000},accept_downloads=True)
+        page=context.new_page()
+    page.set_default_timeout(10000);page_errors=[]
     page.on('pageerror',lambda error:page_errors.append(type(error).__name__))
     def observed_response(response):
         try:
@@ -695,7 +705,7 @@ with sync_playwright() as pw:
         except Exception:pass
     page.on('response',observed_response)
     page.on('requestfailed',lambda request:report['networkErrors'].append({'status':'NETWORK_FAILED','path':request.url.split('?')[0].split('#')[0]}))
-    login_owner();mark('لوحة الإدارة عبر Edge على الخادم المثبت (ليست نافذة Native)','verified')
+    login_owner();mark('لوحة الإدارة القديمة داخل التطبيق المثبت (WebView2)' if native_port else 'لوحة الإدارة عبر Edge على الخادم المثبت (ليست نافذة Native)','verified')
     for title,fn in [('إعداد سياسة المؤسسة',manage_policy),('إنشاء وتعديل الفرع',branch_demo),
         ('إنشاء وتعديل دور مراجعة التقارير',role_demo),('إنشاء وتعديل القاعة والسعر والسعة',halls),
         ('إنشاء القاعة الثانية بهوية مستقلة',second_hall),('إضافة خدمة للفرع',lambda:catalog('SERVICE','تنسيق القاعة','DEMOSVC',5000)),
@@ -735,5 +745,6 @@ with sync_playwright() as pw:
     except Exception as e:report['guestInventoryError']=type(e).__name__;write()
     # The UI inventory and dialog probes do NOT prove all underlying operations.
     report['acceptancePassed']=bool(report.get('coverage')) and not report['coverage']['notYetVerifiedInJourney'] and all(x=='PASS' for x in report['finalCases'].values()) and bool(report['inventoryByState']) and all(x.get('status')=='RENDERED' for x in report['inventoryByState'].values()) and bool(report.get('guestRoutes')) and all(x.get('status')=='RENDERED' for x in report['guestRoutes'].values()) and all_roles_passed(report.get('roleJourneys')) and 'inventoryError' not in report and 'guestInventoryError' not in report and not any(x['status'] in ('not_verified','blocked') for x in report['chapters'])
-    write();browser.close()
+    write()
+    if not native_port:browser.close()
     if not report['acceptancePassed']:sys.exit(2)

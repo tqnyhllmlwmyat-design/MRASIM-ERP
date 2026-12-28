@@ -1,0 +1,93 @@
+name: Record verified Build 47 independent installer — real Windows UI
+on:
+  push:
+    branches: [qa/build47-recording-exact]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  record:
+    if: github.ref == 'refs/heads/qa/build47-recording-exact'
+    runs-on: windows-2025
+    timeout-minutes: 110
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      MRASIM_VIDEO_NAME: MRASIM_Build47_Independent_Recorded_Journey.mp4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify recorder source and visual-only contract
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m pip install --disable-pip-version-check imageio-ffmpeg==0.6.0 playwright==1.51.0 requests==2.32.5
+          if($LASTEXITCODE -ne 0){throw 'Recorder dependency installation failed'}
+          Get-ChildItem qa/build47/record -Filter *.py | ForEach-Object {python -m py_compile $_.FullName;if($LASTEXITCODE -ne 0){throw 'Invalid Python'}}
+          python qa/b35-resilient/test_ui_only_contract.py
+          if($LASTEXITCODE -ne 0){throw 'UI-only contract failed'}
+          foreach($file in @('qa/build47/record/native-install.ps1','qa/b35-resilient/management-ui.ps1')){
+            $tokens=$null;$errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file),[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw ($errors.Message -join '; ')}
+          }
+      - name: Download the exact previously successful Build 47 artifact — no rebuild
+        uses: actions/download-artifact@v4
+        with:
+          name: mrasim-build47-independent-offline-qa
+          path: exact-installer
+          github-token: ${{ github.token }}
+          repository: tqnyhllmlwmyat-design/MRASIM-ERP
+          run-id: 52389667702
+      - name: Capture continuous actual Windows desktop and run visible journeys
+        run: python -u qa/build47/record/record_exact.py exact-installer recording
+      - name: Finalize and decode all recorded segments
+        if: always()
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force recording | Out-Null
+          if(Test-Path recording/segments){python -u qa/b35-resilient/capture.py finalize recording;if($LASTEXITCODE -ne 0){throw 'Recording finalization failed'}}
+      - name: Upload actual video and coverage evidence (not a blanket acceptance claim)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MRASIM-Build47-Independent-Recorded-Video
+          path: |
+            recording/*.mp4
+            recording/*.json
+            recording/*.jsonl
+            recording/native/**
+            recording/legacy/*.json
+            recording/legacy/*.jsonl
+            recording/legacy/exports/*.pdf
+            recording/legacy/exports/*.csv
+            recording/management-ui.json
+            !recording/**/capture.stop
+            !recording/**/*.mrasim.enc
+            !recording/**/*.p12
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
+      - name: Preserve raw segments only if not joined
+        if: always()
+        shell: powershell
+        id: raw
+        run: |
+          $need=$true
+          if(Test-Path recording/video-summary.json){$v=Get-Content -Raw recording/video-summary.json|ConvertFrom-Json;$need=!$v.joined}
+          "needed=$($need.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.raw.outputs.needed == 'true'
+        with:
+          name: MRASIM-Build47-Recording-Raw-Diagnostics
+          path: |
+            recording/segments/**
+            recording/*.log
+            recording/*.json
+            recording/*.jsonl
+          if-no-files-found: ignore
+          retention-days: 7
+          compression-level: 0

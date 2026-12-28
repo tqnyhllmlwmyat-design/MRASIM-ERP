@@ -63,13 +63,19 @@ Check 'open_actual_control_center' {
  $shortcut=$null
  foreach($d in $locations){if($d -and (Test-Path $d)){$shortcut=Get-ChildItem -LiteralPath $d -Filter 'مراسيم.lnk' -File -Recurse -ErrorAction SilentlyContinue|Select-Object -First 1;if($shortcut){break}}}
  if(!$shortcut){throw 'Installed user-facing shortcut not found'}
- Start-Process -FilePath $shortcut.FullName
+ if($env:MRASIM_MANAGEMENT_ALREADY_OPEN -ne '1'){Start-Process -FilePath $shortcut.FullName}
  $null=Later 'Button' '^إنشاء نسخة احتياطية مشفرة$' 90 -AllowOffscreen
  $p=Get-Process -Name 'MRASIM.Desktop' -ErrorAction Stop|Where-Object MainWindowHandle -ne 0|Sort-Object StartTime -Descending|Select-Object -First 1
  [void][UiWin]::ShowWindowAsync($p.MainWindowHandle,3);[void][UiWin]::SetForegroundWindow($p.MainWindowHandle)
  Status 'جاهز.*النسخ اليومي|النسخ اليومي مفعّل' 60
 }
 if($checks.open_actual_control_center.status -ne 'PASS'){exit 2}
+Check 'export_unified_android_from_visible_button' {
+ Entry 'مجلد حفظ الملفات' $dest;Button 'إنشاء تطبيق Android'
+ Status '^اكتملت العملية بنجاح\.?$' 160
+ $apk=Get-ChildItem -LiteralPath $dest -Filter '*.apk' -File | Select-Object -First 1
+ if(!$apk -or $apk.Length -le 2048){throw 'Visible export did not produce APK'}
+}
 Check 'reject_short_phrase_via_visible_form' {
  Entry 'مجلد حفظ الملفات' $dest;Passphrase 'short';Button 'إنشاء نسخة احتياطية مشفرة'
  Status 'عبارتا الاستعادة يجب أن تتطابقا|لا تقل عن 16' 45
