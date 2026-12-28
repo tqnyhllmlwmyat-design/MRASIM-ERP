@@ -179,12 +179,7 @@ function modularAction(Context $ctx,string $name,?string $id,?int $version,array
             $d=$ctx->record('documents',$id);$ctx->must('documents',$d['unit_id']);expectVersion($d,$version);
             if(!$d['content_digest']||!$d['issued_at']||!in_array($d['doc_kind'],['QUOTE','CONTRACT','INVOICE','BOOKING_ACK'],true))
                 throw new Fault(409,'الوثيقة ليست إصدارًا مثبتًا قابلًا للتحقق.');
-            $digest=hash('sha256',packJson([
-                'number'=>$d['document_no'],'issued_at'=>$d['issued_at'],'kind'=>$d['doc_kind'],'revision'=>(int)$d['revision_no'],
-                'due_at'=>$d['due_at'],'currency'=>$d['currency_code'],'total_amount'=>finFormat(finMoney($d['total_amount'],true)),
-                'party'=>unpackJson($d['party_snapshot']),'terms'=>unpackJson($d['terms_snapshot']),
-                'lines'=>array_map('bookingDocIssuedLineData',bookingDocLines($ctx,$d)),
-            ]),true);
+            $digest=bookingDocContentDigest($d,bookingDocLines($ctx,$d));
             return ['id'=>$id,'valid'=>hash_equals($d['content_digest'],$digest),'message'=>hash_equals($d['content_digest'],$digest)?'بصمة محتوى الإصدار مطابقة.':'بصمة الإصدار غير مطابقة.'];
         }
         $r=bookingDocAction($ctx,$name==='document.createIssue'?'document.create':'document.revise',$id,$version,$data);

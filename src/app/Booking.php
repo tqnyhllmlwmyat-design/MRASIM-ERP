@@ -1687,6 +1687,40 @@ function bookingDocIssuedLineData(array $line): array
     ];
 }
 
+/**
+ * Canonicalize JSON objects recursively, preserving list order. MySQL JSON
+ * can reorder object members between writes and reads; neither ordering nor
+ * storage encoding must alter the integrity fingerprint of an issued document.
+ */
+function bookingDocCanonicalContent(mixed $value): mixed
+{
+    if (!is_array($value)) return $value;
+    if (!array_is_list($value)) ksort($value, SORT_STRING);
+    foreach ($value as $key => $child) $value[$key] = bookingDocCanonicalContent($child);
+    return $value;
+}
+
+function bookingDocContentDigest(array $doc, array $lines): string
+{
+    $terms = bookingMeta($doc, 'terms_snapshot');
+    $payload = [
+        'number' => $doc['document_no'], 'issued_at' => $doc['issued_at'],
+        'kind' => $doc['doc_kind'], 'revision' => (int) $doc['revision_no'],
+        'due_at' => $doc['due_at'], 'currency' => $doc['currency_code'],
+        'total_amount' => finFormat(finMoney($doc['total_amount'], true)),
+        'party' => bookingMeta($doc, 'party_snapshot'), 'terms' => $terms,
+        'lines' => array_map('bookingDocIssuedLineData', $lines),
+    ];
+    $version = $terms['content_digest_version'] ?? '1';
+    if ($version === '2') {
+        $payload = bookingDocCanonicalContent($payload);
+    } elseif ($version !== '1') {
+        throw new Fault(409, 'إصدار بصمة الوثيقة غير مدعوم.');
+    }
+    // Version 1 retains the original serialization for existing issued records.
+    return hash('sha256', packJson($payload), true);
+}
+
 function bookingDocIssue(Context $ctx, array $booking, array $doc): array
 {
     if ($doc['state'] !== 'DRAFT') {
@@ -1728,11 +1762,11 @@ function bookingDocIssue(Context $ctx, array $booking, array $doc): array
     $party = bookingDocParty($ctx, $booking);
     $terms = bookingDocTerms($ctx, $booking, [], $doc);
     $terms['currency_code'] = $doc['currency_code'];
-    $digest = hash('sha256', packJson([
-        'number' => $number, 'issued_at' => $now, 'kind' => $doc['doc_kind'], 'revision' => (int) $doc['revision_no'],
-        'due_at' => $doc['due_at'], 'currency' => $doc['currency_code'], 'total_amount' => $amount,
-        'party' => $party, 'terms' => $terms, 'lines' => array_map('bookingDocIssuedLineData', $actual),
-    ]), true);
+    $terms['content_digest_version'] = '2';
+    $digest = bookingDocContentDigest(array_replace($doc, [
+        'document_no' => $number, 'issued_at' => $now, 'party_snapshot' => $party,
+        'terms_snapshot' => $terms, 'total_amount' => $amount,
+    ]), $actual);
     $doc = $ctx->db->update('documents', $doc, [
         'state' => 'ISSUED', 'issuer_year' => $year, 'number_seq' => $sequence, 'document_no' => $number,
         'issued_at' => $now, 'party_snapshot' => $party, 'terms_snapshot' => $terms,
@@ -1760,6 +1794,10 @@ function bookingDocAccept(Context $ctx, array $booking, array $doc, array $data)
     bookingDocValidateBooking($booking, $doc['doc_kind']);
     if ($doc['state'] !== 'ISSUED' || !$doc['content_digest'] || !in_array($doc['doc_kind'], ['QUOTE', 'CONTRACT'], true)) {
         throw new Fault(409, 'اختر إصدار العرض أو العقد الجاري لقبوله.');
+    }
+    if ((bookingMeta($doc, 'terms_snapshot')['content_digest_version'] ?? '1') === '2' &&
+        !hash_equals($doc['content_digest'], bookingDocContentDigest($doc, bookingDocLines($ctx, $doc)))) {
+        throw new Fault(409, 'بصمة محتوى الوثيقة غير مطابقة؛ لا يمكن اعتماد الإصدار.');
     }
     if ($existing = bookingAcceptance($ctx, $doc)) {
         return bookingResult($doc, ['accepted_at' => $existing['decided_at']]);

@@ -133,6 +133,9 @@ final class BranchOperationsReplica
                 $total=0;
                 foreach($lines as $line)$total+=finMoney($line['net_amount'],true);
                 if($total>FIN_MONEY_MAX||$r['total_amount']!==finFormat($total))self::fail();
+                $digestVersion=bookingMeta($r,'terms_snapshot')['content_digest_version']??'1';
+                if($digestVersion!=='1'&&($digestVersion!=='2'||!is_string($r['content_digest'])||
+                    !hash_equals($r['content_digest'],bookingDocContentDigest($r,$lines))))self::fail();
             }
             $max=$this->db->one('SELECT MAX(number_seq) n FROM documents WHERE org_id=? AND unit_id=? AND doc_kind=? AND issuer_year=?',[bytes($r['org_id']),bytes($r['unit_id']),$r['doc_kind'],$r['issuer_year']]);
             if($r['number_seq']!==(int)($max['n']??0)+1)self::fail();

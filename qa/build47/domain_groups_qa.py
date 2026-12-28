@@ -1,10 +1,11 @@
 """Independent HTTP checks; every CI group receives a fresh database."""
-import os, json, uuid, urllib.request, urllib.error, http.cookiejar
+import os, json, uuid, urllib.request, urllib.error
+from http.cookiejar import CookieJar
 import datetime as dt
 
 BASE=f"http://127.0.0.1:{os.environ['QA_HTTP']}/api.php?r="
 GROUP=os.environ['QA_VIEWPORT_GROUP']
-http=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+http=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
 def call(route, body=None, token=None):
     headers={"Accept":"application/json"}
     if body is not None: headers.update({"Content-Type":"application/json","X-CSRF-Token":token or ""})
@@ -77,7 +78,7 @@ elif GROUP=="finance":
     # Separate real actors exercise approval/execution and double-entry postings.
     def login(name):
         global http,csrf
-        http=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        http=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
         token=good(call("session"))["csrf"]
         good(call("action",{"action":"auth.login","data":{"email":name,"password":os.environ["QA_OWNER_PASSWORD"]},"requestId":uuid.uuid4().hex},token))
         csrf=good(call("session"))["csrf"]

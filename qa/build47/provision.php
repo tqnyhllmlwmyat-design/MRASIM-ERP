@@ -18,8 +18,8 @@ if(getenv('QA_VIEWPORT_GROUP')==='finance'){
     $org=$db->one("SELECT * FROM org_units WHERE unit_kind='ORG'");
     $branch=$db->one("SELECT * FROM org_units WHERE unit_kind='BRANCH'");
     $db->tx($org['id'],function()use($db,$org,$branch){
-        foreach(['qareviewer'=>['approve','finance'],'qaexecutor'=>['pay','finance']] as $name=>$permissions){
-            $u=mrasimSeedUser($db,$name,$name,authNewPassword(getenv('QA_OWNER_PASSWORD')),true,'qa:fixture');
+        foreach(['qareviewer'=>['approve','finance','pay'],'qaexecutor'=>['pay','finance']] as $name=>$permissions){
+            $u=mrasimSeedUser($db,authNormalizedEmail($name),$name,authNewPassword(getenv('QA_OWNER_PASSWORD')),true,'qa:fixture');
             $role=mrasimSeedRole($db,$org['id'],strtoupper($name),$name,'STAFF',$permissions,'qa:fixture');
             mrasimSeedGrant($db,$org['id'],$branch['id'],$u['id'],$role,'qa:fixture');
         }

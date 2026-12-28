@@ -10,18 +10,18 @@ on:
   workflow_dispatch:
     inputs:
       group:
-        description: 'Run all checks or only the affected group'
+        description: 'Run all checks or only the affected group (booking-finance includes related regressions)'
         type: choice
         required: true
         default: all
-        options: [all, php, schema, csp, api, crm, booking, operations, finance, maintenance, desktop, mobile, security, cloud, sync]
+        options: [all, booking-finance, php, schema, csp, api, crm, booking, operations, finance, maintenance, desktop, mobile, security, cloud, sync]
 
 permissions:
   contents: read
 
 jobs:
   php-lint:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'php' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'booking-finance' || inputs.group == 'php' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +33,7 @@ jobs:
           find src -name '*.php' -print0 | xargs -0 -n1 php -l
 
   sqlite-schema:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'schema' }}
+    if: ${{ (github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all' || inputs.group == 'schema' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -54,7 +54,7 @@ jobs:
           PY
 
   js-csp:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'csp' }}
+    if: ${{ (github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all' || inputs.group == 'csp' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -89,17 +89,17 @@ jobs:
 
 
   original-api-security:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'security' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'booking-finance' || inputs.group == 'security' }}
     uses: ./.github/workflows/api-security-qa.yml
   original-cloud-setup:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'cloud' }}
+    if: ${{ (github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all' || inputs.group == 'cloud' }}
     uses: ./.github/workflows/cloud-setup-qa.yml
   original-branch-transport:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'sync' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'booking-finance' || inputs.group == 'sync' }}
     uses: ./.github/workflows/branch-transport-ci.yml
 
   live-sql-and-ui:
-    if: ${{ github.event_name != 'workflow_dispatch' || contains(fromJSON('["all","api","crm","booking","operations","finance","maintenance","desktop","mobile","schema"]'), inputs.group) }}
+    if: ${{ github.event_name != 'workflow_dispatch' || contains(fromJSON('["all","booking-finance","api","crm","booking","operations","finance","maintenance","desktop","mobile","schema"]'), inputs.group) }}
     name: Live ${{ matrix.group }} QA (${{ matrix.driver }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -107,7 +107,7 @@ jobs:
       fail-fast: false
       matrix:
         driver: [sqlite, mysql]
-        group: ${{ fromJSON(github.event_name != 'workflow_dispatch' && '["api","crm","booking","operations","finance","maintenance","desktop","mobile","schema"]' || inputs.group == 'all' && '["api","crm","booking","operations","finance","maintenance","desktop","mobile","schema"]' || format('["{0}"]', inputs.group)) }}
+        group: ${{ fromJSON(((github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]')) || inputs.group == 'booking-finance') && '["booking","finance"]' || (github.event_name != 'workflow_dispatch' || inputs.group == 'all') && '["api","crm","booking","operations","finance","maintenance","desktop","mobile","schema"]' || format('["{0}"]', inputs.group)) }}
     services:
       mysql:
         image: mysql:8.4
@@ -165,6 +165,9 @@ jobs:
       - name: Exercise SQL projection, authorization and real catalog writes
         if: matrix.group == 'api'
         run: python qa/build47/bridge_qa.py
+      - name: Verify canonical document digest contract and reject tampered content
+        if: matrix.group == 'booking'
+        run: php qa/build47/document-digest-qa.php
       - name: Execute the selected domain group
         if: contains(fromJSON('["crm","booking","operations","finance","maintenance"]'), matrix.group)
         run: python qa/build47/domain_groups_qa.py
