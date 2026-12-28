@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - release/mrasim-build47-modular-sql
+      - qa/build47-independent-repair
   pull_request:
     branches:
       - release/mrasim-build47-modular-sql
