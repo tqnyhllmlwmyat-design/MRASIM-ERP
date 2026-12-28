@@ -9,7 +9,7 @@ export const state = {
   public: {org:null, branches:[], items:[]},
   data: Object.fromEntries(keys.map(key => [key, []])),
   route: {name:'home',id:'',query:new URLSearchParams()},
-  branch: '', online:navigator.onLine, ready:false, loadError:'', syncRunning:false,
+  branch: '', online:globalThis.navigator?.onLine ?? false, ready:false, loadError:'', syncRunning:false,
 };
 
 export function setServerOnline(online) {

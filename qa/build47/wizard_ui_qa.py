@@ -52,8 +52,11 @@ with sync_playwright() as p:
         next_button.click()
         for field,value in {'name':'QA Organization','branch':'QA Branch','city':'Taiz','owner':'QA Owner','username':'qaowner','password':'QA-Wizard-Password-2026!','confirm':'Wrong-password-2026!'}.items():
             page.locator('input[name='+field+']').fill(value)
-        page.locator('input[name=customers]').check()
-        page.locator('input[name=suppliers]').check()
+        for name in ('customers','suppliers'):
+            checkbox=page.locator(f'input[name={name}]')
+            if not checkbox.is_checked():
+                page.locator(f'label.switch:has(input[name={name}]) .switch-track').click()
+            assert checkbox.is_checked(), name
         next_button.click()
         page.locator('#error-banner').wait_for()
         page.locator('input[name=confirm]').fill('QA-Wizard-Password-2026!')
@@ -71,7 +74,7 @@ with sync_playwright() as p:
         page.evaluate("() => { for(const stage of ['prepare','database','identity','server','android']) __emitSetup({stage,progress:'QA '+stage}) }")
         assert int(bar.get_attribute('aria-valuenow'))<100
         page.evaluate("() => __emitSetup({ok:true,data:{name:'QA Organization',branch:'QA Branch',login_url:'http://127.0.0.1:43789/#/login'}})")
-        page.get_by_text('اكتملت التهيئة بنجاح',exact=True).wait_for()
+        page.get_by_role('heading',name='اكتملت التهيئة بنجاح',exact=True).wait_for()
         assert bar.get_attribute('aria-valuenow')=='100'
         payload=page.evaluate("__commands.find(x=>x.command==='provision').payload")
         assert payload['ip']=='192.168.1.4' and payload['customers'] and payload['suppliers'] and payload['name']=='QA Organization'

@@ -56,6 +56,8 @@
     "bin/windows-provision.php",
     "bin/windows-staged-branch.php",
     "config/local.example.php",
+    "database/migrations/build47_upgrade_mysql.sql",
+    "database/migrations/build47_upgrade_sqlite.sql",
     "database/mysql.sql",
     "database/sqlite.sql",
     "deployment/android/AndroidManifest.xml.template",

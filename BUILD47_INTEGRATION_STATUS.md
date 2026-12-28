@@ -30,3 +30,10 @@ The handoff archive manifest is retained; the local checkpoint manifest records 
 - Native wizard actual stage names, status-bridge readiness and resume fields; browser QA of three stages and retry.
 - Independent GitHub checks for pinned Build 46 SQLite/MySQL migration, native Windows staged product/runtime and Android signature/update, original API/cloud/branch acceptance, and modular browser save/search/reload operations.
 - This is a candidate: no new acceptance result or EXE is asserted before GitHub finishes; native bridge provisioning tests and browser interaction tests are complementary, not a recording of all 49 screen operations. CRM/beneficiary cross-node changes remain subject to the original central authority and signed protocol; unrestricted multi-master merging is not implemented.
+
+## Independent pre-EXE QA recovery
+- Branch `qa/build47-pre-exe-independent-fix` starts from exact upstream candidate `c78c5538e9c775faa67dfefcdf846755b49fdee4`. It is not the official release.
+- Verify the visible login completes its normal return route before UI inspection; use visible switch controls and the exact success heading.
+- Retain both upgrade SQL scripts in the strict installer inventory; keep shared browser code importable in Node 20.
+- Place mobile bottom navigation below transactional dialogs so real save controls receive clicks.
+- Local SQLite desktop/mobile QA exercised hall/customer saves, search/filter and reload, and three wizard sizes. Windows native, MySQL and Android signing still require CI verification. No installer created.

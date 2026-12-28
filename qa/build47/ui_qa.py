@@ -4,18 +4,19 @@ with sync_playwright() as p:
     browser=p.chromium.launch(headless=True)
     page=browser.new_page(viewport={"width":1440,"height":900})
     base=f"http://127.0.0.1:{os.environ['QA_HTTP']}"
-    page.goto(base+"/index.php#/login?mode=staff")
-    form=page.locator('[data-p-form="login"]')
-    form.locator('input[name=email]').fill('qaowner')
-    form.locator('input[name=password]').fill(os.environ["QA_OWNER_PASSWORD"])
-    form.locator('button[type=submit]').click()
-    page.wait_for_function("async()=>{const r=await fetch('./api.php?r=session');const v=await r.json();return Boolean(v.data?.staff)}",timeout=30000)
     errors=[]
     def capture_error(error):
         errors.append(str(error))
         print("BROWSER ERROR:",error,flush=True)
     page.on("pageerror",capture_error)
-    page.goto(base+"/modular.php")
+    page.goto(base+"/index.php#/login?mode=staff&next=modular")
+    form=page.locator('[data-p-form="login"]')
+    form.locator('input[name=email]').fill('qaowner')
+    form.locator('input[name=password]').fill(os.environ["QA_OWNER_PASSWORD"])
+    form.locator('button[type=submit]').click()
+    # Let the login handler complete its state fetch and native route transition.
+    # Navigating on the first concurrent session response cancels the login sequence.
+    page.wait_for_url("**/modular.php",timeout=30000)
     page.locator("#appShell[data-sql-ready=true]").wait_for(state="visible",timeout=30000)
     pages=page.evaluate("MRASIM_REGISTRY.WORKSPACES.flatMap(w=>w.sections.flatMap(s=>s.pages.map(p=>p.id)))")
     assert len(pages)==49, len(pages)

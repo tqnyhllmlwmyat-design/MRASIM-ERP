@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - release/mrasim-build47-modular-sql
+      - qa/build47-pre-exe-independent-fix
   pull_request:
     branches:
       - release/mrasim-build47-modular-sql
@@ -33,7 +34,7 @@ jobs:
           find src -name '*.php' -print0 | xargs -0 -n1 php -l
 
   sqlite-schema:
-    if: ${{ (github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all' || inputs.group == 'schema' }}
+    if: ${{ !(github.ref == 'refs/heads/qa/build47-pre-exe-independent-fix' && github.event_name == 'push') && ((github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all' || inputs.group == 'schema') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -89,13 +90,13 @@ jobs:
 
 
   original-api-security:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'booking-finance' || inputs.group == 'security' }}
+    if: ${{ !(github.ref == 'refs/heads/qa/build47-pre-exe-independent-fix' && github.event_name == 'push') && (github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'booking-finance' || inputs.group == 'security') }}
     uses: ./.github/workflows/api-security-qa.yml
   original-cloud-setup:
-    if: ${{ (github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all' || inputs.group == 'cloud' }}
+    if: ${{ !(github.ref == 'refs/heads/qa/build47-pre-exe-independent-fix' && github.event_name == 'push') && ((github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all' || inputs.group == 'cloud') }}
     uses: ./.github/workflows/cloud-setup-qa.yml
   original-branch-transport:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'booking-finance' || inputs.group == 'sync' }}
+    if: ${{ !(github.ref == 'refs/heads/qa/build47-pre-exe-independent-fix' && github.event_name == 'push') && (github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'booking-finance' || inputs.group == 'sync') }}
     uses: ./.github/workflows/branch-transport-ci.yml
 
   live-sql-and-ui:
@@ -107,7 +108,7 @@ jobs:
       fail-fast: false
       matrix:
         driver: [sqlite, mysql]
-        group: ${{ fromJSON(((github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]')) || inputs.group == 'booking-finance') && '["booking","finance"]' || (github.event_name != 'workflow_dispatch' || inputs.group == 'all') && '["api","crm","booking","operations","finance","maintenance","desktop","mobile","schema"]' || format('["{0}"]', inputs.group)) }}
+        group: ${{ fromJSON((github.ref == 'refs/heads/qa/build47-pre-exe-independent-fix' && github.event_name == 'push') && '["desktop","mobile"]' || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]')) || inputs.group == 'booking-finance') && '["booking","finance"]' || (github.event_name != 'workflow_dispatch' || inputs.group == 'all') && '["api","crm","booking","operations","finance","maintenance","desktop","mobile","schema"]' || format('["{0}"]', inputs.group)) }}
     services:
       mysql:
         image: mysql:8.4
@@ -214,7 +215,7 @@ jobs:
         run: node --test src/tests/offline-drafts.mjs src/tests/form-command-identity.mjs src/tests/supplier-portal-navigation.mjs
 
   migration:
-    if: ${{ (github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all' || inputs.group == 'schema' }}
+    if: ${{ !(github.ref == 'refs/heads/qa/build47-pre-exe-independent-fix' && github.event_name == 'push') && ((github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all' || inputs.group == 'schema') }}
     name: Pinned Build 46 upgrade (${{ matrix.driver }})
     runs-on: ubuntu-latest
     timeout-minutes: 15

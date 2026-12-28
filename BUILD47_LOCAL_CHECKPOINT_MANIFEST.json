@@ -1,18 +1,18 @@
 {
   "baseline": "5509c4d65bddb174127dcc218ff0dd174cb6332c",
-  "branch": "release/mrasim-build47-modular-sql",
-  "status": "INTEGRATION_CANDIDATE_ACCEPTANCE_PENDING",
+  "branch": "qa/build47-pre-exe-independent-fix",
+  "status": "INDEPENDENT_PRE_EXE_QA_PENDING",
   "files": [
     {
       "path": ".github/workflows/build47-modular-sql-qa.yml",
-      "sha256": "17534e32caf98fac46e55303f03a7beafec62c0bcffe55a67b521c3007560ef7",
-      "bytes": 27278,
+      "sha256": "76376b87cf64e96d966d94d6fc85b2e0545a21772bb15da7511b43334148a264",
+      "bytes": 27950,
       "change": "new"
     },
     {
       "path": "BUILD47_INTEGRATION_STATUS.md",
-      "sha256": "95465cd89ceb24865d3effd0e72123354fb215d9a537cd55723c6e7deb068a5c",
-      "bytes": 4707,
+      "sha256": "aa4c253e89ed07fcab760ca83a3d4c34c0ad25943fc2de7b637aefc187ceea17",
+      "bytes": 5469,
       "change": "new"
     },
     {
@@ -71,8 +71,8 @@
     },
     {
       "path": "qa/build47/ui_qa.py",
-      "sha256": "87d01e482792f15fa225749e836251d89043580ec36928b6185f7b7a46fbeb2f",
-      "bytes": 6417,
+      "sha256": "47f676abf513e700a534d2e3420f18171475f64eac4f513cc5f22761946197df",
+      "bytes": 6466,
       "change": "new"
     },
     {
@@ -83,8 +83,8 @@
     },
     {
       "path": "qa/build47/wizard_ui_qa.py",
-      "sha256": "3a914a3488d7c428fa8a9442d461e33ca602e77dd1ec53cf39c510dd294715cb",
-      "bytes": 4395,
+      "sha256": "3763f3c6f71ce659acd3a2d42d52bacb203d6a913fcf80ec1beaa68d02ba6712",
+      "bytes": 4587,
       "change": "new"
     },
     {
@@ -203,8 +203,8 @@
     },
     {
       "path": "src/deployment/windows/Installer-Source-Inventory.json",
-      "sha256": "6d72c573c5276bbe6c48c956defbf5f98e06d35b55f7edb44651e34fa8d7a550",
-      "bytes": 11226,
+      "sha256": "c989b04e493ff348fcfe255ed1e74b6797870e261b4e322f317077f4296e56a8",
+      "bytes": 11333,
       "change": "modified"
     },
     {
@@ -263,8 +263,8 @@
     },
     {
       "path": "src/public/modular/css/mrasim-mobile-nav.css",
-      "sha256": "6482f986b253411209064ef374e43ca9387ed797ef164f53eacd105e8ff87b58",
-      "bytes": 5939,
+      "sha256": "22eb9f642ad43f72eed46035b89e811d276a8b64bc85118a3d1c739ef039039d",
+      "bytes": 6006,
       "change": "new"
     },
     {
@@ -644,6 +644,12 @@
       "sha256": "5f16b0b2dd8f1fa72554996c9621f171df016bda65da2e6401d9e75fbc6dabee",
       "bytes": 4328,
       "change": "modified"
+    },
+    {
+      "path": "src/public/js/shared.js",
+      "change": "modified",
+      "sha256": "4a86cbbe15917d4f4399297230b7dd37c871c3c01480d744af30f4fdc526bd8b",
+      "bytes": 18940
     }
   ]
 }
