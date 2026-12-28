@@ -1,18 +1,18 @@
 {
   "baseline": "5509c4d65bddb174127dcc218ff0dd174cb6332c",
   "branch": "qa/build47-pre-exe-independent-fix",
-  "status": "INDEPENDENT_PACKAGE_PREPARATION_NATIVE_QA_PENDING",
+  "status": "AUTHORIZED_INDEPENDENT_PACKAGE_ATTEMPT",
   "files": [
     {
       "path": ".github/workflows/build47-modular-sql-qa.yml",
-      "sha256": "f608eacd229b38964a7d8c061b923d8e162b7d59428f8ecec42c2a1d8902240a",
-      "bytes": 34289,
+      "sha256": "023e62782b44c17ae0aab03adcaf516f0468f23da5b7e5774c4cbe1d06f070be",
+      "bytes": 35878,
       "change": "new"
     },
     {
       "path": "BUILD47_INTEGRATION_STATUS.md",
-      "sha256": "fbc4d1d838115327f59fe47dbe4d720efc7a841dcade534a695e0f130a03116e",
-      "bytes": 6900,
+      "sha256": "0493fb032b74bc1d20d7e83ca1d0183aba9920c0b38b0f602589b8d6600aabb9",
+      "bytes": 7592,
       "change": "new"
     },
     {
@@ -666,14 +666,14 @@
     {
       "path": "qa/build47/package_gate.py",
       "change": "new",
-      "sha256": "5c407205bf80928281e1ea6fb9eda228004f8dff498ead1b0ea4d6e5b40e9755",
-      "bytes": 4837
+      "sha256": "1f122b78f9907c194ad5cc1b2ca7140e18fff345caccec043e3c233011edfe56",
+      "bytes": 6063
     },
     {
       "path": "qa/build47/test_package_gate.py",
       "change": "new",
-      "sha256": "27b982a733b86b19b97711a4f8de281c5fe9a9e1fdfc414333ad0bf65af8e555",
-      "bytes": 1644
+      "sha256": "1e0359e4dcb0f82f40057322dd07f58964af06008576eba54c572c7f2e3dead3",
+      "bytes": 1932
     }
   ]
 }

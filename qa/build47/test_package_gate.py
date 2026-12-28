@@ -1,5 +1,5 @@
 import unittest
-from package_gate import verify_run,WORKFLOW,WINDOWS,UI_GROUPS,BASE_GROUPS
+from package_gate import verify_run,WORKFLOW,WINDOWS,UI_GROUPS,BASE_GROUPS,verify_trigger_only,TRIGGER_ONLY_CHANGES
 
 class PackageGateTests(unittest.TestCase):
     def setUp(self):
@@ -26,6 +26,10 @@ class PackageGateTests(unittest.TestCase):
     def test_missing_native_rejected(self):
         self.jobs=[]
         with self.assertRaisesRegex(RuntimeError,'missing'): self.check()
+    def test_trigger_workflow_only(self):
+        verify_trigger_only(TRIGGER_ONLY_CHANGES)
+    def test_trigger_product_change_rejected(self):
+        with self.assertRaisesRegex(RuntimeError,'product'): verify_trigger_only({'src/app/Auth.php'})
     def test_evidence_inventory(self):
         self.assertEqual(len(UI_GROUPS),7);self.assertEqual(len(BASE_GROUPS),20)
         self.assertEqual(len(UI_GROUPS|BASE_GROUPS|{WINDOWS}),28)

@@ -45,3 +45,8 @@ The handoff archive manifest is retained; the local checkpoint manifest records 
 - `Build 47 Modular SQL QA & Verification` offers manual `package-offline` with the completed `verified_windows_run` parameter. It refuses unauthorized branch, stale or missing exact evidence, and unrelated product changes. It uses a successful current full QA or the verified legacy/unaffected, repaired UI, and current Windows evidence chain.
 - Only after the guard passes, package the pinned source, run real offline installation, verify databases/restore/recovery, legacy portals and selected actual modular UI operations, native installer screens and independent Android signing, then deliver an explicitly private QA artifact and independently check EXE SHA-256 and bytes.
 - No EXE is constructed on normal pushes. This workflow is prepared but must pass native preflight before use. Full per-control recording and physical device/branch tests remain a separate acceptance phase, not proven by this preparation.
+
+## Explicitly authorized independent QA package attempt
+- Authorized package trigger uses `[build:offline-qa-47] [qa:windows-only]` on the independent branch only, as a direct child of verified native source `2a060975c6a82b2bd9396c55d80b8d2385b37c4c` and accepted Windows run `52387800297`.
+- Package guard rejects any product or executable QA changes between the accepted source and trigger; it checks the exact `src` tree and verifies all 28 required groups across the three evidence runs (20+7+1).
+- Build and post-install acceptance must succeed before the private QA installer artifact is uploaded. No final release publication or claim of complete physical-device/recorded acceptance.
