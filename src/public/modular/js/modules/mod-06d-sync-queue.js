@@ -24,10 +24,12 @@
 
   const CONFLICT_STATUS_META = {
     OPEN:     { label: 'مفتوح',  tone: 'err' },
+    ACKNOWLEDGED: { label: 'تمت المراجعة — غير محلول', tone: 'warn' },
     RESOLVED: { label: 'محلول',  tone: 'ok' }
   };
 
   const STRATEGY_META = {
+    SIGNED_RECEIPT: {label:'تم قبول الدفعة الموقعة',short:'SIGNED_RECEIPT',desc:'أصدر مستلم الدفعة الموثوق إيصالًا حقيقيًا.'},
     ACKNOWLEDGED: {label:'توثيق المراجعة',short:'ACKNOWLEDGED',desc:'تسجيل المراجعة وإغلاق التنبيه فقط. لا تغير السجلات أو حالة تسليم الدفعة.'},
     SERVER_WINS: {
       label: 'اعتماد المركزي (SERVER_WINS)',
@@ -610,7 +612,7 @@
       return;
     }
 
-    const isResolved = conflict.status === 'RESOLVED';
+    const isResolved = conflict.status !== 'OPEN';
     const isLedger = conflict.entity_type === 'ledger_entries';
     const diffs = Array.isArray(conflict.field_diffs) ? conflict.field_diffs : [];
     let selectedStrategy = isResolved ? (STRATEGY_META[conflict.resolution_strategy]?conflict.resolution_strategy:'ACKNOWLEDGED') : 'ACKNOWLEDGED';
@@ -1068,6 +1070,7 @@
       : [
           { label: 'جميع التعارضات', value: 'ALL' },
           { label: 'مفتوح (OPEN)', value: 'OPEN' },
+          { label: 'تمت المراجعة (ACKNOWLEDGED)', value: 'ACKNOWLEDGED' },
           { label: 'محلول (RESOLVED)', value: 'RESOLVED' }
         ];
 

@@ -75,10 +75,9 @@ internal sealed class DesktopHost : Form {
                     string report = Environment.GetEnvironmentVariable("MRASIM_QA_REPORT");
                     if(String.IsNullOrEmpty(report)) return;
                     try {
-                        await browser.CoreWebView2.ExecuteScriptAsync("document.getElementById('install-next').click()");
                         bool ready = false;
                         for(int i=0;i<100;i++) {
-                            if(await browser.CoreWebView2.ExecuteScriptAsync("document.getElementById('setup-app').hidden === false") == "true") { ready = true; break; }
+                            if(await browser.CoreWebView2.ExecuteScriptAsync("document.documentElement.dataset.nativeReady === 'true' && document.querySelectorAll('#stepper .step-item').length === 3") == "true") { ready = true; break; }
                             await Task.Delay(200);
                         }
                         if(!ready) throw new InvalidOperationException("Native status bridge did not open the wizard");
@@ -90,11 +89,27 @@ internal sealed class DesktopHost : Form {
                 };
 #endif
                 browser.CoreWebView2.Navigate(SetupOrigin+(management ? "/setup/control.html" : "/setup/index.html"));
-            } else browser.CoreWebView2.Navigate(appUrl);
+            } else {
+                // Opening the native maintenance window is the only command exposed
+                // to the loopback application. No privileged maintenance payload crosses it.
+                browser.CoreWebView2.WebMessageReceived += OpenManagement;
+                browser.CoreWebView2.Navigate(appUrl);
+            }
         } catch(Exception) {
             MessageBox.Show(this,"تعذر فتح نافذة مراسيم. أعد تشغيل المثبت للتحقق من مكونات WebView2 المحلية.","مراسيم",MessageBoxButtons.OK,MessageBoxIcon.Error);
             Environment.ExitCode = 1;
             Close();
+        }
+    }
+    void OpenManagement(object sender, CoreWebView2WebMessageReceivedEventArgs e) {
+        Uri source;
+        if(!Uri.TryCreate(e.Source,UriKind.Absolute,out source)||source.GetLeftPart(UriPartial.Authority)!="http://127.0.0.1:43789"||source.AbsolutePath!="/modular.php"||source.Query.Length!=0)return;
+        try {
+            var msg = json.Deserialize<Dictionary<string,object>>(e.WebMessageAsJson);
+            if(msg.Count != 1 || !msg.ContainsKey("command") || !String.Equals(msg["command"] as string,"open-management",StringComparison.Ordinal)) return;
+            Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--manage") { UseShellExecute = false });
+        } catch(Exception) {
+            MessageBox.Show(this,"تعذر فتح مركز التشغيل والصيانة.","مراسيم",MessageBoxButtons.OK,MessageBoxIcon.Error);
         }
     }
     void Send(object value) { browser.CoreWebView2.PostWebMessageAsJson(json.Serialize(value)); }

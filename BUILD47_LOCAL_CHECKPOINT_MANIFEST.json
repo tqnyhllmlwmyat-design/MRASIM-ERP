@@ -5,14 +5,14 @@
   "files": [
     {
       "path": ".github/workflows/build47-modular-sql-qa.yml",
-      "sha256": "94712afb98be6cbdaa60577656f9cda3bdae5fd91a31ee2e2acdad1e8d1d29e8",
-      "bytes": 9099,
+      "sha256": "17534e32caf98fac46e55303f03a7beafec62c0bcffe55a67b521c3007560ef7",
+      "bytes": 27278,
       "change": "new"
     },
     {
       "path": "BUILD47_INTEGRATION_STATUS.md",
-      "sha256": "c5ba2f95e52b232a314809d54621e8c3acc3894fd9acf450aa97aef6e4faed82",
-      "bytes": 3465,
+      "sha256": "95465cd89ceb24865d3effd0e72123354fb215d9a537cd55723c6e7deb068a5c",
+      "bytes": 4707,
       "change": "new"
     },
     {
@@ -46,6 +46,12 @@
       "change": "new"
     },
     {
+      "path": "qa/build47/migration_fixture.php",
+      "sha256": "bc8c4780e513339e130d125c92af74d994ccef84de87c3e5f5cf860a812b91da",
+      "bytes": 2520,
+      "change": "new"
+    },
+    {
       "path": "qa/build47/provision.php",
       "sha256": "4abf7af3aca09e27eb9880ec95ede5d880e892ddf69e3abe6bd69258f21d8191",
       "bytes": 2016,
@@ -65,8 +71,20 @@
     },
     {
       "path": "qa/build47/ui_qa.py",
-      "sha256": "dbbdb7c9ecacc8361553cefcab349ae58d00b3e34c948a697617e42a3182f2c7",
-      "bytes": 4221,
+      "sha256": "87d01e482792f15fa225749e836251d89043580ec36928b6185f7b7a46fbeb2f",
+      "bytes": 6417,
+      "change": "new"
+    },
+    {
+      "path": "qa/build47/windows_pre_exe.ps1",
+      "sha256": "0c5340b08b8c697ea89dafa217883b779af1dbd85a40439ce85c246bfa5c42dc",
+      "bytes": 2289,
+      "change": "new"
+    },
+    {
+      "path": "qa/build47/wizard_ui_qa.py",
+      "sha256": "3a914a3488d7c428fa8a9442d461e33ca602e77dd1ec53cf39c510dd294715cb",
+      "bytes": 4395,
       "change": "new"
     },
     {
@@ -119,8 +137,8 @@
     },
     {
       "path": "src/app/ModularBridge.php",
-      "sha256": "67a0cde2220a323f780d9fa61749121081b4dcb479421d2d10373d04d9b06b39",
-      "bytes": 26692,
+      "sha256": "2c6b6b85170b985eab21ce50589111fa898d8fa04a975ac79b70cb0c2b88777f",
+      "bytes": 27525,
       "change": "new"
     },
     {
@@ -178,9 +196,15 @@
       "change": "modified"
     },
     {
+      "path": "src/deployment/windows/DesktopHost.cs",
+      "sha256": "01dff452838df6ead42b19720d99d4073ec226867b9450e2b6927bf658c59db2",
+      "bytes": 30542,
+      "change": "modified"
+    },
+    {
       "path": "src/deployment/windows/Installer-Source-Inventory.json",
-      "sha256": "e4b27a361bf98c6248abfe289b8d6da884714f723dd4d461887f634c93da0873",
-      "bytes": 11080,
+      "sha256": "6d72c573c5276bbe6c48c956defbf5f98e06d35b55f7edb44651e34fa8d7a550",
+      "bytes": 11226,
       "change": "modified"
     },
     {
@@ -203,14 +227,20 @@
     },
     {
       "path": "src/public/js/setup-wizard-v3.js",
-      "sha256": "1865f1f1aabcf08ae0c345410cfe2e4349f8fff52ced8a9d87eb45c206312add",
-      "bytes": 42693,
+      "sha256": "eb84adae514dc216f56485f7f8f2d0f56d54cae4855851103883b2289b973e31",
+      "bytes": 43389,
       "change": "new"
     },
     {
       "path": "src/public/modular.php",
-      "sha256": "03e04e349202de648dc25c0f37d40b9966934cc3cf6a442ed0168b0c78e785ff",
-      "bytes": 16595,
+      "sha256": "bd114b2987fea160be21c750e77eef7c2a30dca74e9c0f6192b829be74d37210",
+      "bytes": 16952,
+      "change": "new"
+    },
+    {
+      "path": "src/public/modular/css/core-compact-filters.css",
+      "sha256": "bff9bcdcd0ddb8d4094ad592b8c7e6c7fbbee10279431304bb91a5bc18e449c0",
+      "bytes": 9483,
       "change": "new"
     },
     {
@@ -247,6 +277,12 @@
       "path": "src/public/modular/js/build47-sql-adapter.js",
       "sha256": "428727533dec0d54f405310377771e76cf87ff6eaf1fa6acb5e0bd3da3c14a9c",
       "bytes": 1336,
+      "change": "new"
+    },
+    {
+      "path": "src/public/modular/js/core-compact-filters.js",
+      "sha256": "d5d5675c47d35c8dd5d91ee6211153e2ade1238c0a649ebb933dafa31838ecdb",
+      "bytes": 9135,
       "change": "new"
     },
     {
@@ -473,8 +509,8 @@
     },
     {
       "path": "src/public/modular/js/modules/mod-06d-sync-queue.js",
-      "sha256": "c4f021acdce9f12b4d73532621a8e6e110eb06658dc5f8764145109df109feae",
-      "bytes": 58859,
+      "sha256": "56e0640b4fcfc97d365a6f614181748b36c47bebfde8047c9e6eca28d28c6377",
+      "bytes": 59215,
       "change": "new"
     },
     {
@@ -499,6 +535,12 @@
       "path": "src/public/modular/js/mrasim-mobile-nav.js",
       "sha256": "d0a381f348f2c66dc45aa7fe56b9ce782e59562db0f362e387af1856a3b224c9",
       "bytes": 5236,
+      "change": "new"
+    },
+    {
+      "path": "src/public/modular/js/native-management.js",
+      "sha256": "4d9e0c2a5318ba5ab520f8367a8a5f60a1a22181b0a0b2d5f919b80606c37762",
+      "bytes": 339,
       "change": "new"
     },
     {
@@ -575,14 +617,20 @@
     },
     {
       "path": "src/sync/BranchRuntimeReceiver.php",
-      "sha256": "6a4cfc0ada9b5857626fbc0ad272be4db4b2cd3abcc8cbc1ece9024a984f1f92",
-      "bytes": 12113,
+      "sha256": "92ba4c57f29cacaba2df1b813c0ed3f82416ae9b2a7c104a6aa30ae44deace29",
+      "bytes": 14394,
       "change": "modified"
     },
     {
       "path": "src/sync/test-authority.php",
       "sha256": "b61950e88aa228ea8d9a7de3940db25c6d21927b5acda682ea6582cfc9ec728a",
       "bytes": 7186,
+      "change": "modified"
+    },
+    {
+      "path": "src/sync/test-branch-center-lease-gate.php",
+      "sha256": "637d30951e1c8da757b40a3223c7f988dc3f9c85fad4f486cdc97b18d14cde3d",
+      "bytes": 27283,
       "change": "modified"
     },
     {

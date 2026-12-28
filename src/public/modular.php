@@ -17,6 +17,7 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-sr
   <link rel="stylesheet" href="./modular/css/core-shell.css" />
   <link rel="stylesheet" href="./modular/css/core-components.css" />
   <link rel="stylesheet" href="./modular/css/mrasim-mobile-nav.css" />
+  <link rel="stylesheet" href="./modular/css/core-compact-filters.css" />
 </head>
 <body>
 
@@ -51,6 +52,7 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-sr
       <nav class="sidebar-nav" id="sidebarNav" aria-label="أقسام وصفحات مساحة العمل"></nav>
 
       <div class="sidebar-footer">
+        <button type="button" class="native-management-launch" id="nativeManagementLaunch" hidden>مركز التشغيل والصيانة — Windows</button>
         <div class="env-card" title="مراسيم Build 47 · SQL">
           <span class="status-dot" aria-hidden="true"></span>
           <div class="env-meta">
@@ -263,5 +265,7 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-sr
   <script src="./modular/js/modules/mod-06g-system-health.js"></script>
   <script src="./modular/js/core-shell.js"></script>
   <script src="./modular/js/mrasim-mobile-nav.js"></script>
+  <script src="./modular/js/core-compact-filters.js"></script>
+  <script src="./modular/js/native-management.js"></script>
 </body>
 </html>

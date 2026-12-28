@@ -129,6 +129,20 @@ final class BranchRuntimeReceiver
             if($action==='batch'){
                 $dispatcher=new BranchReplicaDispatcher($this->db,$this->authority,$this->center,$this->secret,$this->db->config,$files);
                 $receipt=$this->inbox->acceptAuthorized($wire,$p->peerKey(),$sender,$dispatcher->apply(...),$this->leaseGate,$p);
+                // The inbox has committed and generated an authentic receipt. A
+                // previous rejection of this exact packet is now truly resolved.
+                try {
+                    $digest=hash('sha256',$wire);
+                    $id=substr(hash('sha256','build47:rejected-batch:'.$digest,true),0,16);
+                    $this->db->tx(requireId($this->authority->organization()),function()use($id,$p){
+                        $this->leaseGate->assertPeer($p,true);
+                        $row=$this->db->get('sync_conflicts',$id);
+                        if($row&&in_array($row['state'],['OPEN','DISMISSED'],true))
+                            $this->db->update('sync_conflicts',$row,['state'=>'RESOLVED_REMOTE',
+                                'resolution_strategy'=>'SIGNED_RECEIPT','resolution_note'=>'Exact signed packet accepted by authoritative inbox.',
+                                'resolved_at'=>utc(),'resolved_by_user_id'=>null],'sync-conflict:'.$p->sender());
+                    });
+                }catch(Throwable $ignored){/* The committed authentic receipt remains authoritative. */}
                 return self::reply(200,$receipt);
             }
             $delivery=new BranchAttachmentDeliveryReceiver($files,$this->authority,$this->center,$this->secret,$sender,$p->peerKey());
@@ -152,11 +166,24 @@ final class BranchRuntimeReceiver
                     $conflictId=substr(hash('sha256','build47:rejected-batch:'.$digest,true),0,16);
                     $this->db->tx($org,function()use($org,$unit,$batch,$verified,$digest,$conflictId,$p){
                         $this->leaseGate->assertPeer($p,true);
-                        if(!$this->db->get('sync_conflicts',$conflictId))$this->db->insert('sync_conflicts',[
+                        $existing=$this->db->get('sync_conflicts',$conflictId);
+                        $changes=array_map(static fn($c)=>['table'=>$c['table'],'id'=>$c['id'],'op'=>$c['op'],
+                            'before_version'=>$c['before_version'],'after_version'=>$c['after_version']],array_slice($verified['changes'],0,50));
+                        $remote=['sha256'=>$digest,'seq'=>$verified['seq'],'change_count'=>count($verified['changes']),'changes'=>$changes];
+                        if($existing){
+                            if(in_array($existing['state'],['RESOLVED_REMOTE','RESOLVED_LOCAL','MERGED'],true))return;
+                            $prior=unpackJson($existing['local_payload']);
+                            $this->db->update('sync_conflicts',$existing,['state'=>'OPEN','resolution_strategy'=>null,
+                                'resolution_note'=>null,'resolved_at'=>null,'resolved_by_user_id'=>null,
+                                'local_payload'=>['status'=>'REJECTED','attempts'=>min(1000000,1+(int)($prior['attempts']??1)),'last_attempt_at'=>utc()],
+                                'remote_payload'=>$remote],'sync-conflict:'.$p->sender());
+                            return;
+                        }
+                        $this->db->insert('sync_conflicts',[
                             'id'=>$conflictId,'org_id'=>$org,'unit_id'=>$unit,'entity_code'=>'BRANCH_BATCH','entity_id'=>$batch,
                             'conflict_kind'=>'SIGNED_BATCH_REJECTED','local_version'=>0,'remote_version'=>$verified['seq'],
-                            'local_payload'=>['status'=>'REJECTED'],
-                            'remote_payload'=>['sha256'=>$digest,'seq'=>$verified['seq'],'change_count'=>count($verified['changes'])],
+                            'local_payload'=>['status'=>'REJECTED','attempts'=>1,'last_attempt_at'=>utc()],
+                            'remote_payload'=>$remote,
                             'state'=>'OPEN'
                         ],'sync-conflict:'.$p->sender());
                     });

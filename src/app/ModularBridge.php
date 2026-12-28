@@ -115,10 +115,19 @@ final class ModularBridge
         unset($c);
         $conflicts = self::scopedRows($ctx, 'sync_conflicts', ['settings','audit']);
         foreach ($conflicts as &$c) {
+            $local=is_array($c['local_payload'])?$c['local_payload']:unpackJson($c['local_payload']);
+            $remote=is_array($c['remote_payload'])?$c['remote_payload']:unpackJson($c['remote_payload']);
             unset($c['local_payload'],$c['remote_payload']);
-            $c['entity_type']=$c['entity_code'];$c['status']=$c['state']==='OPEN'?'OPEN':'RESOLVED';
+            $c['entity_type']=$c['entity_code'];$c['status']=match($c['state']){'OPEN'=>'OPEN','DISMISSED'=>'ACKNOWLEDGED',default=>'RESOLVED'};
+            $c['attempts']=(int)($local['attempts']??1);
+            $c['batch_sha256']=$remote['sha256']??null;
             $c['field_diffs']=[['field'=>'sequence','local_val'=>$c['local_version'],'remote_val'=>$c['remote_version']]];
-            $c['local_updated_at']=$c['created_at'];$c['remote_updated_at']=$c['created_at'];
+            foreach(array_slice($remote['changes']??[],0,50) as $change){
+                if(!is_array($change)||!isset($change['table'],$change['id'],$change['op'],$change['before_version'],$change['after_version']))continue;
+                $c['field_diffs'][]=['field'=>$change['table'].':'.$change['id'].' '.$change['op'],
+                    'local_val'=>$change['before_version'],'remote_val'=>$change['after_version']];
+            }
+            $c['local_updated_at']=$local['last_attempt_at']??$c['created_at'];$c['remote_updated_at']=$c['created_at'];
         }
         $queue=[];
         if(is_array($state['branch_sync'])&&$state['branch_sync']['runtime_active']){

@@ -21,3 +21,12 @@ The handoff archive manifest is retained; the local checkpoint manifest records 
 - Conflict review does not auto-merge signed transactions; an unavailable predecessor is retried rather than classified as a conflict. Financial correction requires authoritative domain workflows.
 - Native restore/export, MySQL backups, offline topology/lease and phone/Windows installation still need end-to-end acceptance. Existing native controls are retained, not proof of successful modular/browser execution. Some native-only operations are intentionally unavailable in browser to protect local management.
 - Comprehensive acceptance cannot be inferred from mounting 49 screens; individual UI actions, mobile/desktop integration and synchronization need explicit passing evidence. Do not publish installer until release acceptance.
+
+
+## Final pre-EXE acceptance candidate (additional changes)
+- Compact filter CSS and non-destructive DOM enhancer from the supplied patch, installed without replacing SQL data operations.
+- Native Windows maintenance launch from the local modular sidebar; only the fixed open-management command crosses the application WebView boundary.
+- Signed receiver conflict metadata, repeated rejection counter, acknowledged versus genuinely resolved state, exact receipt-based resolution; no unsafe arbitrary financial merges.
+- Native wizard actual stage names, status-bridge readiness and resume fields; browser QA of three stages and retry.
+- Independent GitHub checks for pinned Build 46 SQLite/MySQL migration, native Windows staged product/runtime and Android signature/update, original API/cloud/branch acceptance, and modular browser save/search/reload operations.
+- This is a candidate: no new acceptance result or EXE is asserted before GitHub finishes; native bridge provisioning tests and browser interaction tests are complementary, not a recording of all 49 screen operations. CRM/beneficiary cross-node changes remain subject to the original central authority and signed protocol; unrestricted multi-master merging is not implemented.

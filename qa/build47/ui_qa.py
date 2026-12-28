@@ -4,9 +4,12 @@ with sync_playwright() as p:
     browser=p.chromium.launch(headless=True)
     page=browser.new_page(viewport={"width":1440,"height":900})
     base=f"http://127.0.0.1:{os.environ['QA_HTTP']}"
-    session=page.request.get(base+"/api.php?r=session").json()["data"]
-    login=page.request.post(base+"/api.php?r=action",headers={"X-CSRF-Token":session["csrf"]},data={"action":"auth.login","data":{"email":"qaowner","password":os.environ["QA_OWNER_PASSWORD"]},"requestId":"ui-smoke-test-0001"})
-    assert login.ok, login.text()
+    page.goto(base+"/index.php#/login?mode=staff")
+    form=page.locator('[data-p-form="login"]')
+    form.locator('input[name=email]').fill('qaowner')
+    form.locator('input[name=password]').fill(os.environ["QA_OWNER_PASSWORD"])
+    form.locator('button[type=submit]').click()
+    page.wait_for_function("async()=>{const r=await fetch('./api.php?r=session');const v=await r.json();return Boolean(v.data?.staff)}",timeout=30000)
     errors=[]
     def capture_error(error):
         errors.append(str(error))
@@ -62,5 +65,39 @@ with sync_playwright() as p:
             except Exception as e:
                 failures.append(f"mobile {screen}: {e}")
                 print("MOBILE SCREEN FAILURE",screen,str(e),flush=True)
+    # Use real buttons and form inputs (not direct command/API mutation).
+    page.evaluate("()=>MRASIM_SHELL.navigate('halls')")
+    page.get_by_role("button",name="+ إضافة قاعة رئيسية",exact=True).click()
+    page.locator("#ci_name").fill("QA Visible Hall")
+    page.locator("#ci_code").fill("QA-VISIBLE-HALL")
+    page.locator("#m2aMSave").click()
+    page.locator("#m2aListTbody").get_by_text("QA Visible Hall",exact=True).wait_for(timeout=15000)
+    page.locator("#m2aListSearch").fill("impossible-search-qa")
+    assert page.locator("#m2aListTbody").get_by_text("QA Visible Hall",exact=True).count()==0
+    page.locator("#m2aListSearch").fill("QA Visible Hall")
+    page.locator("#m2aListTbody").get_by_text("QA Visible Hall",exact=True).wait_for()
+    trigger=page.locator("#screenMount .cf-trigger-btn").first
+    trigger.wait_for()
+    trigger.click()
+    page.locator("#screenMount .cf-popover.is-open").wait_for()
+    page.locator("#m2aListFilter2 .m2a-select-trigger").click()
+    page.locator("#m2aListFilter2 .m2a-select-opt").first.click()
+    page.keyboard.press("Escape")
+    assert not page.locator("#screenMount .cf-popover.is-open").count()
+    page.reload()
+    page.locator("#appShell[data-sql-ready=true]").wait_for()
+    page.evaluate("()=>MRASIM_SHELL.navigate('halls')")
+    page.locator("#m2aListTbody").get_by_text("QA Visible Hall",exact=True).wait_for()
+    page.evaluate("()=>MRASIM_SHELL.navigate('customers')")
+    page.locator("#m3dAddCustBtn").click()
+    page.locator("#m3dName").fill("QA Visible Customer")
+    page.locator("#m3dPhone").fill("+967770000001")
+    page.locator("#m3dNotes").fill("UI acceptance fixture")
+    page.get_by_role("button",name="إضافة العميل",exact=True).click()
+    page.locator("#screenMount").get_by_text("QA Visible Customer",exact=True).wait_for(timeout=15000)
+    page.reload()
+    page.locator("#appShell[data-sql-ready=true]").wait_for()
+    page.evaluate("()=>MRASIM_SHELL.navigate('customers')")
+    page.locator("#screenMount").get_by_text("QA Visible Customer",exact=True).wait_for(timeout=15000)
     assert not failures and not errors, {"screen_failures":failures,"browser_errors":errors}
     browser.close()

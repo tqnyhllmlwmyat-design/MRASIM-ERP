@@ -529,7 +529,7 @@ const onNativeMessage=event=>{
     if(state.run){
       state.run.logs.push({ts:nowTs(),msg:String(reply.progress),cls:''});
       if(state.run.logs.length>80)state.run.logs.shift();
-      const stageMap=remote()?{connect:0,verify:1,provision:1,save:2}: {storage:0,database:1,schema:2,server:3,android:4};
+      const stageMap=remote()?{prepare:0,connect:0,link:1,verify:1,provision:1,'save-link':2,save:2}: {prepare:0,storage:0,database:1,identity:2,schema:2,server:3,android:4};
       const i=stageMap[reply.stage];
       if(Number.isInteger(i)&&i>state.run.index){
         for(let j=0;j<i;j++)state.run.status[j]='done';
@@ -820,6 +820,17 @@ render();
       state.ip=ipChoices[0].val;
     }
     if(!nativeEnvironment.runtimeReady)throw new Error('مكونات التشغيل غير جاهزة. أعد تشغيل المثبت.');
+    if(nativeEnvironment.prior){
+      const prior=nativeEnvironment.prior;
+      for(const field of ['kind','mode','name','branch','city','owner','username','endpoint'])if(typeof prior[field]==='string')state[field]=prior[field];
+      for(const field of ['customers','suppliers'])if(typeof prior[field]==='boolean')state[field]=prior[field];
+      if(typeof prior.ip==='string'&&validIp(prior.ip)){
+        if(ipChoices.some(c=>c.val===prior.ip))state.ip=prior.ip;
+        else{state.ip='manual';state.manualIp=prior.ip;}
+      }
+      state.password=state.confirm=state.key='';
+    }
+    document.documentElement.dataset.nativeReady='true';
     render();
   }catch(error){state.errorMsg=error.message;render();}
 })();

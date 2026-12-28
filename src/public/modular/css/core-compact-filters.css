@@ -1,0 +1,330 @@
+/* ==========================================================================
+   MRASIM ERP — Unified Compact Search & Filter Bar (All 49 Screens / 6 Phases)
+   Replaces stacked full-width toolbars with 1 sleek compact bar + floating popover
+   ========================================================================== */
+
+:root {
+  --cf-h: 36px;
+  --cf-radius: 10px;
+  --cf-border: #d9e2dc;
+  --cf-bg: #ffffff;
+  --cf-surface: #f7faf8;
+  --cf-emerald: #0f4c3a;
+  --cf-emerald-soft: rgba(15, 76, 58, 0.09);
+  --cf-gold: #c99a2e;
+  --cf-ink: #14261f;
+  --cf-muted: #5a6f66;
+  --cf-shadow: 0 14px 36px rgba(10, 32, 24, 0.16), 0 2px 8px rgba(10, 32, 24, 0.08);
+}
+
+/* 1. Normalize ALL Phase 1–6 Toolbars into ONE Compact Bar */
+.m1a-toolbar, .m1b-toolbar, .m2a-toolbar, .m2b-toolbar, .m2c-toolbar,
+.m3a-toolbar, .m4b-filters, .m4c-filters, .m4c-toolbar, .m4d-filters,
+.m4d-toolbar, .m4e-filter-bar, .m4g-filters, .m4g-toolbar, .m4h-filters,
+.m5a-toolbar, .m5c-toolbar, .m5f-filters, .m5g-toolbar, .m5h-toolbar,
+.m6a-toolbar, .m6b-filters, .m6d-filters, .m6f-filters {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  padding: 8px 12px !important;
+  margin-bottom: 12px !important;
+  background: var(--cf-bg) !important;
+  border: 1px solid var(--cf-border) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 1px 3px rgba(15, 76, 58, 0.04) !important;
+  position: relative !important;
+  overflow: visible !important;
+}
+
+.m1a-toolbar-left, .m1a-toolbar-right,
+.m1b-toolbar-left, .m1b-toolbar-right,
+.m2a-toolbar-right, .m2b-toolbar-left, .m2b-toolbar-right,
+.m2c-toolbar-left, .m2c-toolbar-right,
+.m4g-toolbar-actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  flex-wrap: wrap !important;
+  width: auto !important;
+}
+
+/* 2. Cap ALL Search Inputs — Never Giant Stretched Full-Width Boxes */
+.m1a-search-box, .m1b-search-box, .m2a-search-box, .m2b-search-box, .m2c-search-box,
+.m3a-search, .m4b-search, .m4c-search-box, .m4d-search, .m4f-search, .m4g-search, .m4h-search,
+.m5a-search, .m5c-search, .m5f-search, .m5g-search, .m5h-search,
+.m6b-search-wrap, .m6d-search-wrap, .m6f-search-box, .m6f-search-row {
+  flex: 1 1 200px !important;
+  min-width: 150px !important;
+  max-width: 280px !important;
+  width: auto !important;
+  margin: 0 !important;
+  position: relative !important;
+}
+
+.m1a-search-box input, .m1b-search-box input, .m2a-search-box input,
+.m2b-search-box input, .m2c-search-box input, .m3a-search input,
+.m4b-search input, .m4c-search-box input, .m4c-search-input,
+.m4d-search input, .m4f-search input, .m4g-search input, .m4h-search input,
+.m5a-search input, .m5c-search input, .m5f-search input, .m5g-search input, .m5h-search input,
+.m6b-search-wrap input, .m6d-search-wrap input, .m6f-search-box input,
+input.m3a-search, input.m4b-search, input.m4d-search, input.m4f-search,
+input.m4g-search, input.m4h-search, input.m5a-search, input.m5c-search,
+input.m5f-search, input.m5g-search, input.m5h-search {
+  height: var(--cf-h) !important;
+  min-height: var(--cf-h) !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  font-size: 13px !important;
+  border-radius: var(--cf-radius) !important;
+  border: 1px solid var(--cf-border) !important;
+  background: var(--cf-surface) !important;
+  width: 100% !important;
+  max-width: 280px !important;
+  box-sizing: border-box !important;
+}
+
+.m1a-search-box input:focus, .m3a-search input:focus, .m5a-search input:focus,
+input.m3a-search:focus, input.m4d-search:focus, input.m5a-search:focus {
+  background: #ffffff !important;
+  border-color: var(--cf-emerald) !important;
+  outline: none !important;
+  box-shadow: 0 0 0 3px rgba(15, 76, 58, 0.1) !important;
+}
+
+/* 3. Compact Filter Toggle Button */
+.cf-trigger-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cf-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--cf-h);
+  padding: 0 12px;
+  border-radius: var(--cf-radius);
+  border: 1px solid var(--cf-border);
+  background: var(--cf-surface);
+  color: var(--cf-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.cf-trigger-btn:hover,
+.cf-trigger-btn.is-open {
+  border-color: var(--cf-emerald);
+  background: var(--cf-emerald-soft);
+  color: var(--cf-emerald);
+}
+
+.cf-trigger-btn.has-active {
+  border-color: var(--cf-emerald);
+  background: var(--cf-emerald);
+  color: #ffffff;
+}
+
+.cf-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--cf-gold);
+  color: #13211b;
+}
+
+.cf-trigger-btn:not(.has-active) .cf-badge {
+  background: rgba(15, 76, 58, 0.12);
+  color: var(--cf-emerald);
+}
+
+/* 4. Floating Filter Popover (Desktop) & Slide-Up Sheet (Mobile) */
+.cf-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 28, 22, 0.36);
+  backdrop-filter: blur(2px);
+  z-index: 9940;
+}
+
+.cf-backdrop.is-open {
+  display: block;
+}
+
+.cf-popover {
+  display: none;
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(460px, 88vw);
+  background: #ffffff;
+  border: 1px solid var(--cf-border);
+  border-radius: 14px;
+  box-shadow: var(--cf-shadow);
+  z-index: 9950;
+  padding: 12px 14px 14px;
+}
+
+.cf-popover.is-open {
+  display: block;
+}
+
+.cf-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid #edf2ef;
+}
+
+.cf-popover-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--cf-emerald);
+}
+
+.cf-popover-close {
+  border: 0;
+  background: #f0f4f2;
+  color: var(--cf-ink);
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.cf-popover-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.cf-popover-grid > * {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+}
+
+.cf-popover-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #edf2ef;
+}
+
+.cf-done-btn {
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--cf-emerald);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* 5. Clean Dropdown Menus Inside Popover (Never Clipped) */
+.m3a-dd, .m4a-dd, .m5a-dd, .m5j-dd, .m6a-dd {
+  position: relative !important;
+}
+
+.m3a-dd-btn, .m4a-dd-btn, .m5a-dd-btn, .m6a-dd-btn {
+  height: var(--cf-h) !important;
+  min-height: var(--cf-h) !important;
+  font-size: 12.5px !important;
+  border-radius: var(--cf-radius) !important;
+  width: 100% !important;
+}
+
+.m3a-dd-menu, .m4a-dd-menu, .m5a-dd-menu, .m6a-dd-menu {
+  z-index: 9999 !important;
+  max-height: 220px !important;
+  overflow-y: auto !important;
+  box-shadow: 0 10px 28px rgba(10, 32, 24, 0.16) !important;
+}
+
+/* 6. Single-Line Scrollable Chip Strips (Zero Vertical Stacking) */
+.m3a-chips, .m4d-chip-row, .m5i-chips-row, .m4a-curr-chips, .m5a-curr-chips, .m4h-curr-chips {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  gap: 6px !important;
+  padding-bottom: 4px !important;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.m3a-chips > *, .m4d-chip-row > *, .m5i-chips-row > * {
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
+}
+
+/* 7. Mobile Responsive (< 960px): Bottom Sheet Popover + Clean 1-Row Bar */
+@media (max-width: 960px) {
+  .m1a-toolbar, .m1b-toolbar, .m2a-toolbar, .m2b-toolbar, .m2c-toolbar,
+  .m3a-toolbar, .m4b-filters, .m4c-filters, .m4c-toolbar, .m4d-filters,
+  .m4d-toolbar, .m4e-filter-bar, .m4g-filters, .m4g-toolbar, .m4h-filters,
+  .m5a-toolbar, .m5c-toolbar, .m5f-filters, .m5g-toolbar, .m5h-toolbar,
+  .m6a-toolbar, .m6b-filters, .m6d-filters, .m6f-filters {
+    padding: 7px 9px !important;
+    gap: 6px !important;
+  }
+
+  .m1a-search-box, .m1b-search-box, .m2a-search-box, .m2b-search-box, .m2c-search-box,
+  .m3a-search, .m4b-search, .m4c-search-box, .m4d-search, .m4f-search, .m4g-search, .m4h-search,
+  .m5a-search, .m5c-search, .m5f-search, .m5g-search, .m5h-search,
+  .m6b-search-wrap, .m6d-search-wrap, .m6f-search-box, .m6f-search-row {
+    flex: 1 1 130px !important;
+    max-width: 100% !important;
+  }
+
+  .cf-popover {
+    position: fixed !important;
+    top: auto !important;
+    left: 10px !important;
+    right: 10px !important;
+    bottom: 12px !important;
+    width: auto !important;
+    max-height: 72vh;
+    overflow-y: auto;
+    border-radius: 16px;
+    padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .cf-popover-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media print {
+  .cf-trigger-wrap, .cf-popover, .cf-backdrop {
+    display: none !important;
+  }
+}
+
+.native-management-launch:not([hidden]) { display:block; width:100%; padding:10px; margin-bottom:8px; font:inherit; color:inherit; background:transparent; border:1px solid currentColor; border-radius:8px; cursor:pointer; }
