@@ -221,441 +221,37 @@
   // =========================================================================
   // 3. Domain Actions (Double-Entry Ledger + 3-Party SoD + Guards)
   // =========================================================================
-  function recognizeRevenueForBooking(inv, rerender) {
-    if (!inv || inv.doc_kind !== 'INVOICE') {
-      P5.ui.toast('يجب اختيار فاتورة صالحة للاعتراف بالإيراد.', 'err');
-      return { ok: false, code: 422 };
-    }
-    if (inv.state !== 'ISSUED') {
-      P5.ui.toast('[409] لا يمكن الاعتراف بإيراد فاتورة غير صادرة.', 'err');
-      return { ok: false, code: 409 };
-    }
-    if (!inv.booking_id || !isBookingClosed(inv.booking_id)) {
-      P5.ui.toast('[409] الاعتراف بالإيراد متاح فقط للحجوزات المغلقة (CLOSED).', 'err');
-      return { ok: false, code: 409 };
-    }
-    if (isRevenueRecognized(inv)) {
-      P5.ui.toast('تم الاعتراف بإيراد هذه الفاتورة / الحجز مسبقاً (عملية آمنة/مكررة).', 'info');
-      return { ok: true, idempotent: true };
-    }
+  function recognizeRevenueForBooking(inv,rerender){
+    P5.ui.toast('يُرحّل الاعتراف بالإيراد تلقائيًا عند إقفال الحجز أو إصدار فاتورته بعد الإقفال.','info');
+    return {ok:false,error:'لا يُنشأ قيد الاعتراف من المتصفح.'};
+  }
+  async function issueDraftInvoice(invId,rerender){
+    const inv=getDocs().find(d=>d.id===invId);
+    if(!inv)return {ok:false,error:'الفاتورة غير متاحة.'};
+    try{const result=await API.db.command('document.issue',{},inv.id,Number(inv.row_version));if(rerender)rerender();P5.ui.toast('تم إصدار الفاتورة '+result.document_no,'ok');return {ok:true};}
+    catch(error){P5.ui.toast(error.message,'err');return {ok:false,error:error.message};}
+  }
+  function attemptVoidInvoice(inv,rerender){
+    if(inv.state!=='DRAFT')return P5.ui.toast('الفاتورة الصادرة تصحح بإشعار دائن.','err');
+    P5.ui.confirmDialog({title:'إلغاء مسودة الفاتورة',message:'تأكيد إلغاء المسودة مع حفظ سجلها؟',okLabel:'إلغاء',danger:true,
+      async onConfirm(){
+        try{await API.db.command('document.void',{reason:'إلغاء مسودة مؤكد'},inv.id,Number(inv.row_version));if(rerender)rerender();}
+        catch(error){P5.ui.toast(error.message,'err');}
+      }});
+  }
+  async function creditAction(opId,command,data,rerender){
+    const op=getOps().find(o=>o.id===opId);if(!op)return {ok:false,error:'الحركة غير متاحة.'};
+    try{await API.db.command(command,data,opId,Number(op.row_version));if(rerender)rerender();return {ok:true};}
+    catch(error){P5.ui.toast(error.message,'err');return {ok:false,error:error.message};}
+  }
+  async function approveCreditOp(id,rerender){return creditAction(id,'finance.approve',{decision:'APPROVED'},rerender);}
+  async function rejectCreditOp(id,rerender){return creditAction(id,'finance.approve',{decision:'REJECTED',reason:'رفض طلب الإشعار الدائن'},rerender);}
+  async function executeCreditOp(id,rerender){return creditAction(id,'finance.execute',{},rerender);}
 
-    const netAmount = getInvoiceNetRecognizable(inv);
-    if (!P5.money.isValidPositive(netAmount)) {
-      P5.ui.toast('[422] صافي المبلغ القابل للاعتراف يساوي صفراً.', 'err');
-      return { ok: false, code: 422 };
-    }
-
-    const unitId = getBranchIdOfDoc(inv);
-    const curr = inv.currency_code;
-    const prevAcc = P5.accounts.ensureSystemAccount(unitId, 'PREPAID_REVENUE', curr);
-    const revAcc = P5.accounts.ensureSystemAccount(unitId, 'REVENUE', curr);
-    const idemKey = `REVREC-${inv.booking_id}-${curr}`;
-    const clsRef = `DOC-CLS-${inv.booking_id}`;
-
-    const jRes = P5.ledger.postJournal({
-      operation_id: P5.util.uid('REVREC'),
-      op_kind: 'REVENUE_RECOGNIZE',
-      unit_id: unitId,
-      booking_id: inv.booking_id,
-      currency_code: curr,
-      idempotency_key: idemKey,
-      description: `اعتراف بالإيراد بعد إغلاق المناسبة (${clsRef}) للفاتورة ${inv.document_no}`,
-      lines: [
-        { account_id: prevAcc.id, direction: 'DEBIT', amount: netAmount, description: `إقفال الإيراد المؤجل ${clsRef}` },
-        { account_id: revAcc.id, direction: 'CREDIT', amount: netAmount, description: `إثبات إيراد محقق ${inv.booking_id}` }
-      ]
-    });
-
-    if (!jRes.ok) {
-      P5.ui.toast(`[${jRes.code || 409}] ${jRes.error}`, 'err');
-      return jRes;
-    }
-
-    if (!jRes.idempotent) {
-      const ops = getOps().slice();
-      ops.unshift({
-        id: P5.util.uid('OP-REV'),
-        unit_id: unitId,
-        booking_id: inv.booking_id,
-        invoice_id: inv.id,
-        closure_doc_ref: clsRef,
-        op_kind: 'REVENUE_RECOGNIZE',
-        state: 'POSTED',
-        channel: 'INTERNAL',
-        settlement_amount: netAmount,
-        settlement_currency: curr,
-        effect_bucket: 'REVENUE',
-        idempotency_key: idemKey,
-        journal_id: jRes.journal_id,
-        posted_at: P5.util.nowIso(),
-        created_actor: P5.util.currentActor().userId,
-        row_version: 1
-      });
-      saveOps(ops);
-      P5.util.logAudit('finance.revenue_recognized', 'invoice', inv.id, {
-        booking_id: inv.booking_id,
-        cls_ref: clsRef,
-        curr,
-        amount: netAmount,
-        idempotency_key: idemKey
-      });
-      P5.util.pushNotification('اعتراف بالإيراد', `تم الاعتراف بإيراد الفاتورة ${inv.document_no} (${P5.money.fmt(netAmount, curr)}) بعد إغلاق الحجز ${inv.booking_id}.`, 'ok', 'invoices');
-    }
-
-    P5.ui.toast(jRes.idempotent ? 'تم الاعتراف بالإيراد مسبقاً (مفتاح عدم التكرار نشط).' : `تم الاعتراف بإيراد الفاتورة ${inv.document_no} وترحيل القيد بنجاح.`, 'ok');
-    if (typeof rerender === 'function') rerender();
-    return jRes;
+  function printDocument(doc){
+    window.open('print.php?'+new URLSearchParams({type:'document',id:doc.id,org:API.db.getAll().meta.publicSlug}),'_blank','noopener');
   }
 
-  function issueDraftInvoice(invId, rerender) {
-    const docs = getDocs().slice();
-    const idx = docs.findIndex(d => d.id === invId);
-    if (idx < 0) {
-      P5.ui.toast('الفاتورة غير موجودة.', 'err');
-      return { ok: false, code: 404 };
-    }
-    const inv = docs[idx];
-    if (inv.doc_kind !== 'INVOICE') return { ok: false, code: 422 };
-    if (inv.state === 'ISSUED') {
-      P5.ui.toast('[409] الفاتورة صادرة بالفعل ولا يمكن إعادة إصدارها.', 'err');
-      return { ok: false, code: 409 };
-    }
-    if (inv.state === 'VOIDED') {
-      P5.ui.toast('[409] لا يمكن إصدار فاتورة ملغاة.', 'err');
-      return { ok: false, code: 409 };
-    }
-    if (!P5.money.isValidPositive(inv.total_amount)) {
-      P5.ui.toast('[422] إجمالي الفاتورة يجب أن يكون موجباً.', 'err');
-      return { ok: false, code: 422 };
-    }
-
-    const unitId = getBranchIdOfDoc(inv);
-    const curr = inv.currency_code;
-    const recvAcc = P5.accounts.ensureSystemAccount(unitId, 'RECEIVABLE', curr);
-    const prevAcc = P5.accounts.ensureSystemAccount(unitId, 'PREPAID_REVENUE', curr);
-    const docNo = inv.document_no && !String(inv.document_no).startsWith('DFT-')
-      ? inv.document_no
-      : P5.ops.nextDocNo('INV', unitId);
-
-    const jRes = P5.ledger.postJournal({
-      operation_id: inv.id,
-      op_kind: 'INVOICE_ISSUE',
-      unit_id: unitId,
-      booking_id: inv.booking_id || null,
-      currency_code: curr,
-      idempotency_key: `INVISS-${inv.id}`,
-      description: `إصدار فاتورة ${docNo} — ${getCustomerLabel(inv)}`,
-      lines: [
-        { account_id: recvAcc.id, direction: 'DEBIT', amount: inv.total_amount, description: `ذمة عميل فاتورة ${docNo}` },
-        { account_id: prevAcc.id, direction: 'CREDIT', amount: inv.total_amount, description: `إيراد مؤجل فاتورة ${docNo}` }
-      ]
-    });
-
-    if (!jRes.ok) {
-      P5.ui.toast(`[${jRes.code || 409}] ${jRes.error}`, 'err');
-      return jRes;
-    }
-
-    const updated = Object.assign({}, inv, {
-      document_no: docNo,
-      state: 'ISSUED',
-      issued_at: P5.util.nowIso(),
-      journal_id: jRes.journal_id,
-      issued_by: P5.util.currentActor().userId,
-      row_version: (inv.row_version || 1) + 1
-    });
-    docs[idx] = updated;
-    saveDocs(docs);
-
-    P5.util.logAudit('finance.invoice_issued', 'invoice', updated.id, {
-      document_no: docNo,
-      booking_id: updated.booking_id,
-      amount: updated.total_amount,
-      currency_code: curr,
-      journal_id: jRes.journal_id
-    });
-
-    // Auto-post REVENUE_RECOGNIZE if linked booking is CLOSED
-    let autoRecognized = false;
-    if (updated.booking_id && isBookingClosed(updated.booking_id)) {
-      const rRes = recognizeRevenueForBooking(updated);
-      if (rRes.ok && !rRes.idempotent) autoRecognized = true;
-    }
-
-    P5.ui.toast(
-      autoRecognized
-        ? `تم إصدار الفاتورة ${docNo} وترحيل قيد الذمم + الاعتراف التلقائي بالإيراد (الحجز مغلق).`
-        : `تم إصدار الفاتورة ${docNo} وترحيل قيد (مدين: الذمم / دائن: الإيراد المؤجل) بنجاح.`,
-      'ok'
-    );
-    if (typeof rerender === 'function') rerender();
-    return { ok: true, invoice: updated, autoRecognized };
-  }
-
-  function attemptVoidInvoice(inv, rerender) {
-    if (!inv) return;
-    if (inv.state === 'ISSUED') {
-      P5.ui.toast('[409] ممنوع تعديل أو إلغاء فاتورة صادرة (ISSUED). استخدم طلب إشعار دائن (CREDIT_ADJUST) للتسوية.', 'err');
-      return;
-    }
-    if (inv.state === 'VOIDED') {
-      P5.ui.toast('[409] الفاتورة ملغاة بالفعل.', 'info');
-      return;
-    }
-    P5.ui.confirmDialog({
-      title: 'إلغاء مسودة الفاتورة',
-      message: `هل تريد إلغاء المسودة ${inv.document_no || inv.id}؟ لا يوجد قيد محاسبي مرحّل لهذه المسودة.`,
-      okLabel: 'إلغاء المسودة',
-      danger: true,
-      onConfirm() {
-        const docs = getDocs().slice();
-        const idx = docs.findIndex(d => d.id === inv.id);
-        if (idx >= 0) {
-          docs[idx] = Object.assign({}, docs[idx], {
-            state: 'VOIDED',
-            voided_at: P5.util.nowIso(),
-            voided_by: P5.util.currentActor().userId,
-            row_version: (docs[idx].row_version || 1) + 1
-          });
-          saveDocs(docs);
-          P5.util.logAudit('finance.invoice_draft_voided', 'invoice', inv.id, { document_no: inv.document_no });
-          P5.ui.toast('تم إلغاء مسودة الفاتورة بنجاح.', 'ok');
-          if (typeof rerender === 'function') rerender();
-        }
-      }
-    });
-  }
-
-  function approveCreditOp(opId, rerender) {
-    const ops = getOps().slice();
-    const idx = ops.findIndex(o => o.id === opId);
-    if (idx < 0) return { ok: false, code: 404 };
-    const op = ops[idx];
-    if (op.state !== 'AWAITING_APPROVAL') {
-      P5.ui.toast('[409] الطلب ليس في حالة بانتظار الاعتماد.', 'err');
-      return { ok: false, code: 409 };
-    }
-    const actor = P5.util.currentActor();
-    const guard = P5.sod.assertReviewer(op, actor);
-    if (!guard.ok) {
-      P5.ui.toast(`[403] ${guard.error}`, 'err');
-      return guard;
-    }
-    ops[idx] = Object.assign({}, op, {
-      state: 'APPROVED',
-      decided_by_user_id: actor.userId,
-      decided_by_name: actor.name,
-      decided_at: P5.util.nowIso(),
-      row_version: (op.row_version || 1) + 1
-    });
-    saveOps(ops);
-    P5.util.logAudit('finance.credit_adjust_approved', 'financial_operation', op.id, { invoice_id: op.invoice_id, amount: op.settlement_amount, curr: op.settlement_currency });
-    P5.ui.toast(`تم اعتماد طلب الإشعار الدائن (${op.id}). بانتظار التنفيذ من مستخدم ثالث مستقل.`, 'ok');
-    if (typeof rerender === 'function') rerender();
-    return { ok: true };
-  }
-
-  function rejectCreditOp(opId, rerender) {
-    const ops = getOps().slice();
-    const idx = ops.findIndex(o => o.id === opId);
-    if (idx < 0) return { ok: false, code: 404 };
-    const op = ops[idx];
-    if (op.state !== 'AWAITING_APPROVAL') {
-      P5.ui.toast('[409] الطلب ليس في حالة بانتظار الاعتماد.', 'err');
-      return { ok: false, code: 409 };
-    }
-    const actor = P5.util.currentActor();
-    const guard = P5.sod.assertReviewer(op, actor);
-    if (!guard.ok) {
-      P5.ui.toast(`[403] ${guard.error}`, 'err');
-      return guard;
-    }
-    ops[idx] = Object.assign({}, op, {
-      state: 'REJECTED',
-      decided_by_user_id: actor.userId,
-      decided_by_name: actor.name,
-      decided_at: P5.util.nowIso(),
-      row_version: (op.row_version || 1) + 1
-    });
-    saveOps(ops);
-    P5.util.logAudit('finance.credit_adjust_rejected', 'financial_operation', op.id, { invoice_id: op.invoice_id });
-    P5.ui.toast(`تم رفض طلب الإشعار الدائن (${op.id}).`, 'info');
-    if (typeof rerender === 'function') rerender();
-    return { ok: true };
-  }
-
-  function executeCreditOp(opId, rerender) {
-    const ops = getOps().slice();
-    const idx = ops.findIndex(o => o.id === opId);
-    if (idx < 0) return { ok: false, code: 404 };
-    const op = ops[idx];
-    if (op.state !== 'APPROVED') {
-      P5.ui.toast('[409] يجب اعتماد الطلب من مراجع مستقل قبل التنفيذ.', 'err');
-      return { ok: false, code: 409 };
-    }
-    const actor = P5.util.currentActor();
-    const guard = P5.sod.assertExecutor(op, actor);
-    if (!guard.ok) {
-      P5.ui.toast(`[403] ${guard.error}`, 'err');
-      return guard;
-    }
-
-    const docs = getDocs().slice();
-    const inv = docs.find(d => d.id === op.invoice_id);
-    if (!inv || inv.state !== 'ISSUED') {
-      P5.ui.toast('[409] الفاتورة الأصلية غير موجودة أو غير صادرة.', 'err');
-      return { ok: false, code: 409 };
-    }
-
-    const amt = op.settlement_amount;
-    const curr = op.settlement_currency;
-    const unitId = getBranchIdOfDoc(inv);
-    const recognized = isRevenueRecognized(inv);
-    const debitKind = recognized ? 'REVENUE' : 'PREPAID_REVENUE';
-    const debitAcc = P5.accounts.ensureSystemAccount(unitId, debitKind, curr);
-    const recvAcc = P5.accounts.ensureSystemAccount(unitId, 'RECEIVABLE', curr);
-
-    const cnNo = P5.ops.nextDocNo('CN', unitId);
-    const cnId = P5.util.uid('DOC-CN');
-
-    const jRes = P5.ledger.postJournal({
-      operation_id: op.id,
-      op_kind: 'CREDIT_ADJUST',
-      unit_id: unitId,
-      booking_id: inv.booking_id || null,
-      currency_code: curr,
-      idempotency_key: `CN-${op.id}`,
-      description: `إشعار دائن ${cnNo} تسوية للفاتورة ${inv.document_no}: ${op.reason || ''}`,
-      lines: [
-        { account_id: debitAcc.id, direction: 'DEBIT', amount: amt, description: recognized ? `تخفيض إيراد محقق ${cnNo}` : `تخفيض إيراد مؤجل ${cnNo}` },
-        { account_id: recvAcc.id, direction: 'CREDIT', amount: amt, description: `تخفيض ذمم عميل ${inv.document_no}` }
-      ]
-    });
-
-    if (!jRes.ok) {
-      P5.ui.toast(`[${jRes.code || 409}] ${jRes.error}`, 'err');
-      return jRes;
-    }
-
-    const cnDoc = {
-      id: cnId,
-      unit_id: unitId,
-      booking_id: inv.booking_id || null,
-      source_invoice_id: inv.id,
-      source_invoice_no: inv.document_no,
-      doc_kind: 'CREDIT_NOTE',
-      document_no: cnNo,
-      state: 'ISSUED',
-      currency_code: curr,
-      total_amount: amt,
-      issued_at: P5.util.nowIso(),
-      party_snapshot: inv.party_snapshot || { name: getCustomerLabel(inv) },
-      reason: op.reason || '',
-      debit_account_kind: debitKind,
-      journal_id: jRes.journal_id,
-      credit_op_id: op.id,
-      maker_user_id: op.requested_by_user_id,
-      reviewer_user_id: op.decided_by_user_id,
-      executor_user_id: actor.userId,
-      revision_no: 1,
-      row_version: 1
-    };
-    docs.unshift(cnDoc);
-    saveDocs(docs);
-
-    ops[idx] = Object.assign({}, op, {
-      state: 'POSTED',
-      credit_note_id: cnId,
-      credit_note_no: cnNo,
-      debit_account_kind: debitKind,
-      journal_id: jRes.journal_id,
-      executed_by_user_id: actor.userId,
-      executed_by_name: actor.name,
-      posted_at: P5.util.nowIso(),
-      row_version: (op.row_version || 1) + 1
-    });
-    saveOps(ops);
-
-    P5.util.logAudit('finance.credit_note_issued', 'credit_note', cnId, {
-      credit_note_no: cnNo,
-      invoice_id: inv.id,
-      amount: amt,
-      curr,
-      debit_kind: debitKind,
-      journal_id: jRes.journal_id
-    });
-    P5.util.pushNotification('إصدار إشعار دائن', `تم إصدار الإشعار الدائن ${cnNo} بقيمة ${P5.money.fmt(amt, curr)} للفاتورة ${inv.document_no}.`, 'ok', 'invoices');
-    P5.ui.toast(`تم تنفيذ التسوية وإصدار الإشعار الدائن ${cnNo} (${debitKind === 'REVENUE' ? 'تخفيض إيراد محقق' : 'تخفيض إيراد مؤجل'}).`, 'ok');
-    if (typeof rerender === 'function') rerender();
-    return { ok: true, creditNote: cnDoc };
-  }
-
-  // =========================================================================
-  // 4. Print A4 Arabic Voucher (3-Party Signatures)
-  // =========================================================================
-  function printDocument(doc) {
-    if (!doc) return;
-    const isCN = doc.doc_kind === 'CREDIT_NOTE';
-    const branchName = P5.util.getBranchName(getBranchIdOfDoc(doc));
-    const custName = getCustomerLabel(doc);
-    const info = isCN ? null : P5.ops.invoiceDue(doc.id);
-
-    const meta = [
-      { label: 'نوع المستند', value: isCN ? 'إشعار دائن رسمي (Credit Note)' : 'فاتورة ضريبية/رسمية (Invoice)' },
-      { label: 'الحالة', value: stateLabel(doc.state) },
-      { label: 'العميل', value: custName },
-      { label: 'رقم الحجز', value: doc.booking_id || '—' },
-      { label: 'تاريخ الاستحقاق', value: doc.due_at || '—' },
-      { label: 'الإيراد', value: isCN ? (doc.debit_account_kind === 'REVENUE' ? 'تخفيض إيراد محقق (REVENUE)' : 'تخفيض إيراد مؤجل (PREPAID_REVENUE)') : (info.recognized ? 'محقق (REVENUE ✓)' : 'مؤجل (PREPAID_REVENUE)') }
-    ];
-    if (isCN && doc.source_invoice_no) {
-      meta.push({ label: 'مرتبط بالفاتورة', value: doc.source_invoice_no });
-    }
-
-    const lines = Array.isArray(doc.lines) && doc.lines.length
-      ? doc.lines
-      : [{ desc: isCN ? (`تسوية / إشعار دائن للفاتورة ${doc.source_invoice_no || ''} ${doc.reason ? '— ' + doc.reason : ''}`) : (`رسوم حجز القاعة والخدمات — ${doc.booking_id || doc.document_no}`), qty: 1, unit_price: doc.total_amount, amount: doc.total_amount }];
-
-    const rows = lines.map((l, i) => [
-      String(i + 1),
-      P5.util.esc(l.desc || '—'),
-      `<span class="m5a-ltr">${P5.util.esc(l.qty || 1)}</span>`,
-      `<span class="m5a-ltr">${P5.util.esc(P5.money.fmt(l.unit_price != null ? l.unit_price : l.amount, doc.currency_code))}</span>`,
-      `<span class="m5a-ltr"><strong>${P5.util.esc(P5.money.fmt(l.amount, doc.currency_code))}</strong></span>`
-    ]);
-
-    const summaryHtml = isCN
-      ? `<div style="margin:10px 0;padding:10px 12px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;font-size:13px;">
-           <strong>إجمالي الإشعار الدائن:</strong> <span class="m5a-ltr">${P5.util.esc(P5.money.fmt(doc.total_amount, doc.currency_code))}</span>
-           ${doc.reason ? ` — <span>السبب: ${P5.util.esc(doc.reason)}</span>` : ''}
-         </div>`
-      : `<div style="margin:10px 0;padding:10px 12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;display:flex;flex-wrap:wrap;gap:16px;font-size:12.5px;">
-           <div><strong>إجمالي الفاتورة:</strong> <span class="m5a-ltr">${P5.util.esc(P5.money.fmt(doc.total_amount, doc.currency_code))}</span></div>
-           <div><strong>المحصّل (Receipts):</strong> <span class="m5a-ltr">${P5.util.esc(P5.money.fmt(info.paid, doc.currency_code))}</span></div>
-           <div><strong>إشعارات دائنة (CN):</strong> <span class="m5a-ltr">${P5.util.esc(P5.money.fmt(info.credited, doc.currency_code))}</span></div>
-           <div><strong>المتبقي (AR Due):</strong> <span class="m5a-ltr" style="color:${info.due > 0 ? '#b91c1c' : '#15803d'};">${P5.util.esc(P5.money.fmt(info.due, doc.currency_code))}</span></div>
-         </div>`;
-
-    const html = P5.print.renderVoucherHtml({
-      title: isCN ? 'إشعار دائن رسمي (CN)' : 'فاتورة رسمية (INVOICE)',
-      branch: branchName,
-      docNo: doc.document_no || doc.id,
-      date: String(doc.issued_at || P5.util.todayIso()).slice(0, 10),
-      currency: `${doc.currency_code} — ${P5.currency.LABELS[doc.currency_code] || ''}`,
-      meta,
-      summaryHtml,
-      columns: ['#', 'البيان', 'الكمية', 'سعر الوحدة', 'الإجمالي'],
-      rows,
-      footerNote: doc.notes || (isCN ? 'صدر هذا الإشعار الدائن وفق ضوابط الفصل بين المهام الثلاثي (مُعدّ / مراجع / منفّذ).' : 'تُعتمد هذه الفاتورة إلكترونياً وفق نظام مراسيم المالي ولا يجوز تعديلها بعد الإصدار إلا بإشعار دائن.'),
-      signatures: ['المُعدّ (المحاسب)', 'المراجع المستقل', 'المنفّذ / مدير المالية']
-    });
-
-    P5.print.printHtml(html, isCN ? `طباعة إشعار دائن ${doc.document_no}` : `طباعة فاتورة ${doc.document_no}`);
-  }
-
-  // =========================================================================
-  // 5. Modals: Create/Edit Invoice & Request Credit Adjust
-  // =========================================================================
   function openInvoiceModal(existingInv, ctx, rerender) {
     if (existingInv && existingInv.state === 'ISSUED') {
       P5.ui.toast('[409] الفاتورة صادرة ولا يمكن تعديلها. استخدم إشعاراً دائناً للتسوية.', 'err');
@@ -683,7 +279,7 @@
       currency_code: defaultCurr,
       booking_id: isEdit ? (existingInv.booking_id || '') : '',
       customer_name: isEdit ? getCustomerLabel(existingInv) : '',
-      due_at: isEdit ? (existingInv.due_at || P5.util.todayIso()) : P5.util.todayIso(),
+      due_at: isEdit ? String(existingInv.due_at || P5.util.todayIso()).slice(0,10) : P5.util.todayIso(),
       notes: isEdit ? (existingInv.notes || '') : '',
       lines: isEdit && Array.isArray(existingInv.lines) && existingInv.lines.length
         ? existingInv.lines.map(l => ({ desc: l.desc || '', qty: l.qty || 1, unit_price: l.unit_price != null ? l.unit_price : (l.amount || 0) }))
@@ -704,7 +300,7 @@
           ${P5.ui.ddHtml('inv-curr', currOpts, form.currency_code, 'اختر العملة')}
         </div>
         <div class="m5a-field">
-          <label class="m5a-label">الحجز المرتبط (اختياري)</label>
+          <label class="m5a-label">الحجز المرتبط (إلزامي)</label>
           ${P5.ui.ddHtml('inv-booking', bookingOpts, form.booking_id, 'اختر الحجز')}
         </div>
         <div class="m5a-field">
@@ -717,6 +313,8 @@
         </div>
       </div>
       <div class="m5b-section">
+        <label class="m5a-label"><input type="checkbox" id="m47UseSource" ${!isEdit || existingInv.related_doc_id ? 'checked' : ''}> استخدام البنود المتبقية من وثيقة المصدر المقبولة أو تسعير الحجز المثبّت (بدلاً من البنود اليدوية أدناه)</label>
+        <div><button type="button" class="m5a-btn m5a-btn-sm" id="m47Partial">اختيار بنود جزئية من المصدر</button><div id="m47PartialLines"></div></div>
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <label class="m5a-label">بنود الفاتورة</label>
           <button type="button" class="m5a-btn m5a-btn-sm" id="m5bAddLineBtn">+ إضافة بند</button>
@@ -776,7 +374,7 @@
             });
           });
           linesWrap.querySelectorAll('[data-rm-line]').forEach(btn => {
-            btn.addEventListener('click', () => {
+            btn.addEventListener('click', async () => {
               const idx = Number(btn.getAttribute('data-rm-line'));
               if (form.lines.length > 1) {
                 form.lines.splice(idx, 1);
@@ -787,11 +385,13 @@
           calcTotal();
         };
 
+        let partial=null;
+        const partialWrap=el.querySelector('#m47PartialLines'),partialBtn=el.querySelector('#m47Partial');
         P5.ui.bindDropdowns(el, (id, val) => {
           if (id === 'inv-branch') form.unit_id = val;
           if (id === 'inv-curr') { form.currency_code = val; calcTotal(); }
           if (id === 'inv-booking') {
-            form.booking_id = val;
+            form.booking_id = val;partial=null;partialWrap.replaceChildren();
             const b = findBooking(val);
             if (b) {
               if (b.customer_name && custInput && !custInput.value.trim()) custInput.value = b.customer_name;
@@ -806,21 +406,30 @@
         });
 
         const addLineBtn = el.querySelector('#m5bAddLineBtn');
-        if (addLineBtn) addLineBtn.addEventListener('click', () => {
+        if (addLineBtn) addLineBtn.addEventListener('click', async () => {
           form.lines.push({ desc: '', qty: 1, unit_price: 0 });
           renderLines();
         });
 
         renderLines();
 
-        const persist = (issueNow) => {
+        partialBtn.addEventListener('click',async()=>{
+          if(!form.booking_id)return P5.ui.toast('اختر الحجز أولاً.','err');
+          try{
+            partial=await API.db.command('document.invoiceSources',{booking_id:form.booking_id});
+            if(!partial.source_id||!partial.lines.length){partial=null;partialWrap.textContent='لا توجد بنود مصدر متبقية.';return;}
+            el.querySelector('#m47UseSource').checked=false;
+            partialWrap.innerHTML=partial.lines.map((l,i)=>'<div class="m5a-field"><label>'+P5.util.esc(l.description)+' — المتاح '+P5.util.esc(l.quantity)+' / '+P5.util.esc(l.net_amount)+'</label><input type="number" min="0" max="'+P5.util.esc(l.quantity)+'" step=".001" value="0" data-source-qty="'+i+'" class="m5a-input"></div>').join('');
+          }catch(e){P5.ui.toast(e.message,'err');}
+        });
+        const persist = async (issueNow) => {
           const total = calcTotal();
           const custName = (custInput.value || '').trim();
           if (!custName) {
             P5.ui.toast('يرجى إدخال اسم العميل.', 'err');
             return;
           }
-          if (!P5.money.isValidPositive(total)) {
+          if (!partial&&!el.querySelector('#m47UseSource').checked&&!P5.money.isValidPositive(total)) {
             P5.ui.toast('[422] إجمالي الفاتورة يجب أن يكون أكبر من صفر.', 'err');
             return;
           }
@@ -833,62 +442,29 @@
               amount: P5.money.mul(l.qty || 1, l.unit_price || 0)
             }));
 
-          const docs = getDocs().slice();
-          let targetId;
-          if (isEdit) {
-            const idx = docs.findIndex(d => d.id === existingInv.id);
-            if (idx < 0) return;
-            docs[idx] = Object.assign({}, docs[idx], {
-              unit_id: form.unit_id,
-              booking_id: form.booking_id || null,
-              currency_code: form.currency_code,
-              total_amount: total,
-              due_at: dueInput.value || P5.util.todayIso(),
-              notes: (notesInput.value || '').trim(),
-              party_snapshot: { name: custName },
-              lines: normalizedLines,
-              row_version: (docs[idx].row_version || 1) + 1
-            });
-            targetId = docs[idx].id;
-            saveDocs(docs);
-            P5.util.logAudit('finance.invoice_draft_updated', 'invoice', targetId, { total, curr: form.currency_code });
-          } else {
-            targetId = P5.util.uid('DOC-INV');
-            const draftNo = 'DFT-' + P5.util.getBranchCode(form.unit_id) + '-' + Date.now().toString(36).slice(-5).toUpperCase();
-            const newDoc = {
-              id: targetId,
-              unit_id: form.unit_id,
-              booking_id: form.booking_id || null,
-              doc_kind: 'INVOICE',
-              document_no: issueNow ? P5.ops.nextDocNo('INV', form.unit_id) : draftNo,
-              state: 'DRAFT',
-              currency_code: form.currency_code,
-              total_amount: total,
-              issued_at: null,
-              due_at: dueInput.value || P5.util.todayIso(),
-              notes: (notesInput.value || '').trim(),
-              party_snapshot: { name: custName },
-              lines: normalizedLines,
-              created_at: P5.util.nowIso(),
-              created_actor: P5.util.currentActor().userId,
-              revision_no: 1,
-              row_version: 1
-            };
-            docs.unshift(newDoc);
-            saveDocs(docs);
-            P5.util.logAudit('finance.invoice_draft_created', 'invoice', targetId, { total, curr: form.currency_code });
-          }
-
-          if (issueNow) {
-            const res = issueDraftInvoice(targetId, rerender);
-            if (res.ok) close();
-          } else {
-            P5.ui.toast(isEdit ? 'تم حفظ تعديلات المسودة.' : 'تم حفظ مسودة الفاتورة بنجاح.', 'ok');
-            close();
-            if (typeof rerender === 'function') rerender();
-          }
+          if(!form.booking_id)return P5.ui.toast('اختر حجزًا مرتبطًا بالفاتورة.','err');
+          if(isEdit&&form.booking_id!==existingInv.booking_id)return P5.ui.toast('لا يمكن نقل الفاتورة إلى حجز آخر.','err');
+          try{
+            const data={booking_id:form.booking_id,doc_kind:'INVOICE',currency_code:form.currency_code,
+              due_at:(dueInput.value||P5.util.todayIso())+'T23:59',terms:notesInput.value,
+              lines:normalizedLines.map(l=>({description:l.desc,quantity:l.qty,unit_price:l.unit_price,line_kind:'SERVICE'}))};
+            if(el.querySelector('#m47UseSource').checked)delete data.lines;
+            else if(partial){
+              data.related_doc_id=partial.source_id;data.currency_code=partial.currency_code;
+              data.lines=partial.lines.flatMap((l,i)=>{
+                const qty=Number(partialWrap.querySelector('[data-source-qty="'+i+'"]').value);
+                if(!Number.isFinite(qty)||qty<=0||qty>Number(l.quantity))return [];
+                const gross=qty*Number(l.unit_price),net=Number((Number(l.net_amount)*qty/Number(l.quantity)).toFixed(4));
+                return [{source_line_id:l.id,quantity:String(qty),unit_price:l.unit_price,discount_amount:String(Math.max(0,gross-net).toFixed(4)),additional_amount:String(Math.max(0,net-gross).toFixed(4))}];
+              });
+              if(!data.lines.length)return P5.ui.toast('حدد كمية موجبة من بنود المصدر.','err');
+            }
+            const result=await API.db.command(isEdit?'document.edit':issueNow?'document.createIssue':'document.create',data,
+              isEdit?existingInv.id:undefined,isEdit?Number(existingInv.row_version):undefined);
+            if(issueNow&&isEdit){const issued=await issueDraftInvoice(result.id,rerender);if(!issued.ok)return;}
+            P5.ui.toast(issueNow?'تم إصدار الفاتورة.':'تم حفظ المسودة.','ok');close();if(rerender)rerender();
+          }catch(error){P5.ui.toast(error.message,'err');}
         };
-
         el.querySelector('#m5bSaveDraftBtn').addEventListener('click', () => persist(false));
         el.querySelector('#m5bSaveIssueBtn').addEventListener('click', () => persist(true));
       }
@@ -938,7 +514,7 @@
         <button type="button" class="m5a-btn m5a-btn-primary" id="m5bCnSubmitBtn">تقديم الطلب للمراجعة</button>
       `,
       onMount(el, close) {
-        el.querySelector('#m5bCnSubmitBtn').addEventListener('click', () => {
+        el.querySelector('#m5bCnSubmitBtn').addEventListener('click', async () => {
           const amt = Number(el.querySelector('#m5bCnAmt').value);
           const reason = (el.querySelector('#m5bCnReason').value || '').trim();
           if (!P5.money.isValidPositive(amt)) {
@@ -954,41 +530,9 @@
             return;
           }
 
-          const actor = P5.util.currentActor();
-          const newOp = {
-            id: P5.util.uid('OP-CN'),
-            unit_id: getBranchIdOfDoc(inv),
-            booking_id: inv.booking_id || null,
-            invoice_id: inv.id,
-            invoice_no: inv.document_no,
-            op_kind: 'CREDIT_ADJUST',
-            state: 'AWAITING_APPROVAL',
-            channel: 'INTERNAL',
-            settlement_amount: amt,
-            settlement_currency: inv.currency_code,
-            effect_bucket: 'RECEIVABLE',
-            reason,
-            recognized_at_request: recognized,
-            requested_by_user_id: actor.userId,
-            requested_by_name: actor.name,
-            created_actor: actor.userId,
-            created_at: P5.util.nowIso(),
-            digest: P5.sod.computeDigest({ invoice_id: inv.id, amt, curr: inv.currency_code, reason }),
-            row_version: 1
-          };
-
-          const ops = getOps().slice();
-          ops.unshift(newOp);
-          saveOps(ops);
-
-          P5.util.logAudit('finance.credit_adjust_requested', 'financial_operation', newOp.id, {
-            invoice_id: inv.id,
-            amount: amt,
-            curr: inv.currency_code,
-            reason
-          });
-          P5.util.pushNotification('طلب إشعار دائن', `تم رفع طلب إشعار دائن (${P5.money.fmt(amt, inv.currency_code)}) للفاتورة ${inv.document_no} بانتظار المراجع المستقل.`, 'warn', 'invoices');
-          P5.ui.toast('تم تقديم طلب الإشعار الدائن وهو بانتظار اعتماد المراجع المستقل.', 'ok');
+          try{await API.db.command('finance.credit',{amount:amt,reason},inv.id,Number(inv.row_version));}
+          catch(error){P5.ui.toast(error.message,'err');return;}
+          P5.ui.toast('تم رفع طلب الإشعار الدائن للاعتماد.','ok');
           close();
           if (typeof rerender === 'function') rerender();
         });
@@ -1137,38 +681,38 @@
         if (printBtn) printBtn.addEventListener('click', () => printDocument(doc));
 
         const recBtn = el.querySelector('#m5bGoReceiptsBtn');
-        if (recBtn) recBtn.addEventListener('click', () => {
+        if (recBtn) recBtn.addEventListener('click', async () => {
           close();
           P5.util.nav('receipts', { invoice_id: doc.id, booking_id: doc.booking_id, currency_code: doc.currency_code });
         });
 
         const cnBtn = el.querySelector('#m5bDrawerCnBtn');
-        if (cnBtn) cnBtn.addEventListener('click', () => {
+        if (cnBtn) cnBtn.addEventListener('click', async () => {
           close();
           openCreditRequestModal(doc, rerender);
         });
 
         const revBtn = el.querySelector('#m5bDrawerRevBtn');
-        if (revBtn) revBtn.addEventListener('click', () => {
+        if (revBtn) revBtn.addEventListener('click', async () => {
           const r = recognizeRevenueForBooking(doc, rerender);
           if (r.ok) { close(); openDocDrawer(doc.id, rerender); }
         });
 
         el.querySelectorAll('[data-cn-approve]').forEach(b => {
-          b.addEventListener('click', () => {
-            const r = approveCreditOp(b.getAttribute('data-cn-approve'), rerender);
+          b.addEventListener('click', async () => {
+            const r = await approveCreditOp(b.getAttribute('data-cn-approve'), rerender);
             if (r.ok) { close(); openDocDrawer(doc.id, rerender); }
           });
         });
         el.querySelectorAll('[data-cn-reject]').forEach(b => {
-          b.addEventListener('click', () => {
-            const r = rejectCreditOp(b.getAttribute('data-cn-reject'), rerender);
+          b.addEventListener('click', async () => {
+            const r = await rejectCreditOp(b.getAttribute('data-cn-reject'), rerender);
             if (r.ok) { close(); openDocDrawer(doc.id, rerender); }
           });
         });
         el.querySelectorAll('[data-cn-exec]').forEach(b => {
-          b.addEventListener('click', () => {
-            const r = executeCreditOp(b.getAttribute('data-cn-exec'), rerender);
+          b.addEventListener('click', async () => {
+            const r = await executeCreditOp(b.getAttribute('data-cn-exec'), rerender);
             if (r.ok) { close(); openDocDrawer(doc.id, rerender); }
           });
         });
@@ -1511,7 +1055,7 @@
     });
 
     mountEl.querySelectorAll('[data-tab]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         st.tab = btn.getAttribute('data-tab');
         rerender();
       });
@@ -1522,7 +1066,7 @@
     });
 
     mountEl.querySelectorAll('[data-quick-rev]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const inv = getDocs().find(d => d.id === btn.getAttribute('data-quick-rev'));
         recognizeRevenueForBooking(inv, rerender);
       });

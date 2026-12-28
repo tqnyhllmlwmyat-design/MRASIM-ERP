@@ -26,7 +26,7 @@ final class BranchFinanceReplica
             'source_op_id','advance_source_id','op_kind','state','operation_key','channel','channel_account_id','fund_account_id',
             'counter_fund_account_id','reference_namespace','external_reference','reversal_of_unique','effect_bucket','payment_purpose',
             'source_amount','source_currency','settlement_amount','settlement_currency','fx_rate','fx_effective_at','fx_source',
-            'rounding_version','beneficiary_version','beneficiary_mask','beneficiary_snapshot_ref','executed_by_user_id',
+            'rounding_version','beneficiary_version','beneficiary_mask','beneficiary_snapshot_ref','executed_by_user_id','staff_user_id',
             'verified_at','executed_at','posted_at','next_reconcile_at','result_code',
             'created_at','created_actor','updated_at','updated_actor','row_version',
         ],

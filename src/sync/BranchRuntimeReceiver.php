@@ -140,6 +140,29 @@ final class BranchRuntimeReceiver
                 $this->leaseGate->assertPeer($p,true);return $result;
             });
             return self::reply(200,$receipt,$action==='publish'?'application/json':'text/plain');
-        }catch(Throwable $e){return self::fail($e instanceof Fault&&$e->status===403?403:409);}
+        }catch(Throwable $e){
+            // Keep a deduplicated diagnostic only for a fully verified, authorized batch
+            // rejected by business/replica integrity checks. Never store unsigned or raw data.
+            if($action==='batch'&&$e instanceof Fault&&$e->status===409&&$e->getMessage()!=='Missing or mismatched predecessor; retry in order.'){
+                try{
+                    $verified=BranchChangeBatch::verify($wire,$p->peerKey(),$this->authority,$this->center,$sender);
+                    $this->leaseGate->assertPeer($p);
+                    $org=requireId($verified['org']);$unit=requireId($verified['partition']);$batch=requireId($verified['batch_id']);
+                    $digest=hash('sha256',$wire);
+                    $conflictId=substr(hash('sha256','build47:rejected-batch:'.$digest,true),0,16);
+                    $this->db->tx($org,function()use($org,$unit,$batch,$verified,$digest,$conflictId,$p){
+                        $this->leaseGate->assertPeer($p,true);
+                        if(!$this->db->get('sync_conflicts',$conflictId))$this->db->insert('sync_conflicts',[
+                            'id'=>$conflictId,'org_id'=>$org,'unit_id'=>$unit,'entity_code'=>'BRANCH_BATCH','entity_id'=>$batch,
+                            'conflict_kind'=>'SIGNED_BATCH_REJECTED','local_version'=>0,'remote_version'=>$verified['seq'],
+                            'local_payload'=>['status'=>'REJECTED'],
+                            'remote_payload'=>['sha256'=>$digest,'seq'=>$verified['seq'],'change_count'=>count($verified['changes'])],
+                            'state'=>'OPEN'
+                        ],'sync-conflict:'.$p->sender());
+                    });
+                }catch(Throwable $ignored){/* Never acknowledge a rejected batch even if recording fails. */}
+            }
+            return self::fail($e instanceof Fault&&$e->status===403?403:409);
+        }
     }
 }

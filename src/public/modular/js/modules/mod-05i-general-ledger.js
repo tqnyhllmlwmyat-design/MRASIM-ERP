@@ -33,6 +33,9 @@
     CASH_SHORT_OVER: 'تسوية فروق جرد',
     CREDIT_ADJUST: 'إشعار دائن',
     MANUAL_ADJUST: 'قيد تسوية يدوي',
+    OPENING_BALANCE: 'رصيد افتتاحي',
+    STAFF_ADVANCE: 'عهدة موظف',
+    STAFF_SETTLEMENT: 'تسوية عهدة',
     REVERSAL: 'قيد عكسي'
   };
 
@@ -173,7 +176,7 @@
     const db = API.db.getAll();
     const list = Array.isArray(db.financial_operations) ? db.financial_operations : [];
     return list
-      .filter(o => o.op_kind === 'MANUAL_ADJUST' || o.op_kind === 'REVERSAL')
+      .filter(o => ['MANUAL_ADJUST','REVERSAL','OPENING_BALANCE'].includes(o.op_kind))
       .sort((a, b) => String(b.created_at || b.posted_at || '').localeCompare(String(a.created_at || a.posted_at || '')));
   }
 
@@ -534,7 +537,7 @@
 
         renderForm('');
 
-        if (submitBtn) submitBtn.addEventListener('click', () => {
+        if (submitBtn) submitBtn.addEventListener('click', async () => {
           const reason = String(draft.reason || '').trim();
           if (reason.length < 5) {
             renderForm('422 — سبب القيد والتسوية إلزامي (5 أحرف على الأقل).');
@@ -584,37 +587,10 @@
             return;
           }
 
-          const actor = currentActor();
-          const reqId = uid('MAN');
-          const opRecord = {
-            id: reqId,
-            unit_id: draft.unit_id,
-            op_kind: 'MANUAL_ADJUST',
-            state: 'PENDING_APPROVAL',
-            channel: 'INTERNAL',
-            settlement_currency: draft.currency,
-            settlement_amount: money.fromUnits(totals.dr),
-            posted_date: draft.posted_date || todayIso(),
-            reason,
-            description: reason,
-            lines: normalizedLines,
-            subject_digest: sod.computeDigest({ reqId, curr: draft.currency, total: money.fromUnits(totals.dr), lines: normalizedLines }),
-            requested_by_user_id: actor.userId,
-            requested_by_name: actor.name,
-            created_actor: actor.userId,
-            created_at: nowIso(),
-            row_version: 1
-          };
-
-          const db = API.db.getAll();
-          const allOps = Array.isArray(db.financial_operations) ? db.financial_operations.slice() : [];
-          allOps.unshift(opRecord);
-          API.db.set('financial_operations', allOps);
-          logAudit('finance.manual_journal.requested', 'financial_operation', reqId, { currency: draft.currency, amount: opRecord.settlement_amount, lines: normalizedLines.length });
-          pushNotification('طلب قيد تسوية يدوي جديد', `${reqId} بانتظار المراجعة المستقلة (${money.fmt(opRecord.settlement_amount, draft.currency)})`, 'info', SCREEN_ID);
-          ui.toast(`تم رفع طلب القيد اليدوي ${reqId} للمراجعة المستقلة (Four-Eyes).`, 'success');
-          close();
-          if (onDone) onDone();
+          try{
+            await API.db.command('finance.manual',{unit_id:draft.unit_id,currency:draft.currency,reason,lines:normalizedLines});
+            close();ui.toast('تم رفع القيد للاعتماد.','success');if(typeof onDone==='function')onDone();
+          }catch(e){renderForm(e.message);}
         });
       }
     });
@@ -696,7 +672,7 @@
 
         renderRev('');
 
-        if (btn) btn.addEventListener('click', () => {
+        if (btn) btn.addEventListener('click', async () => {
           const target = allJournals.find(j => j.journal_id === selectedJid);
           if (!target) { renderRev('422 — يرجى اختيار القيد الأصلي.'); return; }
           if (!isReversibleKind(target.op_kind)) { renderRev(`422 — نوع العملية (${target.op_kind}) غير قابل للعكس.`); return; }
@@ -705,47 +681,12 @@
           const lockCheck = periodLock.assertOpen(target.lines.map(l => l.account_id), target.posted_at);
           if (!lockCheck.ok) { renderRev(`409 — ${lockCheck.error}`); return; }
 
-          const actor = currentActor();
-          const reqId = uid('RVQ');
-          const opRecord = {
-            id: reqId,
-            unit_id: target.unit_id,
-            booking_id: target.booking_id || null,
-            source_op_id: target.journal_id,
-            source_op_kind: target.op_kind,
-            op_kind: 'REVERSAL',
-            state: 'PENDING_APPROVAL',
-            channel: 'INTERNAL',
-            settlement_currency: target.currency_code,
-            settlement_amount: target.total_dr,
-            posted_date: todayIso(),
-            reason: String(reason).trim(),
-            description: `طلب قيد عكسي للقيد ${target.journal_id}: ${String(reason).trim()}`,
-            lines: target.lines.map(l => ({
-              account_id: l.account_id,
-              account_code: l.account_code,
-              account_name: l.account_name,
-              direction: l.direction === 'DEBIT' ? 'CREDIT' : 'DEBIT',
-              amount: l.amount,
-              description: `عكس: ${String(reason).trim()}`
-            })),
-            subject_digest: sod.computeDigest({ reqId, source: target.journal_id, curr: target.currency_code, amount: target.total_dr }),
-            requested_by_user_id: actor.userId,
-            requested_by_name: actor.name,
-            created_actor: actor.userId,
-            created_at: nowIso(),
-            row_version: 1
-          };
-
-          const db = API.db.getAll();
-          const allOps = Array.isArray(db.financial_operations) ? db.financial_operations.slice() : [];
-          allOps.unshift(opRecord);
-          API.db.set('financial_operations', allOps);
-          logAudit('finance.reversal.requested', 'financial_operation', reqId, { source_journal: target.journal_id, currency: target.currency_code, amount: target.total_dr });
-          pushNotification('طلب قيد عكسي بانتظار المراجعة', `${reqId} لعكس ${target.journal_id}`, 'warning', SCREEN_ID);
-          ui.toast(`تم رفع طلب القيد العكسي ${reqId} للمراجعة المستقلة.`, 'success');
-          close();
-          if (onDone) onDone();
+          const source=API.db.get('financial_operations').find(o=>o.id===target.journal_id);
+          if(!source)return renderRev('لم يعد القيد الأصلي متاحًا.');
+          try{
+            await API.db.command('finance.reverse',{reason:String(reason).trim()},source.id,Number(source.row_version));
+            ui.toast('تم رفع طلب العكس للمراجعة المستقلة.','success');close();if(onDone)onDone();
+          }catch(error){renderRev(error.message);}
         });
       }
     });
@@ -753,7 +694,7 @@
 
   function openRequestDrawer(op, onAction) {
     if (!op) return;
-    const isManual = op.op_kind === 'MANUAL_ADJUST';
+    const isManual = ['MANUAL_ADJUST','OPENING_BALANCE'].includes(op.op_kind);
     const reviewCheck = sod.assertReviewer(op);
     const lines = Array.isArray(op.lines) ? op.lines : [];
 
@@ -761,7 +702,7 @@
       title: `${isManual ? 'تفاصيل قيد التسوية اليدوي' : 'تفاصيل طلب القيد العكسي'} — ${op.id}`,
       bodyHtml: `
         <div class="m5i-kv-grid">
-          <div><div class="m5i-kv-label">الحالة</div><div class="m5i-kv-val">${ui.badge(op.state === 'PENDING_APPROVAL' ? 'بانتظار المراجعة' : (op.state === 'POSTED' ? 'مرحّل' : 'مرفوض'), op.state === 'POSTED' ? 'ok' : (op.state === 'REJECTED' ? 'err' : 'warn'))}</div></div>
+          <div><div class="m5i-kv-label">الحالة</div><div class="m5i-kv-val">${ui.badge(['AWAITING_APPROVAL','PENDING_APPROVAL'].includes(op.state) ? 'بانتظار المراجعة' : (op.state === 'POSTED' ? 'مرحّل' : 'مرفوض'), op.state === 'POSTED' ? 'ok' : (op.state === 'REJECTED' ? 'err' : 'warn'))}</div></div>
           <div><div class="m5i-kv-label">المبلغ / العملة</div><div class="m5i-kv-val m5i-num">${esc(money.fmt(op.settlement_amount, op.settlement_currency))}</div></div>
           <div><div class="m5i-kv-label">الفرع</div><div class="m5i-kv-val">${esc(getBranchName(op.unit_id))}</div></div>
           <div><div class="m5i-kv-label">تاريخ القيد</div><div class="m5i-kv-val m5i-num">${esc(op.posted_date || shortDate(op.created_at))}</div></div>
@@ -791,19 +732,19 @@
             </table>
           </div>
         </div>
-        ${op.state === 'PENDING_APPROVAL' && !reviewCheck.ok ? `<div class="m5a-banner m5a-banner-warn">🔒 Four-Eyes (403): ${esc(reviewCheck.error)} — غيّر الدور إلى المراجع المستقل (REVIEWER) أو مستخدم مختلف للاعتماد.</div>` : ''}
-        ${op.journal_id ? `<div class="m5a-banner m5a-banner-ok">✓ تم الترحيل بنجاح برقم قيد: <strong class="m5i-num">${esc(op.journal_id)}</strong> · المعتمد: ${esc(op.decided_by_name || getUserName(op.decided_by_user_id))}</div>` : ''}
+        ${['AWAITING_APPROVAL','PENDING_APPROVAL'].includes(op.state) && !reviewCheck.ok ? `<div class="m5a-banner m5a-banner-warn">🔒 Four-Eyes (403): ${esc(reviewCheck.error)} — غيّر الدور إلى المراجع المستقل (REVIEWER) أو مستخدم مختلف للاعتماد.</div>` : ''}
+        ${op.state==='POSTED' && op.journal_id ? `<div class="m5a-banner m5a-banner-ok">✓ تم الترحيل بنجاح برقم قيد: <strong class="m5i-num">${esc(op.journal_id)}</strong> · المعتمد: ${esc(op.decided_by_name || getUserName(op.decided_by_user_id))}</div>` : ''}
         ${op.state === 'REJECTED' ? `<div class="m5a-banner m5a-banner-err">✕ تم الرفض من قبل ${esc(op.decided_by_name || getUserName(op.decided_by_user_id))}: ${esc(op.decision_note || '—')}</div>` : ''}
       `,
-      footerHtml: op.state === 'PENDING_APPROVAL' ? `
+      footerHtml: ['AWAITING_APPROVAL','PENDING_APPROVAL'].includes(op.state) ? `
         <button type="button" class="m5a-btn" data-m5a-close>إغلاق</button>
         <button type="button" class="m5a-btn m5a-btn-danger" id="m5iDrwRejectBtn" ${!reviewCheck.ok ? 'disabled' : ''}>رفض</button>
-        <button type="button" class="m5a-btn m5a-btn-success" id="m5iDrwApproveBtn" ${!reviewCheck.ok ? 'disabled' : ''}>اعتماد وترحيل</button>
+        <button type="button" class="m5a-btn m5a-btn-success" id="m5iDrwApproveBtn" ${!reviewCheck.ok ? 'disabled' : ''}>اعتماد الطلب</button>
       ` : `<button type="button" class="m5a-btn" data-m5a-close>إغلاق</button>`,
       onMount(el, close) {
         const appBtn = el.querySelector('#m5iDrwApproveBtn');
-        if (appBtn) appBtn.addEventListener('click', () => {
-          const ok = approveRequest(op.id);
+        if (appBtn) appBtn.addEventListener('click', async () => {
+          const ok = await approveRequest(op.id);
           if (ok) { close(); if (onAction) onAction(); }
         });
         const rejBtn = el.querySelector('#m5iDrwRejectBtn');
@@ -814,57 +755,21 @@
     });
   }
 
-  function approveRequest(reqId) {
-    const db = API.db.getAll();
-    const allOps = Array.isArray(db.financial_operations) ? db.financial_operations.slice() : [];
-    const idx = allOps.findIndex(o => o.id === reqId);
-    if (idx < 0) { ui.toast('الطلب غير موجود.', 'error'); return false; }
-    const op = allOps[idx];
-    if (op.state !== 'PENDING_APPROVAL') { ui.toast('تمت معالجة هذا الطلب مسبقاً.', 'warning'); return false; }
-
-    const actor = currentActor();
-    const reviewCheck = sod.assertReviewer(op, actor);
-    if (!reviewCheck.ok) {
-      ui.toast(`403 — ${reviewCheck.error}`, 'error');
-      return false;
-    }
-
-    let postRes;
-    if (op.op_kind === 'MANUAL_ADJUST') {
-      postRes = ledger.postJournal({
-        operation_id: op.id,
-        op_kind: 'MANUAL_ADJUST',
-        unit_id: op.unit_id,
-        currency_code: op.settlement_currency,
-        posted_at: (op.posted_date || todayIso()) + 'T12:00:00Z',
-        description: op.reason || op.description,
-        idempotency_key: 'MANUAL-' + op.id,
-        lines: op.lines,
-        actor
-      });
-    } else {
-      postRes = ledger.reverseJournal(op.source_op_id, op.reason, actor);
-    }
-
-    if (!postRes || !postRes.ok) {
-      ui.toast(`${(postRes && postRes.code) || 409} — ${(postRes && postRes.error) || 'تعذر ترحيل القيد.'}`, 'error');
-      return false;
-    }
-
-    allOps[idx] = Object.assign({}, op, {
-      state: 'POSTED',
-      journal_id: postRes.journal_id,
-      decided_by_user_id: actor.userId,
-      decided_by_name: actor.name,
-      decided_at: nowIso(),
-      posted_at: nowIso(),
-      row_version: (op.row_version || 1) + 1
-    });
-    API.db.set('financial_operations', allOps);
-    logAudit(op.op_kind === 'MANUAL_ADJUST' ? 'finance.manual_journal.posted' : 'finance.reversal.posted', 'financial_operation', op.id, { journal_id: postRes.journal_id, currency: op.settlement_currency, amount: op.settlement_amount });
-    pushNotification('تم اعتماد وترحيل القيد', `${postRes.journal_id} (${money.fmt(op.settlement_amount, op.settlement_currency)})`, 'success', SCREEN_ID);
-    ui.toast(`تم اعتماد وترحيل القيد بنجاح: ${postRes.journal_id}`, 'success');
-    return true;
+  async function approveRequest(reqId) {
+    const op=API.db.get('financial_operations').find(o=>o.id===reqId);
+    if(!op)return false;
+    try{
+      await API.db.command('finance.approve',{decision:'APPROVED'},op.id,Number(op.row_version));
+      ui.toast('تم الاعتماد؛ ينتظر الترحيل تنفيذ مستخدم مستقل.','success');return true;
+    }catch(error){ui.toast(error.message,'error');return false;}
+  }
+  async function executeRequest(reqId){
+    const op=API.db.get('financial_operations').find(o=>o.id===reqId);
+    if(!op)return false;
+    try{
+      await API.db.command('finance.execute',{},op.id,Number(op.row_version));
+      ui.toast('تم ترحيل القيد في الخادم.','success');return true;
+    }catch(error){ui.toast(error.message,'error');return false;}
   }
 
   function openRejectModal(reqId, onDone) {
@@ -883,28 +788,12 @@
         const inp = el.querySelector('#m5iRejNote');
         if (inp) inp.addEventListener('input', () => { note = inp.value; });
         const okBtn = el.querySelector('#m5iRejOkBtn');
-        if (okBtn) okBtn.addEventListener('click', () => {
-          const db = API.db.getAll();
-          const allOps = Array.isArray(db.financial_operations) ? db.financial_operations.slice() : [];
-          const idx = allOps.findIndex(o => o.id === reqId);
-          if (idx < 0) { close(); return; }
-          const actor = currentActor();
-          const rc = sod.assertReviewer(allOps[idx], actor);
-          if (!rc.ok) { ui.toast(`403 — ${rc.error}`, 'error'); return; }
-          if (String(note).trim().length < 3) { ui.toast('يرجى إدخال سبب الرفض.', 'warning'); return; }
-          allOps[idx] = Object.assign({}, allOps[idx], {
-            state: 'REJECTED',
-            decided_by_user_id: actor.userId,
-            decided_by_name: actor.name,
-            decided_at: nowIso(),
-            decision_note: String(note).trim(),
-            row_version: (allOps[idx].row_version || 1) + 1
-          });
-          API.db.set('financial_operations', allOps);
-          logAudit('finance.ledger_request.rejected', 'financial_operation', reqId, { note: String(note).trim() });
-          ui.toast(`تم رفض الطلب ${reqId}.`, 'info');
-          close();
-          if (onDone) onDone();
+        if (okBtn) okBtn.addEventListener('click', async () => {
+          const op=API.db.get('financial_operations').find(o=>o.id===reqId);
+          if(!op)return;
+          if(String(note).trim().length<3)return ui.toast('اذكر سبب الرفض.','warning');
+          try{await API.db.command('finance.approve',{decision:'REJECTED',reason:String(note).trim()},op.id,Number(op.row_version));close();if(onDone)onDone();}
+          catch(error){ui.toast(error.message,'error');}
         });
       }
     });
@@ -1335,7 +1224,7 @@
     const postedCount = allReqs.filter(o => o.state === 'POSTED').length;
     const rejectedCount = allReqs.filter(o => o.state === 'REJECTED').length;
 
-    const filtered = state.manualFilter === 'ALL' ? allReqs : allReqs.filter(o => o.state === state.manualFilter);
+    const filtered = state.manualFilter === 'ALL' ? allReqs : allReqs.filter(o => state.manualFilter==='PENDING_APPROVAL'?['AWAITING_APPROVAL','PENDING_APPROVAL'].includes(o.state):o.state === state.manualFilter);
     const actor = currentActor();
 
     return `
@@ -1382,10 +1271,10 @@
                   <tr>
                     <td>
                       <strong class="m5i-num">${esc(op.id)}</strong>
-                      ${op.journal_id ? `<div class="m5i-num" style="font-size:10.5px;color:#166534;">${esc(op.journal_id)}</div>` : ''}
+                      ${op.state==='POSTED' && op.journal_id ? `<div class="m5i-num" style="font-size:10.5px;color:#166534;">${esc(op.journal_id)}</div>` : ''}
                     </td>
                     <td>
-                      ${ui.badge(op.op_kind === 'MANUAL_ADJUST' ? 'قيد يدوي' : 'قيد عكسي', op.op_kind === 'MANUAL_ADJUST' ? 'info' : 'err')}
+                      ${ui.badge(opLabel(op.op_kind), op.op_kind === 'MANUAL_ADJUST' ? 'info' : 'err')}
                       ${op.source_op_id ? `<div class="m5i-num" style="font-size:10.5px;color:#64748b;">عكس: ${esc(op.source_op_id)}</div>` : ''}
                     </td>
                     <td class="m5i-num">${esc(op.posted_date || shortDate(op.created_at))}</td>
@@ -1396,9 +1285,10 @@
                     <td>
                       <div style="display:flex;gap:6px;flex-wrap:wrap;">
                         <button type="button" class="m5a-btn m5a-btn-sm" data-view-req="${esc(op.id)}">معاينة</button>
-                        ${op.state === 'PENDING_APPROVAL' ? `
+                        ${['AWAITING_APPROVAL','PENDING_APPROVAL'].includes(op.state) ? `
                           <button type="button" class="m5a-btn m5a-btn-sm m5a-btn-success" data-approve-req="${esc(op.id)}" ${!rc.ok ? `title="${esc(rc.error)}"` : ''}>اعتماد</button>
                         ` : ''}
+                        ${op.state==='APPROVED' ? `<button type="button" class="m5a-btn m5a-btn-sm m5a-btn-primary" data-execute-req="${esc(op.id)}">تنفيذ الترحيل</button>` : ''}
                       </div>
                     </td>
                   </tr>
@@ -1648,9 +1538,10 @@
         openRequestDrawer(op, rerender);
       });
     });
+    container.querySelectorAll('[data-execute-req]').forEach(btn=>btn.addEventListener('click',async()=>{if(await executeRequest(btn.getAttribute('data-execute-req')))rerender();}));
     container.querySelectorAll('[data-approve-req]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const ok = approveRequest(btn.getAttribute('data-approve-req'));
+      btn.addEventListener('click', async () => {
+        const ok = await approveRequest(btn.getAttribute('data-approve-req'));
         if (ok) rerender();
       });
     });

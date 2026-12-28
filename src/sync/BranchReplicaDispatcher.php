@@ -10,7 +10,7 @@ require_once __DIR__.'/BranchAttachmentReplica.php';
  * Unknown or unsupported business mutations fail closed before commit. */
 final class BranchReplicaSource
 {
-    private const OPERATIONS=['suppliers','documents','document_lines','work_orders','work_order_lines','approvals'];
+    private const OPERATIONS=['suppliers','documents','document_lines','work_orders','work_order_lines','approvals','complaints'];
     private readonly array $scope;
     private readonly ?Closure $attachmentPrepare;
     public function __construct(BranchAuthorityManifest $m,string $sender,string $recipient,int $epoch,
@@ -44,7 +44,7 @@ final class BranchReplicaSource
  * the outer batch is complete. */
 final class BranchReplicaDispatcher
 {
-    private const OPERATIONS=['suppliers','documents','document_lines','work_orders','work_order_lines','approvals'];
+    private const OPERATIONS=['suppliers','documents','document_lines','work_orders','work_order_lines','approvals','complaints'];
     private readonly BranchCatalogReplica $catalog;
     private readonly BranchBookingReplica $booking;
     private readonly BranchFinanceReplica $finance;

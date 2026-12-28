@@ -859,9 +859,10 @@
     modalBackdrop.querySelector('#m2bMCancel').addEventListener('click', closeModal);
     const saveBtn = modalBackdrop.querySelector('#m2bMSave');
     if (saveBtn && onSubmit) {
-      saveBtn.addEventListener('click', () => {
+      saveBtn.addEventListener('click', async () => {
         errEl.classList.remove('is-show');
-        try { onSubmit({ close: closeModal, showErr }); } catch (err) { showErr(err.message || 'تعذّر الحفظ.'); }
+        if (saveBtn.disabled) return; saveBtn.disabled=true;
+        try { await onSubmit({ close: closeModal, showErr }); } catch (err) { showErr(err.message || 'تعذّر الحفظ.'); } finally { saveBtn.disabled=false; }
       });
     }
     modalBackdrop.classList.add('is-open');
@@ -870,7 +871,7 @@
   /* =========================================================================
    * 5. SHARED ARCHIVE GUARD (Build 46 Exact 409 Rule)
    * ========================================================================= */
-  function attemptArchiveItem(item, onDone) {
+  async function attemptArchiveItem(item, onDone) {
     if (countFutureActiveBlocks(item.id) > 0) {
       API.toast('للمورد تخصيص نشط. راجع التقويم قبل إيقافه.');
       return;
@@ -878,12 +879,8 @@
     const db = API.db.getAll();
     const target = db.catalog_items.find(i => i.id === item.id);
     if (!target) return;
-    target.state = 'ARCHIVED';
-    target.is_public = 0;
-    target.row_version = (target.row_version || 1) + 1;
-    target.updated_at = nowIso();
-    logAudit('catalog.archive', target.item_code, `أرشفة العنصر «${target.name}»`);
-    API.db.replaceAll(db);
+    try {await API.db.command('catalog.save',{state:'ARCHIVED',is_public:false},item.id,Number(item.row_version));}
+    catch(err){API.toast(err.message);return;}
     API.toast('تمت أرشفة العنصر بنجاح وإيقاف ظهوره العام.');
     if (onDone) onDone();
   }
@@ -1167,7 +1164,7 @@
           markDirty();
         });
       },
-      onSubmit: ({ close }) => {
+      onSubmit: async ({ close }) => {
         const db = API.db.getAll();
         const name = validateLabel(form.name, 180, true);
         const desc = validateLabel(form.description, 3000, false);
@@ -1239,7 +1236,8 @@
           logAudit('catalog.save', code, `إضافة ${form.item_kind} جديد «${name}»`);
         }
 
-        API.db.replaceAll(db);
+        const row=isEdit?db.catalog_items.find(i=>i.id===existing.id):db.catalog_items[db.catalog_items.length-1];
+        await API.db.saveCatalog(row,isEdit?existing:null);
         close();
         API.toast('تم حفظ عنصر الكتالوج.');
         if (onDone) onDone();
@@ -1677,7 +1675,7 @@
           markDirty();
         });
       },
-      onSubmit: ({ close }) => {
+      onSubmit: async ({ close }) => {
         const db = API.db.getAll();
         const name = validateLabel(form.name, 180, true);
         const desc = validateLabel(form.description, 3000, false);
@@ -1740,7 +1738,8 @@
           logAudit('catalog.save', code, `إضافة خدمة جديدة «${name}»`);
         }
 
-        API.db.replaceAll(db);
+        const row=isEdit?db.catalog_items.find(i=>i.id===existing.id):db.catalog_items[db.catalog_items.length-1];
+        await API.db.saveCatalog(row,isEdit?existing:null);
         close();
         API.toast('تم حفظ عنصر الكتالوج.');
         if (onDone) onDone();
@@ -2186,7 +2185,7 @@
           markDirty();
         });
       },
-      onSubmit: ({ close }) => {
+      onSubmit: async ({ close }) => {
         const db = API.db.getAll();
         const name = validateLabel(form.name, 180, true);
         const desc = validateLabel(form.description, 3000, false);
@@ -2265,7 +2264,8 @@
           logAudit('catalog.save', code, `إنشاء ${form.offering} جديد «${name}»`);
         }
 
-        API.db.replaceAll(db);
+        const row=isEdit?db.catalog_items.find(i=>i.id===existing.id):db.catalog_items[db.catalog_items.length-1];
+        await API.db.saveCatalog(row,isEdit?existing:null);
         close();
         API.toast('تم حفظ عنصر الكتالوج.');
         if (onDone) onDone();

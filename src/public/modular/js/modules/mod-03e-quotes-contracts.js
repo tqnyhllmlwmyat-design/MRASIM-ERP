@@ -56,14 +56,6 @@
   function openFormalPreviewModal(doc) {
     var isContract = doc.doc_kind === 'CONTRACT';
     var lines = (API.db.get('document_lines') || []).filter(function (l) { return l.document_id === doc.id; });
-    if (!lines.length) {
-      lines = [{
-        description: (isContract ? 'إيجار وتجهيز القاعة للحجز ' : 'عرض سعر الحجز ') + (doc.booking_no || '') + (doc.seasonal_rule_name ? ' (' + doc.seasonal_rule_name + ')' : ''),
-        qty: 1,
-        unit_price: doc.subtotal || doc.total_amount,
-        total: doc.subtotal || doc.total_amount
-      }];
-    }
     var wm = doc.state === 'DRAFT' ? 'مسودة' : doc.state === 'SUPERSEDED' ? 'مُستبدل' : doc.state === 'VOID' || doc.state === 'TERMINATED' ? 'ملغى' : '';
     var orgName = (API.db.getAll().meta && API.db.getAll().meta.orgName) || 'مجموعة مراسيم لإدارة القاعات والمناسبات';
 
@@ -121,7 +113,7 @@
       bodyHtml: paperHtml,
       actions: [
         { label: 'إغلاق', variant: 'ghost', onClick: function (c) { c.close(); } },
-        { label: 'طباعة الوثيقة (Print)', variant: 'primary', onClick: function () { try { window.print(); } catch (e) {} } }
+        { label: 'طباعة الوثيقة (Print)', variant: 'primary', onClick: function () { window.open('print.php?'+new URLSearchParams({type:'document',id:doc.id,org:API.db.getAll().meta.publicSlug}),'_blank','noopener') } }
       ]
     });
   }
@@ -180,7 +172,7 @@
         {
           label: 'إصدار عرض السعر',
           variant: 'primary',
-          onClick: function (c) {
+          onClick: async function (c) {
             var b = bookings.find(function (x) { return x.id === selBkg; });
             if (!b) return c.setError('اختر حجزاً مرتبطاً.');
             var pr = P3.resolveEffectivePrice(b.item_id, b.event_start_at);
@@ -190,39 +182,39 @@
             var disc = Math.max(0, Math.min(50, Number(c.el.querySelector('#m3eQtDisc').value || 0)));
             var sub = baseEff + addons;
             var tot = Math.round(sub * (1 - disc / 100));
-            var docs = (API.db.get('documents') || []).slice();
-            var num = 114 + docs.length;
-            var rec = {
-              id: U.uid('DOC-QT'),
-              doc_kind: 'QUOTE',
-              doc_no: 'QT-2026-0' + num,
-              group_id: 'GRP-QT-' + num,
-              version: 1,
-              unit_id: b.unit_id,
-              booking_id: b.id,
-              booking_no: b.booking_no,
-              customer_id: b.customer_id,
-              customer_name: b.customer_name,
-              currency_code: cur,
-              subtotal: sub,
-              discount_pct: disc,
-              total_amount: tot,
-              valid_until: c.el.querySelector('#m3eQtValid').value || U.addDaysIso(7, 23, 59).slice(0, 10),
-              state: 'SENT',
-              seasonal_rule_name: pr.winner ? pr.winner.name : '',
-              notes: (c.el.querySelector('#m3eQtNotes').value || '').trim(),
-              row_version: 1,
-              created_at: U.nowIso()
-            };
-            docs.unshift(rec);
-            API.db.set('documents', docs);
-            P3.logAudit('QUOTE_ISSUED', rec.doc_no, 'إصدار عرض سعر جديد بمبلغ ' + U.formatMoney(tot, cur));
-            API.toast('تم إصدار عرض السعر ' + rec.doc_no + ' بنجاح.');
+            if(!Number.isFinite(addons)||addons<0) return c.setError('مبلغ الإضافات غير صالح.');
+            var due=c.el.querySelector('#m3eQtValid').value;
+            if(!due)return c.setError('حدد صلاحية العرض.');
+            var lines=[{item_id:b.item_id,line_kind:'HALL_RENT',description:b.item_name||'إيجار القاعة',quantity:1,
+              unit_price:baseEff,discount_amount:Number((baseEff*disc/100).toFixed(4))}];
+            if(addons>0)lines.push({line_kind:'SERVICE',description:'خدمات إضافية',quantity:1,unit_price:addons,
+              discount_amount:Number((addons*disc/100).toFixed(4))});
+            var result=await API.db.command('document.createIssue',{booking_id:b.id,doc_kind:'QUOTE',currency_code:cur,
+              due_at:due+'T23:59',terms:c.el.querySelector('#m3eQtNotes').value,lines:lines});
+            API.toast('تم إصدار عرض السعر '+result.document_no);
             return true;
           }
         }
       ]
     });
+  }
+
+  function editDraftDocument(doc){
+    const lines=(API.db.get('document_lines')||[]).filter(l=>l.document_id===doc.id);
+    const isQuote=doc.doc_kind==='QUOTE';
+    UI.modal({title:'تعديل مسودة الوثيقة',bodyHtml:
+      '<div class="m3a-fgrid"><div class="m3a-field"><label>موعد الصلاحية / الاستحقاق</label><input type="date" class="m3a-input" id="m47DocDue" value="'+U.esc(String(doc.due_at||'').slice(0,10))+'"></div>'+
+      '<div class="m3a-field is-full"><label>الشروط والملاحظات</label><textarea class="m3a-textarea" id="m47DocTerms">'+U.esc(doc.terms_text||'')+'</textarea></div></div>'+
+      (isQuote?'<div class="m3a-fgrid">'+lines.map((l,i)=>'<div class="m3a-field is-full"><label>'+U.esc(l.description_snapshot||l.description)+'</label><div class="m3a-fgrid"><label>الكمية<input class="m3a-input" type="number" step=".001" min=".001" id="m47Qty'+i+'" value="'+U.esc(l.quantity)+'"></label><label>السعر<input class="m3a-input" type="number" step=".0001" min="0" id="m47Price'+i+'" value="'+U.esc(l.unit_price)+'"></label><label>الخصم<input class="m3a-input" type="number" step=".0001" min="0" id="m47Discount'+i+'" value="'+U.esc(l.discount_amount)+'"></label></div></div>').join('')+'</div>':'<p>بنود العقد مرتبطة بالمصدر المقبول ولا تُعدل قيمها مباشرة.</p>'),
+      actions:[{label:'إلغاء',variant:'ghost',onClick:c=>c.close()},{label:'حفظ المسودة',variant:'primary',onClick:async c=>{
+        try{
+          const due=c.el.querySelector('#m47DocDue').value;
+          const data={due_at:due?due+'T23:59':null,terms:c.el.querySelector('#m47DocTerms').value};
+          if(isQuote)data.lines=lines.map((l,i)=>({item_id:l.item_id,line_kind:l.line_kind,description:l.description_snapshot||l.description,unit_code:l.unit_code,
+            quantity:c.el.querySelector('#m47Qty'+i).value,unit_price:c.el.querySelector('#m47Price'+i).value,discount_amount:c.el.querySelector('#m47Discount'+i).value,additional_amount:l.additional_amount||0}));
+          await API.db.command('document.edit',data,doc.id,Number(doc.row_version));API.toast('تم حفظ المسودة.');return true;
+        }catch(error){c.setError(error.message);}
+      }}]});
   }
 
   function renderQuotes(a, b) {
@@ -237,7 +229,7 @@
 
     var stMap = {
       DRAFT: { t: 'مسودة', c: 'm3a-b-muted' },
-      SENT: { t: 'مرسل للعميل', c: 'm3a-b-info' },
+      ISSUED: { t: 'صادر للعميل', c: 'm3a-b-info' },
       APPROVED: { t: 'معتمد', c: 'm3a-b-ok' },
       SUPERSEDED: { t: 'مُستبدل', c: 'm3a-b-warn' },
       REJECTED: { t: 'مرفوض', c: 'm3a-b-danger' }
@@ -248,7 +240,7 @@
         '<div class="m3a-card">' +
           '<div class="m3a-card-head">' +
             '<div class="m3a-chips">' +
-              [['ALL', 'الكل'], ['SENT', 'مرسل'], ['APPROVED', 'معتمد'], ['SUPERSEDED', 'إصدارات مستبدلة']].map(function (p) {
+              [['ALL', 'الكل'], ['ISSUED', 'صادر'], ['DRAFT', 'مسودة'], ['SUPERSEDED', 'إصدارات مستبدلة']].map(function (p) {
                 var cnt = p[0] === 'ALL' ? all.length : all.filter(function (x) { return x.state === p[0]; }).length;
                 return '<button type="button" class="m3a-chip' + (qtFilter === p[0] ? ' is-active' : '') + '" data-qtf="' + p[0] + '">' + p[1] + '<span class="m3a-chip-cnt">' + cnt + '</span></button>';
               }).join('') +
@@ -286,59 +278,25 @@
         UI.kebab(btn, [
           { label: 'معاينة وطباعة رسمية (A4)', onClick: function () { openFormalPreviewModal(doc); } },
           {
-            label: 'إنشاء إصدار جديد (v' + (Number(doc.version || 1) + 1) + ')',
-            disabled: doc.state === 'SUPERSEDED',
-            onClick: function () {
-              var docs = (API.db.get('documents') || []).map(function (x) {
-                return x.id === doc.id ? Object.assign({}, x, { state: 'SUPERSEDED', row_version: Number(x.row_version || 1) + 1 }) : x;
-              });
-              var nextV = Object.assign({}, doc, {
-                id: U.uid('DOC-QT'),
-                version: Number(doc.version || 1) + 1,
-                parent_doc_id: doc.id,
-                state: 'SENT',
-                row_version: 1,
-                created_at: U.nowIso()
-              });
-              docs.unshift(nextV);
-              API.db.set('documents', docs);
-              P3.logAudit('QUOTE_REVISED', nextV.doc_no, 'إصدار نسخة جديدة v' + nextV.version + ' واستبدال v' + doc.version);
-              API.toast('تم إنشاء الإصدار v' + nextV.version + ' واستبدال الإصدار السابق.');
+            label: 'إنشاء مراجعة جديدة',
+            disabled: doc.state !== 'ISSUED',
+            onClick: async function () {
+              await API.db.command('document.revise',{},doc.id,Number(doc.row_version));
+              API.toast('تم إنشاء مسودة المراجعة.');
             }
           },
+          {label:'تعديل المسودة',disabled:doc.state!=='DRAFT',onClick:()=>editDraftDocument(doc)},
+          {label:'إصدار المسودة',disabled:doc.state!=='DRAFT',onClick:async function(){
+            await API.db.command('document.issue',{},doc.id,Number(doc.row_version));API.toast('صدر العرض.');
+          }},
+          {label:'تسجيل قبول العميل',disabled:doc.state!=='ISSUED'||!!doc.accepted_at,onClick:function(){openAcceptanceModal(doc);}},
           {
             label: 'تحويل إلى عقد (DRAFT)',
-            disabled: doc.state === 'SUPERSEDED',
-            onClick: function () {
-              var docs = (API.db.get('documents') || []).slice();
-              var cNum = 90 + docs.length;
-              var ct = {
-                id: U.uid('DOC-CT'),
-                doc_kind: 'CONTRACT',
-                doc_no: 'CT-2026-00' + cNum,
-                group_id: 'GRP-CT-' + cNum,
-                version: 1,
-                source_quote_id: doc.id,
-                unit_id: doc.unit_id,
-                booking_id: doc.booking_id,
-                booking_no: doc.booking_no,
-                customer_id: doc.customer_id,
-                customer_name: doc.customer_name,
-                currency_code: doc.currency_code,
-                subtotal: doc.subtotal,
-                discount_pct: doc.discount_pct || 0,
-                total_amount: doc.total_amount,
-                deposit_amount: Math.round(Number(doc.total_amount || 0) * 0.3),
-                state: 'DRAFT',
-                terms_text: 'عقد صادر تلقائياً من عرض السعر ' + doc.doc_no + ' (v' + doc.version + ').',
-                row_version: 1,
-                created_at: U.nowIso()
-              };
-              docs.unshift(ct);
-              API.db.set('documents', docs);
-              P3.logAudit('QUOTE_CONVERTED_CONTRACT', ct.doc_no, 'تحويل عرض السعر ' + doc.doc_no + ' إلى مسودة عقد');
-              API.toast('تم إنشاء مسودة العقد ' + ct.doc_no + ' بنجاح.');
-              API.setState({ workspaceId: 'daily-bookings', pageId: 'contracts' });
+            disabled: doc.state!=='ISSUED'||!doc.accepted_at,
+            onClick: async function () {
+              await API.db.command('document.create',{booking_id:doc.booking_id,doc_kind:'CONTRACT',related_doc_id:doc.id},undefined,undefined);
+              API.toast('تم إنشاء مسودة العقد.');
+              API.setState({workspaceId:'daily-bookings',pageId:'contracts'});
             }
           }
         ]);
@@ -351,51 +309,18 @@
    * -------------------------------------------------------------------------- */
   var ctFilter = 'ALL';
 
-  function openSignContractModal(doc) {
+  function openAcceptanceModal(doc) {
     UI.modal({
-      title: 'توقيع وختم العقد رقمياً — ' + doc.doc_no + ' (v' + doc.version + ')',
-      subtitle: 'تنبيه Build 46: بعد التوقيع يصبح العقد غير قابل للتعديل أو الحذف نهائياً (SIGNED_CONTRACT_IMMUTABLE)',
-      bodyHtml:
-        '<div class="m3a-fgrid">' +
-          '<div class="m3a-field"><label>اسم الموقّع (الطرف الثاني)</label><input type="text" class="m3a-input" id="m3eSigName" value="' + U.esc(doc.customer_name) + '"></div>' +
-          '<div class="m3a-field"><label>رقم الهوية / السجل</label><input type="text" class="m3a-input" id="m3eSigId" placeholder="ID-YE-..."></div>' +
-        '</div>',
-      actions: [
-        { label: 'إلغاء', variant: 'ghost', onClick: function (c) { c.close(); } },
-        {
-          label: 'توقيع وختم العقد نهائياً',
-          variant: 'primary',
-          onClick: function (c) {
-            var sName = (c.el.querySelector('#m3eSigName').value || '').trim();
-            var sId = (c.el.querySelector('#m3eSigId').value || '').trim();
-            if (!sName || !sId) return c.setError('أدخل اسم الموقّع ورقم الهوية لإصدار الختم الرقمي.');
-            var docs = (API.db.get('documents') || []).slice();
-            var idx = docs.findIndex(function (x) { return x.id === doc.id; });
-            if (idx === -1) return c.setError('تعذر العثور على العقد.');
-            var updated = Object.assign({}, docs[idx], {
-              state: 'SIGNED',
-              signer_name: sName,
-              signer_id_no: sId,
-              signed_at: U.nowIso(),
-              row_version: Number(docs[idx].row_version || 1) + 1
-            });
-            var hash = P3.computeSealHash(contractSealPayload(updated));
-            updated.seal_hash = hash;
-            updated.seal_short = hash.slice(0, 12);
-            docs[idx] = updated;
-            // If this revision supersedes a prior signed contract, mark prior as SUPERSEDED
-            if (updated.supersedes_id) {
-              docs = docs.map(function (x) {
-                return x.id === updated.supersedes_id ? Object.assign({}, x, { state: 'SUPERSEDED', row_version: Number(x.row_version || 1) + 1 }) : x;
-              });
-            }
-            API.db.set('documents', docs);
-            P3.logAudit('CONTRACT_SIGNED', updated.doc_no, 'توقيع وختم العقد رقمياً (الختم: ' + updated.seal_short + ')');
-            P3.pushNotification({ category: 'CONTRACT', title: 'تم توقيع وختم العقد ' + updated.doc_no, body: 'الموقّع: ' + sName + ' · الختم: ' + updated.seal_short, severity: 'ok', linkPageId: 'contracts', refId: updated.id, unitId: updated.unit_id });
-            API.toast('تم توقيع العقد وختمه بالبصمة الرقمية ' + updated.seal_short + '.');
-            return true;
-          }
-        }
+      title:'تسجيل قبول العميل — '+doc.doc_no,
+      subtitle:'يسجل قبولًا موثقًا، ولا ينشئ توقيعًا إلكترونيًا باسم العميل.',
+      bodyHtml:'<div class="m3a-field"><label>مرجع أو وصف إثبات القبول</label><textarea class="m3a-textarea" id="m47DocReason"></textarea></div>',
+      actions:[
+        {label:'إلغاء',variant:'ghost',onClick:function(c){c.close();}},
+        {label:'تسجيل القبول',variant:'primary',onClick:async function(c){
+          var reason=c.el.querySelector('#m47DocReason').value.trim();
+          if(!reason)return c.setError('أدخل مرجع إثبات قبول العميل.');
+          await API.db.command('document.accept',{reason:reason},doc.id,Number(doc.row_version));API.toast('تم تسجيل قبول الوثيقة.');return true;
+        }}
       ]
     });
   }
@@ -412,7 +337,7 @@
 
     var stMap = {
       DRAFT: { t: 'مسودة', c: 'm3a-b-muted' },
-      SIGNED: { t: 'موقّع ومختوم 🔒', c: 'm3a-b-ok' },
+      ISSUED: { t: 'موقّع ومختوم 🔒', c: 'm3a-b-ok' },
       SUPERSEDED: { t: 'مُستبدل بملحق', c: 'm3a-b-warn' },
       TERMINATED: { t: 'مُنهى', c: 'm3a-b-danger' }
     };
@@ -420,7 +345,7 @@
     ctx.mount.innerHTML =
       '<div class="m3e-wrap">' +
         '<div class="m3a-kpi-grid">' +
-          '<div class="m3a-kpi" style="--m3a-accent:#0e6245"><div class="m3a-kpi-label">العقود الموقّعة والمختومة</div><div class="m3a-kpi-val">' + all.filter(function (x) { return x.state === 'SIGNED'; }).length + '</div><div class="m3a-kpi-sub">محمية ضد التعديل والحذف (Build 46)</div></div>' +
+          '<div class="m3a-kpi" style="--m3a-accent:#0e6245"><div class="m3a-kpi-label">العقود الموقّعة والمختومة</div><div class="m3a-kpi-val">' + all.filter(function (x) { return x.state === 'ISSUED' && !!x.accepted_at; }).length + '</div><div class="m3a-kpi-sub">محمية ضد التعديل والحذف (Build 46)</div></div>' +
           '<div class="m3a-kpi" style="--m3a-accent:#b9935b"><div class="m3a-kpi-label">المسودات قيد التوقيع</div><div class="m3a-kpi-val">' + all.filter(function (x) { return x.state === 'DRAFT'; }).length + '</div><div class="m3a-kpi-sub">قابلة للتعديل قبل الختم الرقمي</div></div>' +
           '<div class="m3a-kpi" style="--m3a-accent:#184e8b"><div class="m3a-kpi-label">إصدارات مستبدلة (ملاحق)</div><div class="m3a-kpi-val">' + all.filter(function (x) { return x.state === 'SUPERSEDED'; }).length + '</div><div class="m3a-kpi-sub">محفوظة كسجل قانوني غير قابل للمحو</div></div>' +
           '<div class="m3a-kpi" style="--m3a-accent:#153d34"><div class="m3a-kpi-label">سلامة الختم الرقمي</div><div class="m3a-kpi-val">100%</div><div class="m3a-kpi-sub">التحقق الفوري من البصمة الحتمية</div></div>' +
@@ -429,7 +354,7 @@
         '<div class="m3a-card">' +
           '<div class="m3a-card-head">' +
             '<div class="m3a-chips">' +
-              [['ALL', 'الكل'], ['SIGNED', 'موقّع ومختوم'], ['DRAFT', 'مسودات'], ['SUPERSEDED', 'مستبدل بملحق']].map(function (p) {
+              [['ALL', 'الكل'], ['ISSUED', 'موقّع ومختوم'], ['DRAFT', 'مسودات'], ['SUPERSEDED', 'مستبدل بملحق']].map(function (p) {
                 var cnt = p[0] === 'ALL' ? all.length : all.filter(function (x) { return x.state === p[0]; }).length;
                 return '<button type="button" class="m3a-chip' + (ctFilter === p[0] ? ' is-active' : '') + '" data-ctf="' + p[0] + '">' + p[1] + '<span class="m3a-chip-cnt">' + cnt + '</span></button>';
               }).join('') +
@@ -464,61 +389,28 @@
         e.stopPropagation();
         var doc = (API.db.get('documents') || []).find(function (x) { return x.id === btn.getAttribute('data-ct-kebab'); });
         if (!doc) return;
-        var isLocked = doc.state === 'SIGNED' || doc.state === 'SUPERSEDED';
+        var isLocked=doc.state!=='DRAFT';
         UI.kebab(btn, [
-          { label: 'معاينة وطباعة رسمية (A4)', onClick: function () { openFormalPreviewModal(doc); } },
-          {
-            label: 'توقيع وختم العقد رقمياً',
-            disabled: doc.state !== 'DRAFT',
-            onClick: function () { openSignContractModal(doc); }
-          },
-          {
-            label: 'التحقق من سلامة الختم الرقمي',
-            disabled: !doc.seal_hash,
-            onClick: function () {
-              var expected = P3.computeSealHash(contractSealPayload(doc));
-              var valid = expected === doc.seal_hash;
-              API.toast(valid ? ('✓ الختم الرقمي سليم 100% للعقد ' + doc.doc_no + ' (' + doc.seal_short + ')') : '⚠ تحذير: تم اكتشاف تلاعب في بيانات العقد المختوم!');
-            }
-          },
-          {
-            label: 'إصدار ملحق / نسخة بديلة (Rev ' + (Number(doc.version || 1) + 1) + ')',
-            disabled: doc.state !== 'SIGNED',
-            onClick: function () {
-              var docs = (API.db.get('documents') || []).slice();
-              var rev = Object.assign({}, doc, {
-                id: U.uid('DOC-CT'),
-                version: Number(doc.version || 1) + 1,
-                supersedes_id: doc.id,
-                state: 'DRAFT',
-                seal_hash: '',
-                seal_short: '',
-                signed_at: '',
-                terms_text: 'ملحق تعديل للنسخة Rev ' + doc.version + ' — يحل محلها تلقائياً فور التوقيع.',
-                row_version: 1,
-                created_at: U.nowIso()
-              });
-              docs.unshift(rev);
-              API.db.set('documents', docs);
-              P3.logAudit('CONTRACT_REVISION_DRAFTED', rev.doc_no, 'إنشاء مسودة ملحق Rev ' + rev.version + ' بدون تعديل النسخة الموقّعة');
-              API.toast('تم إنشاء مسودة الملحق Rev ' + rev.version + ' مع الحفاظ على النسخة الموقّعة محمية.');
-            }
-          },
-          {
-            label: isLocked ? '🔒 تعديل/حذف (محظور: عقد مختوم)' : 'حذف المسودة',
-            disabled: isLocked,
-            danger: true,
-            onClick: function () {
-              if (isLocked) {
-                P3.logAudit('CONTRACT_IMMUTABLE_BLOCK', doc.doc_no, 'منع تعديل أو حذف عقد موقّع (SIGNED_CONTRACT_IMMUTABLE)');
-                API.toast('خطأ 409: لا يمكن تعديل أو حذف عقد موقّع.');
-                return;
-              }
-              var docs = (API.db.get('documents') || []).filter(function (x) { return x.id !== doc.id; });
-              API.db.set('documents', docs);
-              API.toast('تم حذف مسودة العقد.');
-            }
-          }
+          {label:'معاينة وطباعة رسمية (A4)',onClick:function(){openFormalPreviewModal(doc);}},
+          {label:'تعديل المسودة',disabled:isLocked,onClick:()=>editDraftDocument(doc)},
+          {label:'إصدار العقد وتثبيت البصمة',disabled:isLocked,onClick:async function(){
+            await API.db.command('document.issue',{},doc.id,Number(doc.row_version));API.toast('صدر العقد ببصمة المحتوى.');
+          }},
+          {label:'تسجيل قبول العميل',disabled:doc.state!=='ISSUED'||!!doc.accepted_at,onClick:function(){openAcceptanceModal(doc);}},
+          {label:'التحقق من بصمة المحتوى',disabled:!doc.seal_hash,onClick:async function(){
+            var result=await API.db.command('document.verifyDigest',{},doc.id,Number(doc.row_version));API.toast(result.message);
+          }},
+          {label:'إنشاء ملحق / مراجعة',disabled:doc.state!=='ISSUED',onClick:async function(){
+            await API.db.command('document.revise',{},doc.id,Number(doc.row_version));API.toast('تم إنشاء مسودة المراجعة.');
+          }},
+          {label:'إلغاء المسودة',disabled:isLocked,danger:true,onClick:function(){
+            UI.modal({title:'إلغاء المسودة',bodyHtml:'<input class="m3a-input" id="m47VoidReason" placeholder="سبب الإلغاء">',actions:[
+              {label:'رجوع',variant:'ghost',onClick:function(c){c.close();}},
+              {label:'إلغاء الوثيقة',variant:'danger',onClick:async function(c){
+                var reason=c.el.querySelector('#m47VoidReason').value.trim();if(!reason)return c.setError('أدخل السبب.');
+                await API.db.command('document.void',{reason:reason},doc.id,Number(doc.row_version));return true;
+              }}]});
+          }}
         ]);
       });
     });

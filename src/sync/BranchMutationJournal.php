@@ -21,7 +21,7 @@ final class BranchMutationJournal
     public function capture(string $table,?array $old,?array $new):void{
         // Authentication secrets/sessions, audit and external notification
         // delivery are node-local; they must not be replayed as business writes.
-        if(in_array($table,['audit_events','auth_records','notifications'],true))return;
+        if(in_array($table,['audit_events','auth_records','notifications','sync_conflicts'],true))return;
         if($this->flushed)throw new LogicException('Mutation attempted after journal flush');
         $change=($this->encode)($table,$old,$new);
         if(!is_array($change)||($change['table']??null)!==$table)throw new Fault(409,'No verified replication codec for this change.');

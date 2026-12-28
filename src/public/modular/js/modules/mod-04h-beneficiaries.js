@@ -176,26 +176,13 @@
         unitId: s.managing_unit_id || 'BR-SAN'
       }));
     }
-    const users = P4.util.getUsers();
-    if (kind === 'OWNER') {
-      const owners = users.filter(u => u && u.role_id === 'OWNER');
-      const pool = owners.length ? owners : users;
-      return pool.map(u => ({
-        value: u.id,
-        label: (u.display_name || u.name || u.id) + ' (مالك)',
-        name: u.display_name || u.name || u.id,
-        unitId: u.unit_id || 'ORG-ROOT'
-      }));
-    }
-    // STAFF
-    const staff = users.filter(u => u && u.role_id !== 'OWNER');
-    const pool = staff.length ? staff : users;
-    return pool.map(u => ({
-      value: u.id,
-      label: (u.display_name || u.name || u.id) + (u.role_id ? ' (' + u.role_id + ')' : ''),
-      name: u.display_name || u.name || u.id,
-      unitId: u.unit_id || 'BR-SAN'
-    }));
+    const roles=new Map(API.db.get('roles').map(r=>[r.id,r]));
+    const grants=API.db.get('role_grants').filter(g=>g.audience==='STAFF'&&g.state==='ACTIVE');
+    const users=P4.util.getUsers().filter(u=>u.state==='ACTIVE');
+    return users.filter(u=>grants.some(g=>g.user_id===u.id&&(roles.get(g.role_id)?.role_code==='OWNER')===(kind==='OWNER'))).map(u=>{
+      const g=grants.find(g=>g.user_id===u.id&&(roles.get(g.role_id)?.role_code==='OWNER')===(kind==='OWNER'));
+      return {value:u.id,label:u.display_name||u.name||u.id,name:u.display_name||u.name||u.id,unitId:g.unit_id};
+    });
   }
 
   function setBanner(type, text) {
@@ -298,7 +285,7 @@
       channelId: isEdit ? existingBen.channel_id : 'KURAIMI',
       holderName: isEdit ? (existingBen.holder_name || '') : '',
       rawAccount: '',
-      note: ''
+      note: '', unitId: existingBen?.unit_id||API.getState().branchId
     };
 
     const ownerOpts = getOwnerOptions(draft.ownerKind);
@@ -307,6 +294,8 @@
       if (!draft.holderName) draft.holderName = ownerOpts[0].name;
     }
 
+    const branchOpts=API.db.get('org_units').filter(u=>u.unit_kind==='BRANCH'&&u.state==='ACTIVE').map(u=>({value:u.id,label:u.display_name||u.unit_code}));
+    if(!branchOpts.some(b=>b.value===draft.unitId))draft.unitId=branchOpts[0]?.value||'';
     const currOpts = P4.constants.CURRENCIES.map(c => ({ value: c, label: c }));
     const chOpts = P4.constants.CHANNELS.map(c => ({ value: c.id, label: c.label }));
     const kindOpts = OWNER_KINDS.map(k => ({ value: k.id, label: k.label }));
@@ -328,6 +317,10 @@
         <div class="m4a-field">
           <label>الجهة / الشخص</label>
           <div id="m4hOwnerEntityWrap">${P4.ui.dropdownHtml('m4h_owner_id', ownerOpts, draft.ownerId, 'اختر المستفيد')}</div>
+        </div>
+        <div class="m4a-field">
+          <label>الفرع التشغيلي للموظف / المالك</label>
+          ${P4.ui.dropdownHtml('m4h_unit',branchOpts,draft.unitId,'اختر الفرع')}
         </div>
         <div class="m4a-field">
           <label>العملة (معزولة لكل مستفيد)</label>
@@ -366,11 +359,11 @@
       size: 'lg',
       bodyHtml,
       actions: [
-        { label: 'إلغاء', onClick: ({ close }) => close() },
+        { label: 'إلغاء', onClick: async ({ close }) => close() },
         {
           label: 'إرسال لاعتماد الأعين الأربع',
           primary: true,
-          onClick: ({ setError, close }) => {
+          onClick: async ({ setError, close }) => {
             const holder = String((modal.root.querySelector('#m4hHolderInput') || {}).value || '').trim();
             const rawVal = String((modal.root.querySelector('#m4hRawInput') || {}).value || '').trim();
             const note = String((modal.root.querySelector('#m4hNoteInput') || {}).value || '').trim();
@@ -395,74 +388,20 @@
             const fromMask = isEdit ? existingBen.account_mask : '—';
             const fromCurrency = isEdit ? existingBen.currency_code : '—';
 
-            const reqRes = P4.ops.requestApproval(
-              'BENEFICIARY_CHANGE',
-              {
-                entity_type: 'BENEFICIARY',
-                entity_id: benId,
-                entity_ref: benId,
-                unit_id: (isEdit ? existingBen.unit_id : chosenOwner.unitId) || 'BR-SAN'
-              },
-              {
-                title: (isEdit ? 'طلب تغيير حساب ' : 'طلب اعتماد حساب جديد ') + chosenOwner.name + ' (' + chLabel + ' ' + draft.currency + ')',
-                channel_id: draft.channelId,
-                holder_name: holder,
-                currency_code: draft.currency,
-                raw_account: draft.channelId === 'CASH' ? '' : rawVal,
-                from_channel: fromChannel,
-                from_mask: fromMask,
-                from_currency: fromCurrency,
-                owner_kind: draft.ownerKind,
-                owner_id: draft.ownerId,
-                owner_name: chosenOwner.name,
-                note: note || (isEdit ? 'طلب تحديث بيانات حساب الصرف' : 'إضافة حساب مستفيد جديد')
-              }
-            );
-
-            if (!reqRes.ok) return setError(reqRes.error || 'تعذر إنشاء طلب الاعتماد.');
-
-            const pendingDiff = {
-              from_channel: fromChannel,
-              from_mask: fromMask,
-              from_currency: fromCurrency,
-              to_channel: chLabel,
-              to_mask: masked,
-              to_currency: draft.currency,
-              approval_id: reqRes.approval.id
-            };
-
-            if (isEdit) {
-              const idx = bens.findIndex(x => x && x.id === existingBen.id);
-              if (idx !== -1) {
-                bens[idx] = Object.assign({}, bens[idx], {
-                  state: 'PENDING_APPROVAL',
-                  pending_change: pendingDiff
-                });
-              }
-            } else {
-              bens.unshift({
-                id: benId,
-                owner_kind: draft.ownerKind,
-                owner_id: draft.ownerId,
-                owner_name: chosenOwner.name,
-                unit_id: chosenOwner.unitId || 'BR-SAN',
-                currency_code: draft.currency,
-                channel_id: draft.channelId,
-                channel_name: chLabel,
-                holder_name: holder,
-                account_mask: masked,
-                account_hash: digest,
-                is_default: false,
-                beneficiary_version: 1,
-                beneficiary_verified_at: null,
-                state: 'PENDING_APPROVAL',
-                pending_change: pendingDiff
-              });
+            if(draft.ownerKind!=='SUPPLIER'){
+              const branches=API.db.get('org_units').filter(u=>u.unit_kind==='BRANCH'&&u.state==='ACTIVE');
+              const unit=branches.find(u=>u.id===draft.unitId)||branches.find(u=>u.id===chosenOwner.unitId)||branches.length===1&&branches[0];
+              if(!unit)return setError('يجب تحديد الفرع التشغيلي للمستفيد.');
+              const result=await API.db.command('finance.staffBeneficiary',{unit_id:unit.id,staff_user_id:draft.ownerId,currency:draft.currency,holder_name:holder,channel:draft.channelId==='CASH'?'CASH':'BANK',reference:draft.channelId==='CASH'?'CASH':rawVal});
+              view.tab='queue';setBanner('ok','تم رفع طلب اعتماد المستفيد '+result.id);close();if(typeof rerenderFn==='function')rerenderFn();return;
             }
-            API.db.set('beneficiaries', bens);
-            P4.logAudit('BENEFICIARY_CHANGE_SUBMITTED', benId, `رفع طلب ${reqRes.approval.id} لتغيير حساب ${chosenOwner.name} (${masked})`);
-            view.tab = 'queue';
-            setBanner('ok', `تم إرسال الطلب ${reqRes.approval.id} إلى طابور اعتماد الأعين الأربع بنجاح (تم حفظ القناع الأمني فقط دون أي أرقام خام).`);
+            const supplier=API.db.get('suppliers').find(s=>s.id===draft.ownerId);
+            if(!supplier)return setError('المورد غير متاح.');
+            if(draft.currency!==supplier.currency_code)return setError('عملة المستفيد يجب أن تطابق عملة ملف المورد.');
+            const result=await API.db.command('supplier.beneficiary',{
+              beneficiary_mask:chLabel+' / '+masked,beneficiary_ref:draft.channelId+'|'+holder+'|'+(draft.channelId==='CASH'?'CASH':rawVal)
+            },supplier.id,Number(supplier.row_version));
+            view.tab='queue';setBanner('ok','تم رفع طلب اعتماد المستفيد '+result.id);
             close();
             if (typeof rerenderFn === 'function') rerenderFn();
           }
@@ -525,6 +464,7 @@
         if (found && holderInput && !isEdit) holderInput.value = found.name;
         updatePreview();
       },
+      m4h_unit(val) { draft.unitId=val; },
       m4h_currency(val) {
         draft.currency = val;
         updatePreview();
@@ -559,15 +499,15 @@
         </div>
       `,
       actions: [
-        { label: 'إلغاء', onClick: ({ close }) => close() },
+        { label: 'إلغاء', onClick: async ({ close }) => close() },
         {
           label: isReturn ? 'تأكيد الإعادة' : 'تأكيد الرفض',
           danger: !isReturn,
           primary: isReturn,
-          onClick: ({ setError, close }) => {
+          onClick: async ({ setError, close }) => {
             const note = String((modal.root.querySelector('#m4hDecisionNote') || {}).value || '').trim();
             if (!note) return setError('أدخل سبب الرفض أو الإعادة.');
-            const res = P4.ops.decideApproval(approval.id, decision, {
+            const res = await P4.ops.decideApproval(approval.id, decision, {
               note,
               expectedRowVersion: approval.row_version
             });
@@ -911,11 +851,11 @@
 
     // Banner close
     const closeBannerBtn = ctx.mount.querySelector('#m4hCloseBanner');
-    if (closeBannerBtn) closeBannerBtn.addEventListener('click', () => { view.banner = null; rerender(); });
+    if (closeBannerBtn) closeBannerBtn.addEventListener('click', async () => { view.banner = null; rerender(); });
 
     // Tab switching
     ctx.mount.querySelectorAll('[data-m4h-tab]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         view.tab = btn.getAttribute('data-m4h-tab') || 'registry';
         rerender();
       });
@@ -946,9 +886,9 @@
 
     // Set Default Beneficiary
     ctx.mount.querySelectorAll('[data-m4h-default]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const benId = btn.getAttribute('data-m4h-default');
-        const res = P4.ops.setDefaultBeneficiary(benId);
+        const res = {ok:false,error:'المورد لديه مرجع صرف معتمد واحد؛ تغييره يتطلب طلب اعتماد.'};
         if (!res.ok) setBanner('danger', res.error || 'تعذر تعيين الحساب كافتراضي.');
         else setBanner('ok', `تم تعيين الحساب ${benId} كحساب صرف افتراضي لعملة ${res.beneficiary.currency_code}.`);
         rerender();
@@ -957,7 +897,7 @@
 
     // Request Change (Edit existing)
     ctx.mount.querySelectorAll('[data-m4h-edit]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const benId = btn.getAttribute('data-m4h-edit');
         const target = getBeneficiaries().find(x => x.id === benId);
         if (target) openBeneficiaryModal(target, rerender);
@@ -966,7 +906,7 @@
 
     // Print A4 Beneficiary Certificate
     ctx.mount.querySelectorAll('[data-m4h-print]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const benId = btn.getAttribute('data-m4h-print');
         const target = getBeneficiaries().find(x => x.id === benId);
         if (target) printBeneficiaryCertificate(target);
@@ -975,11 +915,11 @@
 
     // Four-Eyes Queue Approve
     ctx.mount.querySelectorAll('[data-m4h-approve]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const apId = btn.getAttribute('data-m4h-approve');
         const ap = getBenApprovals().find(x => x.id === apId);
         if (!ap) return;
-        const res = P4.ops.decideApproval(ap.id, 'APPROVED', {
+        const res = await P4.ops.decideApproval(ap.id, 'APPROVED', {
           note: 'اعتماد تغيير حساب المستفيد بعد التحقق من المطابقة',
           expectedRowVersion: ap.row_version
         });
@@ -994,7 +934,7 @@
 
     // Four-Eyes Queue Return / Reject
     ctx.mount.querySelectorAll('[data-m4h-return]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const apId = btn.getAttribute('data-m4h-return');
         const ap = getBenApprovals().find(x => x.id === apId);
         if (ap) openDecisionNoteModal(ap, 'RETURNED', rerender);
@@ -1002,7 +942,7 @@
     });
 
     ctx.mount.querySelectorAll('[data-m4h-reject]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const apId = btn.getAttribute('data-m4h-reject');
         const ap = getBenApprovals().find(x => x.id === apId);
         if (ap) openDecisionNoteModal(ap, 'REJECTED', rerender);

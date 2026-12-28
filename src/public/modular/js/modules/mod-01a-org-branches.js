@@ -825,10 +825,10 @@
     modalBackdrop.querySelector('#m1aModalCancelBtn').addEventListener('click', closeSmartModal);
     const saveBtn = modalBackdrop.querySelector('#m1aModalSaveBtn');
     if (saveBtn && onSubmit) {
-      saveBtn.addEventListener('click', () => {
+      saveBtn.addEventListener('click', async () => {
         errEl.classList.remove('is-show');
         try {
-          onSubmit({ close: closeSmartModal, showErr });
+          await onSubmit({ close: closeSmartModal, showErr });
         } catch (err) {
           showErr(err.message || 'تعذّر الحفظ.');
         }
@@ -923,7 +923,7 @@
                 </div>
                 <div class="m1a-field m1a-c-6">
                   <label class="m1a-label"><span>المعرّف العام (Slug)</span><span class="m1a-hint">أحرف لاتينية وأرقام</span></label>
-                  <input type="text" class="m1a-input m1a-mono" id="org_public_slug" maxlength="80" value="${esc(orgDraft.public_slug)}" placeholder="mrasim-halls" ${!canEdit ? 'disabled' : ''} />
+                  <input type="text" class="m1a-input m1a-mono" id="org_public_slug" readonly maxlength="80" value="${esc(orgDraft.public_slug)}" placeholder="mrasim-halls" ${!canEdit ? 'disabled' : ''} />
                 </div>
                 <div class="m1a-field m1a-c-6">
                   <label class="m1a-label"><span>العملة الافتراضية</span></label>
@@ -1009,9 +1009,7 @@
               ? '<span class="pill pill-gold"><span class="m1a-dirty-dot"></span> تعديلات غير محفوظة</span>'
               : '<span class="pill pill-emerald">متزامن مع قاعدة البيانات · النسخة v' + esc(org.row_version || 1) + '</span>'
             }
-            <button type="button" class="btn btn-outline" id="org_sim_stale_btn" style="height:33px;font-size:11.5px;padding:0 10px;">
-              ${orgSimulatedStaleVersion ? 'إلغاء محاكاة تعارض النسخة (409)' : 'محاكاة تعارض نسخة (409)'}
-            </button>
+            
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
             <button type="button" class="btn btn-outline" id="org_reset_btn" ${!orgDirty ? 'disabled style="opacity:0.55;cursor:not-allowed;"' : ''}>تراجع</button>
@@ -1040,7 +1038,7 @@
     const mapInputs = [
       ['org_display_name', 'display_name'],
       ['org_legal_name', 'legal_name'],
-      ['org_public_slug', 'public_slug'],
+      
       ['org_phone', 'phone'],
       ['org_email', 'email'],
       ['org_address', 'address'],
@@ -1071,13 +1069,6 @@
       });
     }
 
-    container.querySelector('#org_sim_stale_btn').addEventListener('click', () => {
-      orgSimulatedStaleVersion = !orgSimulatedStaleVersion;
-      orgErrMsg = '';
-      API.toast(orgSimulatedStaleVersion ? 'تم تفعيل محاكاة نسخة قديمة — جرّب الحفظ الآن لاختبار حارس 409.' : 'تم إلغاء محاكاة تعارض النسخة.');
-      renderOrgSettings(container);
-    });
-
     container.querySelector('#org_reset_btn').addEventListener('click', () => {
       orgDirty = false;
       orgErrMsg = '';
@@ -1086,7 +1077,7 @@
       renderOrgSettings(container);
     });
 
-    container.querySelector('#org_save_btn').addEventListener('click', () => {
+    container.querySelector('#org_save_btn').addEventListener('click', async () => {
       orgErrMsg = '';
       try {
         const db = API.db.getAll();
@@ -1110,26 +1101,13 @@
         const depositPercent = validateBoundedInt(orgDraft.deposit_percent, 0, 100);
         const maxDays = String(orgDraft.max_days || '').trim() ? validateBoundedInt(orgDraft.max_days, 1, 1800) : 365;
 
-        curOrg.display_name = displayName;
-        curOrg.legal_name = legalName;
-        curOrg.public_slug = slug || curOrg.public_slug;
-        curOrg.timezone_name = orgDraft.timezone_name;
-        curOrg.default_currency = orgDraft.default_currency;
-        curOrg.hold_minutes = holdMinutes;
-        curOrg.booking_policy = Object.assign({}, curOrg.booking_policy || {}, {
-          deposit_percent: depositPercent,
-          contract_required: Boolean(orgDraft.contract_required),
-          max_days: maxDays
-        });
-        curOrg.public_contact = { address, phone, email, map_url: mapUrl };
-        curOrg.row_version = (curOrg.row_version || 1) + 1;
-        curOrg.updated_at = nowIso();
-
-        logAudit('org.update', curOrg.unit_code, `تحديث إعدادات المنشأة (${displayName}) · النسخة v${curOrg.row_version}`);
-        orgDirty = false;
-        orgSimulatedStaleVersion = false;
-        syncCoreRegistryBranches();
-        API.db.replaceAll(db);
+        await API.db.command('org.update',{display_name:displayName,legal_name:legalName,
+          timezone_name:orgDraft.timezone_name,default_currency:orgDraft.default_currency,
+          address,phone,email,map_url:mapUrl,hold_minutes:holdMinutes,
+          deposit_percent:depositPercent,contract_required:Boolean(orgDraft.contract_required),max_days:maxDays},
+          curOrg.id,Number(expectedVer));
+        orgDirty=false; orgSimulatedStaleVersion=false; orgDraft=buildOrgDraftFromDb();
+        renderOrgSettings(container);
         API.toast('تم حفظ إعدادات المنشأة.');
       } catch (err) {
         orgErrMsg = err.message || 'تعذّر حفظ الإعدادات.';
@@ -1279,7 +1257,7 @@
           markDirty();
         });
       },
-      onSubmit: ({ close }) => {
+      onSubmit: async ({ close }) => {
         const db = API.db.getAll();
         const displayName = validateLabel(form.display_name, 180, true);
         const phone = validateLabel(form.phone, 40, false);
@@ -1289,53 +1267,10 @@
           throw new Error('الخيار المحدد غير صالح.');
         }
 
-        if (isEdit) {
-          const target = db.org_units.find(u => u.id === existingBranch.id);
-          if (!target || target.unit_kind === 'ORG') {
-            throw new Error('يُعدّل السجل الأساسي من إعدادات المنشأة.');
-          }
-          if (target.parent_id !== form.parent_id) {
-            throw new Error('استخدم إجراء نقل الفرع لتغيير وحدته الأم.');
-          }
-          if (form.state === 'ARCHIVED') {
-            if (countActiveBookings(target.id) > 0) {
-              throw new Error('يوجد حجز نشط في الفرع.');
-            }
-            if (countNonArchivedChildren(target.id) > 0) {
-              throw new Error('حدّد مصير الفروع التابعة أولًا.');
-            }
-          }
-          target.display_name = displayName;
-          target.state = form.state;
-          target.public_listing = form.state === 'ARCHIVED' ? 0 : (form.public_listing ? 1 : 0);
-          target.public_contact = { address, phone, email };
-          target.row_version = (target.row_version || 1) + 1;
-          target.updated_at = nowIso();
-          logAudit('branch.save', target.unit_code, `تحديث الفرع «${displayName}» (${target.state})`);
-        } else {
-          const code = validateBranchCode(form.unit_code);
-          if (db.org_units.some(u => u.unit_code && u.unit_code.toUpperCase() === code)) {
-            throw new Error('رمز الفرع مستخدم مسبقاً في المنشأة.');
-          }
-          const newId = code;
-          db.org_units.push({
-            id: newId,
-            org_id: org.id,
-            unit_kind: 'BRANCH',
-            unit_code: code,
-            parent_id: form.parent_id || org.id,
-            display_name: displayName,
-            state: form.state,
-            public_listing: form.state === 'ARCHIVED' ? 0 : (form.public_listing ? 1 : 0),
-            row_version: 1,
-            public_contact: { address, phone, email },
-            updated_at: nowIso()
-          });
-          logAudit('branch.save', code, `إنشاء فرع جديد «${displayName}»`);
-        }
-
-        syncCoreRegistryBranches();
-        API.db.replaceAll(db);
+        const code=isEdit?existingBranch.unit_code:validateBranchCode(form.unit_code);
+        await API.db.command('branch.save',{unit_code:code,parent_id:form.parent_id||org.id,display_name:displayName,
+          address,phone,email,state:form.state,public_listing:Boolean(form.public_listing)},
+          isEdit?existingBranch.id:undefined,isEdit?Number(existingBranch.row_version):undefined);
         close();
         API.toast('تم حفظ الفرع.');
         if (onDone) onDone();
@@ -1398,7 +1333,7 @@
           markDirty();
         });
       },
-      onSubmit: ({ close }) => {
+      onSubmit: async ({ close }) => {
         const db = API.db.getAll();
         const target = db.org_units.find(u => u.id === branch.id);
         if (!target || target.unit_kind === 'ORG') {
@@ -1409,14 +1344,7 @@
           throw new Error('نقل الفرع إلى أحد فروعه ينشئ حلقة في الهيكل.');
         }
         const reason = validateLabel(form.reason, 700, true);
-        target.parent_id = form.parent_id;
-        target.row_version = (target.row_version || 1) + 1;
-        target.updated_at = nowIso();
-
-        const newParent = db.org_units.find(u => u.id === form.parent_id);
-        logAudit('branch.move', target.unit_code, `نقل «${target.display_name}» تحت «${newParent ? newParent.display_name : form.parent_id}» — السبب: ${reason}`);
-        syncCoreRegistryBranches();
-        API.db.replaceAll(db);
+        await API.db.command('branch.move',{parent_id:form.parent_id,reason},branch.id,Number(branch.row_version));
         close();
         API.toast('تم حفظ الفرع.');
         if (onDone) onDone();
@@ -1424,7 +1352,7 @@
     });
   }
 
-  function attemptArchiveBranch(branch, container) {
+  async function attemptArchiveBranch(branch, container) {
     try {
       const db = API.db.getAll();
       const target = db.org_units.find(u => u.id === branch.id);
@@ -1437,13 +1365,7 @@
       if (countNonArchivedChildren(target.id) > 0) {
         throw new Error('حدّد مصير الفروع التابعة أولًا.');
       }
-      target.state = 'ARCHIVED';
-      target.public_listing = 0;
-      target.row_version = (target.row_version || 1) + 1;
-      target.updated_at = nowIso();
-      logAudit('branch.archive', target.unit_code, `أرشفة الفرع «${target.display_name}» وتعطيل نشره العام`);
-      syncCoreRegistryBranches();
-      API.db.replaceAll(db);
+      await API.db.command('branch.save',{state:'ARCHIVED',public_listing:false},branch.id,Number(branch.row_version));
       API.toast('تم حفظ الفرع.');
       renderBranches(container);
     } catch (err) {
@@ -1788,9 +1710,7 @@
 
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:4px;">
                 <span class="m1a-hint">أداة اختبار حارس 409 لتكليفات الموردين:</span>
-                <button type="button" class="btn btn-outline" id="m1aToggleSupOrderBtn" style="height:32px;font-size:11.5px;padding:0 11px;">
-                  ${openSupOrders > 0 ? 'إغلاق التكليف المفتوح (للسماح بالتعطيل)' : 'إعادة فتح تكليف مورد تجريبي (لاختبار 409)'}
-                </button>
+                
               </div>
             </div>
           </div>
@@ -1834,9 +1754,7 @@
               </div>
 
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:4px;">
-                <button type="button" class="btn btn-outline" id="m1aToggleMailSrvBtn" style="height:34px;font-size:11.5px;padding:0 11px;">
-                  ${ap.server_mail_enabled ? 'تعطيل محاكاة خادم البريد' : 'تفعيل محاكاة تهيئة خادم البريد'}
-                </button>
+                
                 <button type="button" class="btn btn-primary" id="m1aSaveChannelsBtn" style="height:35px;" ${!canEditSettings ? 'disabled' : ''}>حفظ إعدادات الإشعارات</button>
               </div>
             </div>
@@ -1867,72 +1785,21 @@
     `;
 
     // Toggle customers module
-    container.querySelector('#m1aModCustomers').addEventListener('click', () => {
-      modErrMsg = '';
-      const freshDb = API.db.getAll();
-      const curOrg = freshDb.org_units.find(u => u.unit_kind === 'ORG');
-      const nextVal = !Boolean(curOrg.booking_policy.modules.customers);
-      curOrg.booking_policy.modules.customers = nextVal;
-      curOrg.public_listing = nextVal ? 1 : 0;
-      let revoked = 0;
-      if (!nextVal) {
-        (freshDb.auth_records || []).forEach(r => {
-          if (r.record_kind === 'SESSION' && r.audience === 'CUSTOMER' && r.state === 'ACTIVE') {
-            r.state = 'REVOKED';
-            r.revoked_at = nowIso();
-            revoked++;
-          }
-        });
-      }
-      curOrg.row_version = (curOrg.row_version || 1) + 1;
-      curOrg.updated_at = nowIso();
-      logAudit('modules.customers', curOrg.unit_code, `${nextVal ? 'تفعيل' : 'تعطيل'} بوابة العملاء${revoked ? ` (إلغاء ${revoked} جلسة نشطة)` : ''}`);
-      syncCoreRegistryBranches();
-      API.db.replaceAll(freshDb);
-      API.toast(nextVal ? 'تم تفعيل بوابة العملاء.' : `تم تعطيل بوابة العملاء${revoked ? ` وإلغاء ${revoked} جلسة نشطة` : ''}.`);
+    container.querySelector('#m1aModCustomers').addEventListener('click', async () => {
+      try {
+        const org=getOrgRecord();
+        await API.db.command('org.update',{customers:!Boolean(org.booking_policy?.modules?.customers)},org.id,Number(org.row_version));
+        API.toast('تم حفظ إعدادات الوحدة.');
+      } catch(err) {modErrMsg=err.message;API.toast(err.message);renderSystemModules(container);}
     });
 
     // Toggle suppliers module (with Build 46 409 guard!)
-    container.querySelector('#m1aModSuppliers').addEventListener('click', () => {
-      modErrMsg = '';
-      const freshDb = API.db.getAll();
-      const curOrg = freshDb.org_units.find(u => u.unit_kind === 'ORG');
-      const nextVal = !Boolean(curOrg.booking_policy.modules.suppliers);
-      if (!nextVal && countOpenSupplierOrders() > 0) {
-        modErrMsg = 'أغلق أو ألغِ تكليفات الموردين القائمة قبل تعطيل الوحدة؛ لن تُحذف الالتزامات السابقة.';
-        API.toast(modErrMsg);
-        renderSystemModules(container);
-        return;
-      }
-      curOrg.booking_policy.modules.suppliers = nextVal;
-      let revoked = 0;
-      if (!nextVal) {
-        (freshDb.auth_records || []).forEach(r => {
-          if (r.record_kind === 'SESSION' && r.audience === 'SUPPLIER' && r.state === 'ACTIVE') {
-            r.state = 'REVOKED';
-            r.revoked_at = nowIso();
-            revoked++;
-          }
-        });
-      }
-      curOrg.row_version = (curOrg.row_version || 1) + 1;
-      curOrg.updated_at = nowIso();
-      logAudit('modules.suppliers', curOrg.unit_code, `${nextVal ? 'تفعيل' : 'تعطيل'} إدارة الموردين${revoked ? ` (إلغاء ${revoked} جلسة مورد)` : ''}`);
-      syncCoreRegistryBranches();
-      API.db.replaceAll(freshDb);
-      API.toast(nextVal ? 'تم تفعيل إدارة الموردين.' : 'تم تعطيل إدارة الموردين وتحويل التنفيذ للمهام الداخلية.');
-    });
-
-    // Helper to close/reopen test supplier order
-    container.querySelector('#m1aToggleSupOrderBtn').addEventListener('click', () => {
-      modErrMsg = '';
-      const freshDb = API.db.getAll();
-      const openNow = countOpenSupplierOrders() > 0;
-      (freshDb.work_orders || []).forEach(w => {
-        if (w.work_kind === 'SUPPLIER_ORDER') w.state = openNow ? 'CLOSED' : 'ASSIGNED';
-      });
-      API.db.replaceAll(freshDb);
-      API.toast(openNow ? 'تم إغلاق التكليفات التجريبية — يمكنك تعطيل وحدة الموردين الآن.' : 'تم إعادة فتح تكليف مورد لاختبار حارس 409.');
+    container.querySelector('#m1aModSuppliers').addEventListener('click', async () => {
+      try {
+        const org=getOrgRecord();
+        await API.db.command('org.update',{suppliers:!Boolean(org.booking_policy?.modules?.suppliers)},org.id,Number(org.row_version));
+        API.toast('تم حفظ إعدادات الوحدة.');
+      } catch(err) {modErrMsg=err.message;API.toast(err.message);renderSystemModules(container);}
     });
 
     // Channel toggles (local UI state before save)
@@ -1951,20 +1818,7 @@
       emailBtn.classList.toggle('is-on', draftEmail);
     });
 
-    container.querySelector('#m1aToggleMailSrvBtn').addEventListener('click', () => {
-      modErrMsg = '';
-      const freshDb = API.db.getAll();
-      const curOrg = freshDb.org_units.find(u => u.unit_kind === 'ORG');
-      curOrg.approval_policy = curOrg.approval_policy || { server_mail_enabled: false, notification_preferences: { in_app: true, email: false, push: true, email_sender: '' } };
-      curOrg.approval_policy.server_mail_enabled = !curOrg.approval_policy.server_mail_enabled;
-      if (!curOrg.approval_policy.server_mail_enabled) {
-        curOrg.approval_policy.notification_preferences.email = false;
-      }
-      API.db.replaceAll(freshDb);
-      API.toast(curOrg.approval_policy.server_mail_enabled ? 'تمت محاكاة تهيئة خادم البريد بنجاح.' : 'تم تعطيل خادم البريد (تفعيل البريد سيرجع 422).');
-    });
-
-    container.querySelector('#m1aSaveChannelsBtn').addEventListener('click', () => {
+    container.querySelector('#m1aSaveChannelsBtn').addEventListener('click', async () => {
       modErrMsg = '';
       try {
         const freshDb = API.db.getAll();
@@ -1974,15 +1828,7 @@
           throw new Error('تتطلب قناة البريد إعداد خدمة الإرسال على الخادم.');
         }
         const sender = validateEmail(senderInp.value);
-        curOrg.approval_policy.notification_preferences = {
-          in_app: true,
-          email: Boolean(draftEmail),
-          push: Boolean(draftPush),
-          email_sender: sender
-        };
-        curOrg.updated_at = nowIso();
-        logAudit('settings.channels', curOrg.unit_code, `حفظ قنوات الإشعار (push=${draftPush ? 'on' : 'off'}, email=${draftEmail ? 'on' : 'off'})`);
-        API.db.replaceAll(freshDb);
+        await API.db.command('settings.channels',{email:Boolean(draftEmail),push:Boolean(draftPush),email_sender:sender},curOrg.id,Number(curOrg.row_version));
         API.toast('تم حفظ إعدادات قنوات الإشعار.');
       } catch (err) {
         modErrMsg = err.message;

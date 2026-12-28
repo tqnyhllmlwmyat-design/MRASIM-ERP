@@ -267,62 +267,40 @@
   /* =========================================================================
    * 3. MUTATIONS (Persisted via API.db.set + P4.logAudit)
    * ========================================================================= */
-  function mutateTask(taskId, updater, auditAction, auditSummary) {
-    const list = getTasks().slice();
-    const idx = list.findIndex(t => t.id === taskId);
-    if (idx === -1) return null;
-    const prev = list[idx];
-    const next = updater(Object.assign({}, prev));
-    if (!next) return null;
-    next.updated_at = U.nowIso();
-    next.row_version = Number(prev.row_version || 1) + 1;
-    list[idx] = next;
-    saveTasks(list);
-    P4.logAudit(auditAction, next.id, auditSummary, {
-      booking_id: next.booking_id,
-      from_state: prev.state,
-      to_state: next.state
-    });
-    if (P4.bus) P4.bus.emit('ops:task-updated', { taskId: next.id, bookingId: next.booking_id, state: next.state });
-    return next;
+  async function mutateTask(taskId,updater,auditAction) {
+    const prev=getTasks().find(t=>t.id===taskId);if(!prev)throw new Error('المهمة غير متاحة.');
+    const next=updater(Object.assign({},prev,{checklist:prev.checklist.map(x=>({...x}))}));
+    const old=prev.checklist||[],now=next.checklist||[];
+    let current=prev;
+    if(auditAction==='TASK_CHECKLIST_TOGGLED'){
+      const hit=now.find(x=>old.some(y=>y.id===x.id&&!!y.done!==!!x.done));
+      if(hit)await API.db.command('work.internalLine',{line_id:hit.id,done:!!hit.done},taskId,Number(current.row_version));
+    }else if(auditAction==='TASK_CHECKLIST_ITEM_ADDED'){
+      const hit=now.find(x=>!old.some(y=>y.id===x.id));
+      if(hit)await API.db.command('work.addLine',{description:hit.text,is_required:!!prev.required_for_closure},taskId,Number(current.row_version));
+    }else if(auditAction==='TASK_CHECKLIST_ITEM_REMOVED'){
+      const hit=old.find(x=>!now.some(y=>y.id===x.id));
+      if(hit)await API.db.command('work.removeLine',{line_id:hit.id},taskId,Number(current.row_version));
+    }
+    return getTasks().find(x=>x.id===taskId);
   }
-
-  function transitionTaskState(taskId, nextState) {
-    if (!STATE_ORDER.includes(nextState)) return;
-    const t = getTasks().find(x => x.id === taskId);
-    if (!t || t.state === nextState) return;
-    const fromLabel = getTaskStateMeta(t.state).label;
-    const toLabel = getTaskStateMeta(nextState).label;
-    mutateTask(
-      taskId,
-      cur => {
-        cur.state = nextState;
-        if (nextState === 'DONE') cur.completed_at = U.nowIso();
-        return cur;
-      },
-      'TASK_STATE_CHANGED',
-      `تغيير حالة المهمة ${t.id} (${t.title}) من «${fromLabel}» إلى «${toLabel}»`
-    );
-    rerenderCurrent();
+  async function transitionTaskState(taskId,nextState) {
+    const t=getTasks().find(x=>x.id===taskId);if(!t||t.state===nextState)return;
+    let cmd,data={};
+    if(nextState==='IN_PROGRESS'){cmd='work.progress';data={progress:0};}
+    else if(nextState==='DONE')cmd='work.complete';
+    else if(nextState==='BLOCKED'||nextState==='CANCELLED'){
+      cmd=nextState==='BLOCKED'?'work.taskBlock':'work.cancel';
+      const ok=await UI.confirmDialog({title:nextState==='BLOCKED'?'إيقاف التنفيذ':'إلغاء المهمة',message:'تأكيد تغيير حالة المهمة؟',confirmLabel:'تأكيد',danger:true});
+      if(!ok)return;data={reason:nextState==='BLOCKED'?'تعليق مؤكد من المسؤول':'إلغاء مؤكد من المسؤول'};
+    }else{API.toast('لا يمكن إرجاع مهمة بدأت إلى حالة لم تبدأ.');return;}
+    await API.db.command(cmd,data,t.id,Number(t.row_version));rerenderCurrent();
   }
-
-  function deleteTaskWithConfirmation(taskId, onAfter) {
-    const t = getTasks().find(x => x.id === taskId);
-    if (!t) return;
-    UI.confirmDialog({
-      title: 'حذف المهمة الداخلية',
-      message: `هل تريد حذف المهمة «${t.title}» (${t.id}) نهائياً؟ لا يمكن التراجع عن هذا الإجراء.`,
-      confirmLabel: 'نعم، احذف المهمة',
-      cancelLabel: 'إلغاء',
-      danger: true
-    }).then(ok => {
-      if (!ok) return;
-      const list = getTasks().filter(x => x.id !== taskId);
-      saveTasks(list);
-      P4.logAudit('TASK_DELETED', t.id, `حذف المهمة الداخلية ${t.id}: ${t.title}`, { booking_id: t.booking_id });
-      if (P4.bus) P4.bus.emit('ops:task-updated', { taskId: t.id, bookingId: t.booking_id, deleted: true });
-      if (typeof onAfter === 'function') onAfter();
-      rerenderCurrent();
+  function deleteTaskWithConfirmation(taskId,onAfter){
+    UI.confirmDialog({title:'إلغاء المهمة',message:'ستُحفظ المهمة وسجلها مع تغيير حالتها إلى ملغاة.',confirmLabel:'إلغاء المهمة',danger:true}).then(async ok=>{
+      if(!ok)return;const t=getTasks().find(x=>x.id===taskId);if(!t)return;
+      await API.db.command('work.cancel',{reason:'إلغاء مؤكد من الإدارة'},t.id,Number(t.row_version));
+      if(onAfter)onAfter();rerenderCurrent();
     });
   }
 
@@ -459,11 +437,11 @@
       size: 'lg',
       bodyHtml,
       actions: [
-        { label: 'إلغاء', onClick: ({ close }) => close() },
+        { label: 'إلغاء', onClick: async ({ close }) => close() },
         {
           label: isEdit ? 'حفظ التعديلات' : 'إنشاء المهمة',
           primary: true,
-          onClick: ({ root, setError, close }) => {
+          onClick: async ({ root, setError, close }) => {
             const title = (root.querySelector('#m4cTaskTitle').value || '').trim();
             if (!title) { setError('أدخل عنوان المهمة الداخلية.'); return; }
             if (!draft.booking_id) { setError('اختر حجزاً نشطاً لربط المهمة به.'); return; }
@@ -482,55 +460,11 @@
             const bookingNo = bkg ? bkg.booking_no : (isEdit ? existingTask.booking_no : '');
             const unitId = bkg ? bkg.unit_id : (isEdit ? existingTask.unit_id : (U.currentActor().branchId !== 'ALL' ? U.currentActor().branchId : 'BR-SAN'));
 
-            if (isEdit) {
-              mutateTask(
-                existingTask.id,
-                cur => Object.assign(cur, {
-                  title,
-                  booking_id: draft.booking_id,
-                  booking_no: bookingNo,
-                  unit_id: unitId,
-                  department: draft.department,
-                  assignee_user_id: draft.assignee_user_id,
-                  priority: draft.priority,
-                  due_at: dueIso,
-                  required_for_closure: reqClose,
-                  notes,
-                  checklist: draft.checklist
-                }),
-                'TASK_UPDATED',
-                `تعديل المهمة الداخلية ${existingTask.id}: ${title}`
-              );
-            } else {
-              const newTask = {
-                id: U.uid('TSK'),
-                booking_id: draft.booking_id,
-                booking_no: bookingNo,
-                unit_id: unitId,
-                department: draft.department,
-                title,
-                assignee_user_id: draft.assignee_user_id,
-                priority: draft.priority,
-                required_for_closure: reqClose,
-                due_at: dueIso || U.addHoursIso(6),
-                state: 'TODO',
-                notes,
-                checklist: draft.checklist,
-                created_by: U.currentActor().userId,
-                created_at: U.nowIso(),
-                updated_at: U.nowIso(),
-                row_version: 1
-              };
-              const list = getTasks().slice();
-              list.unshift(newTask);
-              saveTasks(list);
-              P4.logAudit('TASK_CREATED', newTask.id, `إنشاء مهمة داخلية جديدة ${newTask.id}: ${newTask.title} (${bookingNo})`, {
-                booking_id: newTask.booking_id,
-                department: newTask.department,
-                required_for_closure: reqClose
-              });
-              if (P4.bus) P4.bus.emit('ops:task-updated', { taskId: newTask.id, bookingId: newTask.booking_id, created: true });
-            }
+            const data={booking_id:draft.booking_id,work_kind:'INTERNAL_TASK',title,specification:notes||title,
+              assignee_user_id:draft.assignee_user_id,department:draft.department,priority:draft.priority,due_at:dueIso||U.addHoursIso(6),
+              lines:(draft.checklist.length?draft.checklist:[{text:title}]).map(l=>({description:l.text,is_required:reqClose}))};
+            if(isEdit&&existingTask.booking_id!==draft.booking_id)return setError('لا يمكن نقل أمر العمل إلى حجز مختلف.');
+            await API.db.command(isEdit?'work.edit':'work.create',data,isEdit?existingTask.id:undefined,isEdit?Number(existingTask.row_version):undefined);
             close();
             rerenderCurrent();
           }
@@ -566,14 +500,14 @@
       `).join('');
 
       listEl.querySelectorAll('[data-m4c-dchk]').forEach(cb => {
-        cb.addEventListener('change', () => {
+        cb.addEventListener('change', async () => {
           const i = Number(cb.getAttribute('data-m4c-dchk'));
           if (draft.checklist[i]) draft.checklist[i].done = cb.checked;
           renderDraftList();
         });
       });
       listEl.querySelectorAll('[data-m4c-drem]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const i = Number(btn.getAttribute('data-m4c-drem'));
           draft.checklist.splice(i, 1);
           renderDraftList();
@@ -618,7 +552,7 @@
       actions: [
         {
           label: 'تعديل البيانات',
-          onClick: ({ close }) => {
+          onClick: async ({ close }) => {
             const fresh = getTasks().find(x => x.id === taskId);
             close();
             if (fresh) openTaskFormModal(fresh);
@@ -627,11 +561,11 @@
         {
           label: 'حذف المهمة',
           danger: true,
-          onClick: ({ close }) => {
+          onClick: async ({ close }) => {
             deleteTaskWithConfirmation(taskId, () => close());
           }
         },
-        { label: 'إغلاق', primary: true, onClick: ({ close }) => close() }
+        { label: 'إغلاق', primary: true, onClick: async ({ close }) => close() }
       ]
     });
 
@@ -693,24 +627,24 @@
 
       const jumpBtn = bodyEl.querySelector('[data-m4c-jump-bkg]');
       if (jumpBtn) {
-        jumpBtn.addEventListener('click', () => {
+        jumpBtn.addEventListener('click', async () => {
           modalRef.close();
           jumpToBookingSchedule(jumpBtn.getAttribute('data-m4c-jump-bkg'));
         });
       }
 
       bodyEl.querySelectorAll('[data-m4c-set-state]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const nextSt = btn.getAttribute('data-m4c-set-state');
-          transitionTaskState(taskId, nextSt);
+          await transitionTaskState(taskId, nextSt);
           renderDrawer();
         });
       });
 
       bodyEl.querySelectorAll('[data-m4c-toggle-item]').forEach(cb => {
-        cb.addEventListener('change', () => {
+        cb.addEventListener('change', async () => {
           const itemId = cb.getAttribute('data-m4c-toggle-item');
-          mutateTask(
+          await mutateTask(
             taskId,
             t => {
               const arr = Array.isArray(t.checklist) ? t.checklist.map(x => Object.assign({}, x)) : [];
@@ -728,9 +662,9 @@
       });
 
       bodyEl.querySelectorAll('[data-m4c-del-item]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const itemId = btn.getAttribute('data-m4c-del-item');
-          mutateTask(
+          await mutateTask(
             taskId,
             t => {
               t.checklist = (Array.isArray(t.checklist) ? t.checklist : []).filter(x => x.id !== itemId);
@@ -746,7 +680,7 @@
 
       const addInput = bodyEl.querySelector('#m4cDrawerAddInput');
       const addBtn = bodyEl.querySelector('#m4cDrawerAddBtn');
-      const doAdd = () => {
+      const doAdd = async () => {
         const text = (addInput.value || '').trim();
         if (!text) return;
         const fresh = getTasks().find(x => x.id === taskId);
@@ -756,7 +690,7 @@
           return;
         }
         modalRef.setError('');
-        mutateTask(
+        await mutateTask(
           taskId,
           t => {
             const arr = Array.isArray(t.checklist) ? t.checklist.slice() : [];
@@ -1116,11 +1050,11 @@
     // Clear / Reset filter buttons
     const clearBkgBtn = ctx.mount.querySelector('#m4cClearBkgFilter');
     if (clearBkgBtn) {
-      clearBkgBtn.addEventListener('click', () => { viewState.bookingId = 'ALL'; rerenderCurrent(); });
+      clearBkgBtn.addEventListener('click', async () => { viewState.bookingId = 'ALL'; rerenderCurrent(); });
     }
     const resetBtn = ctx.mount.querySelector('#m4cResetFilters');
     if (resetBtn) {
-      resetBtn.addEventListener('click', () => {
+      resetBtn.addEventListener('click', async () => {
         viewState.bookingId = 'ALL';
         viewState.department = 'ALL';
         viewState.priority = 'ALL';
@@ -1131,7 +1065,7 @@
 
     // View mode toggle buttons
     ctx.mount.querySelectorAll('[data-m4c-mode]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const nextMode = btn.getAttribute('data-m4c-mode');
         if (nextMode !== viewState.mode) {
           viewState.mode = nextMode;

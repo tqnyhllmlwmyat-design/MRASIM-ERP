@@ -73,7 +73,15 @@ function publicState(Context $ctx): array
     $public['items'] = array_map('catalogDecoration', $public['items'] ?? []);
     $assets = rowGroup(tenantRows($ctx, 'attachments', "AND access_class='PUBLIC_ASSET' AND state='CLEAN' AND file_purpose='HALL_MEDIA' ORDER BY created_at DESC"), 'target_item_id');
     foreach ($public['items'] as &$item) {
-        $image = $assets[refId($item['id'])][0] ?? null;
+        $options=$assets[refId($item['id'])]??[];
+        $raw=$ctx->db->get('catalog_items',requireId($item['id']));
+        $rules=unpackJson($raw['price_rules']??null);
+        $cover=$rules['cover_media_id']??null;
+        $image=$options[0]??null;
+        if($cover){
+            $image=null;
+            foreach($options as $candidate)if(hex($candidate['id'])===$cover){$image=$candidate;break;}
+        }
         if ($image) $item['photo'] = './api.php?r=file&id='.hex($image['id']).'&org='.rawurlencode($ctx->org['public_slug']);
     }
     unset($item);

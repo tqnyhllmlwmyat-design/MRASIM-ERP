@@ -18,7 +18,7 @@ final class BranchFreshSeed
     private const TTL=900;
     private const MAX_ROWS=128;
     private const MAX_PERMISSIONS=512;
-    private const BUSINESS=['suppliers','catalog_items','bookings','calendar_blocks','documents','document_lines','work_orders','work_order_lines','approvals','financial_accounts','financial_operations','ledger_entries','attachments','notifications'];
+    private const BUSINESS=['suppliers','catalog_items','bookings','calendar_blocks','documents','document_lines','work_orders','work_order_lines','approvals','financial_accounts','financial_operations','ledger_entries','attachments','notifications','complaints'];
     // Explicit projection, never SELECT * or serialized source rows; JSON, contacts,
     // historical actors, auth epoch, private reasons, secrets and policies excluded.
     private const FIELDS=[
@@ -189,7 +189,7 @@ final class BranchFreshSeed
             $initial=BranchInitialInstallMarker::verifiedId($db,hex2bin($ctx['org']));
             $initialFilter=$initial===null?'':' AND id<>?';
             $historyArgs=[$orgBytes];if($initial!==null)$historyArgs[]=bytes($initial);
-            if($db->one("SELECT id FROM audit_events WHERE org_id=? AND (entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20') OR event_kind='COMMAND_INTAKE' OR (event_kind='MIGRATION_EVENT' AND COALESCE(result_code,'')<>'BRANCH_NODE_STAGED'".$initialFilter.") OR (event_kind='COMMAND_RESULT' AND (COALESCE(result_code,'')<>'SUCCESS' OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.action')),'') NOT IN ('org.update','settings.setup','branch.save','branch.move','role.save','grant.save','grant.revoke','user.state','settings.branchNode')))) LIMIT 1",$historyArgs)!==null)
+            if($db->one("SELECT id FROM audit_events WHERE org_id=? AND (entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20','T22') OR event_kind='COMMAND_INTAKE' OR (event_kind='MIGRATION_EVENT' AND COALESCE(result_code,'')<>'BRANCH_NODE_STAGED'".$initialFilter.") OR (event_kind='COMMAND_RESULT' AND (COALESCE(result_code,'')<>'SUCCESS' OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.action')),'') NOT IN ('org.update','settings.setup','branch.save','branch.move','role.save','grant.save','grant.revoke','user.state','settings.branchNode')))) LIMIT 1",$historyArgs)!==null)
                 self::fail('Historical business or sync records require migration.');
             if($db->one('SELECT id FROM org_units WHERE org_id=? AND parent_id=? LIMIT 1',[$orgBytes,$branchBytes])!==null)self::fail('Nested branch seed requires migration.');
             // A direct non-delegated STAFF grant is the only supported seed membership.

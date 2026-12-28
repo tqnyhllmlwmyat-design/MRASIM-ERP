@@ -14,7 +14,7 @@ final class BranchOwnership
     private const DIRECT=[
         'suppliers'=>'managing_unit_id','catalog_items'=>'unit_id','bookings'=>'unit_id','calendar_blocks'=>'unit_id',
         'documents'=>'unit_id','work_orders'=>'unit_id','approvals'=>'unit_id','financial_accounts'=>'unit_id',
-        'financial_operations'=>'unit_id','attachments'=>'unit_id','notifications'=>'unit_id',
+        'financial_operations'=>'unit_id','attachments'=>'unit_id','notifications'=>'unit_id','complaints'=>'unit_id',
     ];
     private const PARENTS=[
         'document_lines'=>['document_id','documents'],
@@ -24,7 +24,7 @@ final class BranchOwnership
     // A reference that can couple writes/ownership must agree with this
     // partition. Root shared references are not permitted for such effects.
     private const COUPLED=[
-        'catalog_items'=>['parent_id'=>'catalog_items'],
+        'catalog_items'=>['parent_id'=>'catalog_items'],'complaints'=>['booking_id'=>'bookings'],
         'calendar_blocks'=>['resource_id'=>'catalog_items','booking_id'=>'bookings'],
         'documents'=>['booking_id'=>'bookings','previous_doc_id'=>'documents','related_doc_id'=>'documents','operation_id'=>'financial_operations','statement_account_id'=>'financial_accounts'],
         'document_lines'=>['source_line_id'=>'document_lines','item_id'=>'catalog_items'],
@@ -76,7 +76,7 @@ final class BranchOwnership
             if(!is_string($kind)||$kind==='')throw new InvalidArgumentException('Unclassified credential');
             return $kind==='SESSION'?'LOCAL':'CENTRAL';
         }
-        if($table==='audit_events')return 'LOCAL';
+        if(in_array($table,['audit_events','sync_conflicts'],true))return 'LOCAL';
         if(isset(self::DIRECT[$table]))return $this->unit($row[self::DIRECT[$table]]??null);
         if(isset(self::PARENTS[$table])){
             [$field,$parent]=self::PARENTS[$table];

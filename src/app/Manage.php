@@ -35,10 +35,11 @@ function resourceCode(mixed $value, string $prefix): string
     return $code;
 }
 
-function orgSave(Context $ctx, array $data): array
+function orgSave(Context $ctx, array $data, ?int $version=null): array
 {
     $ctx->must('org', $ctx->org['id']);
     $org = $ctx->org;
+    if($version!==null) expectVersion($org,$version);
     $policy = unpackJson($org['booking_policy']);
     if (array_key_exists('deposit_percent', $data)) $policy['deposit_percent'] = boundedInt($data['deposit_percent'], 0, 100);
     if (array_key_exists('contract_required', $data)) $policy['contract_required'] = (bool) $data['contract_required'];
@@ -60,7 +61,9 @@ function orgSave(Context $ctx, array $data): array
         'display_name'=>label($data['display_name'] ?? $org['display_name']),
         'legal_name'=>label($data['legal_name'] ?? $org['legal_name'] ?? $org['display_name']),
         'public_contact'=>$contact, 'booking_policy'=>$policy,
-        'public_listing'=>(int)$next['customers'],
+        'public_listing'=>(int)($next['customers'] && (array_key_exists('public_listing',$data)?(bool)$data['public_listing']:(array_key_exists('customers',$data)?$next['customers']:(bool)$org['public_listing']))),
+        'timezone_name'=>isset($data['timezone_name'])?choiceValue($data['timezone_name'],DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC)):$org['timezone_name'],
+        'default_currency'=>isset($data['default_currency'])?choiceValue($data['default_currency'],['YER','YER-OLD','YER-NEW','SAR','USD']):$org['default_currency'],
         'hold_minutes'=>boundedInt($data['hold_minutes'] ?? $org['hold_minutes'], 5, 2880),
     ], $ctx->actor);
     authRevokeDisabledPortalSessions($ctx,$flags,$next);
@@ -120,7 +123,7 @@ function saveCatalog(Context $ctx, ?string $id, ?int $version, array $data): arr
     if ($parent) {
         $parentRow = $ctx->record('catalog_items', hex($parent));
         if ($parentRow['unit_id'] !== $unit['id']) throw new Fault(422, 'يجب أن تكون القاعة والجناح في الفرع نفسه.');
-        if ($kind !== 'HALL_SECTION' || $parentRow['item_kind'] !== 'HALL') throw new Fault(422, 'اختر قاعة أم لجناح فقط.');
+        if ($kind !== 'HALL_SECTION' || $parentRow['item_kind'] !== 'HALL' || ($data['state']??$old['state']??'ACTIVE')==='ACTIVE' && $parentRow['state']!=='ACTIVE') throw new Fault(422, 'اختر قاعة أم لجناح فقط.');
     }
     $fallbackCurrency = $unit['default_currency'] ?? $ctx->org['default_currency'];
     $oldPrices = unpackJson($old['price_rules'] ?? null);
@@ -137,12 +140,8 @@ function saveCatalog(Context $ctx, ?string $id, ?int $version, array $data): arr
     if (isset($data['attributes'])) {
         if (!is_array($data['attributes'])) throw new Fault(422,'خصائص المورد غير صالحة.');
         $a=$data['attributes'];
-        $prices['attributes']=[
-            'min_capacity'=>isset($a['min_capacity'])?boundedInt($a['min_capacity'],1,50000):null,
-            'area_sqm'=>isset($a['area_sqm'])?boundedInt($a['area_sqm'],1,1000000):null,
-            'seating_style'=>label($a['seating_style']??'',100,false),
-            'prep_blocks_calendar'=>(bool)($a['prep_blocks_calendar']??true),
-        ];
+        $prices['attributes']=modularCatalogAttributes($ctx,$unit,$kind,$offering??($prices['offering']??''),$a,$old,$data);
+
     }
     $price = $data['base_price'] ?? $old['base_price'] ?? 0;
     $currency = $data['currency_code'] ?? $old['currency_code'] ?? $fallbackCurrency;
@@ -169,6 +168,7 @@ function saveCatalog(Context $ctx, ?string $id, ?int $version, array $data): arr
                 'unit_price'=>decimalValue($rule['unit_price'] ?? null),
                 'priority'=>boundedInt($rule['priority'] ?? 0,0,10000),
                 'currency'=>$currency,
+                'name'=>label($rule['name']??$rule['label']??'',100,false),
             ];
         }
         $prices['rules'] = $rules;
@@ -177,6 +177,7 @@ function saveCatalog(Context $ctx, ?string $id, ?int $version, array $data): arr
     if ($old && $state !== 'ACTIVE' && $ctx->db->one("SELECT id FROM calendar_blocks WHERE resource_id=? AND state='ACTIVE' AND block_kind IN ('CONFIRMED','HOLD') AND busy_to>? LIMIT 1", [bytes($old['id']), utc()])) {
         throw new Fault(409, 'للمورد تخصيص نشط. راجع التقويم قبل إيقافه.');
     }
+    if ($old && $state!=='ACTIVE' && $old['item_kind']==='HALL' && $ctx->db->one("SELECT id FROM catalog_items WHERE parent_id=? AND state='ACTIVE' LIMIT 1",[bytes($old['id'])])) throw new Fault(409,'توجد أجنحة نشطة تابعة لهذه القاعة.');
     $fields = [
         'item_kind'=>$kind, 'parent_id'=>$parent, 'name'=>label($data['name'] ?? $old['name'] ?? ''),
         'description'=>label($data['description'] ?? $old['description'] ?? '', 3000, false),
@@ -210,7 +211,11 @@ function saveSupplier(Context $ctx, ?string $id, ?int $version, array $data): ar
     if (is_string($tags)) $tags = preg_split('/[,،]+/u', $tags);
     if (!is_array($tags) || count($tags) > 30) throw new Fault(422, 'قائمة الخدمات غير صالحة.');
     $contact = unpackJson($old['business_contact'] ?? null);
-    foreach (['phone'=>40,'email'=>254] as $k=>$n) if (isset($data[$k])) $contact[$k] = label($data[$k], $n, false);
+    foreach (['phone'=>40,'email'=>254,'city'=>120,'contact_person'=>160,'category_id'=>80] as $k=>$n) if (isset($data[$k])) $contact[$k] = label($data[$k], $n, false);
+    if(isset($data['currency_code']))$contact['currency_code']=choiceValue($data['currency_code'],['YER','YER-OLD','YER-NEW','SAR','USD']);
+    if(isset($data['payment_terms_days']))$contact['payment_terms_days']=boundedInt($data['payment_terms_days'],0,365);
+    if($old && $unit['id']!==$old['managing_unit_id'] && $ctx->db->one('SELECT id FROM work_orders WHERE org_id=? AND supplier_id=? LIMIT 1',[bytes($ctx->org['id']),bytes($old['id'])]))
+        throw new Fault(409,'لا يمكن نقل مورد له أوامر عمل مرتبطة.');
     $fields = ['supplier_name'=>label($data['supplier_name'] ?? $old['supplier_name'] ?? ''),
         'managing_unit_id'=>$unit['id'], 'service_tags'=>array_values(array_filter(array_map(fn ($tag)=>label($tag,70,false),$tags))),
         'business_contact'=>$contact, 'terms_summary'=>label($data['terms_summary'] ?? $old['terms_summary'] ?? '',1000,false),
@@ -247,6 +252,18 @@ function beneficiaryDecision(Context $ctx, array $row, ?int $version, array $dat
     if ($row['requested_by_user_id'] === $reviewer) throw new Fault(403, 'يتطلب تغيير المستفيد موافقة مستخدم آخر.');
     if ($row['state'] !== 'PENDING') throw new Fault(409, 'هذا القرار حُسم سابقًا.');
     $approve = in_array(strtoupper((string)($data['decision'] ?? $data['state'] ?? '')), ['APPROVE','APPROVED','ACCEPT'],true);
+    if ($row['target_grant_id'] !== null) {
+        $body=unpackJson($row['request_summary']);
+        if(($body['purpose']??null)!=='STAFF_BENEFICIARY')throw new Fault(422,'طلب مستفيد غير معروف.');
+        if(hex($reviewer)===($body['staff_user_id']??null))throw new Fault(403,'لا يعتمد المستفيد حسابه بنفسه.');
+        if($approve){
+            $grant=finStaffGrant($ctx,$row['unit_id'],$body['staff_user_id']);
+            if($grant['id']!==$row['target_grant_id']||(int)$grant['row_version']!==(int)$row['target_version']||!hash_equals($row['subject_digest'],finStaffBeneficiaryDigest($body)))throw new Fault(409,'تغيرت بيانات طلب المستفيد.');
+        }
+        $next=$approve?'APPROVED':'REJECTED';
+        $ctx->db->update('approvals',$row,['state'=>$next,'decided_by_user_id'=>$reviewer,'decided_at'=>utc(),'reason'=>label($data['reason']??'',700,false)],$ctx->actor);
+        return ['id'=>hex($row['id']),'state'=>$next,'message'=>'تم تسجيل قرار المستفيد.'];
+    }
     if ($approve) {
         $supplier = $ctx->record('suppliers', hex($row['target_supplier_id']));
         expectVersion($supplier, (int) $row['target_version']);
@@ -454,7 +471,7 @@ function systemChannels(Context $ctx,array $data): array
 function manageAction(Context $ctx,string $name,?string $id,?int $version,array $data): array
 {
     return match ($name) {
-        'org.update','settings.setup' => orgSave($ctx,$data),
+        'org.update','settings.setup' => orgSave($ctx,$data,$version),
         'branch.save','branch.move' => saveBranch($ctx,$id,$version,$data,$name==='branch.move'),
         'catalog.save' => saveCatalog($ctx,$id,$version,$data),
         'supplier.save' => saveSupplier($ctx,$id,$version,$data),

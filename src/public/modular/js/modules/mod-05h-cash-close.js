@@ -675,14 +675,14 @@
           if (tIn) tIn.addEventListener('change', (e) => { wiz.toDate = e.target.value; renderWiz(); });
 
           const bTog = bodyEl.querySelector('#m5hBlindToggle');
-          if (bTog) bTog.addEventListener('click', () => {
+          if (bTog) bTog.addEventListener('click', async () => {
             wiz.blindMode = !wiz.blindMode;
             if (!wiz.blindMode) wiz.revealed = true;
             renderWiz();
           });
 
           bodyEl.querySelectorAll('[data-cmode]').forEach(btn => {
-            btn.addEventListener('click', () => {
+            btn.addEventListener('click', async () => {
               wiz.countMode = btn.getAttribute('data-cmode');
               renderWiz();
             });
@@ -734,7 +734,7 @@
         }
 
         if (revealBtn) {
-          revealBtn.addEventListener('click', () => {
+          revealBtn.addEventListener('click', async () => {
             const cnt = currentCounted();
             if (!cnt.hasValue || !Number.isFinite(cnt.amount)) {
               P5.ui.toast('أدخل الجرد الفعلي أولاً لكشف الرصيد المتوقع.', 'warn');
@@ -746,7 +746,7 @@
         }
 
         if (submitBtn) {
-          submitBtn.addEventListener('click', () => {
+          submitBtn.addEventListener('click', async () => {
             const acc = currentAcc();
             const curr = acc.currency_code || 'YER';
             const fromIso = toFromIso(wiz.fromDate);
@@ -784,52 +784,11 @@
               return;
             }
 
-            const actor = P5.util.currentActor();
-            const newId = nextCloseId(acc.unit_id);
-            const approvalId = nextApprovalId();
-            const record = {
-              id: newId,
-              approval_id: approvalId,
-              unit_id: acc.unit_id,
-              account_id: acc.id,
-              currency_code: curr,
-              period_from: fromIso,
-              period_to: toIso,
-              opening_balance: figs.opening,
-              period_inflows: figs.inflows,
-              period_outflows: figs.outflows,
-              expected_balance: figs.expected,
-              counted_amount: cnt.amount,
-              variance,
-              state: 'PENDING_APPROVAL',
-              blind_mode: !!wiz.blindMode,
-              maker_user_id: actor.userId,
-              reviewer_user_id: null,
-              created_at: P5.util.nowIso(),
-              reason: String(wiz.reason || '').trim() || 'جرد مطابق'
-            };
+            try{
+              const result=await API.db.command('finance.cashClose',{from:fromIso,to:toIso,counted_amount:cnt.amount,reason:wiz.reason||''},acc.id,Number(acc.row_version));
+              close();state.tab='pending';P5.ui.toast('تم رفع طلب إقفال الصندوق '+result.id,'success');rerender();
+            }catch(error){P5.ui.toast(error.message,'error');}
 
-            const list = getCloses().slice();
-            list.unshift(record);
-            API.db.set('cash_closes', list);
-
-            P5.util.logAudit('cash_close.submitted', 'cash_close', newId, {
-              account_id: acc.id,
-              currency_code: curr,
-              variance,
-              approval_id: approvalId
-            });
-            P5.util.pushNotification(
-              `طلب إقفال صندوق بانتظار الاعتماد (${newId})`,
-              `${acc.account_name} · ${wiz.fromDate} ← ${wiz.toDate} · الفرق: ${fmtSigned(variance, curr)}`,
-              varUnits !== 0 ? 'warning' : 'info',
-              SCREEN_ID
-            );
-
-            close();
-            state.tab = 'pending';
-            P5.ui.toast(`تم إرسال طلب الإقفال ${newId} (${approvalId}) للاعتماد المستقل.`, 'success');
-            rerender();
           });
         }
 
@@ -908,9 +867,9 @@
         const noteEl = el.querySelector('#m5hRevNote');
 
         if (approveBtn) {
-          approveBtn.addEventListener('click', () => {
+          approveBtn.addEventListener('click', async () => {
             const note = noteEl ? String(noteEl.value || '').trim() : '';
-            const res = approveCashClose(rec.id, note);
+            const res = await approveCashClose(rec.id, note);
             if (!res.ok) {
               P5.ui.toast(`تعذر الاعتماد (${res.code || 400}): ${res.error}`, 'error');
               return;
@@ -923,13 +882,13 @@
         }
 
         if (rejectBtn) {
-          rejectBtn.addEventListener('click', () => {
+          rejectBtn.addEventListener('click', async () => {
             const note = noteEl ? String(noteEl.value || '').trim() : '';
             if (!note) {
               P5.ui.toast('يرجى كتابة سبب رفض الطلب (422).', 'error');
               return;
             }
-            const res = rejectCashClose(rec.id, note);
+            const res = await rejectCashClose(rec.id, note);
             if (!res.ok) {
               P5.ui.toast(`تعذر الرفض (${res.code || 400}): ${res.error}`, 'error');
               return;
@@ -943,122 +902,14 @@
     });
   }
 
-  function approveCashClose(closeId, reviewerNote) {
-    const closes = getCloses().slice();
-    const idx = closes.findIndex(c => c.id === closeId);
-    if (idx < 0) return { ok: false, code: 404, error: 'طلب الإقفال غير موجود.' };
-    const rec = closes[idx];
-    if (rec.state !== 'PENDING_APPROVAL') return { ok: false, code: 409, error: `الطلب ليس في حالة انتظار الاعتماد (${rec.state}).` };
-
-    // 1. Strict Four-Eyes SoD Check (403)
-    const sodCheck = P5.sod.assertReviewer(rec);
-    if (!sodCheck.ok) return sodCheck;
-
-    // 2. Re-check period overlap (409)
-    const overlap = P5.periodLock.hasOverlap(rec.account_id, rec.period_from, rec.period_to, rec.id);
-    if (!overlap.ok) return overlap;
-
-    const actor = P5.util.currentActor();
-    const curr = rec.currency_code || 'YER';
-    const varUnits = P5.money.toUnits(rec.variance || 0);
-    let varianceJournalId = null;
-
-    // 3. Atomic V46.3 Auto-Post 5310 Variance Journal if variance !== 0
-    if (varUnits !== 0) {
-      const absVar = P5.money.fromUnits(Math.abs(varUnits));
-      const varAcc = P5.accounts.ensureSystemAccount(rec.unit_id, 'CASH_SHORT_OVER', curr);
-      const isShort = varUnits < 0;
-      const lines = isShort
-        ? [
-            { account_id: varAcc.id, direction: 'DEBIT', amount: absVar, description: `عجز نقدي عند إقفال ${rec.id}: ${rec.reason || ''}` },
-            { account_id: rec.account_id, direction: 'CREDIT', amount: absVar, description: `تسوية عجز نقدي ${rec.id}` }
-          ]
-        : [
-            { account_id: rec.account_id, direction: 'DEBIT', amount: absVar, description: `تسوية زيادة نقدية ${rec.id}` },
-            { account_id: varAcc.id, direction: 'CREDIT', amount: absVar, description: `زيادة نقدية عند إقفال ${rec.id}: ${rec.reason || ''}` }
-          ];
-
-      const jRes = P5.ledger.postJournal({
-        operation_id: rec.id,
-        op_kind: 'CASH_SHORT_OVER',
-        unit_id: rec.unit_id,
-        currency_code: curr,
-        posted_at: rec.period_to,
-        idempotency_key: `CASHCLOSE-VAR-${rec.id}`,
-        bypassPeriodLock: true,
-        description: `تسوية فرق جرد صندوق (${rec.id})`,
-        actor,
-        lines
-      });
-      if (!jRes.ok) return jRes;
-      varianceJournalId = jRes.journal_id;
-    }
-
-    // 4. Issue official CASH_STATEMENT document (CS-*) -> activates V46.3 backdated posting lock (409)
-    const docNo = P5.ops.nextDocNo('CS', rec.unit_id);
-    const decidedAt = P5.util.nowIso();
-    closes[idx] = Object.assign({}, rec, {
-      state: 'CLOSED',
-      document_no: docNo,
-      reviewer_user_id: actor.userId,
-      decided_at: decidedAt,
-      reviewer_note: reviewerNote || '',
-      variance_journal_id: varianceJournalId
-    });
-    API.db.set('cash_closes', closes);
-
-    const docs = getDocs().slice();
-    docs.unshift({
-      id: `DOC-${docNo}`,
-      unit_id: rec.unit_id,
-      doc_kind: 'CASH_STATEMENT',
-      document_no: docNo,
-      state: 'ISSUED',
-      statement_account_id: rec.account_id,
-      statement_from: rec.period_from,
-      statement_to: rec.period_to,
-      currency_code: curr,
-      total_amount: rec.counted_amount,
-      issued_at: decidedAt,
-      close_id: rec.id,
-      row_version: 1
-    });
-    API.db.set('documents', docs);
-
-    P5.util.logAudit('cash_close.approved', 'cash_close', rec.id, {
-      document_no: docNo,
-      variance: rec.variance,
-      variance_journal_id: varianceJournalId,
-      reviewer_user_id: actor.userId
-    });
-    P5.util.pushNotification(
-      `تم اعتماد إقفال الصندوق وإصدار ${docNo}`,
-      `تم تفعيل قفل الفترة V46.3 (${datePart(rec.period_from)} ← ${datePart(rec.period_to)})${varianceJournalId ? ' وترحيل قيد 5310.' : '.'}`,
-      'success',
-      SCREEN_ID
-    );
-
-    return { ok: true, document_no: docNo, variance_journal_id: varianceJournalId };
+  async function decideCashClose(closeId,decision,reason){
+    const rec=getCloses().find(c=>c.id===closeId);
+    if(!rec)return {ok:false,code:404,error:'طلب الإقفال غير متاح.'};
+    try{const result=await API.db.command('approval.decide',{decision,reason},rec.id,Number(rec.row_version));return {ok:true,document_id:result.document_id};}
+    catch(error){return {ok:false,code:409,error:error.message};}
   }
-
-  function rejectCashClose(closeId, reason) {
-    const closes = getCloses().slice();
-    const idx = closes.findIndex(c => c.id === closeId);
-    if (idx < 0) return { ok: false, code: 404, error: 'طلب الإقفال غير موجود.' };
-    const rec = closes[idx];
-    const sodCheck = P5.sod.assertReviewer(rec);
-    if (!sodCheck.ok) return sodCheck;
-    const actor = P5.util.currentActor();
-    closes[idx] = Object.assign({}, rec, {
-      state: 'REJECTED',
-      reviewer_user_id: actor.userId,
-      decided_at: P5.util.nowIso(),
-      reviewer_note: reason
-    });
-    API.db.set('cash_closes', closes);
-    P5.util.logAudit('cash_close.rejected', 'cash_close', rec.id, { reason, reviewer_user_id: actor.userId });
-    return { ok: true };
-  }
+  async function approveCashClose(id,note){return decideCashClose(id,'APPROVED',note);}
+  async function rejectCashClose(id,note){return decideCashClose(id,'REJECTED',note);}
 
   // =========================================================================
   // 7. Tab Renderers
@@ -1364,7 +1215,7 @@
     });
 
     root.querySelectorAll('[data-m5h-tab]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         state.tab = btn.getAttribute('data-m5h-tab');
         rerender();
       });
@@ -1382,7 +1233,7 @@
       btn.addEventListener('click', () => openReviewModal(btn.getAttribute('data-review-close')));
     });
     scope.querySelectorAll('[data-print-close]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const rec = getCloses().find(c => c.id === btn.getAttribute('data-print-close'));
         if (rec) openCashStatementPrint(rec);
       });

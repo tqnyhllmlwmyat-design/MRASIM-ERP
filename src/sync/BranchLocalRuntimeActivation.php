@@ -24,7 +24,7 @@ final class BranchLocalRuntimeActivation
     private const MAX_RENEWALS=1024;
     private const ACTOR='sync-local-runtime-activation:v1';
     private const BUSINESS=['suppliers','catalog_items','bookings','calendar_blocks','documents','document_lines','work_orders','work_order_lines','approvals',
-                             'financial_accounts','financial_operations','ledger_entries','attachments','notifications'];
+                             'financial_accounts','financial_operations','ledger_entries','attachments','notifications','complaints'];
     private readonly string $org;
     private readonly string $rawOrg;
     private readonly string $partition;
@@ -202,7 +202,7 @@ final class BranchLocalRuntimeActivation
         foreach(self::BUSINESS as $table)
             if($this->db->one("SELECT id FROM $table ORDER BY id LIMIT 1 FOR UPDATE"))throw new Fault(409,'Business rows present before first activation.');
         if($this->db->one("SELECT id FROM auth_records WHERE credential_kind='SESSION' LIMIT 1")||
-           $this->db->one("SELECT id FROM audit_events WHERE entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20')
+           $this->db->one("SELECT id FROM audit_events WHERE entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20','T22')
                          OR event_kind IN ('COMMAND_RESULT','COMMAND_INTAKE') LIMIT 1"))
             throw new Fault(409,'Session or business/command history found before first activation.');
         $allowed=['BRANCH_FRESH_SEED_IMPORTED_V1'=>'system:fresh-seed','BRANCH_AUTHORITY_STAGED_V1'=>'sync-authority-state:v1',

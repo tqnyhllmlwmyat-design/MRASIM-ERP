@@ -10,10 +10,11 @@ require_once __DIR__.'/../app/Finance.php';
 final class BranchOperationsReplica
 {
     private const SCHEMA=[
+      'complaints'=>['id','org_id','unit_id','booking_id','customer_user_id','assigned_user_id','complaint_no','category','severity','state','sla_due_at','summary','resolution_note','resolved_at','closed_at','created_at','created_actor','updated_at','updated_actor','row_version'],
       'suppliers'=>['id','org_id','managing_unit_id','supplier_code','supplier_name','service_tags','state','business_contact','terms_summary','beneficiary_ref','beneficiary_mask','beneficiary_version','beneficiary_verified_at','created_at','created_actor','updated_at','updated_actor','row_version'],
       'documents'=>['id','org_id','unit_id','booking_id','doc_kind','series_id','revision_no','previous_doc_id','related_doc_id','operation_id','statement_account_id','statement_from','statement_to','issuer_year','number_seq','document_no','state','currency_code','total_amount','issued_at','due_at','template_version','content_digest','party_snapshot','terms_snapshot','created_at','created_actor','updated_at','updated_actor','row_version'],
       'document_lines'=>['id','org_id','document_id','source_line_id','item_id','line_no','line_kind','description_snapshot','unit_code','quantity','unit_price','discount_amount','additional_amount','net_amount','created_at','created_actor','updated_at','updated_actor','row_version'],
-      'work_orders'=>['id','org_id','unit_id','booking_id','supplier_id','assignee_user_id','supersedes_order_id','order_no','work_kind','title','specification','state','currency_code','advance_limit','advance_condition','issued_at','due_at','response_due_at','response_code','response_at','response_note','completed_at','closed_at','created_at','created_actor','updated_at','updated_actor','row_version'],
+      'work_orders'=>['id','org_id','unit_id','booking_id','supplier_id','assignee_user_id','supersedes_order_id','order_no','work_kind','title','specification','task_department','task_priority','state','currency_code','advance_limit','advance_condition','issued_at','due_at','response_due_at','response_code','response_at','response_note','completed_at','closed_at','created_at','created_actor','updated_at','updated_actor','row_version'],
       'work_order_lines'=>['id','org_id','work_order_id','source_document_line_id','line_no','line_kind','description','unit_code','quantity_ordered','agreed_unit_cost','is_required','due_at','state','check_result','checked_at','note','created_at','created_actor','updated_at','updated_actor','row_version'],
       'approvals'=>['id','org_id','unit_id','target_unit_id','target_grant_id','target_supplier_id','target_booking_id','target_document_id','target_line_id','target_operation_id','decision_kind','chain_id','step_no','attempt_no','is_final_step','target_version','subject_digest','policy_snapshot','request_summary','requested_by_user_id','assigned_reviewer_id','decided_by_user_id','state','submitted_quantity','accepted_quantity','authorized_amount','currency_code','evidence_delivered_at','decided_at','reason','created_at','created_actor','updated_at','updated_actor','row_version'],
     ];
@@ -124,7 +125,7 @@ final class BranchOperationsReplica
         if($r['state']==='DRAFT'){
             foreach(['issuer_year','number_seq','document_no','issued_at','content_digest'] as $k)if($r[$k]!==null)self::fail();
         }elseif($r['state']==='ISSUED'){
-            $prefix=['BOOKING_ACK'=>'ACK','QUOTE'=>'QT','CONTRACT'=>'CT','INVOICE'=>'INV','CREDIT_NOTE'=>'CN','PAYMENT_RECEIPT'=>'RC','DEPOSIT_RECEIPT'=>'DR','REFUND_VOUCHER'=>'RV','SUPPLIER_VOUCHER'=>'SV','EXPENSE_VOUCHER'=>'EV','CASH_STATEMENT'=>'CS'][$r['doc_kind']]??null;
+            $prefix=['BOOKING_ACK'=>'ACK','QUOTE'=>'QT','CONTRACT'=>'CT','INVOICE'=>'INV','CREDIT_NOTE'=>'CN','PAYMENT_RECEIPT'=>'RC','DEPOSIT_RECEIPT'=>'DR','REFUND_VOUCHER'=>'RV','SUPPLIER_VOUCHER'=>'SV','EXPENSE_VOUCHER'=>'EV','CASH_STATEMENT'=>'CS','STAFF_ADVANCE_VOUCHER'=>'AV','STAFF_SETTLEMENT_VOUCHER'=>'STV','JOURNAL_VOUCHER'=>'JV'][$r['doc_kind']]??null;
             $unit=$this->parent('org_units',$r['unit_id']);
             if(in_array($r['doc_kind'],$bookingKinds,true)){
                 $lines=$this->db->all('SELECT * FROM document_lines WHERE document_id=? ORDER BY line_no',[bytes($r['id'])]);
@@ -231,6 +232,22 @@ final class BranchOperationsReplica
             self::immutable($old,$r,[]);
         }
         switch($table){
+            case 'complaints':
+                if(!in_array($r['severity'],['LOW','MEDIUM','HIGH','CRITICAL'],true)||trim($r['summary'])===''||mb_strlen($r['summary'])>2500)self::fail();
+                if($r['booking_id']!==null){
+                    $booking=$this->parent('bookings',$r['booking_id']);
+                    if($booking['unit_id']!==$r['unit_id']||$booking['customer_user_id']!==$r['customer_user_id'])self::fail();
+                }
+                if($old===null){if($r['state']!=='OPEN'||$r['resolved_at']!==null||$r['closed_at']!==null)self::fail();}
+                else{
+                    self::unchanged($old,$r,['state','resolution_note','resolved_at','closed_at',...self::META]);
+                    $trans=['OPEN'=>['OPEN','IN_PROGRESS','ESCALATED','RESOLVED'],'IN_PROGRESS'=>['IN_PROGRESS','ESCALATED','RESOLVED'],
+                        'ESCALATED'=>['IN_PROGRESS','ESCALATED','RESOLVED'],'RESOLVED'=>['RESOLVED','CLOSED','IN_PROGRESS'],'CLOSED'=>['CLOSED']];
+                    if(!in_array($r['state'],$trans[$old['state']]??[],true))self::fail();
+                }
+                if(in_array($r['state'],['RESOLVED','CLOSED'],true)&&(!$r['resolved_at']||!trim((string)$r['resolution_note'])))self::fail();
+                if($r['state']==='CLOSED'&&!$r['closed_at'])self::fail();
+                break;
             case 'suppliers':
                 if($old!==null){self::immutable($old,$r,['managing_unit_id','supplier_code','beneficiary_mask','beneficiary_version','beneficiary_verified_at']);}
                 if($r['beneficiary_version']!==0||$r['beneficiary_mask']!==null||$r['beneficiary_verified_at']!==null)self::fail();
@@ -250,6 +267,15 @@ final class BranchOperationsReplica
             case 'work_orders':$this->validateWork($old,$r);break;
             case 'work_order_lines':
                 if($old===null){
+                    if($r['line_kind']==='DAMAGE'){
+                        $parent=$this->parent('work_orders',$r['work_order_id']);
+                        if($parent['work_kind']!=='HANDOVER_CHECK'||$parent['supplier_id']!==null||
+                            !in_array($parent['state'],['ISSUED','ACCEPTED','IN_PROGRESS','PART_ACCEPTED','RETURNED','DELIVERED'],true)||
+                            $r['state']!=='OPEN'||$r['checked_at']!==null||$r['is_required']||$r['agreed_unit_cost']===null||
+                            $r['source_document_line_id']!==null||$r['check_result']!==null)self::fail();
+                        finProduct(finQuantity($r['quantity_ordered']),finMoney($r['agreed_unit_cost'],true));
+                        break;
+                    }
                     $parent=$this->editableLine($table,$r,false);
                     if($r['source_document_line_id']!==null){
                         $source=$this->parent('document_lines',$r['source_document_line_id']);

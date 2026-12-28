@@ -28,6 +28,7 @@
   };
 
   const STRATEGY_META = {
+    ACKNOWLEDGED: {label:'توثيق المراجعة',short:'ACKNOWLEDGED',desc:'تسجيل المراجعة وإغلاق التنبيه فقط. لا تغير السجلات أو حالة تسليم الدفعة.'},
     SERVER_WINS: {
       label: 'اعتماد المركزي (SERVER_WINS)',
       short: 'SERVER_WINS',
@@ -612,7 +613,7 @@
     const isResolved = conflict.status === 'RESOLVED';
     const isLedger = conflict.entity_type === 'ledger_entries';
     const diffs = Array.isArray(conflict.field_diffs) ? conflict.field_diffs : [];
-    let selectedStrategy = isResolved ? (conflict.resolution_strategy || 'SERVER_WINS') : 'SERVER_WINS';
+    let selectedStrategy = isResolved ? (STRATEGY_META[conflict.resolution_strategy]?conflict.resolution_strategy:'ACKNOWLEDGED') : 'ACKNOWLEDGED';
 
     // Track per-field side when MERGE is selected
     const mergeChoices = {};
@@ -661,7 +662,7 @@
 
       ${isLedger ? `
         <div class="m6d-warn-box">
-          يُمنع الدمج العشوائي (<strong>MERGE</strong>) لقيود دفتر الأستاذ المتوازنة (<span class="m6a-ltr">ledger_entries</span>). يرجى اختيار اعتماد المركزي أو المحلي فقط.
+          يُمنع الدمج العشوائي (<strong>MERGE</strong>) لقيود دفتر الأستاذ المتوازنة (<span class="m6a-ltr">ledger_entries</span>). يمكن توثيق المراجعة دون تعديل القيد.
         </div>
       ` : ''}
 
@@ -698,12 +699,12 @@
         <div class="m6a-field">
           <label>استراتيجية حل التعارض</label>
           <div class="m6d-strategies" id="m6dStratGroup">
-            ${['SERVER_WINS', 'LOCAL_WINS', 'MERGE'].map(key => {
+            ${['ACKNOWLEDGED'].map(key => {
               const sm = STRATEGY_META[key];
               const disabled = key === 'MERGE' && isLedger;
               return `
                 <button type="button" class="m6d-strat-btn ${selectedStrategy === key ? 'active' : ''}" data-m6d-strat="${key}" ${disabled ? 'disabled' : ''}>
-                  <span class="m6d-strat-name">${esc(key === 'SERVER_WINS' ? 'اعتماد المركزي' : (key === 'LOCAL_WINS' ? 'اعتماد المحلي' : 'دمج مخصص'))}</span>
+                  <span class="m6d-strat-name">${esc('توثيق المراجعة')}</span>
                   <span class="m6d-strat-code">${esc(sm.short)}</span>
                 </button>
               `;
@@ -723,7 +724,7 @@
       ? `<button type="button" class="m6a-btn" data-m6a-close>إغلاق</button>`
       : `
         <button type="button" class="m6a-btn" data-m6a-close>إلغاء</button>
-        <button type="button" class="m6a-btn m6a-btn-primary" id="m6dConfSubmit">اعتماد حل التعارض وتسجيل التدقيق</button>
+        <button type="button" class="m6a-btn m6a-btn-primary" id="m6dConfSubmit">توثيق مراجعة التعارض</button>
       `;
 
     P6.ui.openModal({
@@ -768,7 +769,7 @@
 
         bindMergeButtons();
 
-        wrap.querySelector('#m6dConfSubmit').addEventListener('click', () => {
+        wrap.querySelector('#m6dConfSubmit').addEventListener('click', async () => {
           const noteEl = wrap.querySelector('#m6dConfNote');
           const note = (noteEl.value || '').trim();
           if (!note) {
@@ -786,7 +787,7 @@
             });
           }
 
-          const res = P6.sync.resolveConflict(conflict.id, selectedStrategy, mergedPatch, note);
+          const res = await P6.sync.resolveConflict(conflict.id, selectedStrategy, mergedPatch, note);
           if (!res || !res.ok) {
             errBox.textContent = (res && res.error) || 'فشل حل التعارض.';
             errBox.style.display = 'block';
@@ -794,7 +795,7 @@
           }
 
           P6.ui.closeModal();
-          setBanner('ok', `تم حل التعارض ${conflict.id} باستراتيجية ${selectedStrategy} وتحديث الطابور وتوثيق الحدث في سجل التدقيق (SYNC_CONFLICT_RESOLVED).`);
+          setBanner('ok', `تم توثيق مراجعة التعارض ${conflict.id} دون تغيير الدفعة الموقعة.`);
           rerender();
         });
       }
@@ -804,20 +805,20 @@
   // =========================================================================
   // 4. Actions
   // =========================================================================
-  function handleRunSyncBatch() {
-    const res = P6.sync.runSyncBatch({ unit_id: state.branch });
+  async function handleRunSyncBatch() {
+    const res = await P6.sync.runSyncBatch({ unit_id: state.branch });
     if (!res || !res.ok) {
       setBanner('err', (res && res.error) || 'تعذر تشغيل دفعة المزامنة.');
     } else if (res.synced > 0) {
       setBanner('ok', `تم تشغيل دفعة المزامنة بنجاح: تمت مزامنة ${res.synced} عنصر(عناصر) وتوثيق العملية في سجل التدقيق (SYNC_BATCH_RUN).`);
     } else {
-      setBanner('info', 'لا توجد عمليات بالانتظار (PENDING) أو قيد إعادة المحاولة (RETRYING) ضمن النطاق الحالي.');
+      setBanner('info', 'لا توجد دفعة أكد الخادم تسليمها في هذه المحاولة.');
     }
     rerender();
   }
 
-  function handleRetryItem(id) {
-    const res = P6.sync.retryItem(id);
+  async function handleRetryItem(id) {
+    const res = await P6.sync.retryItem(id);
     if (!res || !res.ok) {
       setBanner('err', (res && res.error) || 'تعذرت إعادة المحاولة.');
     } else {

@@ -719,7 +719,7 @@
           if (res && res.ok && res.run) {
             state.banner = {
               tone: statusTone(res.run.overall_status),
-              text: `اكتمل الفحص الشامل #${res.run.id}: الحالة ${statusLabelAr(res.run.overall_status)} · الشاشات ${res.run.screens_mounted}/${res.run.screens_expected} · الأيتام ${res.run.orphan_count} · المدة ${res.run.duration_ms}ms.`
+              text: `تم فحص اتصال SQL والتخزين من الخادم #${res.run.id}. لا يمثل هذا اختبار جميع الشاشات أو المعاملات.`
             };
           } else {
             state.banner = { tone: 'err', text: 'تعذر إكمال الفحص الشامل. يرجى إعادة المحاولة.' };

@@ -391,13 +391,13 @@
         {
           label: 'إرسال طلب الاستثناء',
           primary: true,
-          onClick: ({ el, setError, close }) => {
+          onClick: async ({ el, setError, close }) => {
             const reason = String((el.querySelector('#m4fExcReason') || {}).value || '').trim();
             if (!reason) {
               setError('يرجى إدخال مبرر واضح لطلب استثناء الإقفال.');
               return;
             }
-            const res = P4.ops.requestApproval(
+            const res = await P4.ops.requestApproval(
               'CHECK_EXCEPTION',
               {
                 entity_type: 'BOOKING',
@@ -463,9 +463,9 @@
         {
           label: 'تثبيت القرار',
           primary: true,
-          onClick: ({ el, setError, close }) => {
+          onClick: async ({ el, setError, close }) => {
             const note = String((el.querySelector('#m4fDecNote') || {}).value || '').trim();
-            const res = P4.ops.decideApproval(appr.id, chosenDecision, {
+            const res = await P4.ops.decideApproval(appr.id, chosenDecision, {
               note,
               expectedRowVersion: appr.row_version
             });
@@ -490,7 +490,7 @@
     const group = modal.el.querySelector('#m4fDecChoice');
     if (group) {
       group.querySelectorAll('[data-m4f-dec]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           chosenDecision = btn.getAttribute('data-m4f-dec');
           group.querySelectorAll('[data-m4f-dec]').forEach(x => {
             x.classList.remove('is-success', 'is-danger', 'is-warn', 'is-primary');
@@ -866,18 +866,18 @@
     const rerender = () => renderEventClosure(ctx);
 
     const refreshBtn = ctx.actionsSlot && ctx.actionsSlot.querySelector('#m4fRefreshBtn');
-    if (refreshBtn) refreshBtn.addEventListener('click', () => { state.banner = null; rerender(); });
+    if (refreshBtn) refreshBtn.addEventListener('click', async () => { state.banner = null; rerender(); });
 
     const jumpHandoverBtn = ctx.actionsSlot && ctx.actionsSlot.querySelector('#m4fJumpHandoverBtn');
-    if (jumpHandoverBtn) jumpHandoverBtn.addEventListener('click', () => {
+    if (jumpHandoverBtn) jumpHandoverBtn.addEventListener('click', async () => {
       P4.nav.openScreen('readiness-handover', selectedBooking ? { bookingId: selectedBooking.id, mode: 'HANDOVER' } : { mode: 'HANDOVER' });
     });
 
     const dismissBtn = ctx.mount.querySelector('#m4fDismissBanner');
-    if (dismissBtn) dismissBtn.addEventListener('click', () => { state.banner = null; rerender(); });
+    if (dismissBtn) dismissBtn.addEventListener('click', async () => { state.banner = null; rerender(); });
 
     ctx.mount.querySelectorAll('[data-m4f-tab]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         state.activeTab = btn.getAttribute('data-m4f-tab');
         state.selectedBookingId = null;
         state.banner = null;
@@ -900,7 +900,7 @@
     }
 
     ctx.mount.querySelectorAll('[data-m4f-booking]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         state.selectedBookingId = btn.getAttribute('data-m4f-booking');
         state.closureNotes = '';
         state.banner = null;
@@ -909,7 +909,7 @@
     });
 
     ctx.mount.querySelectorAll('[data-m4f-jump]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const targetScreen = btn.getAttribute('data-m4f-jump');
         let f = {};
         try { f = JSON.parse(btn.getAttribute('data-m4f-jump-filter') || '{}'); } catch (e) {}
@@ -919,7 +919,7 @@
 
     const goScheduleBtn = ctx.mount.querySelector('#m4fGoScheduleBtn');
     if (goScheduleBtn && selectedBooking) {
-      goScheduleBtn.addEventListener('click', () => {
+      goScheduleBtn.addEventListener('click', async () => {
         P4.nav.openScreen('events-schedule', { bookingId: selectedBooking.id });
       });
     }
@@ -930,7 +930,7 @@
     }
 
     ctx.mount.querySelectorAll('[data-m4f-decide]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const id = btn.getAttribute('data-m4f-decide');
         const appr = (API.db.get('approvals') || []).find(a => a && a.id === id);
         if (appr) openDecideExceptionModal(appr, rerender);
@@ -953,7 +953,7 @@
         });
         if (!ok) return;
 
-        const res = P4.ops.transitionBookingOps(selectedBooking.id, 'booking.close', {
+        const res = await P4.ops.transitionBookingOps(selectedBooking.id, 'booking.close', {
           notes: state.closureNotes,
           expectedRowVersion: selectedBooking.row_version
         });
@@ -986,7 +986,7 @@
 
     const printBtn = ctx.mount.querySelector('#m4fPrintCertBtn');
     if (printBtn && selectedBooking) {
-      printBtn.addEventListener('click', () => {
+      printBtn.addEventListener('click', async () => {
         const cert = getClosureCertificate(selectedBooking.id);
         const settlement = computeSettlementByCurrency(selectedBooking);
         const gateReport = P4.ops.evaluateBookingGates(selectedBooking.id, 'CLOSE');

@@ -146,7 +146,7 @@ function safeRow(string $table, array $row): array
         }
     }
     if ($table === 'users') {
-        unset($row['auth_epoch']);
+        unset($row['auth_epoch'],$row['notification_preferences']['crm']['identifier_ciphertext']);
     }
     if ($table === 'approvals') {
         unset($row['request_summary']['beneficiary_reference_ciphertext']);
@@ -192,7 +192,7 @@ function safeAuditState(string $table, array $row): array
 {
     $safe = safeRow($table, $row);
     foreach (['email_normalized', 'phone_e164', 'business_contact', 'notification_preferences',
-        'party_snapshot', 'public_metadata', 'external_reference', 'note'] as $field) {
+        'party_snapshot', 'public_metadata', 'external_reference', 'note', 'crm_notes', 'summary', 'resolution_note', 'local_payload', 'remote_payload'] as $field) {
         unset($safe[$field]);
     }
     return $safe;
@@ -750,6 +750,7 @@ function ensureAccount(Database $db, string $org, string $unit, string $kind, st
         'CUSTOMER_FUNDS_HELD' => 'مقبوضات غير مطبقة', 'DEPOSIT_LIABILITY' => 'أمانات التأمين',
         'DAMAGE_RECOVERY' => 'تعويض أضرار', 'SUPPLIER_PAYABLE' => 'مستحقات الموردين',
         'SUPPLIER_ADVANCE' => 'دفعات الموردين المقدمة', 'SUPPLIER_COST' => 'تكاليف الموردين',
+        'STAFF_ADVANCE'=>'عهد وسلف الموظفين','OPENING_EQUITY'=>'الأرصدة الافتتاحية وحقوق الملكية',
         'OPERATING_EXPENSE' => 'مصروفات التشغيل', 'COLLECTION_FEE' => 'رسوم التحصيل', 'FX_BRIDGE' => 'تسوية العملات',
     ];
     if (!isset($names[$kind]) || preg_match('/\A[A-Z0-9-]{2,12}\z/', $currency) !== 1) {

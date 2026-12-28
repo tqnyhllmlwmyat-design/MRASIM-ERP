@@ -105,54 +105,20 @@
         });
       },
       actions: [
-        { label: 'إلغاء', variant: 'ghost', onClick: function (c) { c.close(); } },
+        { label: 'إلغاء', variant: 'ghost', onClick: async function (c) { c.close(); } },
         {
           label: isEdit ? 'حفظ التعديلات' : 'إضافة العميل',
           variant: 'primary',
-          onClick: function (c) {
+          onClick: async function (c) {
             var name = (c.el.querySelector('#m3dName').value || '').trim();
             var phone = (c.el.querySelector('#m3dPhone').value || '').trim();
             if (!name) return c.setError('أدخل اسم العميل أو الجهة.');
             if (!isValidYemenPhone(phone)) return c.setError('رقم الهاتف غير صالح. يرجى إدخال رقم يمني صحيح بصيغة +967 (مثل +967771234567).');
             var normPhone = normalizeYemenPhone(phone);
-            var list = (API.db.get('customers') || []).slice();
-            if (isEdit) {
-              var idx = list.findIndex(function (x) { return x.id === existing.id; });
-              if (idx === -1) return c.setError('تعذر العثور على سجل العميل.');
-              list[idx] = Object.assign({}, list[idx], {
-                name: name,
-                phone_e164: normPhone,
-                segment: selSeg,
-                unit_id: selBranch,
-                preferred_currency: selCur,
-                national_id_or_cr: (c.el.querySelector('#m3dCr').value || '').trim(),
-                company_name: (c.el.querySelector('#m3dComp').value || '').trim(),
-                crm_notes: (c.el.querySelector('#m3dNotes').value || '').trim(),
-                row_version: Number(list[idx].row_version || 1) + 1
-              });
-              API.db.set('customers', list);
-              P3.logAudit('CUSTOMER_UPDATED', existing.id, 'تحديث بيانات العميل: ' + name);
-              API.toast('تم تحديث ملف العميل بنجاح.');
-            } else {
-              var rec = {
-                id: 'CLI-' + (107 + list.length),
-                unit_id: selBranch,
-                name: name,
-                segment: selSeg,
-                company_name: (c.el.querySelector('#m3dComp').value || '').trim(),
-                national_id_or_cr: (c.el.querySelector('#m3dCr').value || '').trim(),
-                phone_e164: normPhone,
-                preferred_currency: selCur,
-                tags: [selSeg],
-                crm_notes: (c.el.querySelector('#m3dNotes').value || '').trim(),
-                created_at: U.nowIso(),
-                row_version: 1
-              };
-              list.unshift(rec);
-              API.db.set('customers', list);
-              P3.logAudit('CUSTOMER_CREATED', rec.id, 'إضافة عميل جديد: ' + rec.name);
-              API.toast('تم تسجيل العميل ' + rec.name + ' بنجاح.');
-            }
+            await API.db.command('customer.save',{name,phone_e164:normPhone,segment:selSeg,unit_id:selBranch,preferred_currency:selCur,
+              national_id_or_cr:(c.el.querySelector('#m3dCr').value||'').trim(),company_name:(c.el.querySelector('#m3dComp').value||'').trim(),
+              crm_notes:(c.el.querySelector('#m3dNotes').value||'').trim()},isEdit?existing.id:undefined,isEdit?Number(existing.row_version):undefined);
+            API.toast('تم حفظ ملف العميل بنجاح.');
             return true;
           }
         }
@@ -197,11 +163,11 @@
           }).join('') : '<div style="font-size:12px;color:#6c7a75;">سجل نظيف بدون شكاوى.</div>') +
         '</div>',
       actions: [
-        { label: 'إغلاق', variant: 'ghost', onClick: function (c) { c.close(); } },
+        { label: 'إغلاق', variant: 'ghost', onClick: async function (c) { c.close(); } },
         {
           label: '+ حجز جديد لهذا العميل',
           variant: 'primary',
-          onClick: function (c) {
+          onClick: async function (c) {
             c.close();
             P3.openQuickBookingModal({ customer_id: cust.id, unit_id: cust.unit_id });
           }
@@ -330,42 +296,17 @@
         });
       },
       actions: [
-        { label: 'إلغاء', variant: 'ghost', onClick: function (c) { c.close(); } },
+        { label: 'إلغاء', variant: 'ghost', onClick: async function (c) { c.close(); } },
         {
           label: 'تسجيل الشكوى',
           variant: 'primary',
-          onClick: function (c) {
+          onClick: async function (c) {
             var title = (c.el.querySelector('#m3dCmpTitle').value || '').trim();
             if (!title) return c.setError('أدخل عنوان الشكوى.');
             var bkg = bookings.find(function (b) { return b.id === selBkg; }) || {};
-            var slaHours = selSev === 'CRITICAL' ? 4 : selSev === 'HIGH' ? 12 : selSev === 'MEDIUM' ? 24 : 72;
-            var list = (API.db.get('complaints') || []).slice();
-            var rec = {
-              id: 'CMP-2026-' + String(44 + list.length).padStart(4, '0'),
-              ticket_no: 'CMP-2026-' + String(44 + list.length).padStart(4, '0'),
-              unit_id: bkg.unit_id || API.getState().branchId || 'BR-SAN',
-              booking_id: bkg.id || '',
-              booking_no: bkg.booking_no || '-',
-              customer_id: bkg.customer_id || '',
-              customer_name: bkg.customer_name || 'عميل',
-              category: selCat,
-              severity: selSev,
-              title: title,
-              description: (c.el.querySelector('#m3dCmpDesc').value || '').trim(),
-              state: 'OPEN',
-              owner_name: 'مدير التشغيل المناوب',
-              due_at: U.addHoursIso(slaHours),
-              root_cause: '',
-              resolution_summary: '',
-              compensation: 'NONE',
-              row_version: 1,
-              created_at: U.nowIso()
-            };
-            list.unshift(rec);
-            API.db.set('complaints', list);
-            P3.logAudit('COMPLAINT_OPENED', rec.ticket_no, 'فتح شكوى (' + selSev + '): ' + title);
-            P3.pushNotification({ category: 'COMPLAINT', title: 'شكوى جديدة ' + rec.ticket_no, body: title, severity: selSev === 'CRITICAL' ? 'danger' : 'warn', linkPageId: 'complaints', refId: rec.id, unitId: rec.unit_id });
-            API.toast('تم تسجيل الشكوى ' + rec.ticket_no + ' بنجاح.');
+            await API.db.command('complaint.save',{booking_id:bkg.id||null,unit_id:bkg.unit_id||API.getState().branchId,
+              category:selCat,severity:selSev,summary:title+'\n'+(c.el.querySelector('#m3dCmpDesc').value||'').trim()});
+            API.toast('تم تسجيل الشكوى بنجاح.');
             return true;
           }
         }
@@ -405,29 +346,19 @@
         UI.bindDropdowns(el, { res_st: function (v) { selState = v; }, res_comp: function (v) { selComp = v; } });
       },
       actions: [
-        { label: 'إلغاء', variant: 'ghost', onClick: function (c) { c.close(); } },
+        { label: 'إلغاء', variant: 'ghost', onClick: async function (c) { c.close(); } },
         {
           label: 'حفظ التحديث',
           variant: 'primary',
-          onClick: function (c) {
+          onClick: async function (c) {
             var root = (c.el.querySelector('#m3dRoot').value || '').trim();
             var sum = (c.el.querySelector('#m3dSum').value || '').trim();
             if ((selState === 'RESOLVED' || selState === 'CLOSED') && (!root || !sum)) {
               return c.setError('يجب إدخال السبب الجذري وملخص الحل قبل إغلاق الشكوى.');
             }
-            var list = (API.db.get('complaints') || []).slice();
-            var idx = list.findIndex(function (x) { return x.id === cmp.id; });
-            if (idx === -1) return c.setError('تعذر العثور على الشكوى.');
-            list[idx] = Object.assign({}, list[idx], {
-              state: selState,
-              compensation: selComp,
-              root_cause: root,
-              resolution_summary: sum,
-              row_version: Number(list[idx].row_version || 1) + 1
-            });
-            API.db.set('complaints', list);
-            P3.logAudit('COMPLAINT_UPDATED', cmp.ticket_no, 'تحديث الشكوى إلى ' + selState);
-            API.toast('تم تحديث الشكوى ' + cmp.ticket_no + ' بنجاح.');
+            const state={INVESTIGATING:'IN_PROGRESS',AWAITING_CUSTOMER:'ESCALATED',RESOLVED:'RESOLVED',CLOSED:'CLOSED'}[selState];
+            await API.db.command('complaint.save',{state,resolution_note:root+'\n'+sum+'\nالتعويض المقترح: '+selComp},cmp.id,Number(cmp.row_version));
+            API.toast('تم تحديث الشكوى بنجاح.');
             return true;
           }
         }

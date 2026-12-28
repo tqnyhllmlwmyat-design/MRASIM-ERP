@@ -541,7 +541,7 @@
 
           const items = [
             {
-              label: '⬇ تنزيل النسخة (JSON)',
+              label: '⬇ تنزيل النسخة المضغوطة',
               onClick() {
                 const res = P6.backup.downloadSnapshot(snap.id);
                 if (res && res.ok) setNotice('ok', `تم بدء تنزيل النسخة ${snap.id}.`);
@@ -550,8 +550,8 @@
             },
             {
               label: '✓ التحقق من البصمة (SHA-256)',
-              onClick() {
-                const v = P6.backup.verifySnapshot(snap.id);
+              async onClick() {
+                const v = await P6.backup.verifySnapshot(snap.id);
                 if (v && v.ok) {
                   setNotice('ok', `بصمة النسخة ${snap.id} سليمة وموثقة (${truncateHash(v.checksum)}).`);
                 } else {
@@ -582,8 +582,9 @@
 
           items.push({
             label: '🖨 طباعة شهادة النسخة A4',
-            onClick() {
-              const v = P6.backup.verifySnapshot(snap.id);
+            async onClick() {
+              const v = await P6.backup.verifySnapshot(snap.id);
+              if(!v.ok)return setNotice('warn',v.error||'لم يتم التحقق من البصمة.');
               P6.print.renderPrintSheet(
                 'شهادة النسخة الاحتياطية',
                 `توثيق اللقطة ${snap.id} ببصمة SHA-256`,
@@ -602,7 +603,7 @@
       const latest = snaps.length ? snaps[0] : null;
       const safetyCount = snaps.filter(s => s.source === 'AUTO_PRE_RESTORE').length;
       const dbStats = getCurrentDbStats();
-      const latestVerify = latest ? P6.backup.verifySnapshot(latest.id) : null;
+      const latestVerify = latest ? {ok:false} : null;
       const verifyLabel = latestVerify
         ? (latestVerify.ok ? 'موثقة ✓' : 'غير مفحوصة')
         : 'لا توجد نسخ';
@@ -619,7 +620,7 @@
         P6.ui.kpiCard(
           'حالة قاعدة البيانات الحالية',
           `${dbStats.tablesCount} جدول / ${dbStats.totalRecords} سجل`,
-          `استهلاك localStorage: ${formatBytes(dbStats.lsBytes)}`,
+          `السجلات المتاحة حسب الصلاحيات`,
           'ok'
         ),
         P6.ui.kpiCard(
@@ -654,7 +655,7 @@
           <div class="m6a-head">
             <div class="m6a-title-block">
               <h2 class="m6a-title">النسخ الاحتياطي والاستعادة الآمنة</h2>
-              <div class="m6a-sub">شاشة #47 · إنشاء لقطات JSON موثقة ببصمة SHA-256 والاستعادة الذرية عبر 3 خطوات محمية بلقطة أمان تلقائية</div>
+              <div class="m6a-sub">النسخ الاحتياطية الخادمية — الاستعادة من مركز التشغيل الأصلي</div>
             </div>
             <div class="m6a-actions">
               <button type="button" class="m6a-btn" id="m6eRefreshBtn">↻ تحديث السجل</button>
@@ -671,7 +672,7 @@
               <div class="m6e-card-kicker">الإجراء أ · إنشاء وحفظ</div>
               <h3 class="m6e-card-heading">💾 إنشاء نسخة احتياطية كاملة</h3>
               <p class="m6e-card-desc">
-                يُصدّر كامل جداول النظام الحالية إلى ملف <span class="m6a-ltr">JSON</span> مع حساب بصمة تحقق رقمية
+                يُنشئ الخادم نسخة SQLite متسقة مضغوطة مع حساب بصمة تحقق رقمية
                 <span class="m6a-ltr">SHA-256</span> وتسجيلها تلقائياً في سجل النسخ الاحتياطية.
               </p>
               <div class="m6a-field">
@@ -686,7 +687,7 @@
                     ${canManage ? '' : 'disabled'}
                   >
                   <button type="button" class="m6a-btn m6a-btn-primary" id="m6eCreateBtn" ${!canManage || state.creating ? 'disabled' : ''}>
-                    ${state.creating ? 'جاري الإنشاء...' : 'إنشاء وتنزيل نسخة JSON مع SHA-256'}
+                    ${state.creating ? 'جاري الإنشاء...' : 'إنشاء وتنزيل نسخة SQL مع SHA-256'}
                   </button>
                 </div>
               </div>
@@ -696,17 +697,9 @@
             <!-- Card B: Safe Restore from JSON -->
             <div class="m6e-action-card m6e-action-card-b">
               <div class="m6e-card-kicker">الإجراء ب · تحقق واستعادة</div>
-              <h3 class="m6e-card-heading">🛡 استعادة آمنة من ملف JSON</h3>
-              <p class="m6e-card-desc">
-                ارفع ملف نسخة احتياطية بصيغة <span class="m6a-ltr">.json</span> ليتم فحصه مبدئياً
-                (<span class="m6a-ltr">Dry-Run</span>) وفتح معالج الاستعادة الآمنة ذي الـ 3 خطوات تلقائياً.
-              </p>
-              <div class="m6e-upload-zone" id="m6eDropZone">
-                <input id="m6eFileInput" type="file" accept=".json" ${canManage ? '' : 'disabled'}>
-                <div class="m6e-upload-icon">📂</div>
-                <div class="m6e-upload-title">اضغط لاختيار ملف JSON أو اسحبه وأفلته هنا</div>
-                <div class="m6e-upload-hint">يبدأ التحقق من البصمة SHA-256 والمقارنة الجدولية فوراً دون تعديل البيانات</div>
-              </div>
+              <h3 class="m6e-card-heading">استعادة قاعدة البيانات</h3>
+              <p class="m6e-card-desc">تتم الاستعادة بعد إيقاف الخدمات والتحقق من النسخة الاحتياطية، باستخدام مركز التشغيل والصيانة الأصلي. لا يُستخدم ملف JSON لاستبدال سجلات SQL.</p>
+              <a class="m6a-btn" href="./index.php#/sync">فتح إدارة المزامنة (للاستعادة استخدم نافذة مركز التشغيل والصيانة المستقلة على Windows)</a>
             </div>
           </div>
 
@@ -782,8 +775,7 @@
           }
 
           const snap = res.snapshot;
-          const fname = (snap && snap.filename) || `mrasim-backup-${todayIso()}.json`;
-          downloadJson(fname, res.payload || snap);
+          P6.backup.downloadSnapshot(snap.id);
           setNotice('ok', `تم إنشاء وتنزيل النسخة ${snap.id} بنجاح ببصمة ${truncateHash(snap.checksum)}.`);
           draw();
         });

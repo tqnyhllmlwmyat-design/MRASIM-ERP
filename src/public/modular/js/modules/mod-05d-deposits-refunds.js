@@ -514,7 +514,7 @@
           if (box) box.innerHTML = `<div class="m5a-banner m5a-banner-err">${esc(msg)}</div>`;
         };
 
-        el.querySelector('#m5dDepSaveBtn').addEventListener('click', () => {
+        el.querySelector('#m5dDepSaveBtn').addEventListener('click', async () => {
           if (!selBkgId) return showErr('يرجى اختيار الحجز المرتبط.');
           if (!selAccId) return showErr(`لا يوجد حساب خزينة/بنك نشط بعملة ${selCurr} لهذا الفرع.`);
           const amt = Number(el.querySelector('#m5dDepAmt').value);
@@ -528,77 +528,10 @@
           const cCheck = C.assertSame(acc.currency_code, selCurr);
           if (!cCheck.ok) return showErr(cCheck.error);
 
-          const depLiabAcc = P5.accounts.ensureSystemAccount(selUnit, 'DEPOSIT_LIABILITY', selCurr);
-          const lockCheck = P5.periodLock.assertOpen([acc.id, depLiabAcc.id], postAt);
-          if (!lockCheck.ok) return showErr(`HTTP ${lockCheck.code}: ${lockCheck.error}`);
-
-          const drNo = P5.ops.nextDocNo('DR', selUnit);
-          const opId = U.uid('OP-DEP');
-          const actor = U.currentActor();
-
-          const jRes = P5.ledger.postJournal({
-            operation_id: opId,
-            op_kind: 'DEPOSIT_IN',
-            unit_id: selUnit,
-            booking_id: selBkgId,
-            currency_code: selCurr,
-            posted_at: postAt,
-            idempotency_key: `DEPIN-${opId}`,
-            description: `تأمين تلفيات ${drNo} للحجز ${selBkgId}`,
-            lines: [
-              { account_id: acc.id, direction: 'DEBIT', amount: amt, description: `تحصيل تأمين ${drNo}` },
-              { account_id: depLiabAcc.id, direction: 'CREDIT', amount: amt, description: `التزام تأمين ${selBkgId}` }
-            ]
-          });
-          if (!jRes.ok) return showErr(`HTTP ${jRes.code}: ${jRes.error}`);
-
-          const opsList = getOps().slice();
-          opsList.unshift({
-            id: opId,
-            unit_id: selUnit,
-            booking_id: selBkgId,
-            invoice_id: null,
-            op_kind: 'DEPOSIT_IN',
-            state: 'POSTED',
-            channel: acc.account_kind === 'CASH' ? 'CASH' : (acc.account_kind === 'WALLET' ? 'WALLET' : 'BANK'),
-            channel_account_id: acc.id,
-            fund_account_id: acc.id,
-            settlement_amount: M.fromUnits(M.toUnits(amt)),
-            settlement_currency: selCurr,
-            payment_purpose: 'SECURITY',
-            effect_bucket: 'DEPOSIT',
-            external_reference: extRef || drNo,
-            voucher_no: drNo,
-            description: note || `استلام تأمين تلفيات للحجز ${selBkgId}`,
-            journal_id: jRes.journal_id,
-            posted_at: postAt,
-            created_actor: actor.userId,
-            maker_user_id: actor.userId,
-            row_version: 1
-          });
-          API.db.set('financial_operations', opsList);
-
-          const docsList = getDocs().slice();
-          const bkg = getBookingById(selBkgId);
-          docsList.unshift({
-            id: U.uid('DOC-DR'),
-            unit_id: selUnit,
-            booking_id: selBkgId,
-            doc_kind: 'DEPOSIT_RECEIPT',
-            document_no: drNo,
-            state: 'ISSUED',
-            currency_code: selCurr,
-            total_amount: M.fromUnits(M.toUnits(amt)),
-            issued_at: postAt,
-            party_snapshot: { name: (bkg && bkg.customer_name) || '' },
-            operation_id: opId,
-            row_version: 1
-          });
-          API.db.set('documents', docsList);
-
-          U.logAudit('deposit.received', 'financial_operation', opId, { booking_id: selBkgId, voucher_no: drNo, amount: amt, currency_code: selCurr });
-          U.pushNotification('استلام تأمين تلفيات جديد', `تم إصدار سند التأمين ${drNo} بمبلغ ${M.fmt(amt, selCurr)} للحجز ${selBkgId}.`, 'info', PAGE_ID);
-          UI.toast(`تم استلام التأمين وإصدار السند ${drNo}`, 'ok');
+          if(!extRef)return showErr('أدخل مرجع القبض الفعلي.');
+          try{await API.db.command('finance.receive',{booking_id:selBkgId,purpose:'DEPOSIT',currency:selCurr,channel:acc.account_kind,account_id:acc.id,amount:amt,reference:extRef,note});}
+          catch(error){return showErr(error.message);}
+          UI.toast('تم إرسال سند التأمين للمطابقة المستقلة.','ok');
           close();
           rerender();
         });
@@ -648,7 +581,7 @@
       <div id="m5dDmgPreview">${buildInfo(getSelDmg())}</div>
       <div class="m5a-field">
         <label class="m5a-label">مرجع إثبات الضرر (<span class="m5a-ltr">DAMAGE_PROOF</span>) — إلزامي *</label>
-        <input type="text" class="m5a-input" id="m5dDmgProof" placeholder="مثال: PRF-WOL-408-IMG أو رابط محضر مصوّر">
+        <input type="text" class="m5a-input" id="m5dDmgProof" value="${esc(getSelDmg()?.line?.damage_proof_id || '')}" placeholder="معرف الإثبات المحفوظ من محضر التسليم">
       </div>
       <div class="m5a-field">
         <label class="m5a-label">ملاحظات / مبررات الاستقطاع</label>
@@ -677,9 +610,9 @@
           if (box) box.innerHTML = `<div class="m5a-banner m5a-banner-err">${esc(msg)}</div>`;
         };
 
-        el.querySelector('#m5dDmgSubmitBtn').addEventListener('click', () => {
+        el.querySelector('#m5dDmgSubmitBtn').addEventListener('click', async () => {
           const d = getSelDmg();
-          const proof = (el.querySelector('#m5dDmgProof').value || '').trim();
+          const proof = d.line.damage_proof_id || (el.querySelector('#m5dDmgProof').value || '').trim();
           if (!proof) {
             return showErr('HTTP 422: مرجع إثبات الضرر (DAMAGE_PROOF) إلزامي قبل تقديم طلب الاستقطاع.');
           }
@@ -689,50 +622,12 @@
             return showErr(`HTTP 409: مبلغ الضرر (${M.fmt(d.amount, d.currency_code)}) يتجاوز التأمين المحتجز المتاح (${M.fmt(row.deposit_held, d.currency_code)}).`);
           }
 
-          const actor = U.currentActor();
-          const opId = U.uid('OP-DDT');
-          const approvalId = U.uid('AP-DDT');
-          const digest = P5.sod.computeDigest({
-            op_kind: 'DEPOSIT_DEDUCT',
-            booking_id: d.booking_id,
-            damage_line_id: d.id,
-            amount: d.amount,
-            currency_code: d.currency_code,
-            damage_proof_ref: proof
-          });
-
-          const opsList = getOps().slice();
-          opsList.unshift({
-            id: opId,
-            approval_id: approvalId,
-            unit_id: d.unit_id,
-            booking_id: d.booking_id,
-            work_order_id: d.work_order_id,
-            source_op_id: row.primary_source_op ? row.primary_source_op.id : null,
-            op_kind: 'DEPOSIT_DEDUCT',
-            state: 'AWAITING_APPROVAL',
-            channel: 'INTERNAL',
-            settlement_amount: d.amount,
-            settlement_currency: d.currency_code,
-            effect_bucket: 'DEPOSIT',
-            damage_line_id: d.id,
-            damage_proof_ref: proof,
-            description: note || `استقطاع ضرر معتمد (${d.id}): ${d.description}`,
-            subject_digest: digest,
-            requested_by_user_id: actor.userId,
-            maker_user_id: actor.userId,
-            created_actor: actor.userId,
-            created_at: U.nowIso(),
-            decided_by_user_id: null,
-            executed_by_user_id: null,
-            posted_at: null,
-            row_version: 1
-          });
-          API.db.set('financial_operations', opsList);
-
-          U.logAudit('deposit.deduct_requested', 'financial_operation', opId, { booking_id: d.booking_id, damage_line_id: d.id, proof, amount: d.amount, currency_code: d.currency_code });
-          U.pushNotification('طلب استقطاع ضرر من التأمين', `تم رفع طلب استقطاع ${M.fmt(d.amount, d.currency_code)} للبند ${d.id} بانتظار المراجعة المستقلة.`, 'warning', PAGE_ID);
-          UI.toast('تم رفع طلب استقطاع الضرر للمراجعة الرباعية (SoD)', 'ok');
+          const source=row.primary_source_op;
+          if(!source)return showErr('لا يوجد تأمين مثبت.');
+          if(!/^[a-f0-9]{32}$/i.test(proof))return showErr('أدخل معرف مرفق إثبات ضرر مرفوع ومعتمد.');
+          try{await API.db.command('finance.depositDeduct',{amount:d.amount,evidence_id:proof,reason:note||'طلب استقطاع ضرر'},source.id,Number(source.row_version));}
+          catch(error){return showErr(error.message);}
+          UI.toast('تم رفع طلب الاستقطاع للاعتماد.','ok');
           close();
           state.tab = 'approvals';
           rerender();
@@ -798,7 +693,7 @@
           if (box) box.innerHTML = `<div class="m5a-banner m5a-banner-err">${esc(msg)}</div>`;
         };
 
-        el.querySelector('#m5dRfdSubmitBtn').addEventListener('click', () => {
+        el.querySelector('#m5dRfdSubmitBtn').addEventListener('click', async () => {
           const amt = Number(el.querySelector('#m5dRfdAmt').value);
           if (!M.isValidPositive(amt)) return showErr('يرجى إدخال مبلغ استرداد موجب وصحيح.');
           if (M.toUnits(amt) > M.toUnits(row.net_refundable)) {
@@ -809,53 +704,12 @@
           const cCheck = C.assertSame(acc.currency_code, curr);
           if (!cCheck.ok) return showErr(`HTTP ${cCheck.code}: ${cCheck.error}`);
 
-          const lockCheck = P5.periodLock.assertOpen([acc.id], U.nowIso());
-          if (!lockCheck.ok) return showErr(`HTTP ${lockCheck.code}: ${lockCheck.error}`);
-
-          const actor = U.currentActor();
-          const opId = U.uid('OP-DRF');
-          const approvalId = U.uid('AP-DRF');
-          const note = (el.querySelector('#m5dRfdNote').value || '').trim();
-          const digest = P5.sod.computeDigest({
-            op_kind: 'DEPOSIT_REFUND',
-            booking_id: row.booking_id,
-            amount: M.fromUnits(M.toUnits(amt)),
-            currency_code: curr,
-            fund_account_id: acc.id
-          });
-
-          const opsList = getOps().slice();
-          opsList.unshift({
-            id: opId,
-            approval_id: approvalId,
-            unit_id: row.unit_id,
-            booking_id: row.booking_id,
-            source_op_id: row.primary_source_op ? row.primary_source_op.id : null,
-            op_kind: 'DEPOSIT_REFUND',
-            state: 'AWAITING_APPROVAL',
-            channel: acc.account_kind === 'CASH' ? 'CASH' : (acc.account_kind === 'WALLET' ? 'WALLET' : 'BANK'),
-            channel_account_id: acc.id,
-            fund_account_id: acc.id,
-            settlement_amount: M.fromUnits(M.toUnits(amt)),
-            settlement_currency: curr,
-            effect_bucket: 'DEPOSIT',
-            description: note || `استرداد صافي تأمين التلفيات للحجز ${row.booking_id}`,
-            subject_digest: digest,
-            requested_by_user_id: actor.userId,
-            maker_user_id: actor.userId,
-            created_actor: actor.userId,
-            created_at: U.nowIso(),
-            decided_by_user_id: null,
-            executed_by_user_id: null,
-            voucher_no: null,
-            posted_at: null,
-            row_version: 1
-          });
-          API.db.set('financial_operations', opsList);
-
-          U.logAudit('deposit.refund_requested', 'financial_operation', opId, { booking_id: row.booking_id, amount: amt, currency_code: curr, fund_account_id: acc.id });
-          U.pushNotification('طلب استرداد تأمين جديد', `تم تقديم طلب استرداد ${M.fmt(amt, curr)} للحجز ${row.booking_id} بانتظار المراجعة المستقلة.`, 'info', PAGE_ID);
-          UI.toast('تم تقديم طلب الاسترداد وإدخاله طابور الرقابة الرباعية (Four-Eyes)', 'ok');
+          const source=row.primary_source_op;
+          if(!source)return showErr('لا يوجد تأمين مثبت قابل للرد.');
+          const note=(el.querySelector('#m5dRfdNote').value||'').trim();
+          try{await API.db.command('finance.depositRefund',{amount:amt,account_id:acc.id,channel:acc.account_kind,reason:note||'طلب رد تأمين'},source.id,Number(source.row_version));}
+          catch(error){return showErr(error.message);}
+          UI.toast('تم رفع طلب الرد للاعتماد.','ok');
           close();
           state.tab = 'approvals';
           rerender();
@@ -936,7 +790,7 @@
       ${op.state === 'APPROVED' ? `
         <div class="m5a-field">
           <label class="m5a-label">تاريخ التنفيذ / الترحيل</label>
-          <input type="date" class="m5a-input" id="m5dExecDate" value="${U.todayIso()}">
+          <input type="date" class="m5a-input" id="m5dExecDate" value="${U.todayIso()}" readonly><label>مرجع الصرف الفعلي</label><input class="m5a-input" id="m5dExecRef">
         </div>
       ` : ''}
     `;
@@ -963,7 +817,7 @@
 
         const approveBtn = el.querySelector('#m5dApproveBtn');
         if (approveBtn) {
-          approveBtn.addEventListener('click', () => {
+          approveBtn.addEventListener('click', async () => {
             const curOp = getOps().find(o => o.id === opId);
             if (!curOp) return;
             const check = P5.sod.assertReviewer(curOp, U.currentActor());
@@ -971,20 +825,8 @@
               UI.toast(`HTTP ${check.code}: ${check.error}`, 'err');
               return showErr(`HTTP ${check.code}: ${check.error}`);
             }
-            const actorNow = U.currentActor();
-            const list = getOps().map(o => {
-              if (o.id !== opId) return o;
-              return Object.assign({}, o, {
-                state: 'APPROVED',
-                decided_by_user_id: actorNow.userId,
-                reviewer_user_id: actorNow.userId,
-                decided_at: U.nowIso(),
-                row_version: (o.row_version || 1) + 1
-              });
-            });
-            API.db.set('financial_operations', list);
-            U.logAudit('deposit.approved', 'financial_operation', opId, { op_kind: curOp.op_kind, reviewer: actorNow.userId });
-            UI.toast('تم اعتماد الطلب بنجاح (المراجعة المستقلة).', 'ok');
+            try{await API.db.command('finance.approve',{decision:'APPROVED',reason:'اعتماد طلب التسوية'},curOp.id,Number(curOp.row_version));}
+            catch(error){return showErr(error.message);}
             close();
             rerender();
           });
@@ -992,7 +834,7 @@
 
         const rejectBtn = el.querySelector('#m5dRejectBtn');
         if (rejectBtn) {
-          rejectBtn.addEventListener('click', () => {
+          rejectBtn.addEventListener('click', async () => {
             const curOp = getOps().find(o => o.id === opId);
             if (!curOp) return;
             const check = P5.sod.assertReviewer(curOp, U.currentActor());
@@ -1002,20 +844,8 @@
             }
             const reason = (el.querySelector('#m5dRejReason').value || '').trim();
             if (!reason) return showErr('يرجى كتابة سبب الرفض قبل المتابعة.');
-            const actorNow = U.currentActor();
-            const list = getOps().map(o => {
-              if (o.id !== opId) return o;
-              return Object.assign({}, o, {
-                state: 'REJECTED',
-                decided_by_user_id: actorNow.userId,
-                decided_at: U.nowIso(),
-                reject_reason: reason,
-                row_version: (o.row_version || 1) + 1
-              });
-            });
-            API.db.set('financial_operations', list);
-            U.logAudit('deposit.rejected', 'financial_operation', opId, { op_kind: curOp.op_kind, reason });
-            UI.toast('تم رفض الطلب وتحرير المبلغ المحجوز.', 'ok');
+            try{await API.db.command('finance.approve',{decision:'REJECTED',reason:reason},curOp.id,Number(curOp.row_version));}
+            catch(error){return showErr(error.message);}
             close();
             rerender();
           });
@@ -1023,135 +853,19 @@
 
         const execBtn = el.querySelector('#m5dExecBtn');
         if (execBtn) {
-          execBtn.addEventListener('click', () => {
-            const curOp = getOps().find(o => o.id === opId);
-            if (!curOp) return;
-            const actorNow = U.currentActor();
-            const exCheck = P5.sod.assertExecutor(curOp, actorNow);
-            if (!exCheck.ok) {
-              UI.toast(`HTTP ${exCheck.code}: ${exCheck.error}`, 'err');
-              return showErr(`HTTP ${exCheck.code}: ${exCheck.error}`);
-            }
-
-            const execDate = (el.querySelector('#m5dExecDate') && el.querySelector('#m5dExecDate').value) || U.todayIso();
-            const postAt = execDate + 'T12:00:00Z';
-            const opCurr = String(curOp.settlement_currency || curOp.currency_code || 'YER').toUpperCase();
-            const amt = curOp.settlement_amount != null ? curOp.settlement_amount : curOp.amount;
-            const depLiabAcc = P5.accounts.ensureSystemAccount(curOp.unit_id, 'DEPOSIT_LIABILITY', opCurr);
-
-            if (curOp.op_kind === 'DEPOSIT_DEDUCT') {
-              if (!curOp.damage_proof_ref) {
-                return showErr('HTTP 422: مرجع إثبات الضرر (DAMAGE_PROOF) مفقود.');
-              }
-              const dmgRecAcc = P5.accounts.ensureSystemAccount(curOp.unit_id, 'DAMAGE_RECOVERY', opCurr);
-              const lck = P5.periodLock.assertOpen([depLiabAcc.id, dmgRecAcc.id], postAt);
-              if (!lck.ok) {
-                UI.toast(`HTTP ${lck.code}: ${lck.error}`, 'err');
-                return showErr(`HTTP ${lck.code}: ${lck.error}`);
-              }
-              const jRes = P5.ledger.postJournal({
-                operation_id: curOp.id,
-                op_kind: 'DEPOSIT_DEDUCT',
-                unit_id: curOp.unit_id,
-                booking_id: curOp.booking_id,
-                currency_code: opCurr,
-                posted_at: postAt,
-                idempotency_key: `DDT-EXEC-${curOp.id}`,
-                description: `استقطاع ضرر معتمد ${curOp.damage_line_id} من التأمين`,
-                lines: [
-                  { account_id: depLiabAcc.id, direction: 'DEBIT', amount: amt, description: `تخفيض التزام التأمين — ${curOp.damage_line_id}` },
-                  { account_id: dmgRecAcc.id, direction: 'CREDIT', amount: amt, description: `تعويض أضرار — إثبات ${curOp.damage_proof_ref}` }
-                ]
-              });
-              if (!jRes.ok) return showErr(`HTTP ${jRes.code}: ${jRes.error}`);
-
-              const list = getOps().map(o => {
-                if (o.id !== opId) return o;
-                return Object.assign({}, o, {
-                  state: 'POSTED',
-                  executed_by_user_id: actorNow.userId,
-                  journal_id: jRes.journal_id,
-                  posted_at: postAt,
-                  row_version: (o.row_version || 1) + 1
-                });
-              });
-              API.db.set('financial_operations', list);
-              U.logAudit('deposit.deduct_posted', 'financial_operation', opId, { booking_id: curOp.booking_id, amount: amt, currency_code: opCurr, journal_id: jRes.journal_id });
-              UI.toast(`تم ترحيل استقطاع الضرر (${M.fmt(amt, opCurr)}) بنجاح.`, 'ok');
-              close();
-              rerender();
-            } else {
-              // DEPOSIT_REFUND execution
-              const balCheck = P5.accounts.assertSufficientBalance(curOp.fund_account_id, opCurr, amt);
-              if (!balCheck.ok) {
-                UI.toast(`HTTP ${balCheck.code}: ${balCheck.error}`, 'err');
-                return showErr(`HTTP ${balCheck.code}: ${balCheck.error}`);
-              }
-              const lck = P5.periodLock.assertOpen([curOp.fund_account_id, depLiabAcc.id], postAt);
-              if (!lck.ok) {
-                UI.toast(`HTTP ${lck.code}: ${lck.error}`, 'err');
-                return showErr(`HTTP ${lck.code}: ${lck.error}`);
-              }
-              const rvNo = P5.ops.nextDocNo('RV', curOp.unit_id);
-              const jRes = P5.ledger.postJournal({
-                operation_id: curOp.id,
-                op_kind: 'DEPOSIT_REFUND',
-                unit_id: curOp.unit_id,
-                booking_id: curOp.booking_id,
-                currency_code: opCurr,
-                posted_at: postAt,
-                idempotency_key: `DRF-EXEC-${curOp.id}`,
-                description: `صرف استرداد تأمين ${rvNo} للحجز ${curOp.booking_id}`,
-                lines: [
-                  { account_id: depLiabAcc.id, direction: 'DEBIT', amount: amt, description: `رد التزام التأمين ${rvNo}` },
-                  { account_id: curOp.fund_account_id, direction: 'CREDIT', amount: amt, description: `صرف استرداد تأمين ${rvNo}` }
-                ]
-              });
-              if (!jRes.ok) return showErr(`HTTP ${jRes.code}: ${jRes.error}`);
-
-              const list = getOps().map(o => {
-                if (o.id !== opId) return o;
-                return Object.assign({}, o, {
-                  state: 'POSTED',
-                  executed_by_user_id: actorNow.userId,
-                  voucher_no: rvNo,
-                  journal_id: jRes.journal_id,
-                  posted_at: postAt,
-                  row_version: (o.row_version || 1) + 1
-                });
-              });
-              API.db.set('financial_operations', list);
-
-              const docsList = getDocs().slice();
-              const bkg = getBookingById(curOp.booking_id);
-              docsList.unshift({
-                id: U.uid('DOC-RV'),
-                unit_id: curOp.unit_id,
-                booking_id: curOp.booking_id,
-                doc_kind: 'REFUND_VOUCHER',
-                document_no: rvNo,
-                state: 'ISSUED',
-                currency_code: opCurr,
-                total_amount: M.fromUnits(M.toUnits(amt)),
-                issued_at: postAt,
-                party_snapshot: { name: (bkg && bkg.customer_name) || '' },
-                operation_id: curOp.id,
-                row_version: 1
-              });
-              API.db.set('documents', docsList);
-
-              U.logAudit('deposit.refund_executed', 'financial_operation', opId, { booking_id: curOp.booking_id, voucher_no: rvNo, amount: amt, currency_code: opCurr });
-              U.pushNotification('تنفيذ استرداد تأمين', `تم إصدار سند الاسترداد ${rvNo} بمبلغ ${M.fmt(amt, opCurr)} للحجز ${curOp.booking_id}.`, 'info', PAGE_ID);
-              UI.toast(`تم تنفيذ الصرف وإصدار سند الاسترداد ${rvNo}`, 'ok');
-              close();
-              rerender();
-            }
+          execBtn.addEventListener('click',async()=>{
+            const op=getOps().find(o=>o.id===opId);if(!op)return;
+            const reference=String(el.querySelector('#m5dExecRef')?.value||el.querySelector('#m5dExecExtRef')?.value||'').trim();
+            if(op.op_kind==='DEPOSIT_REFUND'&&!reference)return showErr('أدخل مرجع الصرف الفعلي.');
+            try{await API.db.command('finance.execute',{reference},op.id,Number(op.row_version));}
+            catch(error){return showErr(error.message);}
+            UI.toast('تم تنفيذ الحركة في الخادم.','ok');close();rerender();
           });
         }
 
         const prBtn = el.querySelector('#m5dPrintFromDrwBtn');
         if (prBtn) {
-          prBtn.addEventListener('click', () => {
+          prBtn.addEventListener('click', async () => {
             openSettlementVoucher(row, op);
           });
         }
@@ -1661,7 +1375,7 @@
 
     // Bind tabs
     mount.querySelectorAll('[data-m5d-tab]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         state.tab = btn.getAttribute('data-m5d-tab');
         rerender();
       });
@@ -1699,7 +1413,7 @@
 
   function bindDynamicActions(root, rowMap) {
     root.querySelectorAll('[data-m5d-refund]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const key = btn.getAttribute('data-m5d-refund');
         const r = rowMap.get(key);
         if (r) openRefundRequestModal(r);
@@ -1738,13 +1452,13 @@
     });
 
     root.querySelectorAll('[data-m5d-review]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         openReviewDrawer(btn.getAttribute('data-m5d-review'));
       });
     });
 
     root.querySelectorAll('[data-m5d-deduct]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         openDeductDamageModal(
           btn.getAttribute('data-m5d-bkg'),
           btn.getAttribute('data-m5d-curr'),
@@ -1754,7 +1468,7 @@
     });
 
     root.querySelectorAll('[data-m5d-print-op]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const op = getOps().find(o => o.id === btn.getAttribute('data-m5d-print-op'));
         if (!op || !op.booking_id) return;
         const curr = String(op.settlement_currency || op.currency_code || 'YER').toUpperCase();

@@ -19,7 +19,7 @@ final class BranchCentralFence
     private const ACTOR='sync-center-fence:v1';
     private const MAX_WIRE=16384;
     private const BUSINESS=['suppliers','catalog_items','bookings','calendar_blocks','documents','document_lines','work_orders','work_order_lines','approvals',
-                            'financial_accounts','financial_operations','ledger_entries','attachments','notifications'];
+                            'financial_accounts','financial_operations','ledger_entries','attachments','notifications','complaints'];
     private readonly BranchAuthorityState $state;
     private readonly string $rawOrg;
     private bool $bound=false;
@@ -314,7 +314,7 @@ final class BranchCentralFence
         foreach(self::BUSINESS as $table)
             if($this->db->one("SELECT id FROM $table ORDER BY id LIMIT 1 FOR UPDATE")!==null)
                 throw new Fault(409,'Existing business rows require a verified data migration.');
-        if($this->db->one("SELECT id FROM audit_events WHERE entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20')
+        if($this->db->one("SELECT id FROM audit_events WHERE entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20','T22')
                       OR event_kind='COMMAND_INTAKE'
                       OR (event_kind='COMMAND_RESULT' AND (COALESCE(result_code,'')<>'SUCCESS' OR
                         COALESCE(JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.action')),'') NOT IN

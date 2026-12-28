@@ -8,7 +8,7 @@ function freshState(){
     step: 1,
     kind: "INSTITUTION",
     mode: "LOCAL",
-    ip: "192.168.1.100",
+    ip: "127.0.0.1",
     manualIp: "",
     endpoint: "",
     key: "",
@@ -135,7 +135,7 @@ function customIpDropdown(){
         ).join("") +
       '</div>' +
     '</div>' +
-    '<span class="field-hint">عناوين للعرض فقط؛ النسخة الفعلية تقرأ محولات الشبكة من Windows.</span>' +
+    '<span class="field-hint">اختر أحد عناوين الشبكة المتاحة على هذا الجهاز.</span>' +
   '</div>' +
   (state.ip === "manual" ? fieldHtml("manualIp", "عنوان IPv4 اليدوي", { ltr: true, placeholder: "192.168.1.100", required: true }) : "");
 }
@@ -273,8 +273,8 @@ function buildPlan(){
   }
   if (remote()) {
     return [
-      ["التحقق من عنوان الخادم", "فحص رابط HTTPS المستهدف (محاكاة)"],
-      [newCloud() ? "تهيئة المؤسسة السحابية" : "التحقق من مفتاح الربط", "محاكاة مطابقة المفتاح والصلاحيات"],
+      ["التحقق من عنوان الخادم", "فحص رابط HTTPS المستهدف"],
+      [newCloud() ? "تهيئة المؤسسة السحابية" : "التحقق من مفتاح الربط", "مطابقة المفتاح والصلاحيات"],
       ["حفظ إعدادات الاتصال", "تجهيز واجهة تسجيل الدخول المكتبية"]
     ];
   }
@@ -283,7 +283,7 @@ function buildPlan(){
     ["تشغيل قاعدة البيانات", "تهيئة خدمة MySQL المحلية"],
     ["إنشاء الجداول وحساب المالك", "بناء هوية المنشأة ومصفوفة الصلاحيات"],
     ["تشغيل خادم مراسيم", "تهيئة الخدمات وربط الشبكة المحلية"],
-    ["إنشاء تطبيق الهاتف", "إعداد حزمة Android التجريبية"]
+    ["إنشاء تطبيق الهاتف", "إعداد تطبيق Android"]
   ];
 }
 
@@ -296,21 +296,15 @@ function renderStep3(){
       '<dl class="review-grid">' + rows.map(([k, v]) =>
         '<div class="review-cell' + (k === "عنوان الاتصال" ? ' wide' : '') + '"><dt>' + esc(k) + '</dt><dd><bdi>' + esc(v) + '</bdi></dd></div>'
       ).join("") + '</dl>' +
-      noteHtml("راجع البيانات بدقة؛ لن يبدأ التنفيذ إلا بالضغط على زر «بدء التهيئة». هذا نموذج محاكاة ولا يغيّر أي شيء على جهازك."),
+      noteHtml("راجع البيانات بدقة؛ لن يبدأ التنفيذ إلا بالضغط على زر «بدء التهيئة». سيتم تجهيز بيئة التشغيل الفعلية بعد التأكيد."),
       "تأكيد قبل التنفيذ");
-    if (!remote() && !independent()) {
-      html += sectionHtml("2", "خيارات سيناريو المعاينة",
-        '<div class="toggle-list single">' +
-          toggleHtml("failDemo", "محاكاة تعثر قاعدة البيانات", "خيار تجريبي لعرض رسالة الخطأ وآلية إعادة المحاولة من نفس المرحلة.") +
-        '</div>', "اختبار الأعطال");
-    }
     return html;
   }
 
   const r = state.run;
   const doneCount = r.status.filter(s => s === "done").length;
   const pct = Math.round((doneCount / r.status.length) * 100);
-  const heading = r.done ? "اكتملت محاكاة التهيئة بنجاح" : r.failed ? "تعثر التنفيذ التجريبي" : "جارٍ تنفيذ التهيئة…";
+  const heading = r.done ? "اكتملت التهيئة بنجاح" : r.failed ? "تعثر التنفيذ" : "جارٍ تنفيذ التهيئة…";
 
   let body =
     '<div class="progress-top"><div><h3>' + heading + '</h3><small>اكتملت ' + doneCount + ' من ' + r.status.length + ' مراحل</small></div><div class="progress-pct">' + pct + '%</div></div>' +
@@ -321,24 +315,24 @@ function renderStep3(){
         '<div><strong>' + esc(t) + '</strong><small>' + esc(d) + '</small></div></div>' +
         '<span class="phase-tag">' + phaseLabels[r.status[i]] + '</span></li>'
     ).join("") + '</ol>' +
-    '<div class="console-box"><div class="console-head"><span>سجل التنفيذ المباشر (محاكاة)</span><span>MRASIM-SETUP.LOG</span></div>' +
+    '<div class="console-box"><div class="console-head"><span>سجل التنفيذ المباشر</span><span>MRASIM-SETUP.LOG</span></div>' +
     '<div class="log-body" id="log-body">' + r.logs.map(l =>
       '<div class="log-line ' + l.cls + '"><span class="log-ts">[' + esc(l.ts) + ']</span><span class="log-msg">' + esc(l.msg) + '</span></div>'
     ).join("") + '</div></div>';
 
   if (r.failed) {
     body += '<div class="error-banner" role="alert" style="margin-top:12px"><div class="error-banner-left">' + ico('alert') +
-      '<span><strong>توقف تجريبي عند تشغيل قاعدة البيانات.</strong> يمكنك الضغط على «إعادة المحاولة» للاستئناف من نفس المرحلة.</span></div></div>';
+      '<span><strong>توقف تنفيذ التهيئة.</strong> راجع سجل التنفيذ قبل إعادة المحاولة.</span></div></div>';
   } else if (r.done) {
     body += '<div class="success-box" role="status"><span class="success-ico">' + ico('check') + '</span><div><strong>' +
-      (independent() ? "الهوية التجريبية جاهزة للاعتماد" : "اكتملت جميع خطوات التهيئة بنجاح") +
+      (independent() ? "الهوية جاهزة للاعتماد" : "اكتملت جميع خطوات التهيئة بنجاح") +
       '</strong><small>' +
       (independent()
-        ? "تحتاج هوية الفرع إلى اعتماد مركزي في النظام الحقيقي. لم تُنشأ مفاتيح ولم يُفعّل التشغيل."
-        : "أصبح زر «فتح تسجيل الدخول» متاحًا الآن لاستعراض شاشة الدخول المكتبية. لم يتم إنشاء قاعدة بيانات أو تشغيل خادم فعلي.") +
+        ? "يتطلب تشغيل الفرع المستقل اكتمال الاعتماد الموقّع من المركز."
+        : "أصبح زر «فتح تسجيل الدخول» متاحًا بعد نتيجة نجاح المثبت الفعلية.") +
       '</small></div></div>';
   } else {
-    body += noteHtml("هذه محاكاة مرئية فقط؛ لا يتم تثبيت أو تعديل أي ملفات على جهازك.");
+    body += noteHtml("يجري تنفيذ التهيئة عبر مشغّل مراسيم المثبّت.");
   }
   return sectionHtml("1", "متابعة التنفيذ المباشر", body, "وحدة التثبيت");
 }
@@ -377,7 +371,7 @@ function updateDock(){
   const r = state.run;
   $("rail-mode-pill").textContent = independent() ? "فرع مستقل" : modeNames[state.mode].split(" ")[0];
   $("sb-arch").textContent = kindNames[state.kind] + (independent() ? "" : " · " + modeNames[state.mode]);
-  $("sb-state").textContent = r?.failed ? "توقف تجريبي" : r?.done ? "اكتملت التهيئة" : r ? "جارٍ التنفيذ…" : "جاهز — الخطوة " + state.step + " من 3";
+  $("sb-state").textContent = r?.failed ? "توقف التنفيذ" : r?.done ? "اكتملت التهيئة" : r ? "جارٍ التنفيذ…" : "جاهز — الخطوة " + state.step + " من 3";
 }
 
 function render(scrollTop = false){
@@ -433,7 +427,7 @@ function render(scrollTop = false){
   const busy = !!(r && !r.done && !r.failed);
   $("btn-back").hidden = state.step === 1 || !!r;
   $("btn-next").disabled = busy;
-  $("btn-example").hidden = state.step === 3;
+  $("btn-example").hidden = true;
   $("btn-next").textContent = state.step < 3
     ? "متابعة ←"
     : !r
@@ -445,7 +439,7 @@ function render(scrollTop = false){
           : "جارٍ التهيئة…";
 
   $("footer-status").innerHTML = '<strong>الخطوة ' + state.step + ' من 3</strong><span>·</span><span>' +
-    (busy ? "يرجى الانتظار حتى اكتمال المحاكاة…" : r?.done ? "اكتملت المعاينة بنجاح" : r?.failed ? "توقف تجريبي — جاهز لإعادة المحاولة" : "وضع المعاينة المحلية — لا اتصال بالخادم") + '</span>';
+    (busy ? "يرجى الانتظار حتى اكتمال التهيئة…" : r?.done ? "اكتملت التهيئة بنجاح" : r?.failed ? "توقف التنفيذ — جاهز لإعادة المحاولة" : "تهيئة فعلية عبر مثبت مراسيم") + '</span>';
 
   if (scrollTop) $("wizard").scrollTop = 0;
   const lb = $("log-body");
@@ -492,12 +486,12 @@ function validateStep(){
       throw Error("أدخل رابط HTTPS صالحًا دون بيانات دخول أو استعلام.");
     }
     if (remote() && !/^[a-f0-9]{64}$/i.test(state.key)) {
-      throw Error("أدخل مفتاحًا تجريبيًا يتكون من 64 رمزًا سداسيًا عشريًا.");
+      throw Error("أدخل مفتاح الربط يتكون من 64 رمزًا سداسيًا عشريًا.");
     }
   }
   if (state.step === 2 && independent()) {
     if (!/^[a-f0-9]{32}$/i.test(state.orgId) || !/^[a-f0-9]{32}$/i.test(state.branchId)) {
-      throw Error("أدخل معرّفي المؤسسة والفرع التجريبيين: 32 رمزًا سداسيًا عشريًا لكل منهما.");
+      throw Error("أدخل معرّفي المؤسسة والفرع: 32 رمزًا سداسيًا عشريًا لكل منهما.");
     }
   }
   if (state.step === 2 && identity()) {
@@ -518,9 +512,73 @@ function nowTs(){
   const d = new Date();
   return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, "0")).join(":");
 }
-function runSimulation(){
-  state.password = state.confirm = state.key = "";
-  location.replace("./classic-setup.html");
+const nativeBridge=window.chrome?.webview;
+const pendingNative=new Map();
+let nativeEnvironment=null;
+function nativeRequest(command,payload={}){
+  return new Promise((resolve,reject)=>{
+    if(!nativeBridge)return reject(new Error('افتح معالج التهيئة من اختصار مراسيم المثبت على Windows.'));
+    const id=crypto.randomUUID();pendingNative.set(id,{resolve,reject});nativeBridge.postMessage({id,command,payload});
+  });
+}
+const onNativeMessage=event=>{
+  const reply=event.data;
+  const pending=pendingNative.get(reply.id);
+  if(!pending)return;
+  if(reply.progress){
+    if(state.run){
+      state.run.logs.push({ts:nowTs(),msg:String(reply.progress),cls:''});
+      if(state.run.logs.length>80)state.run.logs.shift();
+      const stageMap=remote()?{connect:0,verify:1,provision:1,save:2}: {storage:0,database:1,schema:2,server:3,android:4};
+      const i=stageMap[reply.stage];
+      if(Number.isInteger(i)&&i>state.run.index){
+        for(let j=0;j<i;j++)state.run.status[j]='done';
+        state.run.index=i;state.run.status[i]='active';
+      }
+      render();
+    }
+    return;
+  }
+  pendingNative.delete(reply.id);
+  if(reply.ok)pending.resolve(reply.data);else pending.reject(new Error(reply.error||'تعذر تنفيذ التهيئة.'));
+};
+nativeBridge?.addEventListener('message',onNativeMessage);
+
+async function advancedBranchSetup(){
+  // Existing signed import/lease/enrollment implementation runs at the approved
+  // native host origin. Do not redirect to an untrusted path or simulate provisioning.
+  const response=await fetch('./classic-setup.html',{cache:'no-store'});
+  if(!response.ok)throw new Error('واجهة اعتماد الفرع المستقل غير متاحة.');
+  const doc=new DOMParser().parseFromString(await response.text(),'text/html');
+  doc.querySelectorAll('script').forEach(node=>node.remove());
+  document.querySelectorAll('head style,head link[rel=stylesheet]').forEach(node=>node.remove());
+  for(const style of doc.querySelectorAll('head style,head link[rel=stylesheet]'))document.head.appendChild(document.importNode(style,true));
+  nativeBridge?.removeEventListener('message',onNativeMessage);
+  document.body.replaceChildren(...[...doc.body.childNodes].map(node=>document.importNode(node,true)));
+  const script=document.createElement('script');script.src='/js/windows-first-run.js';document.body.appendChild(script);
+}
+async function runProvision(){
+  const run=state.run;
+  try{
+    if(!nativeEnvironment?.runtimeReady)throw new Error('مكونات التشغيل غير جاهزة. أعد تشغيل مثبت مراسيم.');
+    if(independent()){await advancedBranchSetup();return;}
+    const payload={kind:state.kind,mode:state.mode,ip:currentIp(),endpoint:state.endpoint,key:state.key,
+      name:state.name,branch:state.branch,city:state.city,owner:state.owner,username:state.username,
+      password:state.password,confirm:state.confirm,logo:remote()?'':state.logoData,
+      customers:state.customers,suppliers:state.suppliers,cloudNew:newCloud(),orgId:state.orgId,branchId:state.branchId};
+    const result=await nativeRequest('provision',payload);
+    if(!result||typeof result!=='object')throw new Error('لم يرد إثبات تجهيز البيئة.');
+    state.result=result;
+    if(result.name)state.name=String(result.name);
+    if(result.branch)state.branch=String(result.branch);
+    run.status=run.status.map(()=> 'done');run.done=true;
+    run.logs.push({ts:nowTs(),msg:'اكتملت التهيئة وفق نتيجة المثبت الفعلية.',cls:'ok'});
+    state.password=state.confirm=state.key='';
+  }catch(error){
+    run.failed=true;run.status[run.index]='failed';state.errorMsg=error.message;
+    run.logs.push({ts:nowTs(),msg:error.message,cls:'bad'});
+  }
+  render();
 }
 
 function hardReset(){
@@ -631,7 +689,7 @@ $("stepper").addEventListener("click", e => {
   render(true);
 });
 
-$("wizard").addEventListener("submit", e => {
+$("wizard").addEventListener("submit", async e => {
   e.preventDefault();
   try {
     state.errorMsg = "";
@@ -642,9 +700,7 @@ $("wizard").addEventListener("submit", e => {
       return;
     }
     if (state.run && state.run.done) {
-      if (independent()) { hardReset(); return; }
-      state.login = true;
-      render();
+      await nativeRequest("open");
       return;
     }
     if (state.run && state.run.failed) {
@@ -653,7 +709,7 @@ $("wizard").addEventListener("submit", e => {
       state.failDemo = false;
       state.run.logs.push({ ts: nowTs(), msg: "RETRY: إعادة محاولة «" + state.run.plan[state.run.index][0] + "»…", cls: "" });
       render();
-      runSimulation();
+      await runProvision();
       return;
     }
     if (state.run) return;
@@ -664,10 +720,10 @@ $("wizard").addEventListener("submit", e => {
       index: 0,
       done: false,
       failed: false,
-      logs: [{ ts: nowTs(), msg: "INIT: بدء محاكاة التهيئة — " + p[0][0] + "…", cls: "" }]
+      logs: [{ ts: nowTs(), msg: "INIT: بدء التهيئة — " + p[0][0] + "…", cls: "" }]
     };
     render();
-    runSimulation();
+    await runProvision();
   } catch (err) {
     state.errorMsg = err.message;
     render(true);
@@ -751,3 +807,19 @@ updateClock();
 setInterval(updateClock, 15000);
 
 render();
+
+(async()=>{
+  const badge=document.querySelector('.env-badge');
+  if(badge)badge.textContent='تهيئة مراسيم الفعلية';
+  try{
+    nativeEnvironment=await nativeRequest('status');
+    if(nativeEnvironment.configured){await nativeRequest('open');return;}
+    if(nativeEnvironment.preparedBranchIdentity||nativeEnvironment.branchPreparationBlocked){await advancedBranchSetup();return;}
+    if(Array.isArray(nativeEnvironment.addresses)&&nativeEnvironment.addresses.length){
+      ipChoices.splice(0,ipChoices.length,...nativeEnvironment.addresses.map(val=>({val,label:val==='127.0.0.1'?'الجهاز الحالي':'عنوان الشبكة المحلية',badge:'متاح'})),{val:'manual',label:'إدخال يدوي',badge:'مخصص'});
+      state.ip=ipChoices[0].val;
+    }
+    if(!nativeEnvironment.runtimeReady)throw new Error('مكونات التشغيل غير جاهزة. أعد تشغيل المثبت.');
+    render();
+  }catch(error){state.errorMsg=error.message;render();}
+})();

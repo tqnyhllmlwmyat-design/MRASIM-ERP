@@ -714,9 +714,10 @@
     modalBackdrop.querySelector('#m2cMCancel').addEventListener('click', closeModal);
     const saveBtn = modalBackdrop.querySelector('#m2cMSave');
     if (saveBtn && onSubmit) {
-      saveBtn.addEventListener('click', () => {
+      saveBtn.addEventListener('click', async () => {
         errEl.classList.remove('is-show');
-        try { onSubmit({ close: closeModal, showErr }); } catch (err) { showErr(err.message || 'تعذّر الحفظ.'); }
+        if (saveBtn.disabled) return; saveBtn.disabled=true;
+        try { await onSubmit({ close: closeModal, showErr }); } catch (err) { showErr(err.message || 'تعذّر الحفظ.'); } finally { saveBtn.disabled=false; }
       });
     }
     modalBackdrop.classList.add('is-open');
@@ -808,7 +809,7 @@
           grid.querySelector('#' + id).addEventListener('input', (e) => { form[k] = e.target.value; markDirty(); });
         });
       },
-      onSubmit: ({ close }) => {
+      onSubmit: async ({ close }) => {
         const db = API.db.getAll();
         const item = db.catalog_items.find(i => i.id === form.item_id);
         if (!item) throw new Error('العنصر غير موجود.');
@@ -844,7 +845,7 @@
         }
         item.row_version = (item.row_version || 1) + 1;
         item.updated_at = nowIso();
-        API.db.replaceAll(db);
+        await API.db.command('catalog.save',{price_rules:{rules:item.price_rules.rules}},item.id,Number(item.row_version)-1);
         close();
         API.toast('تم حفظ قاعدة التسعير الموسمية وتحديث الكتالوج.');
         if (onDone) onDone();
@@ -852,7 +853,7 @@
     });
   }
 
-  function deleteRule(entry, onDone) {
+  async function deleteRule(entry, onDone) {
     const db = API.db.getAll();
     const item = db.catalog_items.find(i => i.id === entry.item.id);
     if (!item || !Array.isArray(item.price_rules?.rules)) return;
@@ -860,7 +861,8 @@
     item.row_version = (item.row_version || 1) + 1;
     item.updated_at = nowIso();
     logAudit('catalog.price.delete', item.item_code, `حذف قاعدة التسعير «${removed?.label || removed?.name || ''}»`);
-    API.db.replaceAll(db);
+    try {await API.db.command('catalog.save',{price_rules:{rules:item.price_rules.rules}},item.id,Number(item.row_version)-1);}
+    catch(err){API.toast(err.message);return;}
     API.toast('تم حذف قاعدة التسعير بنجاح.');
     if (onDone) onDone();
   }
@@ -1023,7 +1025,7 @@
     const dtInp = container.querySelector('#m2cSimDtInp');
     dtInp.addEventListener('input', () => { pricingUi.simDt = dtInp.value; renderSim(); });
     container.querySelectorAll('[data-sdt]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         pricingUi.simDt = btn.getAttribute('data-sdt');
         dtInp.value = pricingUi.simDt;
         container.querySelectorAll('[data-sdt]').forEach(b => b.classList.toggle('is-on', b === btn));
@@ -1122,30 +1124,25 @@
    * ========================================================================= */
   const mediaUi = { q: '', theme: 'ALL', item: 'ALL' };
 
-  function setMediaAsCover(mediaId, onDone) {
+  async function setMediaAsCover(mediaId, onDone) {
     const db = API.db.getAll();
     const target = (db.catalog_media || []).find(m => m.id === mediaId);
     if (!target) return;
-    db.catalog_media.forEach(m => {
-      if (m.item_id === target.item_id) m.is_cover = (m.id === target.id);
-    });
-    const item = db.catalog_items.find(i => i.id === target.item_id);
-    if (item && target.theme_key) {
-      if (!item.price_rules) item.price_rules = { category: 'عام', offering: '', photo: target.theme_key, rules: [] };
-      else item.price_rules.photo = target.theme_key;
-      item.updated_at = nowIso();
-    }
-    logAudit('media.cover', target.item_id, `تعيين الغلاف النشط «${target.caption}»`);
-    API.db.replaceAll(db);
+    const item=db.catalog_items.find(i=>i.id===target.item_id);
+    if(!item)return;
+    try {await API.db.command('catalog.mediaCover',{item_id:item.id,media_id:target.id},item.id,Number(item.row_version));}
+    catch(err){API.toast(err.message);return;}
     API.toast('تم تعيين الغلاف النشط ومزامنته مع الكتالوج والبوابة.');
     if (onDone) onDone();
   }
 
-  function deleteMediaEntry(mediaId, onDone) {
+  async function deleteMediaEntry(mediaId, onDone) {
     const db = API.db.getAll();
-    db.catalog_media = (db.catalog_media || []).filter(m => m.id !== mediaId);
-    logAudit('media.delete', mediaId, 'حذف وسيط من مكتبة الصور');
-    API.db.replaceAll(db);
+    const media=(db.catalog_media||[]).find(m=>m.id===mediaId);
+    const item=db.catalog_items.find(i=>i.id===media?.item_id);
+    if(!item)return;
+    try {await API.db.command('catalog.mediaArchive',{item_id:item.id,media_id:mediaId},item.id,Number(item.row_version));}
+    catch(err){API.toast(err.message);return;}
     API.toast('تم حذف الوسيط من المكتبة.');
     if (onDone) onDone();
   }
@@ -1221,7 +1218,7 @@
             </button>
           `).join('');
           box.querySelectorAll('[data-tk]').forEach(btn => {
-            btn.addEventListener('click', () => {
+            btn.addEventListener('click', async () => {
               form.theme_key = btn.getAttribute('data-tk');
               markDirty(); renderThemes();
             });
@@ -1239,7 +1236,7 @@
             options: [
               { value: 'THEME', label: 'سمة معمارية SVG' },
               { value: 'DATA_URI', label: 'رفع صورة محلية' },
-              { value: 'HTTPS', label: 'رابط HTTPS' }
+              
             ],
             value: form.source_type,
             onChange: (v) => {
@@ -1272,7 +1269,7 @@
           reader.readAsDataURL(f);
         });
       },
-      onSubmit: ({ close }) => {
+      onSubmit: async ({ close }) => {
         const db = API.db.getAll();
         const item = db.catalog_items.find(i => i.id === form.item_id);
         if (!item) throw new Error('اختر عنصراً مرتبطاً من الكتالوج.');
@@ -1285,25 +1282,17 @@
           throw new Error('اختر صورة للقاعة.');
         }
 
-        const newId = uid('MED');
-        if (form.is_cover) {
-          (db.catalog_media || []).forEach(m => { if (m.item_id === item.id) m.is_cover = false; });
-          if (form.source_type === 'THEME') {
-            if (!item.price_rules) item.price_rules = { category: 'عام', offering: '', photo: form.theme_key, rules: [] };
-            else item.price_rules.photo = form.theme_key;
+        if(form.source_type==='THEME'){
+          await API.db.command('catalog.mediaTheme',{item_id:item.id,theme_key:form.theme_key,caption:cap,
+            sort_order:Math.max(1,parseInt(form.sort_order||'1',10)||1),is_cover:Boolean(form.is_cover)},item.id,Number(item.row_version));
+        }else if(form.source_type==='DATA_URI'){
+          const content=form.asset_url.split(',')[1];
+          const result=await API.db.command('attachment.upload',{target_type:'item',target_id:item.id,file_purpose:'HALL_MEDIA',name:cap,content});
+          if(form.is_cover){
+            const current=API.db.get('catalog_items').find(i=>i.id===item.id);
+            await API.db.command('catalog.mediaCover',{item_id:item.id,media_id:result.id},item.id,Number(current.row_version));
           }
-        }
-        db.catalog_media.unshift({
-          id: newId, item_id: item.id, unit_id: item.unit_id,
-          source_type: form.source_type, theme_key: form.theme_key,
-          asset_url: form.source_type === 'THEME' ? '' : form.asset_url.trim(),
-          mime_type: form.source_type === 'THEME' ? 'image/svg+xml' : 'image/webp',
-          caption: cap, alt: cap, is_cover: Boolean(form.is_cover),
-          sort_order: Math.max(1, parseInt(form.sort_order || '1', 10) || 1),
-          state: 'CLEAN', created_at: nowIso()
-        });
-        logAudit('media.upload', item.item_code, `إضافة وسيط جديد «${cap}»`);
-        API.db.replaceAll(db);
+        }else throw new Error('ارفع الصورة من الجهاز لضمان التخزين والمزامنة الآمنة.');
         close();
         API.toast('تمت إضافة الوسيط وتحديث المكتبة.');
         if (onDone) onDone();
@@ -1381,7 +1370,7 @@
     `;
 
     const rstBtn = container.querySelector('#m2cResetTheme');
-    if (rstBtn) rstBtn.addEventListener('click', () => { mediaUi.theme = 'ALL'; renderMediaLibrary(container, ctx); });
+    if (rstBtn) rstBtn.addEventListener('click', async () => { mediaUi.theme = 'ALL'; renderMediaLibrary(container, ctx); });
 
     const strip = container.querySelector('#m2cThemeStrip');
     strip.innerHTML = PHOTO_THEMES.map(t => {
@@ -1394,7 +1383,7 @@
       `;
     }).join('');
     strip.querySelectorAll('[data-ftk]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const k = btn.getAttribute('data-ftk');
         mediaUi.theme = (mediaUi.theme === k) ? 'ALL' : k;
         renderMediaLibrary(container, ctx);
@@ -1478,7 +1467,7 @@
       btn.type = 'button';
       btn.className = 'btn btn-primary';
       btn.textContent = portalUi.tab === 'AUDIT' ? 'معاينة بوابة العملاء' : 'العودة لمصفوفة التدقيق';
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         portalUi.tab = portalUi.tab === 'AUDIT' ? 'PREVIEW' : 'AUDIT';
         renderDigitalPortal(container, ctx);
       });
@@ -1577,7 +1566,7 @@
     `;
 
     // Wire top gates (keeping org.booking_policy.modules.customers & db.meta.modulesEnabled.customers in sync)
-    container.querySelector('#m2cGateCustomers').addEventListener('click', () => {
+    container.querySelector('#m2cGateCustomers').addEventListener('click', async () => {
       if (!canPub) return;
       const d = API.db.getAll();
       const o = d.org_units.find(u => (u.unit_kind || (!u.parent_id ? 'ORG' : 'BRANCH')) === 'ORG');
@@ -1592,24 +1581,24 @@
       if (!d.meta.modulesEnabled) d.meta.modulesEnabled = {};
       d.meta.modulesEnabled.customers = next;
       logAudit('portal.customers_gate', 'ORG', next ? 'تفعيل بوابة العملاء والنشر العام' : 'إيقاف بوابة العملاء والنشر العام');
-      API.db.replaceAll(d);
+      await API.db.command('org.update',{customers:next},o.id,Number(o.row_version));
       API.toast(next ? 'تم تفعيل بوابة العملاء والنشر العام.' : 'تم إيقاف بوابة العملاء (حُجبت العناصر مؤقتاً).');
       renderDigitalPortal(container, ctx);
     });
 
-    container.querySelector('#m2cGateOrgPub').addEventListener('click', () => {
+    container.querySelector('#m2cGateOrgPub').addEventListener('click', async () => {
       if (!canPub) return;
       const d = API.db.getAll();
       const o = d.org_units.find(u => (u.unit_kind || (!u.parent_id ? 'ORG' : 'BRANCH')) === 'ORG');
       if (o) o.public_listing = orgPubOn ? 0 : 1;
       logAudit('portal.org_listing', 'ORG', orgPubOn ? 'إيقاف النشر العام للمنشأة' : 'تفعيل النشر العام للمنشأة');
-      API.db.replaceAll(d);
+      await API.db.command('org.update',{public_listing:!orgPubOn},o.id,Number(o.row_version));
       API.toast(orgPubOn ? 'تم إيقاف النشر العام للمنشأة.' : 'تم تفعيل النشر العام للمنشأة.');
       renderDigitalPortal(container, ctx);
     });
 
     container.querySelectorAll('[data-brgate]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         if (!canPub) return;
         const bid = btn.getAttribute('data-brgate');
         const d = API.db.getAll();
@@ -1618,14 +1607,14 @@
         const nextVal = Number(u.public_listing) === 1 ? 0 : 1;
         u.public_listing = nextVal;
         logAudit('portal.branch_listing', u.unit_code || bid, `${nextVal ? 'تفعيل' : 'إيقاف'} النشر العام للفرع`);
-        API.db.replaceAll(d);
+        await API.db.command('branch.save',{public_listing:Boolean(nextVal)},u.id,Number(u.row_version));
         API.toast(nextVal ? 'تم تفعيل النشر العام للفرع.' : 'تم إيقاف النشر العام للفرع.');
         renderDigitalPortal(container, ctx);
       });
     });
 
     container.querySelectorAll('[data-ptab]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         portalUi.tab = btn.getAttribute('data-ptab');
         renderDigitalPortal(container, ctx);
       });
@@ -1706,7 +1695,7 @@
         }).join('') : '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--ink-500);font-weight:700;">لا توجد عناصر مطابقة.</td></tr>';
 
         tbody.querySelectorAll('[data-itpub]').forEach(btn => {
-          btn.addEventListener('click', () => {
+          btn.addEventListener('click', async () => {
             const id = btn.getAttribute('data-itpub');
             const d = API.db.getAll();
             const target = d.catalog_items.find(x => x.id === id);
@@ -1717,7 +1706,7 @@
             target.row_version = (target.row_version || 1) + 1;
             target.updated_at = nowIso();
             logAudit('catalog.publish', target.item_code, `${nextVal ? 'نشر' : 'إخفاء'} العنصر «${target.name}» في البوابة`);
-            API.db.replaceAll(d);
+            await API.db.command('catalog.save',{is_public:Boolean(nextVal)},target.id,Number(target.row_version)-1);
             API.toast(nextVal ? 'تم نشر العنصر في البوابة العامة.' : 'تم تحويل العنصر إلى داخلي.');
             renderDigitalPortal(container, ctx);
           });

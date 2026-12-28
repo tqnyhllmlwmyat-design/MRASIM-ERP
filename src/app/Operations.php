@@ -96,6 +96,7 @@ function workNewLines(Context $ctx, array $order, array $input, array $booking):
     if ($input === [] || count($input) > 120) {
         throw new Fault(422, 'أدخل من بند واحد إلى 120 بند عمل.');
     }
+    $offset=(int)($ctx->db->one('SELECT MAX(line_no) AS n FROM work_order_lines WHERE org_id=? AND work_order_id=?',[bytes($order['org_id']),bytes($order['id'])])['n']??0);
     foreach (array_values($input) as $index => $entry) {
         if (!is_array($entry)) {
             throw new Fault(422, 'بيانات بند العمل غير صالحة.');
@@ -130,7 +131,7 @@ function workNewLines(Context $ctx, array $order, array $input, array $booking):
         }
         $ctx->db->insert('work_order_lines', [
             'org_id' => $order['org_id'], 'work_order_id' => $order['id'], 'source_document_line_id' => $source['id'] ?? null,
-            'line_no' => $index + 1, 'line_kind' => $kind,
+            'line_no' => $offset + $index + 1, 'line_kind' => $kind,
             'description' => label($entry['description'] ?? $entry['title'] ?? $order['title'], 500),
             'unit_code' => $unitCode, 'quantity_ordered' => finFormat($ordered, 3),
             'agreed_unit_cost' => $unitCost === null ? null : finFormat($unitCost),
@@ -185,7 +186,10 @@ function workSave(Context $ctx, array $data, bool $complaint = false, ?array $pr
     $values = [
         'supplier_id' => $supplier['id'] ?? null, 'assignee_user_id' => $assignee,
         'work_kind' => $kind, 'title' => $title,
-        'specification' => $specification, 'state' => $draft ? 'DRAFT' : 'ISSUED',
+         'specification' => $specification,
+        'task_department'=>$kind==='INTERNAL_TASK'?label($data['department']??$previous['task_department']??'',64,false):null,
+        'task_priority'=>$kind==='INTERNAL_TASK'?choiceValue($data['priority']??$previous['task_priority']??'NORMAL',['NORMAL','HIGH','CRITICAL']):'NORMAL',
+        'state' => $draft ? 'DRAFT' : 'ISSUED',
         'currency_code' => $supplier ? finCurrency($ctx, $booking['unit_id'], $data['currency'] ?? $previous['currency_code'] ?? null) : null,
         'advance_limit' => $advanceLimit ? finFormat($advanceLimit) : null,
         'advance_condition' => $advanceCondition ?: null,
@@ -583,6 +587,27 @@ function workInspect(Context $ctx, array $order, array $data): array
     return workDecideApproval($ctx, $approval, $data);
 }
 
+/** An inspector records a damage estimate and its evidence atomically.
+ * The financial deduction remains a separate, independently approved movement. */
+function workRecordDamage(Context $ctx,array $order,array $data):array
+{
+    $ctx->must('inspect',$order['unit_id']);
+    if($order['work_kind']!=='HANDOVER_CHECK'||$order['supplier_id']!==null)throw new Fault(422,'تسجيل الضرر خاص بمحضر تسليم الحجز.');
+    finState($order,['ISSUED','ACCEPTED','IN_PROGRESS','PART_ACCEPTED','RETURNED','DELIVERED']);
+    $qty=finQuantity($data['quantity']??null);$cost=finMoney($data['unit_cost']??null,true);finProduct($qty,$cost);
+    $next=(int)($ctx->db->one('SELECT MAX(line_no) AS n FROM work_order_lines WHERE org_id=? AND work_order_id=?',[bytes($order['org_id']),bytes($order['id'])])['n']??0)+1;
+    if($next>120)throw new Fault(422,'بلغ محضر التسليم حد البنود.');
+    $line=$ctx->db->insert('work_order_lines',[
+        'org_id'=>$order['org_id'],'work_order_id'=>$order['id'],'line_no'=>$next,'line_kind'=>'DAMAGE',
+        'description'=>label($data['description']??'',500),'unit_code'=>'ITEM','quantity_ordered'=>finFormat($qty,3),
+        'agreed_unit_cost'=>finFormat($cost),'is_required'=>0,'state'=>'OPEN','note'=>label($data['note']??'',700,false)
+    ],$ctx->actor);
+    $proof=uploadAttachment($ctx,['target_type'=>'work_line','target_id'=>hex($line['id']),'file_purpose'=>'DAMAGE_PROOF',
+        'name'=>$data['file_name']??'','content'=>$data['content']??'']);
+    workAudit($ctx,$order,'work.damage.recorded',['line_id'=>hex($line['id']),'attachment_id'=>$proof['id'],'estimated_amount'=>finFormat(finProduct($qty,$cost))]);
+    return workflowResult($order,['line_id'=>hex($line['id']),'attachment_id'=>$proof['id']]);
+}
+
 function workCheck(Context $ctx, array $order, array $data): array
 {
     if (!in_array($order['work_kind'], ['READINESS_CHECK', 'HANDOVER_CHECK'], true)) {
@@ -787,6 +812,33 @@ function workRequirements(Context $ctx,array $booking): array {
     workAudit($ctx,$order,'work.requirements.created',['count'=>count($lines)]);
     return workflowResult($order);
 }
+function workTaskBlock(Context $ctx,array $order,array $data):array {
+    if($order['work_kind']!=='INTERNAL_TASK')throw new Fault(422,'الإجراء للمهام الداخلية.');
+    finState($order,['ISSUED','IN_PROGRESS','ACCEPTED','PART_ACCEPTED']);
+    $reason=label($data['reason']??'',700);
+    $row=$ctx->db->update('work_orders',$order,['state'=>'RETURNED','response_note'=>mb_substr($reason,0,500)],$ctx->actor);
+    workAudit($ctx,$row,'work.task.blocked',['reason'=>$reason]);return workflowResult($row);
+}
+function workManageChecklist(Context $ctx,array $order,array $data,bool $remove):array{
+    if(!in_array($order['work_kind'],['INTERNAL_TASK','READINESS_CHECK','HANDOVER_CHECK'],true))throw new Fault(422,'نوع القائمة غير صالح.');
+    finState($order,['DRAFT','ISSUED']);
+    if(str_starts_with($order['order_no'],'REQ-'))throw new Fault(409,'لا تعدّل قائمة المتطلبات المولدة.');
+    $lines=workLines($ctx,$order);
+    if($remove){
+        $line=workLine($ctx,$order,$data['line_id']??null);
+        if($line['state']!=='OPEN'||$line['checked_at']!==null||count($lines)<2)throw new Fault(409,'لا تحذف بندًا بدأ تنفيذه أو البند الوحيد.');
+        // Preserve row history; current domain only permits whole editable-list replacement.
+        if(array_filter($lines,static fn($l)=>$l['state']!=='OPEN'||$l['checked_at']!==null))throw new Fault(409,'بدأ تنفيذ القائمة، لا يمكن حذف البنود.');
+        $replacement=[];foreach($lines as $l)if($l['id']!==$line['id'])$replacement[]=['description'=>$l['description'],'line_kind'=>$l['line_kind'],'quantity'=>$l['quantity_ordered'],'is_required'=>$l['is_required']];
+        $ctx->db->deleteEditableLines('work_order_lines',$order['org_id'],$order['id'],$ctx->actor);
+        workNewLines($ctx,$order,$replacement,$ctx->record('bookings',hex($order['booking_id'])));
+    }else{
+        if(count($lines)>=120)throw new Fault(422,'الحد الأقصى 120 بندًا.');
+        workNewLines($ctx,$order,[['description'=>label($data['description']??'',500),'is_required'=>moduleBool($data['is_required']??true)]],$ctx->record('bookings',hex($order['booking_id'])));
+    }
+    $row=$ctx->db->update('work_orders',$order,[],$ctx->actor);
+    workAudit($ctx,$row,$remove?'work.line.removed':'work.line.added',[]);return workflowResult($row);
+}
 function workInternalLine(Context $ctx,array $order,array $data): array {
     if ($order['work_kind']!=='INTERNAL_TASK') throw new Fault(422,'الإجراء للمهام الداخلية فقط.');
     finState($order,['ISSUED','ACCEPTED','IN_PROGRESS','PART_ACCEPTED','RETURNED','DELIVERED']);
@@ -870,7 +922,7 @@ function opsAction(Context $ctx, string $name, ?string $idHex, ?int $version, ar
         $ctx->must('portal', $order['unit_id'], $order['supplier_id']);
     } else {
         workScope($ctx, $order, in_array($name, ['work.progress', 'work.submit'], true), match ($name) {
-            'work.inspect', 'work.check', 'work.return' => 'inspect',
+            'work.inspect', 'work.check','work.recordDamage', 'work.return' => 'inspect',
             default => 'operations',
         });
     }
@@ -884,9 +936,12 @@ function opsAction(Context $ctx, string $name, ?string $idHex, ?int $version, ar
         'work.respond' => workRespond($ctx, $order, $data),
         'work.progress' => workProgress($ctx, $order, $data),
         'work.internalLine' => workInternalLine($ctx,$order,$data),
+        'work.taskBlock' => workTaskBlock($ctx,$order,$data),
+        'work.addLine','work.removeLine' => workManageChecklist($ctx,$order,$data,$name==='work.removeLine'),
         'work.submit' => workSubmit($ctx, $order, $data),
         'work.inspect' => workInspect($ctx, $order, $data),
         'work.check' => workCheck($ctx, $order, $data),
+        'work.recordDamage' => workRecordDamage($ctx,$order,$data),
         'work.exception' => workRequestException($ctx, $order, $data),
         'work.reassign' => workReassign($ctx, $order, $data),
         'work.return' => workReturn($ctx, $order, $data),

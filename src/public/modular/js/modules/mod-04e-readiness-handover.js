@@ -491,11 +491,11 @@
       size: 'lg',
       bodyHtml,
       actions: [
-        { label: 'إلغاء', onClick: ({ close }) => close() },
+        { label: 'إلغاء', onClick: async ({ close }) => close() },
         {
           label: 'إنشاء المحضر والبنود',
           primary: true,
-          onClick: ({ root, setError, close }) => {
+          onClick: async ({ root, setError, close }) => {
             if (!chosenBookingId) { setError('اختر الحجز المرتبط أولاً.'); return; }
             const titleEl = root.querySelector('#m4eNewTitle');
             const title = (titleEl && titleEl.value.trim()) || WORK_KINDS[chosenKind].defaultTitle;
@@ -517,55 +517,8 @@
               return;
             }
 
-            const actor = P4.util.currentActor();
-            const prefix = chosenKind === 'READINESS_CHECK' ? 'WO-RDY-' : 'WO-HND-';
-            const woId = P4.util.uid(prefix).replace(/--+/g, '-');
-            const newWo = {
-              id: woId,
-              unit_id: b.unit_id,
-              booking_id: b.id,
-              booking_no: b.booking_no,
-              work_kind: chosenKind,
-              supplier_id: null,
-              title,
-              currency_code: b.currency_code || b.currency || 'YER',
-              agreed_amount: 0,
-              total_amount: 0,
-              due_at: P4.util.addHoursIso(4),
-              severity: 'NORMAL',
-              state: 'IN_PROGRESS',
-              created_by: actor.userId,
-              created_at: P4.util.nowIso(),
-              updated_at: P4.util.nowIso(),
-              row_version: 1
-            };
-
-            const wos = API.db.get('work_orders').slice();
-            wos.unshift(newWo);
-            API.db.set('work_orders', wos);
-
-            const lines = API.db.get('work_order_lines').slice();
-            selectedItems.forEach(item => {
-              lines.push({
-                id: P4.util.uid('WOL'),
-                work_order_id: woId,
-                line_kind: 'CHECK_ITEM',
-                description: item.description,
-                quantity_ordered: 1,
-                submitted_quantity: 0,
-                accepted_quantity: 0,
-                agreed_unit_cost: 0,
-                line_total: 0,
-                currency_code: newWo.currency_code,
-                is_required: item.is_required,
-                check_result: null,
-                note: '',
-                state: 'OPEN'
-              });
-            });
-            API.db.set('work_order_lines', lines);
-
-            P4.logAudit('CHECKLIST_CREATED', woId, `إنشاء محضر ${WORK_KINDS[chosenKind].label} للحجز ${b.booking_no} (${selectedItems.length} بنود)`);
+            const result=await API.db.command('work.create',{booking_id:b.id,work_kind:chosenKind,title,due_at:P4.util.addHoursIso(4),lines:selectedItems});
+            const woId=result.id;
             viewState.activeTab = chosenKind;
             viewState.selectedBookingId = b.id;
             viewState.selectedWoId = woId;
@@ -609,14 +562,14 @@
         </div>
         <div style="font-size:11.5px;color:#64748b;margin-top:6px">قاعدة Build 46 (422): لا يمكن تسجيل ${targetResult} بدون ملاحظة نصية واضحة.</div>`,
       actions: [
-        { label: 'إلغاء', onClick: ({ close }) => close() },
+        { label: 'إلغاء', onClick: async ({ close }) => close() },
         {
           label: isFail ? 'تأكيد تسجيل الفشل (FAIL)' : 'تأكيد غير منطبق (NA)',
           danger: isFail,
           primary: !isFail,
-          onClick: ({ root, setError, close }) => {
+          onClick: async ({ root, setError, close }) => {
             const note = ((root.querySelector('#m4eCheckNoteInput') || {}).value || '').trim();
-            const res = P4.ops.checkLine(woId, line.id, targetResult, note);
+            const res = await P4.ops.checkLine(woId, line.id, targetResult, note);
             if (!res.ok) {
               setError(res.error || 'تعذر تحديث نتيجة البند.');
               return;
@@ -649,17 +602,17 @@
         </div>
         <div style="font-size:11.5px;color:#92400e;margin-top:6px">يتطلب هذا الطلب مراجعاً مستقلاً (Four-Eyes): لا يمكن لصاحب الطلب اعتماده بنفسه.</div>`,
       actions: [
-        { label: 'إلغاء', onClick: ({ close }) => close() },
+        { label: 'إلغاء', onClick: async ({ close }) => close() },
         {
           label: 'رفع طلب الاستثناء',
           primary: true,
-          onClick: ({ root, setError, close }) => {
+          onClick: async ({ root, setError, close }) => {
             const note = ((root.querySelector('#m4eExcNote') || {}).value || '').trim();
             if (!note) {
               setError('أدخل مبررات طلب الاستثناء أولاً.');
               return;
             }
-            const res = P4.ops.requestApproval(
+            const res = await P4.ops.requestApproval(
               'CHECK_EXCEPTION',
               {
                 unit_id: booking.unit_id,
@@ -714,14 +667,14 @@
           <textarea class="m4a-textarea" id="m4eDecNote" placeholder="اكتب ملاحظة القرار..."></textarea>
         </div>`,
       actions: [
-        { label: 'إلغاء', onClick: ({ close }) => close() },
+        { label: 'إلغاء', onClick: async ({ close }) => close() },
         {
           label: meta.btn,
           danger: meta.danger,
           primary: !meta.danger,
-          onClick: ({ root, setError, close }) => {
+          onClick: async ({ root, setError, close }) => {
             const note = ((root.querySelector('#m4eDecNote') || {}).value || '').trim();
-            const res = P4.ops.decideApproval(approval.id, decision, {
+            const res = await P4.ops.decideApproval(approval.id, decision, {
               note,
               expectedRowVersion: approval.row_version
             });
@@ -765,13 +718,14 @@
             <input type="text" class="m4a-input" id="m4eDmgNote" placeholder="تفاصيل الموقع أو الإثبات إن وجد">
           </div>
         </div>
+        <div class="m4a-field"><label>دليل الضرر *</label><input type="file" id="m47DamageFile" accept="image/jpeg,image/png,image/webp,application/pdf"></div>
         <div style="font-size:11.5px;color:#64748b;margin-top:8px">العملة المعتمدة للحجز: <strong>${esc(bCurr)}</strong> — تُحسب التسوية بعزل تام حسب العملة.</div>`,
       actions: [
-        { label: 'إلغاء', onClick: ({ close }) => close() },
+        { label: 'إلغاء', onClick: async ({ close }) => close() },
         {
           label: 'حفظ بند الضرر',
           primary: true,
-          onClick: ({ root, setError, close }) => {
+          onClick: async ({ root, setError, close }) => {
             const desc = ((root.querySelector('#m4eDmgDesc') || {}).value || '').trim();
             const qty = Number((root.querySelector('#m4eDmgQty') || {}).value || 0);
             const cost = Number((root.querySelector('#m4eDmgCost') || {}).value || 0);
@@ -780,33 +734,13 @@
             if (!(qty > 0)) { setError('يجب أن تكون الكمية أكبر من صفر.'); return; }
             if (isNaN(cost) || cost < 0) { setError('أدخل تكلفة وحدة صحيحة (0 أو أكثر).'); return; }
 
-            const total = P4.util.round2(qty * cost);
-            const newLine = {
-              id: P4.util.uid('DMG'),
-              work_order_id: wo.id,
-              line_kind: 'DAMAGE',
-              description: desc,
-              quantity_ordered: qty,
-              submitted_quantity: qty,
-              accepted_quantity: qty,
-              agreed_unit_cost: cost,
-              line_total: total,
-              currency_code: bCurr,
-              is_required: false,
-              note,
-              state: 'ACCEPTED',
-              created_at: P4.util.nowIso(),
-              created_by: P4.util.currentActor().userId
-            };
-            const lines = API.db.get('work_order_lines').slice();
-            lines.push(newLine);
-            API.db.set('work_order_lines', lines);
-
-            P4.logAudit('DAMAGE_RECORDED', newLine.id, `تسجيل ضرر على ${wo.id}: ${desc} (${money(total, bCurr)})`);
-            close();
-            if (typeof onDone === 'function') {
-              onDone(`تم تسجيل بند الضرر (${money(total, bCurr)}) وتحديث تسوية التأمين.`, 'ok');
-            }
+            const file=root.querySelector('#m47DamageFile')?.files?.[0];
+            if(!file||file.size>8000000)return setError('أرفق دليل الضرر بصيغة PDF أو صورة، حتى 8 ميغابايت.');
+            try{
+              const content=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(file);});
+              await API.db.command('work.recordDamage',{description:desc,quantity:String(qty),unit_cost:String(cost),note,file_name:file.name,content},wo.id,Number(wo.row_version));
+              close();if(typeof onDone==='function')onDone('تم حفظ تقدير الضرر وإثباته؛ الخصم المالي يتطلب اعتمادًا مستقلاً.','ok');
+            }catch(error){setError(error.message);}
           }
         }
       ]
@@ -835,32 +769,14 @@
           </div>
         </div>`,
       actions: [
-        { label: 'إلغاء', onClick: ({ close }) => close() },
+        { label: 'إلغاء', onClick: async ({ close }) => close() },
         {
           label: 'إضافة البند',
           primary: true,
-          onClick: ({ root, setError, close }) => {
+          onClick: async ({ root, setError, close }) => {
             const desc = ((root.querySelector('#m4eAddItemDesc') || {}).value || '').trim();
             if (!desc) { setError('أدخل وصف بند الفحص.'); return; }
-            const lines = API.db.get('work_order_lines').slice();
-            lines.push({
-              id: P4.util.uid('WOL'),
-              work_order_id: wo.id,
-              line_kind: 'CHECK_ITEM',
-              description: desc,
-              quantity_ordered: 1,
-              submitted_quantity: 0,
-              accepted_quantity: 0,
-              agreed_unit_cost: 0,
-              line_total: 0,
-              currency_code: wo.currency_code || 'YER',
-              is_required: isReq,
-              check_result: null,
-              note: '',
-              state: 'OPEN'
-            });
-            API.db.set('work_order_lines', lines);
-            P4.logAudit('CHECK_ITEM_ADDED', wo.id, `إضافة بند فحص للمحضر ${wo.id}: ${desc}`);
+            await API.db.command('work.addLine',{description:desc,is_required:true},wo.id,Number(wo.row_version));
             close();
             if (typeof onDone === 'function') onDone('تمت إضافة بند الفحص بنجاح.', 'ok');
           }
@@ -909,7 +825,7 @@
         </div>`;
       const newBtn = ctx.actionsSlot.querySelector('#m4eNewChecklistBtn');
       if (newBtn) {
-        newBtn.addEventListener('click', () => {
+        newBtn.addEventListener('click', async () => {
           const bookings = getScopedBookings();
           if (!bookings.length) {
             showFlash('لا توجد حجوزات متاحة حالياً لإنشاء محضر فحص.', 'err');
@@ -1257,11 +1173,11 @@
       // Bind scoped interactions inside ctx.mount ONLY (zero document/window listeners!)
       const dismissBtn = ctx.mount.querySelector('[data-m4e-dismiss-flash]');
       if (dismissBtn) {
-        dismissBtn.addEventListener('click', () => { flashMsg = null; paint(); });
+        dismissBtn.addEventListener('click', async () => { flashMsg = null; paint(); });
       }
 
       ctx.mount.querySelectorAll('[data-m4e-tab]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const nextTab = btn.getAttribute('data-m4e-tab');
           if (nextTab && nextTab !== viewState.activeTab) {
             viewState.activeTab = nextTab;
@@ -1282,7 +1198,7 @@
       });
 
       ctx.mount.querySelectorAll('[data-m4e-wo]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           viewState.selectedWoId = btn.getAttribute('data-m4e-wo');
           paint();
         });
@@ -1290,14 +1206,14 @@
 
       const printBtn = ctx.mount.querySelector('#m4ePrintBtn');
       if (printBtn && activeBooking) {
-        printBtn.addEventListener('click', () => {
+        printBtn.addEventListener('click', async () => {
           openPrintPreview(activeBooking, activeWo, checkLines, stats, gateG1, damageLines, settlement);
         });
       }
 
       const jumpBtn = ctx.mount.querySelector('#m4eJumpClosureBtn');
       if (jumpBtn && activeBooking) {
-        jumpBtn.addEventListener('click', () => {
+        jumpBtn.addEventListener('click', async () => {
           P4.nav.openScreen('event-closure', { bookingId: activeBooking.id });
         });
       }
@@ -1333,7 +1249,7 @@
 
       const onlyIncBtn = ctx.mount.querySelector('#m4eOnlyIncBtn');
       if (onlyIncBtn) {
-        onlyIncBtn.addEventListener('click', () => {
+        onlyIncBtn.addEventListener('click', async () => {
           viewState.showOnlyIncomplete = !viewState.showOnlyIncomplete;
           paint();
         });
@@ -1341,7 +1257,7 @@
 
       // Checklist execution buttons (PASS direct, FAIL/NA modal with mandatory Arabic note)
       ctx.mount.querySelectorAll('[data-m4e-exec]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           if (!activeWo) return;
           const result = btn.getAttribute('data-m4e-exec');
           const lineId = btn.getAttribute('data-m4e-line');
@@ -1349,7 +1265,7 @@
           if (!line) return;
 
           if (result === 'PASS') {
-            const res = P4.ops.checkLine(activeWo.id, line.id, 'PASS', line.note || 'مطابق ومكتمل');
+            const res = await P4.ops.checkLine(activeWo.id, line.id, 'PASS', line.note || 'مطابق ومكتمل');
             if (!res.ok) showFlash(res.error || 'تعذر تسجيل النتيجة.', 'err');
             else showFlash(`تم اعتماد البند بنجاح (PASS): ${line.description || line.id}`, 'ok');
           } else {
@@ -1360,7 +1276,7 @@
 
       // Request CHECK_EXCEPTION on FAIL/RETURNED lines
       ctx.mount.querySelectorAll('[data-m4e-req-exc]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           if (!activeBooking || !activeWo) return;
           const lineId = btn.getAttribute('data-m4e-req-exc');
           const line = checkLines.find(x => x.id === lineId);
@@ -1371,14 +1287,14 @@
 
       // Four-Eyes CHECK_EXCEPTION decision buttons (APPROVED / RETURNED / REJECTED — never PARTIAL)
       ctx.mount.querySelectorAll('[data-m4e-appr-id]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const apprId = btn.getAttribute('data-m4e-appr-id');
           const decision = btn.getAttribute('data-m4e-appr-dec');
           const approval = API.db.get('approvals').find(ap => ap && ap.id === apprId);
           if (!approval) return;
 
           if (decision === 'APPROVED') {
-            const res = P4.ops.decideApproval(approval.id, 'APPROVED', {
+            const res = await P4.ops.decideApproval(approval.id, 'APPROVED', {
               note: 'اعتماد استثناء الفحص عبر مراجعة الأربع أعين',
               expectedRowVersion: approval.row_version
             });

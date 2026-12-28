@@ -22,7 +22,7 @@ final class BranchCentralTopology
     private const RESULT='BRANCH_CENTRAL_TOPOLOGY_PREPARED_V1';
     private const AAD='MRASIM:central-topology-candidate:v1:';
     private const MAX=12_000_000;
-    private const BUSINESS=['suppliers','catalog_items','bookings','calendar_blocks','documents','document_lines','work_orders','work_order_lines','approvals','financial_accounts','financial_operations','ledger_entries','attachments','notifications'];
+    private const BUSINESS=['suppliers','catalog_items','bookings','calendar_blocks','documents','document_lines','work_orders','work_order_lines','approvals','financial_accounts','financial_operations','ledger_entries','attachments','notifications','complaints'];
     private static function fail(string $m):never{throw new InvalidArgumentException($m);}
     private static function fields(array $a,array $expected):void{$keys=array_keys($a);sort($keys);sort($expected);if($keys!==$expected)self::fail('Unexpected central candidate fields.');}
     private static function id(mixed $v):string{if(!is_string($v)||!preg_match('/\A[a-f0-9]{32}\z/D',$v))self::fail('Invalid central topology id.');return $v;}
@@ -139,7 +139,7 @@ final class BranchCentralTopology
         foreach(self::BUSINESS as $t)if($db->one("SELECT id FROM `$t` ORDER BY id LIMIT 1")!==null)self::fail('Business rows require migration before independent topology preparation.');
         $initial=BranchInitialInstallMarker::verifiedId($db,requireId($org));$initialFilter=$initial===null?'':' AND id<>?';
         $historyArgs=$initial===null?[]:[bytes($initial)];
-        if($db->one("SELECT id FROM audit_events WHERE entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20') OR event_kind='COMMAND_INTAKE' OR (event_kind='MIGRATION_EVENT' AND COALESCE(result_code,'')<>'BRANCH_NODE_STAGED'".$initialFilter.") OR (event_kind='COMMAND_RESULT' AND (COALESCE(result_code,'')<>'SUCCESS' OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.action')),'') NOT IN ('org.update','settings.setup','branch.save','branch.move','role.save','grant.save','grant.revoke','user.state','settings.branchNode'))) LIMIT 1",$historyArgs)!==null)
+        if($db->one("SELECT id FROM audit_events WHERE entity_code IN ('T07','T08','T09','T10','T11','T12','T13','T14','T15','T16','T17','T18','T19','T20','T22') OR event_kind='COMMAND_INTAKE' OR (event_kind='MIGRATION_EVENT' AND COALESCE(result_code,'')<>'BRANCH_NODE_STAGED'".$initialFilter.") OR (event_kind='COMMAND_RESULT' AND (COALESCE(result_code,'')<>'SUCCESS' OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(event_details,'$.action')),'') NOT IN ('org.update','settings.setup','branch.save','branch.move','role.save','grant.save','grant.revoke','user.state','settings.branchNode'))) LIMIT 1",$historyArgs)!==null)
             self::fail('Business, authority or other migration history requires verified migration.');
         if(BranchRuntimeIdentity::exists($db->config)||BranchRuntimeBarrier::durableMarker($db)||BranchCentralFence::markerPresent($db))self::fail('Runtime already staged or active; dedicated recovery required.');
     }

@@ -8,7 +8,7 @@
   const STYLE_ID = 'mrasim-mod-05g-style';
   const PAGE_ID = 'cash-accounts';
   const CURRENCIES = ['YER', 'SAR', 'USD'];
-  const TREASURY_KINDS = ['CASH', 'BANK', 'WALLET'];
+  const TREASURY_KINDS = ['CASH', 'BANK'];
   const KIND_META = {
     CASH: { label: 'صندوق نقدي', short: 'نقدي', icon: '💵', code: '1010', tone: 'ok' },
     BANK: { label: 'حساب بنكي', short: 'بنكي', icon: '🏦', code: '1020', tone: 'info' },
@@ -243,301 +243,41 @@
   // =========================================================================
   // 3. Domain Actions (Account CRUD, Freeze/Activate, Transfers SoD)
   // =========================================================================
-  function createAccountAction(payload) {
-    const unitId = payload.unit_id;
-    const kind = String(payload.account_kind || '').toUpperCase();
-    const curr = String(payload.currency_code || '').toUpperCase();
-    const name = String(payload.account_name || '').trim();
-    const code = String(payload.account_code || '').trim().toUpperCase();
-    const ref = String(payload.display_reference || '').trim();
-    const openBalRaw = payload.opening_balance;
-
-    if (!TREASURY_KINDS.includes(kind)) return { ok: false, code: 422, error: 'نوع الحساب يجب أن يكون CASH أو BANK أو WALLET.' };
-    if (!currency.isSupported(curr)) return { ok: false, code: 422, error: 'رمز العملة غير مدعوم.' };
-    if (!unitId || unitId === 'ALL') return { ok: false, code: 422, error: 'يجب تحديد الفرع.' };
-    if (!name) return { ok: false, code: 422, error: 'اسم الحساب مطلوب.' };
-    if (!code) return { ok: false, code: 422, error: 'رمز الحساب المحاسبي مطلوب.' };
-
-    const db = API.db.getAll();
-    const list = Array.isArray(db.financial_accounts) ? db.financial_accounts.slice() : [];
-    if (list.some(a => String(a.account_code || '').toUpperCase() === code)) {
-      return { ok: false, code: 409, error: `رمز الحساب (${code}) مستخدم بالفعل لحساب آخر.` };
-    }
-
-    const bCode = getBranchCode(unitId);
-    const accId = `ACC-${kind.slice(0, 4)}-${bCode}-${curr}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
-    const newAcc = {
-      id: accId,
-      unit_id: unitId,
-      account_code: code,
-      account_name: name,
-      account_kind: kind,
-      currency_code: curr,
-      state: 'ACTIVE',
-      display_reference: ref,
-      row_version: 1,
-      created_at: nowIso(),
-      created_actor: currentActor().userId
-    };
-    list.push(newAcc);
-    API.db.set('financial_accounts', list);
-
-    let openingJournalId = null;
-    const openVal = Number(String(openBalRaw || '').replace(/,/g, '').trim());
-    if (Number.isFinite(openVal) && openVal > 0) {
-      const equityAcc = accounts.ensureSystemAccount(unitId, 'OPENING_EQUITY', curr);
-      const jRes = ledger.postJournal({
-        operation_id: uid('OPN'),
-        op_kind: 'OPENING_BALANCE',
-        unit_id: unitId,
-        currency_code: curr,
-        posted_at: (payload.opening_date || todayIso()) + 'T09:00:00Z',
-        idempotency_key: `OPEN-${accId}`,
-        description: `رصيد افتتاحي للحساب ${name} (${code})`,
-        lines: [
-          { account_id: accId, direction: 'DEBIT', amount: openVal, description: `إثبات رصيد افتتاحي - ${code}` },
-          { account_id: equityAcc.id, direction: 'CREDIT', amount: openVal, description: `مقابل رصيد افتتاحي (3010) - ${code}` }
-        ]
-      });
-      if (!jRes.ok) {
-        // Rollback newly added account if opening balance journal failed
-        API.db.set('financial_accounts', list.filter(x => x.id !== accId));
-        return jRes;
-      }
-      openingJournalId = jRes.journal_id;
-    }
-
-    logAudit('treasury.account.created', 'financial_account', accId, { code, kind, curr, unitId, openingJournalId });
-    return { ok: true, account: newAcc, opening_journal_id: openingJournalId };
+  async function runCommand(command,data,id,version,table,key){
+    try{
+      const result=await API.db.command(command,data,id,version);
+      const record=API.db.get(table).find(x=>x.id===result.id);
+      return {ok:true,opening_request_id:result.opening_request_id,[key]:record||result,voucher_no:record?.voucher_no||'',journal_id:record?.id||result.id};
+    }catch(error){return {ok:false,code:409,error:error.message};}
+  }
+  async function createAccountAction(payload){
+    return runCommand('finance.account',payload,undefined,undefined,'financial_accounts','account');
+  }
+  async function updateAccountAction(accountId,payload){
+    const a=accounts.get(accountId);return runCommand('finance.account',payload,accountId,Number(a.row_version),'financial_accounts','account');
+  }
+  async function toggleAccountStateAction(accountId){
+    const a=accounts.get(accountId);return runCommand('finance.account',{state:a.state==='ACTIVE'?'RECONCILIATION_ONLY':'ACTIVE'},accountId,Number(a.row_version),'financial_accounts','account');
+  }
+  async function submitTransferAction(payload){
+    const a=accounts.get(payload.source_account_id);
+    if(!a)return {ok:false,code:422,error:'اختر حساب المصدر.'};
+    return runCommand('finance.transfer',{destination_account_id:payload.target_account_id,amount:payload.amount,
+      reason:payload.reason,reference:payload.reference},a.id,Number(a.row_version),'financial_operations','op');
+  }
+  async function approveTransferAction(opId){
+    const op=API.db.get('financial_operations').find(o=>o.id===opId);
+    return runCommand('finance.approve',{decision:'APPROVED'},opId,Number(op.row_version),'financial_operations','op');
+  }
+  async function rejectTransferAction(opId,reasonText){
+    const op=API.db.get('financial_operations').find(o=>o.id===opId);
+    return runCommand('finance.approve',{decision:'REJECTED',reason:reasonText},opId,Number(op.row_version),'financial_operations','op');
+  }
+  async function executeTransferAction(opId,reference){
+    const op=API.db.get('financial_operations').find(o=>o.id===opId);
+    return runCommand('finance.execute',{reference},opId,Number(op.row_version),'financial_operations','op');
   }
 
-  function updateAccountAction(accountId, payload) {
-    const db = API.db.getAll();
-    const list = Array.isArray(db.financial_accounts) ? db.financial_accounts.slice() : [];
-    const idx = list.findIndex(a => a.id === accountId);
-    if (idx < 0) return { ok: false, code: 404, error: 'الحساب غير موجود.' };
-    const cur = list[idx];
-
-    if (payload.currency_code != null && String(payload.currency_code).toUpperCase() !== String(cur.currency_code).toUpperCase()) {
-      return { ok: false, code: 409, error: 'عملة الحساب غير قابلة للتعديل بعد الإنشاء للحفاظ على سلامة القيود المحاسبية.' };
-    }
-    if (payload.account_code != null && String(payload.account_code).trim().toUpperCase() !== String(cur.account_code).toUpperCase()) {
-      return { ok: false, code: 409, error: 'رمز الحساب غير قابل للتعديل بعد الإنشاء.' };
-    }
-
-    const name = String(payload.account_name || '').trim();
-    if (!name) return { ok: false, code: 422, error: 'اسم الحساب مطلوب.' };
-
-    const updated = Object.assign({}, cur, {
-      account_name: name,
-      display_reference: String(payload.display_reference != null ? payload.display_reference : (cur.display_reference || '')).trim(),
-      updated_at: nowIso(),
-      updated_actor: currentActor().userId,
-      row_version: (cur.row_version || 1) + 1
-    });
-    list[idx] = updated;
-    API.db.set('financial_accounts', list);
-    logAudit('treasury.account.updated', 'financial_account', accountId, { name: updated.account_name, display_reference: updated.display_reference });
-    return { ok: true, account: updated };
-  }
-
-  function toggleAccountStateAction(accountId) {
-    const db = API.db.getAll();
-    const list = Array.isArray(db.financial_accounts) ? db.financial_accounts.slice() : [];
-    const idx = list.findIndex(a => a.id === accountId);
-    if (idx < 0) return { ok: false, code: 404, error: 'الحساب غير موجود.' };
-    const cur = list[idx];
-    const nextState = cur.state === 'ACTIVE' ? 'FROZEN' : 'ACTIVE';
-    list[idx] = Object.assign({}, cur, {
-      state: nextState,
-      updated_at: nowIso(),
-      updated_actor: currentActor().userId,
-      row_version: (cur.row_version || 1) + 1
-    });
-    API.db.set('financial_accounts', list);
-    logAudit('treasury.account.state_changed', 'financial_account', accountId, { from: cur.state, to: nextState });
-    return { ok: true, account: list[idx] };
-  }
-
-  function submitTransferAction(payload) {
-    const src = accounts.get(payload.source_account_id);
-    const dst = accounts.get(payload.target_account_id);
-    const amount = Number(String(payload.amount || '').replace(/,/g, '').trim());
-    const transferDate = payload.transfer_date || todayIso();
-    const reason = String(payload.reason || '').trim();
-
-    if (!reason) return { ok: false, code: 422, error: 'يجب كتابة سبب / بيان التحويل الداخلي.' };
-    const check = assertTreasuryTransferRules(src, dst, amount, transferDate);
-    if (!check.ok) return check;
-
-    const actor = currentActor();
-    const db = API.db.getAll();
-    const allOps = Array.isArray(db.financial_operations) ? db.financial_operations.slice() : [];
-    const opId = uid('OP-TRN');
-    const op = {
-      id: opId,
-      unit_id: src.unit_id,
-      op_kind: 'INTERNAL_TRANSFER',
-      state: 'AWAITING_APPROVAL',
-      channel: dst.account_kind === 'CASH' ? 'CASH' : 'BANK',
-      fund_account_id: src.id,
-      channel_account_id: src.id,
-      target_account_id: dst.id,
-      source_account_code: src.account_code,
-      target_account_code: dst.account_code,
-      amount: money.fromUnits(money.toUnits(amount)),
-      currency_code: src.currency_code,
-      settlement_amount: money.fromUnits(money.toUnits(amount)),
-      settlement_currency: src.currency_code,
-      effect_bucket: 'TREASURY',
-      transfer_date: transferDate,
-      reason,
-      external_reference: String(payload.reference || '').trim(),
-      requested_by_user_id: actor.userId,
-      created_actor: actor.userId,
-      created_at: nowIso(),
-      digest: sod.computeDigest({ op_kind: 'INTERNAL_TRANSFER', src: src.id, dst: dst.id, curr: src.currency_code, amount: money.toUnits(amount), transferDate }),
-      row_version: 1
-    };
-    allOps.unshift(op);
-    API.db.set('financial_operations', allOps);
-    logAudit('treasury.transfer.requested', 'financial_operation', opId, { src: src.account_code, dst: dst.account_code, amount: op.amount, curr: op.currency_code });
-    pushNotification('طلب تحويل داخلي جديد', `${money.fmt(op.amount, op.currency_code)} من ${src.account_code} إلى ${dst.account_code} بانتظار الاعتماد`, 'info', PAGE_ID);
-    return { ok: true, op };
-  }
-
-  function approveTransferAction(opId) {
-    const db = API.db.getAll();
-    const allOps = Array.isArray(db.financial_operations) ? db.financial_operations.slice() : [];
-    const idx = allOps.findIndex(o => o.id === opId);
-    if (idx < 0) return { ok: false, code: 404, error: 'طلب التحويل غير موجود.' };
-    const op = allOps[idx];
-    if (op.state !== 'AWAITING_APPROVAL') return { ok: false, code: 409, error: `لا يمكن اعتماد طلب بحالة (${op.state}).` };
-
-    const sodCheck = sod.assertReviewer(op);
-    if (!sodCheck.ok) return sodCheck;
-
-    const src = accounts.get(op.fund_account_id);
-    const dst = accounts.get(op.target_account_id);
-    const cCheck = currency.assertSame(src && src.currency_code, dst && dst.currency_code, 'عملتا المصدر والوجهة غير متطابقتين.');
-    if (!cCheck.ok) return cCheck;
-    const lockCheck = periodLock.assertOpen([op.fund_account_id, op.target_account_id], op.transfer_date || todayIso());
-    if (!lockCheck.ok) return lockCheck;
-
-    const actor = currentActor();
-    allOps[idx] = Object.assign({}, op, {
-      state: 'APPROVED',
-      decided_by_user_id: actor.userId,
-      reviewer_user_id: actor.userId,
-      decided_at: nowIso(),
-      row_version: (op.row_version || 1) + 1
-    });
-    API.db.set('financial_operations', allOps);
-    logAudit('treasury.transfer.approved', 'financial_operation', opId, { reviewer: actor.userId });
-    return { ok: true, op: allOps[idx] };
-  }
-
-  function rejectTransferAction(opId, reasonText) {
-    const db = API.db.getAll();
-    const allOps = Array.isArray(db.financial_operations) ? db.financial_operations.slice() : [];
-    const idx = allOps.findIndex(o => o.id === opId);
-    if (idx < 0) return { ok: false, code: 404, error: 'طلب التحويل غير موجود.' };
-    const op = allOps[idx];
-    if (op.state !== 'AWAITING_APPROVAL' && op.state !== 'APPROVED') return { ok: false, code: 409, error: `لا يمكن رفض طلب بحالة (${op.state}).` };
-
-    const sodCheck = sod.assertReviewer(op);
-    if (!sodCheck.ok) return sodCheck;
-
-    const actor = currentActor();
-    allOps[idx] = Object.assign({}, op, {
-      state: 'REJECTED',
-      decided_by_user_id: actor.userId,
-      reviewer_user_id: actor.userId,
-      reject_reason: String(reasonText || '').trim() || 'مرفوض من المراجع',
-      decided_at: nowIso(),
-      row_version: (op.row_version || 1) + 1
-    });
-    API.db.set('financial_operations', allOps);
-    logAudit('treasury.transfer.rejected', 'financial_operation', opId, { reason: allOps[idx].reject_reason });
-    return { ok: true, op: allOps[idx] };
-  }
-
-  function executeTransferAction(opId) {
-    const db = API.db.getAll();
-    const allOps = Array.isArray(db.financial_operations) ? db.financial_operations.slice() : [];
-    const idx = allOps.findIndex(o => o.id === opId);
-    if (idx < 0) return { ok: false, code: 404, error: 'طلب التحويل غير موجود.' };
-    const op = allOps[idx];
-    if (op.state !== 'APPROVED') return { ok: false, code: 409, error: 'يجب اعتماد التحويل أولاً من مراجع مستقل قبل التنفيذ.' };
-
-    const sodCheck = sod.assertExecutor(op);
-    if (!sodCheck.ok) return sodCheck;
-
-    const src = accounts.get(op.fund_account_id);
-    const dst = accounts.get(op.target_account_id);
-    if (!src || !dst) return { ok: false, code: 409, error: 'أحد حسابي التحويل غير موجود.' };
-    if (src.id === dst.id) return { ok: false, code: 422, error: 'المصدر يساوي الوجهة.' };
-    if (src.state !== 'ACTIVE' || dst.state !== 'ACTIVE') return { ok: false, code: 409, error: 'يجب أن يكون الحسابان في حالة ACTIVE.' };
-
-    const curr = op.settlement_currency || op.currency_code;
-    const amt = op.settlement_amount != null ? op.settlement_amount : op.amount;
-    const cCheck = currency.assertSame(src.currency_code, dst.currency_code, 'يمنع التحويل بين عملتين مختلفتين.');
-    if (!cCheck.ok) return cCheck;
-    const cCheck2 = currency.assertSame(src.currency_code, curr, 'عملة العملية تختلف عن عملة الحساب.');
-    if (!cCheck2.ok) return cCheck2;
-
-    const postDate = (op.transfer_date || todayIso()) + 'T12:00:00Z';
-    const lockCheck = periodLock.assertOpen([src.id, dst.id], postDate);
-    if (!lockCheck.ok) return lockCheck;
-
-    // Exclude this op's own reservation when checking available balance at execution time
-    const ledgerBal = accounts.getBalance(src.id);
-    const totalReserved = accounts.getReservedOutflow(src.id);
-    const otherReserved = Math.max(0, money.sub(totalReserved, amt));
-    const effectiveAvail = money.sub(ledgerBal, otherReserved);
-    if (money.toUnits(amt) > money.toUnits(effectiveAvail)) {
-      return {
-        ok: false,
-        code: 409,
-        error: `رصيد المصدر (${src.account_code}) غير كافٍ للتنفيذ: المطلوب ${money.fmt(amt, curr)} والمتاح الفعلي ${money.fmt(effectiveAvail, curr)}.`
-      };
-    }
-
-    const actor = currentActor();
-    const voucherNo = ops.nextDocNo('ITR', src.unit_id);
-    const jRes = ledger.postJournal({
-      operation_id: op.id,
-      op_kind: 'INTERNAL_TRANSFER',
-      unit_id: src.unit_id,
-      currency_code: curr,
-      posted_at: postDate,
-      idempotency_key: `ITR-EXEC-${op.id}`,
-      description: `تحويل داخلي ${voucherNo}: من ${src.account_code} إلى ${dst.account_code} — ${op.reason || ''}`,
-      actor,
-      lines: [
-        { account_id: dst.id, direction: 'DEBIT', amount: amt, description: `وارد تحويل داخلي من ${src.account_code}` },
-        { account_id: src.id, direction: 'CREDIT', amount: amt, description: `صادر تحويل داخلي إلى ${dst.account_code}` }
-      ]
-    });
-    if (!jRes.ok) return jRes;
-
-    allOps[idx] = Object.assign({}, op, {
-      state: 'POSTED',
-      voucher_no: voucherNo,
-      journal_id: jRes.journal_id,
-      executed_by_user_id: actor.userId,
-      posted_at: nowIso(),
-      row_version: (op.row_version || 1) + 1
-    });
-    API.db.set('financial_operations', allOps);
-    logAudit('treasury.transfer.executed', 'financial_operation', opId, { voucherNo, journal_id: jRes.journal_id, amount: amt, curr });
-    pushNotification('تم تنفيذ تحويل داخلي', `سند ${voucherNo}: ${money.fmt(amt, curr)} من ${src.account_code} إلى ${dst.account_code}`, 'success', PAGE_ID);
-    return { ok: true, op: allOps[idx], journal_id: jRes.journal_id, voucher_no: voucherNo };
-  }
-
-  // =========================================================================
-  // 4. Print Helpers (A4 Arabic Statement & Transfer Voucher)
-  // =========================================================================
   function printAccountStatement(accountId, from, to) {
     const stmt = ledger.accountStatement(accountId, from, to);
     const acc = stmt.account;
@@ -719,16 +459,16 @@
         const saveBtn = el.querySelector('#m5gAccSaveBtn');
         const errEl = el.querySelector('#m5gAccErr');
         if (saveBtn) {
-          saveBtn.addEventListener('click', () => {
+          saveBtn.addEventListener('click', async () => {
             errEl.innerHTML = '';
             let res;
             if (isEdit) {
-              res = updateAccountAction(existingAcc.id, {
+              res = await updateAccountAction(existingAcc.id, {
                 account_name: (el.querySelector('#m5gAccName') || {}).value,
                 display_reference: (el.querySelector('#m5gAccRef') || {}).value
               });
             } else {
-              res = createAccountAction({
+              res = await createAccountAction({
                 unit_id: vals.branch,
                 account_kind: vals.kind,
                 currency_code: vals.curr,
@@ -746,7 +486,7 @@
             ui.toast(
               isEdit
                 ? 'تم تحديث بيانات الحساب بنجاح.'
-                : `تم إنشاء الحساب ${res.account.account_code}${res.opening_journal_id ? ' وترحيل القيد الافتتاحي ' + res.opening_journal_id : ''}.`,
+                : `تم إنشاء الحساب ${res.account.account_code}${res.opening_request_id ? ' ورفع طلب القيد الافتتاحي للاعتماد ' + res.opening_request_id : ''}.`,
               'success'
             );
             close();
@@ -900,10 +640,10 @@
           `;
 
           const prevBtn = foot.querySelector('#m5gWizPrev');
-          if (prevBtn) prevBtn.addEventListener('click', () => { state.error = ''; state.step--; renderWiz(); });
+          if (prevBtn) prevBtn.addEventListener('click', async () => { state.error = ''; state.step--; renderWiz(); });
 
           const nextBtn = foot.querySelector('#m5gWizNext');
-          if (nextBtn) nextBtn.addEventListener('click', () => {
+          if (nextBtn) nextBtn.addEventListener('click', async () => {
             state.error = '';
             if (state.step === 1) {
               const s = accounts.get(state.sourceId);
@@ -927,8 +667,8 @@
           });
 
           const subBtn = foot.querySelector('#m5gWizSubmit');
-          if (subBtn) subBtn.addEventListener('click', () => {
-            const res = submitTransferAction({
+          if (subBtn) subBtn.addEventListener('click', async () => {
+            const res = await submitTransferAction({
               source_account_id: state.sourceId,
               target_account_id: state.targetId,
               amount: state.amount,
@@ -1083,9 +823,9 @@
       onMount(el, close) {
         const okBtn = el.querySelector('#m5gRejectOk');
         const errEl = el.querySelector('#m5gRejectErr');
-        if (okBtn) okBtn.addEventListener('click', () => {
+        if (okBtn) okBtn.addEventListener('click', async () => {
           const reason = (el.querySelector('#m5gRejectReason') || {}).value;
-          const res = rejectTransferAction(op.id, reason);
+          const res = await rejectTransferAction(op.id, reason);
           if (!res.ok) {
             errEl.innerHTML = `<div class="m5a-banner m5a-banner-err">⚠️ [${esc(res.code)}] ${esc(res.error)}</div>`;
             return;
@@ -1269,7 +1009,7 @@
 
       // Bind tabs
       container.querySelectorAll('[data-m5g-tab]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           uiState.tab = btn.getAttribute('data-m5g-tab');
           draw();
         });
@@ -1301,7 +1041,7 @@
         btn.addEventListener('click', () => openTransferWizard(btn.getAttribute('data-m5g-trn'), draw));
       });
       container.querySelectorAll('[data-m5g-edit]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const acc = accounts.get(btn.getAttribute('data-m5g-edit'));
           if (acc) openAccountModal(acc, effBranch, draw);
         });
@@ -1319,7 +1059,7 @@
             {
               label: acc.state === 'ACTIVE' ? '🧊 تجميد الحساب (FROZEN)' : '✅ إعادة تفعيل الحساب (ACTIVE)',
               danger: acc.state === 'ACTIVE',
-              onClick: () => {
+              onClick: async () => {
                 ui.confirmDialog({
                   title: acc.state === 'ACTIVE' ? 'تجميد الحساب' : 'إعادة تفعيل الحساب',
                   message: acc.state === 'ACTIVE'
@@ -1327,8 +1067,8 @@
                     : `هل تريد إعادة تفعيل الحساب (${acc.account_code}) للعمليات المالية؟`,
                   okLabel: acc.state === 'ACTIVE' ? 'تجميد' : 'تفعيل',
                   danger: acc.state === 'ACTIVE',
-                  onConfirm: () => {
-                    const res = toggleAccountStateAction(acc.id);
+                  onConfirm: async () => {
+                    const res = await toggleAccountStateAction(acc.id);
                     if (!res.ok) showRuleError(res);
                     else {
                       ui.toast(res.account.state === 'ACTIVE' ? 'تم تفعيل الحساب.' : 'تم تجميد الحساب.', 'success');
@@ -1344,8 +1084,8 @@
 
       // Bind transfer queue actions
       container.querySelectorAll('[data-m5g-approve]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const res = approveTransferAction(btn.getAttribute('data-m5g-approve'));
+        btn.addEventListener('click', async () => {
+          const res = await approveTransferAction(btn.getAttribute('data-m5g-approve'));
           if (!res.ok) showRuleError(res, 'تعذر اعتماد التحويل.');
           else {
             ui.toast(`تم اعتماد التحويل ${res.op.id}. بانتظار التنفيذ من مستخدم مستقل.`, 'success');
@@ -1354,25 +1094,21 @@
         });
       });
       container.querySelectorAll('[data-m5g-reject]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const opId = btn.getAttribute('data-m5g-reject');
           const op = getTransfers('ALL').find(x => x.id === opId);
           if (op) openRejectModal(op, draw);
         });
       });
       container.querySelectorAll('[data-m5g-exec]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const opId = btn.getAttribute('data-m5g-exec');
-          const res = executeTransferAction(opId);
-          if (!res.ok) showRuleError(res, 'تعذر تنفيذ التحويل.');
-          else {
-            ui.toast(`تم تنفيذ التحويل ${res.voucher_no} وترحيل القيد ${res.journal_id}.`, 'success');
-            draw();
-          }
+          ui.openModal({title:'تأكيد تنفيذ التحويل',bodyHtml:'<div class="m5a-field"><label>مرجع التحويل الفعلي</label><input id="m47TransferRef" class="m5a-input"></div>',footerHtml:'<button type="button" class="m5a-btn" data-m5a-close>رجوع</button><button type="button" class="m5a-btn m5a-btn-primary" id="m47ExecTransfer">تنفيذ</button>',onMount(bd,close){bd.querySelector('#m47ExecTransfer').addEventListener('click',async()=>{const reference=bd.querySelector('#m47TransferRef').value.trim();if(!reference)return ui.toast('أدخل المرجع.','error');const res=await executeTransferAction(opId,reference);if(!res.ok)return showRuleError(res,'تعذر تنفيذ التحويل.');close();draw();});}});
+
         });
       });
       container.querySelectorAll('[data-m5g-print-trn]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const opId = btn.getAttribute('data-m5g-print-trn');
           const op = getTransfers('ALL').find(x => x.id === opId);
           if (op) printTransferVoucher(op);

@@ -559,6 +559,7 @@ function bookingDraft(Context $ctx, array $data, ?array $previous = null): array
         unset($meta['selected_package'], $meta['selected_extras']);
     }
     $meta = bookingSelections($ctx, $unit, $data, $meta, $isStaff);
+    if (isset($data['event_title'])) $meta['event_title']=label($data['event_title'],180,false);
     $policy = bookingPolicy($ctx, $unit);
     $hasTime = isset($data['start']) || isset($data['end']) || isset($data['start_at']) || isset($data['end_at']);
     [$from, $to] = $hasTime ? bookingInterval($data, $policy['timezone'])
@@ -584,6 +585,13 @@ function bookingDraft(Context $ctx, array $data, ?array $previous = null): array
         if (!$linked || $linked['state'] !== 'ACTIVE') {
             throw new Fault(422, 'حساب العميل المختار غير متاح.');
         }
+        $crm=unpackJson($linked['notification_preferences']??null)['crm']??[];
+        $linkedScope=($crm['org_id']??null)===hex($ctx->org['id'])&&is_string($crm['unit_id']??null)&&refId($crm['unit_id'])&&$ctx->can('bookings',requireId($crm['unit_id']));
+        $known=false;
+        foreach($ctx->db->all('SELECT unit_id FROM bookings WHERE org_id=? AND customer_user_id=?',[bytes($ctx->org['id']),bytes($linked['id'])]) as $existingLink){
+            if($ctx->can('bookings',$existingLink['unit_id'])){$known=true;break;}
+        }
+        if(!$linkedScope&&!$known)throw new Fault(403,'ملف العميل خارج نطاق الفرع أو المنشأة.');
         $customer = $linked['id'];
     }
     $customerUser = $customer ? $ctx->db->get('users', $customer) : null;

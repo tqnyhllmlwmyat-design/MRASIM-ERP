@@ -260,403 +260,39 @@
   // =========================================================================
   // 3. Business Actions (Accrual, Payout, Advance, Offset, 3-Party SoD)
   // =========================================================================
-  function createSupplierAccrual(woId, amount, desc) {
-    if (!U.hasPerm('finance') && !U.hasPerm('approve')) {
-      return { ok: false, code: 403, error: 'تحتاج صلاحية المالية لتثبيت استحقاق مورد.' };
-    }
-    const wo = getWorkOrderById(woId);
-    if (!wo) return { ok: false, code: 404, error: 'أمر التوريد غير موجود.' };
-    const existing = getOps().find(o => o.op_kind === 'SUPPLIER_ACCRUAL' && o.work_order_id === wo.id && o.state === 'POSTED');
-    if (existing) {
-      return { ok: false, code: 409, error: `تم تثبيت استحقاق لهذا الأمر مسبقاً (${existing.id}).` };
-    }
-    const amt = Number(amount);
-    if (!M.isValidPositive(amt)) return { ok: false, code: 422, error: 'مبلغ الاستحقاق يجب أن يكون موجباً.' };
-    const curr = String(wo.currency_code || 'YER').toUpperCase();
-    const costAcc = ACC.ensureSystemAccount(wo.unit_id, 'SUPPLIER_COST', curr);
-    const payAcc = ACC.ensureSystemAccount(wo.unit_id, 'SUPPLIER_PAYABLE', curr);
-
-    const lockChk = LOCK.assertOpen([costAcc.id, payAcc.id], U.nowIso());
-    if (!lockChk.ok) return lockChk;
-
-    const opId = U.uid('OP-ACC');
-    const jRes = LED.postJournal({
-      operation_id: opId,
-      op_kind: 'SUPPLIER_ACCRUAL',
-      unit_id: wo.unit_id,
-      booking_id: wo.booking_id || null,
-      currency_code: curr,
-      description: desc || `إثبات استحقاق أمر توريد ${wo.id}`,
-      idempotency_key: `ACC-${wo.id}-${curr}`,
-      lines: [
-        { account_id: costAcc.id, direction: 'DEBIT', amount: amt, description: `تكلفة توريد ${wo.id}` },
-        { account_id: payAcc.id, direction: 'CREDIT', amount: amt, description: `ذمة المورد ${wo.supplier_id}` }
-      ]
-    });
-    if (!jRes.ok) return jRes;
-
-    const allOps = getOps().slice();
-    const op = {
-      id: opId,
-      unit_id: wo.unit_id,
-      booking_id: wo.booking_id || null,
-      supplier_id: wo.supplier_id,
-      work_order_id: wo.id,
-      op_kind: 'SUPPLIER_ACCRUAL',
-      state: 'POSTED',
-      channel: 'INTERNAL',
-      settlement_amount: M.fromUnits(M.toUnits(amt)),
-      settlement_currency: curr,
-      effect_bucket: 'SUPPLIER_PAYABLE',
-      description: desc || `استحقاق ${wo.id}`,
-      journal_id: jRes.journal_id,
-      posted_at: U.nowIso(),
-      created_actor: U.currentActor().userId,
-      row_version: 1
-    };
-    allOps.unshift(op);
-    setOps(allOps);
-    U.logAudit('supplier.accrual.posted', 'financial_operation', opId, { wo_id: wo.id, supplier_id: wo.supplier_id, amount: amt, curr });
-    U.bus.emit('supplier:updated', { id: opId });
-    return { ok: true, op };
+  async function supplierCommand(name,data,id,version){
+    try {const result=await API.db.command(name,data,id,version);return {ok:true,op:getOps().find(o=>o.id===result.id)||result};}
+    catch(error){return {ok:false,code:409,error:error.message};}
+  }
+  async function createSupplierAccrual(woId,amount,desc){
+    // Source is accepted quantities, and accrual is posted atomically with inspection.
+    return {ok:false,code:409,error:'يُثبت الاستحقاق آليًا من قرار قبول بند التسليم المستقل؛ لا يمكن إنشاء استحقاق يدوي مكرر.'};
+  }
+  async function submitSupplierPayoutRequest(payload){
+    const src=getOps().find(o=>o.id===payload.accrual_id),acc=ACC.get(payload.fund_account_id);
+    if(!src||!acc)return {ok:false,code:422,error:'اختر استحقاقًا مثبتًا وحساب صرف.'};
+    return supplierCommand('finance.payout',{amount:payload.amount,account_id:acc.id,channel:acc.account_kind,
+      currency:payload.currency_code,reason:payload.note||'طلب صرف مستحق المورد'},src.id,Number(src.row_version));
+  }
+  async function submitSupplierAdvanceRequest(payload){
+    const wo=getWorkOrderById(payload.work_order_id),acc=ACC.get(payload.fund_account_id);
+    if(!wo||!acc)return {ok:false,code:422,error:'اختر أمر التوريد وحساب الصرف.'};
+    return supplierCommand('finance.advance',{amount:payload.amount,account_id:acc.id,channel:acc.account_kind,reason:payload.note||'طلب مقدم المورد'},wo.id,Number(wo.row_version));
+  }
+  async function reviewOp(opId,approve,reason){
+    const op=getOps().find(o=>o.id===opId);
+    return supplierCommand('finance.approve',{decision:approve?'APPROVED':'REJECTED',reason:reason||'قرار مراجعة'},opId,Number(op.row_version));
+  }
+  async function executeOp(opId,extRef){
+    const op=getOps().find(o=>o.id===opId);
+    return supplierCommand('finance.execute',{reference:extRef},opId,Number(op.row_version));
+  }
+  async function postAdvanceOffset(payload){
+    const src=getOps().find(o=>o.id===payload.accrual_id);
+    if(!src)return {ok:false,code:422,error:'اختر استحقاقًا مثبتًا.'};
+    return supplierCommand('finance.offset',{advance_source_id:payload.advance_id,amount:payload.amount,reason:payload.note||'طلب مقاصة مقدم المورد'},src.id,Number(src.row_version));
   }
 
-  function submitSupplierPayoutRequest(payload) {
-    if (!U.hasPerm('finance') && !U.hasPerm('pay') && !U.hasPerm('approve')) {
-      return { ok: false, code: 403, error: 'تحتاج صلاحية المالية لإعداد طلب صرف مورد.' };
-    }
-    const { accrual_id, supplier_id, work_order_id, beneficiary_id, fund_account_id, amount, currency_code, note, posting_date } = payload;
-    const accOp = accrual_id ? getOps().find(o => o.id === accrual_id) : null;
-    const supId = (accOp && accOp.supplier_id) || supplier_id;
-    const curr = String((accOp && accOp.settlement_currency) || currency_code || 'YER').toUpperCase();
-    const unitId = (accOp && accOp.unit_id) || (getSupplierById(supId) && getSupplierById(supId).managing_unit_id) || 'BR-SAN';
-    const amt = Number(amount);
-    if (!supId) return { ok: false, code: 422, error: 'يجب تحديد المورد.' };
-    if (!M.isValidPositive(amt)) return { ok: false, code: 422, error: 'مبلغ الصرف يجب أن يكون موجباً.' };
-
-    // Strict Beneficiary Verification Gate (422) — blocks BEN-004 (PENDING_APPROVAL)
-    const benGate = checkBeneficiaryGate(supId, curr, beneficiary_id);
-    if (!benGate.ok) return benGate;
-    const ben = benGate.beneficiary;
-
-    if (accOp) {
-      const cChk = C.assertSame(accOp.settlement_currency, curr, `عملة الصرف (${curr}) تختلف عن عملة الاستحقاق (${accOp.settlement_currency}).`);
-      if (!cChk.ok) return cChk;
-      const st = accrualStats(accOp);
-      if (M.toUnits(amt) > M.toUnits(st.remainingAllocatable)) {
-        return { ok: false, code: 409, error: `المبلغ يتجاوز المتاح للصرف من الاستحقاق (${M.fmt(st.remainingAllocatable, curr)}).` };
-      }
-    }
-
-    // V46.3 same-currency balance guard (409)
-    const balChk = ACC.assertSufficientBalance(fund_account_id, curr, amt);
-    if (!balChk.ok) return balChk;
-
-    // Period lock check (409)
-    const pDate = posting_date || U.nowIso();
-    const lockChk = LOCK.assertOpen([fund_account_id], pDate);
-    if (!lockChk.ok) return lockChk;
-
-    const fundAcc = ACC.get(fund_account_id);
-    const actor = U.currentActor();
-    const opId = U.uid('OP-PAY');
-    const op = {
-      id: opId,
-      unit_id: unitId,
-      booking_id: (accOp && accOp.booking_id) || null,
-      supplier_id: supId,
-      work_order_id: (accOp && accOp.work_order_id) || work_order_id || null,
-      source_op_id: accOp ? accOp.id : null,
-      beneficiary_id: ben.id,
-      beneficiary_mask: ben.account_mask || '••••',
-      beneficiary_channel: ben.channel_name || ben.channel_id || '',
-      op_kind: 'SUPPLIER_PAYOUT',
-      state: 'AWAITING_APPROVAL',
-      channel: fundAcc.account_kind === 'CASH' ? 'CASH' : 'BANK',
-      channel_account_id: fund_account_id,
-      fund_account_id: fund_account_id,
-      settlement_amount: M.fromUnits(M.toUnits(amt)),
-      settlement_currency: curr,
-      effect_bucket: 'SUPPLIER_PAYABLE',
-      description: note || `طلب صرف مورد ${getSupplierName(supId)}`,
-      requested_by_user_id: actor.userId,
-      created_actor: actor.userId,
-      decided_by_user_id: null,
-      executed_by_user_id: null,
-      approval_id: U.uid('AP'),
-      intended_posting_date: pDate,
-      posted_at: null,
-      row_version: 1,
-      created_at: U.nowIso()
-    };
-
-    const allOps = getOps().slice();
-    allOps.unshift(op);
-    setOps(allOps);
-    U.logAudit('supplier.payout.requested', 'financial_operation', opId, { supplier_id: supId, beneficiary_id: ben.id, amount: amt, curr });
-    U.pushNotification('طلب صرف مورد جديد بانتظار المراجعة', `${opId} — ${getSupplierName(supId)} (${M.fmt(amt, curr)})`, 'warning', PAGE_ID);
-    U.bus.emit('supplier:updated', { id: opId });
-    return { ok: true, op };
-  }
-
-  function submitSupplierAdvanceRequest(payload) {
-    if (!U.hasPerm('finance') && !U.hasPerm('pay') && !U.hasPerm('approve')) {
-      return { ok: false, code: 403, error: 'تحتاج صلاحية المالية لإعداد طلب مقدم مورد.' };
-    }
-    const { supplier_id, work_order_id, beneficiary_id, fund_account_id, amount, currency_code, note, posting_date } = payload;
-    const wo = work_order_id ? getWorkOrderById(work_order_id) : null;
-    const supId = (wo && wo.supplier_id) || supplier_id;
-    const curr = String((wo && wo.currency_code) || currency_code || 'YER').toUpperCase();
-    const unitId = (wo && wo.unit_id) || (getSupplierById(supId) && getSupplierById(supId).managing_unit_id) || 'BR-SAN';
-    const amt = Number(amount);
-    if (!supId) return { ok: false, code: 422, error: 'يجب تحديد المورد.' };
-    if (!M.isValidPositive(amt)) return { ok: false, code: 422, error: 'مبلغ المقدم يجب أن يكون موجباً.' };
-
-    // Strict Beneficiary Verification Gate (422)
-    const benGate = checkBeneficiaryGate(supId, curr, beneficiary_id);
-    if (!benGate.ok) return benGate;
-    const ben = benGate.beneficiary;
-
-    // V46.3 same-currency balance guard (409)
-    const balChk = ACC.assertSufficientBalance(fund_account_id, curr, amt);
-    if (!balChk.ok) return balChk;
-
-    const pDate = posting_date || U.nowIso();
-    const lockChk = LOCK.assertOpen([fund_account_id], pDate);
-    if (!lockChk.ok) return lockChk;
-
-    const fundAcc = ACC.get(fund_account_id);
-    const actor = U.currentActor();
-    const opId = U.uid('OP-SADV');
-    const op = {
-      id: opId,
-      unit_id: unitId,
-      booking_id: (wo && wo.booking_id) || null,
-      supplier_id: supId,
-      work_order_id: wo ? wo.id : null,
-      beneficiary_id: ben.id,
-      beneficiary_mask: ben.account_mask || '••••',
-      beneficiary_channel: ben.channel_name || ben.channel_id || '',
-      op_kind: 'SUPPLIER_ADVANCE',
-      state: 'AWAITING_APPROVAL',
-      channel: fundAcc.account_kind === 'CASH' ? 'CASH' : 'BANK',
-      channel_account_id: fund_account_id,
-      fund_account_id: fund_account_id,
-      settlement_amount: M.fromUnits(M.toUnits(amt)),
-      settlement_currency: curr,
-      effect_bucket: 'SUPPLIER_ADVANCE',
-      description: note || `دفعة مقدمة للمورد ${getSupplierName(supId)}`,
-      requested_by_user_id: actor.userId,
-      created_actor: actor.userId,
-      decided_by_user_id: null,
-      executed_by_user_id: null,
-      approval_id: U.uid('AP'),
-      intended_posting_date: pDate,
-      posted_at: null,
-      row_version: 1,
-      created_at: U.nowIso()
-    };
-
-    const allOps = getOps().slice();
-    allOps.unshift(op);
-    setOps(allOps);
-    U.logAudit('supplier.advance.requested', 'financial_operation', opId, { supplier_id: supId, beneficiary_id: ben.id, amount: amt, curr });
-    U.pushNotification('طلب مقدم مورد جديد بانتظار المراجعة', `${opId} — ${getSupplierName(supId)} (${M.fmt(amt, curr)})`, 'warning', PAGE_ID);
-    U.bus.emit('supplier:updated', { id: opId });
-    return { ok: true, op };
-  }
-
-  function reviewOp(opId, approve, reason) {
-    const allOps = getOps().slice();
-    const idx = allOps.findIndex(o => o.id === opId);
-    if (idx < 0) return { ok: false, code: 404, error: 'العملية غير موجودة.' };
-    const op = allOps[idx];
-    if (op.state !== 'AWAITING_APPROVAL') {
-      return { ok: false, code: 409, error: `العملية ليست بانتظار المراجعة (${op.state}).` };
-    }
-    const actor = U.currentActor();
-    const sodChk = SOD.assertReviewer(op, actor);
-    if (!sodChk.ok) return sodChk;
-
-    allOps[idx] = Object.assign({}, op, {
-      state: approve ? 'APPROVED' : 'REJECTED',
-      decided_by_user_id: actor.userId,
-      decided_at: U.nowIso(),
-      decision_reason: reason || (approve ? 'تمت المراجعة والاعتماد' : 'تم الرفض'),
-      row_version: (op.row_version || 1) + 1
-    });
-    setOps(allOps);
-    U.logAudit(approve ? 'supplier.op.approved' : 'supplier.op.rejected', 'financial_operation', opId, { reviewer: actor.userId, reason });
-    U.bus.emit('supplier:updated', { id: opId });
-    return { ok: true, op: allOps[idx] };
-  }
-
-  function executeOp(opId, extRef, postingDate) {
-    const allOps = getOps().slice();
-    const idx = allOps.findIndex(o => o.id === opId);
-    if (idx < 0) return { ok: false, code: 404, error: 'العملية غير موجودة.' };
-    const op = allOps[idx];
-    if (op.state !== 'APPROVED' && op.state !== 'EXECUTION_PENDING') {
-      return { ok: false, code: 409, error: `يجب أن تكون العملية معتمدة للتنفيذ أولاً (${op.state}).` };
-    }
-    const actor = U.currentActor();
-    const sodChk = SOD.assertExecutor(op, actor);
-    if (!sodChk.ok) return sodChk;
-
-    const curr = String(op.settlement_currency || 'YER').toUpperCase();
-    const amt = op.settlement_amount != null ? op.settlement_amount : op.amount;
-    const postAt = postingDate || op.intended_posting_date || U.nowIso();
-
-    // Strict Beneficiary Verification Gate re-check at execution time (422)
-    if (op.op_kind === 'SUPPLIER_PAYOUT' || op.op_kind === 'SUPPLIER_ADVANCE') {
-      const benGate = checkBeneficiaryGate(op.supplier_id, curr, op.beneficiary_id);
-      if (!benGate.ok) return benGate;
-    }
-
-    // Period lock check (409)
-    const lockTargets = [op.fund_account_id].filter(Boolean);
-    const debitKind = op.op_kind === 'SUPPLIER_ADVANCE' ? 'SUPPLIER_ADVANCE' : 'SUPPLIER_PAYABLE';
-    const debitAcc = ACC.ensureSystemAccount(op.unit_id, debitKind, curr);
-    lockTargets.push(debitAcc.id);
-    const lockChk = LOCK.assertOpen(lockTargets, postAt);
-    if (!lockChk.ok) return lockChk;
-
-    // V46.3 same-currency balance guard (409) — exclude this op's own reservation by comparing raw balance vs other reserved
-    const fundAcc = ACC.get(op.fund_account_id);
-    if (!fundAcc) return { ok: false, code: 409, error: 'حساب الصرف غير موجود.' };
-    const currChk = C.assertSame(fundAcc.currency_code, curr, `عملة الحساب (${fundAcc.currency_code}) لا تطابق عملة الصرف (${curr}).`);
-    if (!currChk.ok) return currChk;
-    const rawBal = ACC.getBalance(op.fund_account_id);
-    const otherReserved = Math.max(0, M.sub(ACC.getReservedOutflow(op.fund_account_id), amt));
-    const availForThis = M.sub(rawBal, otherReserved);
-    if (M.toUnits(amt) > M.toUnits(availForThis)) {
-      return {
-        ok: false,
-        code: 409,
-        error: `رصيد الحساب (${fundAcc.account_code}) بعملة ${curr} غير كافٍ: المطلوب ${M.fmt(amt, curr)} والمتاح ${M.fmt(availForThis, curr)}.`
-      };
-    }
-
-    const voucherNo = OPS.nextDocNo('SV', op.unit_id);
-    const jRes = LED.postJournal({
-      operation_id: op.id,
-      op_kind: op.op_kind,
-      unit_id: op.unit_id,
-      booking_id: op.booking_id || null,
-      currency_code: curr,
-      posted_at: postAt,
-      idempotency_key: `EXEC-${op.id}`,
-      description: op.op_kind === 'SUPPLIER_ADVANCE'
-        ? `صرف مقدم مورد ${voucherNo} — ${getSupplierName(op.supplier_id)}`
-        : `صرف مستحق مورد ${voucherNo} — ${getSupplierName(op.supplier_id)}`,
-      lines: [
-        { account_id: debitAcc.id, direction: 'DEBIT', amount: amt, description: `${debitKind === 'SUPPLIER_ADVANCE' ? 'إثبات مقدم مورد' : 'سداد ذمة مورد'} ${voucherNo}` },
-        { account_id: fundAcc.id, direction: 'CREDIT', amount: amt, description: `صرف ${voucherNo} (${op.beneficiary_mask || '—'})` }
-      ],
-      actor
-    });
-    if (!jRes.ok) return jRes;
-
-    const updated = Object.assign({}, op, {
-      state: 'POSTED',
-      voucher_no: voucherNo,
-      external_reference: extRef || op.external_reference || voucherNo,
-      executed_by_user_id: actor.userId,
-      executed_at: U.nowIso(),
-      posted_at: postAt,
-      journal_id: jRes.journal_id,
-      row_version: (op.row_version || 1) + 1
-    });
-    allOps[idx] = updated;
-    setOps(allOps);
-    registerDocumentForVoucher(updated, voucherNo, 'SUPPLIER_VOUCHER');
-    U.logAudit('supplier.op.executed', 'financial_operation', op.id, { voucher_no: voucherNo, executor: actor.userId, journal_id: jRes.journal_id });
-    U.pushNotification('تم تنفيذ وصرف سند مورد رسمي', `صدر السند ${voucherNo} بمبلغ ${M.fmt(amt, curr)}`, 'success', PAGE_ID);
-    U.bus.emit('supplier:updated', { id: op.id });
-    return { ok: true, op: updated, voucher_no: voucherNo };
-  }
-
-  function postAdvanceOffset(payload) {
-    if (!U.hasPerm('finance') && !U.hasPerm('pay') && !U.hasPerm('approve')) {
-      return { ok: false, code: 403, error: 'تحتاج صلاحية المالية لإجراء مقاصة مقدم مورد.' };
-    }
-    const { advance_id, accrual_id, amount, note } = payload;
-    const advOp = getOps().find(o => o.id === advance_id && o.op_kind === 'SUPPLIER_ADVANCE' && o.state === 'POSTED');
-    if (!advOp) return { ok: false, code: 404, error: 'سجل مقدم المورد غير موجود أو غير مرحّل.' };
-    const accOp = getOps().find(o => o.id === accrual_id && o.op_kind === 'SUPPLIER_ACCRUAL' && o.state === 'POSTED');
-    if (!accOp) return { ok: false, code: 404, error: 'سجل الاستحقاق غير موجود أو غير مرحّل.' };
-
-    if (advOp.supplier_id !== accOp.supplier_id) {
-      return { ok: false, code: 422, error: 'يجب أن يكون المقدم والاستحقاق لنفس المورد.' };
-    }
-    const currChk = C.assertSame(advOp.settlement_currency, accOp.settlement_currency, 'عملة المقدم تختلف عن عملة الاستحقاق — يمنع المقاصة عبر عملتين.');
-    if (!currChk.ok) return currChk;
-
-    const amt = Number(amount);
-    if (!M.isValidPositive(amt)) return { ok: false, code: 422, error: 'مبلغ المقاصة يجب أن يكون موجباً.' };
-
-    const curr = String(advOp.settlement_currency).toUpperCase();
-    const advRem = advanceStats(advOp).remainingAllocatable;
-    const accRem = accrualStats(accOp).remainingAllocatable;
-    if (M.toUnits(amt) > M.toUnits(advRem)) {
-      return { ok: false, code: 409, error: `المبلغ يتجاوز رصيد المقدم المتاح للمقاصة (${M.fmt(advRem, curr)}).` };
-    }
-    if (M.toUnits(amt) > M.toUnits(accRem)) {
-      return { ok: false, code: 409, error: `المبلغ يتجاوز رصيد الاستحقاق المتبقي (${M.fmt(accRem, curr)}).` };
-    }
-
-    const payAcc = ACC.ensureSystemAccount(accOp.unit_id, 'SUPPLIER_PAYABLE', curr);
-    const advAcc = ACC.ensureSystemAccount(advOp.unit_id, 'SUPPLIER_ADVANCE', curr);
-    const lockChk = LOCK.assertOpen([payAcc.id, advAcc.id], U.nowIso());
-    if (!lockChk.ok) return lockChk;
-
-    const opId = U.uid('OP-OFF');
-    const jRes = LED.postJournal({
-      operation_id: opId,
-      op_kind: 'ADVANCE_OFFSET',
-      unit_id: accOp.unit_id,
-      booking_id: accOp.booking_id || advOp.booking_id || null,
-      currency_code: curr,
-      description: note || `مقاصة مقدم مورد ${advOp.id} مقابل استحقاق ${accOp.id}`,
-      idempotency_key: `OFF-${opId}`,
-      lines: [
-        { account_id: payAcc.id, direction: 'DEBIT', amount: amt, description: `تخفيض ذمة المورد بمقاصة ${advOp.voucher_no || advOp.id}` },
-        { account_id: advAcc.id, direction: 'CREDIT', amount: amt, description: `تصفية مقدم مورد ${advOp.voucher_no || advOp.id}` }
-      ]
-    });
-    if (!jRes.ok) return jRes;
-
-    const op = {
-      id: opId,
-      unit_id: accOp.unit_id,
-      booking_id: accOp.booking_id || null,
-      supplier_id: accOp.supplier_id,
-      work_order_id: accOp.work_order_id || advOp.work_order_id || null,
-      source_op_id: accOp.id,
-      advance_source_id: advOp.id,
-      op_kind: 'ADVANCE_OFFSET',
-      state: 'POSTED',
-      channel: 'INTERNAL',
-      settlement_amount: M.fromUnits(M.toUnits(amt)),
-      settlement_currency: curr,
-      effect_bucket: 'SUPPLIER_PAYABLE',
-      description: note || `مقاصة مقدم ${advOp.voucher_no || advOp.id} مقابل ${accOp.work_order_id || accOp.id}`,
-      journal_id: jRes.journal_id,
-      posted_at: U.nowIso(),
-      created_actor: U.currentActor().userId,
-      row_version: 1
-    };
-    const allOps = getOps().slice();
-    allOps.unshift(op);
-    setOps(allOps);
-    U.logAudit('supplier.advance.offset', 'financial_operation', opId, { advance_id, accrual_id, amount: amt, curr });
-    U.bus.emit('supplier:updated', { id: opId });
-    return { ok: true, op };
-  }
-
-  // =========================================================================
-  // 4. Official A4 Arabic Supplier Payout Voucher (SV-*)
-  // =========================================================================
   function openVoucherPrint(op) {
     const sup = getSupplierById(op.supplier_id);
     const ben = op.beneficiary_id ? getBeneficiaryById(op.beneficiary_id) : null;
@@ -891,7 +527,7 @@
         bindInner();
 
         const btn = el.querySelector('#m5fSubmitBtn');
-        if (btn) btn.addEventListener('click', () => {
+        if (btn) btn.addEventListener('click', async () => {
           const errBox = el.querySelector('#m5fFormErr');
           const amt = Number(el.querySelector('#m5fAmt').value);
           const woVal = el.querySelector('#m5fWo').value.trim();
@@ -983,8 +619,8 @@
           if (id === 'off_acc') selAccId = val;
         });
         const btn = el.querySelector('#m5fOffBtn');
-        if (btn) btn.addEventListener('click', () => {
-          const res = postAdvanceOffset({
+        if (btn) btn.addEventListener('click', async () => {
+          const res = await postAdvanceOffset({
             advance_id: advOp.id,
             accrual_id: selAccId,
             amount: Number(el.querySelector('#m5fOffAmt').value),
@@ -995,7 +631,7 @@
             return;
           }
           close();
-          UI.toast(`تم ترحيل قيد المقاصة ${res.op.id}`, 'success');
+          UI.toast(`تم رفع طلب المقاصة للاعتماد ${res.op.id}`, 'success');
           if (rerender) rerender();
         });
       }
@@ -1026,8 +662,8 @@
       footerHtml: `<button type="button" class="m5a-btn" data-m5a-close>إلغاء</button><button type="button" class="m5a-btn m5a-btn-primary" id="m5fAccSave">تثبيت الاستحقاق</button>`,
       onMount(el, close) {
         const btn = el.querySelector('#m5fAccSave');
-        if (btn) btn.addEventListener('click', () => {
-          const res = createSupplierAccrual(wo.id, Number(el.querySelector('#m5fAccAmt').value), el.querySelector('#m5fAccNote').value.trim());
+        if (btn) btn.addEventListener('click', async () => {
+          const res = await createSupplierAccrual(wo.id, Number(el.querySelector('#m5fAccAmt').value), el.querySelector('#m5fAccNote').value.trim());
           if (!res.ok) {
             el.querySelector('#m5fAccErr').innerHTML = `<div class="m5a-banner m5a-banner-err">⛔ (${res.code || 400}): ${U.esc(res.error)}</div>`;
             return;
@@ -1071,10 +707,10 @@
       footerHtml: `<button type="button" class="m5a-btn" data-m5a-close>إلغاء</button><button type="button" class="m5a-btn m5a-btn-success" id="m5fExecGo">تأكيد التنفيذ وإصدار SV-*</button>`,
       onMount(el, close) {
         const btn = el.querySelector('#m5fExecGo');
-        if (btn) btn.addEventListener('click', () => {
+        if (btn) btn.addEventListener('click', async () => {
           const refVal = el.querySelector('#m5fExecRef').value.trim();
           const dtVal = el.querySelector('#m5fExecDate').value;
-          const res = executeOp(op.id, refVal, dtVal ? (dtVal + 'T12:00:00Z') : U.nowIso());
+          const res = await executeOp(op.id, refVal, dtVal ? (dtVal + 'T12:00:00Z') : U.nowIso());
           if (!res.ok) {
             el.querySelector('#m5fExecErr').innerHTML = `<div class="m5a-banner m5a-banner-err">⛔ خطأ (${res.code || 400}): ${U.esc(res.error)}</div>`;
             UI.toast(res.error, 'error');
@@ -1115,9 +751,9 @@
         <button type="button" class="m5a-btn m5a-btn-success" id="m5fRevApprove">اعتماد وتحويل للتنفيذ</button>
       `,
       onMount(el, close) {
-        const handle = (approve) => {
+        const handle = async (approve) => {
           const note = el.querySelector('#m5fRevNote').value.trim();
-          const res = reviewOp(op.id, approve, note);
+          const res = await reviewOp(op.id, approve, note);
           if (!res.ok) {
             el.querySelector('#m5fRevErr').innerHTML = `<div class="m5a-banner m5a-banner-err">⛔ خطأ (${res.code || 400}): ${U.esc(res.error)}</div>`;
             UI.toast(res.error, 'error');
@@ -1627,7 +1263,7 @@
 
       // Bind Tabs
       root.querySelectorAll('[data-tab]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           state.tab = btn.getAttribute('data-tab');
           draw();
         });
@@ -1635,7 +1271,7 @@
 
       // Bind Deep Links
       root.querySelectorAll('[data-nav]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           U.nav(btn.getAttribute('data-nav'));
         });
       });
@@ -1657,7 +1293,7 @@
 
       // Bind Row & Header Actions
       root.querySelectorAll('[data-act]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const act = btn.getAttribute('data-act');
           const id = btn.getAttribute('data-id');
           if (act === 'new-payout') return openNewPayoutModal({ mode: 'PAYOUT' }, draw);

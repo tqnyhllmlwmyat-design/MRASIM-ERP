@@ -581,7 +581,7 @@
 
           const swBtn = body.querySelector('#m5cSwitchToAdvanceBtn');
           if (swBtn) {
-            swBtn.addEventListener('click', () => {
+            swBtn.addEventListener('click', async () => {
               formState.purpose = 'ADVANCE';
               P5.ui.toast('تم تحويل الغرض إلى رصيد غير مطبق (ADVANCE / UNAPPLIED).', 'info');
               paintForm();
@@ -605,7 +605,7 @@
         paintForm();
 
         if (submitBtn) {
-          submitBtn.addEventListener('click', () => {
+          submitBtn.addEventListener('click', async () => {
             const amtEl = body.querySelector('#m5cCapAmount');
             if (amtEl) formState.amount = amtEl.value;
             const extEl = body.querySelector('#m5cCapExtRef');
@@ -665,49 +665,12 @@
             const uniq = checkUniqueExternalRef(formState.channel_account_id, formState.external_reference);
             if (!uniq.ok) { paintForm(uniq); return; }
 
-            const actor = P5.util.currentActor();
-            const isDeposit = formState.purpose === 'DEPOSIT';
-            const opKind = isDeposit ? 'DEPOSIT_IN' : 'CUSTOMER_PAY';
-            const bucket = purposeToBucket(formState.purpose);
-            const newOp = {
-              id: P5.util.uid(isDeposit ? 'OP-DEP' : 'OP-PAY'),
-              unit_id: formState.unit_id,
-              booking_id: formState.booking_id || null,
-              invoice_id: isDeposit ? null : (formState.invoice_id || null),
-              op_kind: opKind,
-              state: 'PENDING_VERIFICATION',
-              channel: formState.channel,
-              channel_account_id: formState.channel_account_id,
-              fund_account_id: formState.channel_account_id,
-              settlement_amount: P5.money.fromUnits(P5.money.toUnits(formState.amount)),
-              settlement_currency: formState.currency,
-              payment_purpose: formState.purpose,
-              effect_bucket: bucket,
-              external_reference: String(formState.external_reference).trim(),
-              proof_reference: String(formState.proof_reference || '').trim(),
-              voucher_no: null,
-              journal_id: null,
-              posted_at: null,
-              requested_date: formState.posted_date || P5.util.todayIso(),
-              created_at: P5.util.nowIso(),
-              created_actor: actor.userId,
-              maker_user_id: actor.userId,
-              notes: formState.notes || '',
-              row_version: 1
-            };
-
-            const next = getAllOps().slice();
-            next.unshift(newOp);
-            saveOps(next);
-            P5.util.logAudit('finance.receipt.captured', 'financial_operation', newOp.id, {
-              op_kind: opKind, amount: newOp.settlement_amount, curr: newOp.settlement_currency, bucket
-            });
-            P5.util.pushNotification(
-              'سند قبض جديد بانتظار المطابقة',
-              `${newOp.id} · ${P5.money.fmt(newOp.settlement_amount, newOp.settlement_currency)} (${formState.channel})`,
-              'warning',
-              SCREEN_ID
-            );
+            try{
+              await API.db.command('finance.receive',{booking_id:formState.booking_id,invoice_id:formState.purpose==='DEPOSIT'?null:formState.invoice_id,
+                purpose:formState.purpose==='DEPOSIT'?'DEPOSIT':formState.purpose==='UNAPPLIED'||formState.purpose==='ADVANCE'?'ADVANCE':'RENT',
+                currency:formState.currency,channel:formState.channel,account_id:formState.channel_account_id,
+                amount:formState.amount,reference:formState.external_reference});
+            }catch(error){paintForm({code:409,error:error.message});return;}
             P5.ui.toast('تم تسجيل السند وإرساله للمطابقة المستقلة.', 'success');
             close();
             rerender();
@@ -771,22 +734,18 @@
           errBox.innerHTML = `<div class="m5a-banner m5a-banner-err">⛔ [${esc(code)}] ${esc(msg)}</div>`;
         };
 
-        bd.querySelector('#m5cVerRejectBtn').addEventListener('click', () => {
+        bd.querySelector('#m5cVerRejectBtn').addEventListener('click', async () => {
           const chk = P5.sod.assertVerifyActor(op, actor);
           if (!chk.ok) { showErr(chk.code, chk.error); return; }
-          updateOp(op.id, row => Object.assign(row, {
-            state: 'REJECTED',
-            verified_by: actor.userId,
-            decided_by_user_id: actor.userId,
-            decided_at: P5.util.nowIso()
-          }));
-          P5.util.logAudit('finance.receipt.rejected', 'financial_operation', op.id, { by: actor.userId });
-          P5.ui.toast('تم رفض السند.', 'warning');
+          const note=String((bd.querySelector('#m5cVerProof')||{}).value||'').trim();
+          if(!note)return showErr(422,'أدخل سبب الرفض في حقل الإثبات/الملاحظة.');
+          try{await API.db.command('finance.verify',{decision:'reject',note},op.id,Number(op.row_version));}
+          catch(error){return showErr(409,error.message);}
           close();
           rerender();
         });
 
-        bd.querySelector('#m5cVerApproveBtn').addEventListener('click', () => {
+        bd.querySelector('#m5cVerApproveBtn').addEventListener('click', async () => {
           const chk = P5.sod.assertVerifyActor(op, actor);
           if (!chk.ok) { showErr(chk.code, chk.error); return; }
 
@@ -796,67 +755,9 @@
             return;
           }
 
-          const dateVal = String((bd.querySelector('#m5cVerDate') || {}).value || P5.util.todayIso());
-          const postIso = dateVal.length === 10 ? `${dateVal}T12:00:00Z` : dateVal;
-
-          const uniq = checkUniqueExternalRef(op.channel_account_id, op.external_reference, op.id);
-          if (!uniq.ok) { showErr(uniq.code, uniq.error); return; }
-
-          if (!acc) { showErr(409, 'حساب القناة غير موجود.'); return; }
-          const currChk = P5.currency.assertSame(curr, acc.currency_code);
-          if (!currChk.ok) { showErr(currChk.code, currChk.error); return; }
-
-          const crAcc = P5.accounts.ensureSystemAccount(op.unit_id, creditKind, curr);
-          const lockChk = P5.periodLock.assertOpen([acc.id, crAcc.id], postIso);
-          if (!lockChk.ok) { showErr(lockChk.code, lockChk.error); return; }
-
-          const prefix = op.op_kind === 'DEPOSIT_IN' ? 'DR' : 'RC';
-          const voucherNo = P5.ops.nextDocNo(prefix, op.unit_id);
-
-          const postRes = P5.ledger.postJournal({
-            operation_id: op.id,
-            op_kind: op.op_kind,
-            unit_id: op.unit_id,
-            booking_id: op.booking_id || null,
-            currency_code: curr,
-            posted_at: postIso,
-            idempotency_key: `VER-${op.id}`,
-            description: `${prefix === 'DR' ? 'تأمين تلفيات' : 'قبض عميل'} ${voucherNo}`,
-            actor,
-            lines: [
-              { account_id: acc.id, direction: 'DEBIT', amount: amt, description: `${voucherNo} — ${op.external_reference || op.channel}` },
-              { account_id: crAcc.id, direction: 'CREDIT', amount: amt, description: `${voucherNo} — ${creditKind}` }
-            ]
-          });
-          if (!postRes.ok) { showErr(postRes.code, postRes.error); return; }
-
-          insertDocument({
-            id: P5.util.uid('DOC-' + prefix),
-            unit_id: op.unit_id,
-            booking_id: op.booking_id || null,
-            doc_kind: op.op_kind === 'DEPOSIT_IN' ? 'DEPOSIT_RECEIPT' : 'RECEIPT',
-            document_no: voucherNo,
-            state: 'ISSUED',
-            currency_code: curr,
-            total_amount: amt,
-            issued_at: postIso,
-            operation_id: op.id,
-            row_version: 1
-          });
-
-          updateOp(op.id, row => Object.assign(row, {
-            state: 'POSTED',
-            voucher_no: voucherNo,
-            journal_id: postRes.journal_id,
-            proof_reference: proofVal || row.proof_reference || '',
-            verified_by: actor.userId,
-            decided_by_user_id: actor.userId,
-            posted_at: postIso
-          }));
-
-          P5.util.logAudit('finance.receipt.verified', 'financial_operation', op.id, { voucher_no: voucherNo, journal_id: postRes.journal_id });
-          P5.util.pushNotification('تمت مطابقة وترحيل سند قبض', `${voucherNo} · ${P5.money.fmt(amt, curr)}`, 'success', SCREEN_ID);
-          P5.ui.toast(`تمت المطابقة وإصدار السند ${voucherNo}.`, 'success');
+          try{await API.db.command('finance.verify',{decision:'verify',note:proofVal,reference:op.external_reference},op.id,Number(op.row_version));}
+          catch(error){return showErr(409,error.message);}
+          P5.ui.toast('تمت المطابقة والترحيل بواسطة الخادم.','success');
           close();
           rerender();
         });
@@ -937,7 +838,7 @@
 
         paint();
 
-        bd.querySelector('#m5cAppSubmit').addEventListener('click', () => {
+        bd.querySelector('#m5cAppSubmit').addEventListener('click', async () => {
           const inv = getInvoiceById(st.invoice_id);
           if (!inv) { paint({ code: 422, error: 'اختر فاتورة صادرة بنفس العملة.' }); return; }
           const currChk = P5.currency.assertSame(curr, inv.currency_code);
@@ -952,77 +853,9 @@
             paint({ code: 422, error: `المبلغ يتجاوز المتبقي المستحق على الفاتورة (${P5.money.fmt(due, curr)}).` });
             return;
           }
-          const postIso = st.date.length === 10 ? `${st.date}T12:00:00Z` : st.date;
-          const heldAcc = P5.accounts.ensureSystemAccount(srcOp.unit_id, 'CUSTOMER_FUNDS_HELD', curr);
-          const recvAcc = P5.accounts.ensureSystemAccount(inv.unit_id || srcOp.unit_id, 'RECEIVABLE', curr);
-          const lockChk = P5.periodLock.assertOpen([heldAcc.id, recvAcc.id], postIso);
-          if (!lockChk.ok) { paint(lockChk); return; }
-
-          const actor = P5.util.currentActor();
-          const newId = P5.util.uid('OP-APP');
-          const voucherNo = P5.ops.nextDocNo('RC', inv.unit_id || srcOp.unit_id);
-          const amt = P5.money.fromUnits(P5.money.toUnits(st.amount));
-
-          const postRes = P5.ledger.postJournal({
-            operation_id: newId,
-            op_kind: 'APPLY_UNAPPLIED',
-            unit_id: inv.unit_id || srcOp.unit_id,
-            booking_id: inv.booking_id || srcOp.booking_id || null,
-            currency_code: curr,
-            posted_at: postIso,
-            description: `تطبيق رصيد غير مطبق ${voucherNo} على ${inv.document_no}`,
-            actor,
-            lines: [
-              { account_id: heldAcc.id, direction: 'DEBIT', amount: amt, description: `خصم من رصيد غير مطبق ${srcOp.voucher_no || srcOp.id}` },
-              { account_id: recvAcc.id, direction: 'CREDIT', amount: amt, description: `سداد ذمم ${inv.document_no}` }
-            ]
-          });
-          if (!postRes.ok) { paint(postRes); return; }
-
-          const newOp = {
-            id: newId,
-            unit_id: inv.unit_id || srcOp.unit_id,
-            booking_id: inv.booking_id || srcOp.booking_id || null,
-            invoice_id: inv.id,
-            source_op_id: srcOp.id,
-            op_kind: 'APPLY_UNAPPLIED',
-            state: 'POSTED',
-            channel: 'INTERNAL',
-            channel_account_id: heldAcc.id,
-            fund_account_id: heldAcc.id,
-            settlement_amount: amt,
-            settlement_currency: curr,
-            effect_bucket: 'RECEIVABLE',
-            external_reference: `APP-${srcOp.voucher_no || srcOp.id}`,
-            voucher_no: voucherNo,
-            journal_id: postRes.journal_id,
-            posted_at: postIso,
-            created_at: P5.util.nowIso(),
-            created_actor: actor.userId,
-            verified_by: actor.userId,
-            notes: st.notes || `تطبيق من السند ${srcOp.voucher_no || srcOp.id}`,
-            row_version: 1
-          };
-
-          insertDocument({
-            id: P5.util.uid('DOC-RC'),
-            unit_id: newOp.unit_id,
-            booking_id: newOp.booking_id,
-            doc_kind: 'RECEIPT',
-            document_no: voucherNo,
-            state: 'ISSUED',
-            currency_code: curr,
-            total_amount: amt,
-            issued_at: postIso,
-            operation_id: newOp.id,
-            row_version: 1
-          });
-
-          const list = getAllOps().slice();
-          list.unshift(newOp);
-          saveOps(list);
-          P5.util.logAudit('finance.receipt.applied', 'financial_operation', newOp.id, { source_op_id: srcOp.id, invoice_id: inv.id, amount: amt, curr });
-          P5.ui.toast(`تم تطبيق الرصيد وإصدار ${voucherNo}.`, 'success');
+          try{await API.db.command('finance.apply',{invoice_id:inv.id,amount:st.amount,reason:st.notes||'طلب تطبيق رصيد العميل'},srcOp.id,Number(srcOp.row_version));}
+          catch(error){paint({code:409,error:error.message});return;}
+          P5.ui.toast('أُرسل طلب تطبيق الرصيد للاعتماد.','success');
           close();
           rerender();
         });
@@ -1086,7 +919,7 @@
         }
         paint();
 
-        bd.querySelector('#m5cRefSubmit').addEventListener('click', () => {
+        bd.querySelector('#m5cRefSubmit').addEventListener('click', async () => {
           if (!P5.money.isValidPositive(st.amount)) { paint({ code: 422, error: 'مبلغ الاسترداد يجب أن يكون موجباً.' }); return; }
           if (P5.money.toUnits(st.amount) > P5.money.toUnits(rem)) {
             paint({ code: 409, error: `المبلغ يتجاوز الرصيد المتاح للاسترداد من السند (${P5.money.fmt(rem, curr)}).` });
@@ -1096,41 +929,10 @@
           const balChk = P5.accounts.assertSufficientBalance(st.fund_account_id, curr, st.amount);
           if (!balChk.ok) { paint(balChk); return; }
 
-          const actor = P5.util.currentActor();
-          const fundAcc = P5.accounts.get(st.fund_account_id);
-          const amt = P5.money.fromUnits(P5.money.toUnits(st.amount));
-          const newOp = {
-            id: P5.util.uid('OP-CRF'),
-            unit_id: srcOp.unit_id,
-            booking_id: srcOp.booking_id || null,
-            invoice_id: srcOp.invoice_id || null,
-            source_op_id: srcOp.id,
-            op_kind: 'CUSTOMER_REFUND',
-            state: 'AWAITING_APPROVAL',
-            channel: fundAcc ? fundAcc.account_kind : 'CASH',
-            channel_account_id: st.fund_account_id,
-            fund_account_id: st.fund_account_id,
-            settlement_amount: amt,
-            settlement_currency: curr,
-            effect_bucket: srcOp.effect_bucket || 'UNAPPLIED',
-            external_reference: `REQ-REF-${srcOp.voucher_no || srcOp.id}`,
-            voucher_no: null,
-            requested_by_user_id: actor.userId,
-            maker_user_id: actor.userId,
-            created_actor: actor.userId,
-            decided_by_user_id: null,
-            reviewer_user_id: null,
-            executed_by_user_id: null,
-            reason: String(st.reason).trim(),
-            created_at: P5.util.nowIso(),
-            row_version: 1
-          };
-          const list = getAllOps().slice();
-          list.unshift(newOp);
-          saveOps(list);
-          P5.util.logAudit('finance.customer_refund.requested', 'financial_operation', newOp.id, { source_op_id: srcOp.id, amount: amt, curr });
-          P5.util.pushNotification('طلب استرداد عميل بانتظار المراجع', `${newOp.id} · ${P5.money.fmt(amt, curr)}`, 'warning', SCREEN_ID);
-          P5.ui.toast('تم رفع طلب الاسترداد للمراجع المستقل.', 'success');
+          const fundAcc=P5.accounts.get(st.fund_account_id);
+          try{await API.db.command('finance.refund',{amount:st.amount,account_id:fundAcc.id,channel:fundAcc.account_kind,reason:st.reason},srcOp.id,Number(srcOp.row_version));}
+          catch(error){paint({code:409,error:error.message});return;}
+          P5.ui.toast('أُرسل طلب الاسترداد للاعتماد.','success');
           close();
           rerender();
         });
@@ -1170,26 +972,20 @@
         const errEl = bd.querySelector('#m5cRevErr');
         const showErr = (c, m) => { errEl.innerHTML = `<div class="m5a-banner m5a-banner-err">⛔ [${esc(c)}] ${esc(m)}</div>`; };
 
-        bd.querySelector('#m5cRefRejBtn').addEventListener('click', () => {
+        bd.querySelector('#m5cRefRejBtn').addEventListener('click', async () => {
           const r = P5.sod.assertReviewer(op, actor);
           if (!r.ok) { showErr(r.code, r.error); return; }
-          updateOp(op.id, row => Object.assign(row, {
-            state: 'REJECTED', decided_by_user_id: actor.userId, reviewer_user_id: actor.userId, decided_at: P5.util.nowIso()
-          }));
-          P5.util.logAudit('finance.customer_refund.rejected', 'financial_operation', op.id, { by: actor.userId });
-          P5.ui.toast('تم رفض طلب الاسترداد.', 'warning');
+          try{await API.db.command('finance.approve',{decision:'REJECTED',reason:'قرار مراجعة من الواجهة المالية'},op.id,Number(op.row_version));}
+          catch(error){return showErr(409,error.message);}
           close();
           rerender();
         });
 
-        bd.querySelector('#m5cRefAppBtn').addEventListener('click', () => {
+        bd.querySelector('#m5cRefAppBtn').addEventListener('click', async () => {
           const r = P5.sod.assertReviewer(op, actor);
           if (!r.ok) { showErr(r.code, r.error); return; }
-          updateOp(op.id, row => Object.assign(row, {
-            state: 'APPROVED', decided_by_user_id: actor.userId, reviewer_user_id: actor.userId, decided_at: P5.util.nowIso()
-          }));
-          P5.util.logAudit('finance.customer_refund.approved', 'financial_operation', op.id, { by: actor.userId });
-          P5.ui.toast('تم اعتماد المراجع — جاهز للتنفيذ بواسطة طرف ثالث مستقل.', 'success');
+          try{await API.db.command('finance.approve',{decision:'APPROVED',reason:'قرار مراجعة من الواجهة المالية'},op.id,Number(op.row_version));}
+          catch(error){return showErr(409,error.message);}
           close();
           rerender();
         });
@@ -1243,66 +1039,15 @@
         const errEl = bd.querySelector('#m5cExeErr');
         const showErr = (c, m) => { errEl.innerHTML = `<div class="m5a-banner m5a-banner-err">⛔ [${esc(c)}] ${esc(m)}</div>`; };
 
-        bd.querySelector('#m5cExeBtn').addEventListener('click', () => {
+        bd.querySelector('#m5cExeBtn').addEventListener('click', async () => {
           const r = P5.sod.assertExecutor(op, actor);
           if (!r.ok) { showErr(r.code, r.error); return; }
 
           if (!fundAcc) { showErr(409, 'حساب الصرف غير موجود.'); return; }
-          const bal = P5.accounts.getBalance(fundAcc.id);
-          if (P5.money.toUnits(amt) > P5.money.toUnits(bal)) {
-            showErr(409, `رصيد الحساب (${fundAcc.account_code}) غير كافٍ: المتاح ${P5.money.fmt(bal, curr)}.`);
-            return;
-          }
-
-          const dateVal = String((bd.querySelector('#m5cExeDate') || {}).value || P5.util.todayIso());
-          const postIso = dateVal.length === 10 ? `${dateVal}T12:00:00Z` : dateVal;
-          const drAcc = P5.accounts.ensureSystemAccount(op.unit_id, drKind, curr);
-          const lockChk = P5.periodLock.assertOpen([drAcc.id, fundAcc.id], postIso);
-          if (!lockChk.ok) { showErr(lockChk.code, lockChk.error); return; }
-
-          const voucherNo = P5.ops.nextDocNo('RV', op.unit_id);
-          const postRes = P5.ledger.postJournal({
-            operation_id: op.id,
-            op_kind: 'CUSTOMER_REFUND',
-            unit_id: op.unit_id,
-            booking_id: op.booking_id || null,
-            currency_code: curr,
-            posted_at: postIso,
-            idempotency_key: `EXE-${op.id}`,
-            description: `استرداد عميل ${voucherNo}`,
-            actor,
-            lines: [
-              { account_id: drAcc.id, direction: 'DEBIT', amount: amt, description: `تخفيض ${drKind} — ${voucherNo}` },
-              { account_id: fundAcc.id, direction: 'CREDIT', amount: amt, description: `صرف استرداد ${voucherNo}` }
-            ]
-          });
-          if (!postRes.ok) { showErr(postRes.code, postRes.error); return; }
-
-          insertDocument({
-            id: P5.util.uid('DOC-RV'),
-            unit_id: op.unit_id,
-            booking_id: op.booking_id || null,
-            doc_kind: 'REFUND_VOUCHER',
-            document_no: voucherNo,
-            state: 'ISSUED',
-            currency_code: curr,
-            total_amount: amt,
-            issued_at: postIso,
-            operation_id: op.id,
-            row_version: 1
-          });
-
-          const extRef = String((bd.querySelector('#m5cExeExt') || {}).value || voucherNo).trim();
-          updateOp(op.id, row => Object.assign(row, {
-            state: 'POSTED',
-            voucher_no: voucherNo,
-            external_reference: extRef,
-            journal_id: postRes.journal_id,
-            executed_by_user_id: actor.userId,
-            posted_at: postIso
-          }));
-          P5.util.logAudit('finance.customer_refund.executed', 'financial_operation', op.id, { voucher_no: voucherNo, by: actor.userId });
-          P5.ui.toast(`تم تنفيذ الاسترداد وإصدار السند ${voucherNo}.`, 'success');
+          const reference=String((bd.querySelector('#m5cExeExt')||{}).value||'').trim();
+          if(!reference)return showErr(422,'أدخل مرجع الصرف الفعلي.');
+          try{await API.db.command('finance.execute',{reference},op.id,Number(op.row_version));}
+          catch(error){return showErr(409,error.message);}
           close();
           rerender();
         });
@@ -1334,51 +1079,16 @@
         <button type="button" class="m5a-btn m5a-btn-danger" id="m5cDoRevBtn">تنفيذ العكس</button>
       `,
       onMount(bd, close) {
-        bd.querySelector('#m5cDoRevBtn').addEventListener('click', () => {
+        bd.querySelector('#m5cDoRevBtn').addEventListener('click', async () => {
           const reason = String((bd.querySelector('#m5cReversalReason') || {}).value || '').trim();
           const errEl = bd.querySelector('#m5cRevModalErr');
           if (!reason) {
             errEl.innerHTML = `<div class="m5a-banner m5a-banner-err">⛔ [422] سبب العكس إلزامي.</div>`;
             return;
           }
-          const lines = findLedgerLinesForOp(op);
-          const sourceKey = lines.length ? lines[0].journal_id : (op.journal_id || op.id);
-          const res = P5.ledger.reverseJournal(sourceKey, reason, P5.util.currentActor());
-          if (!res.ok) {
-            errEl.innerHTML = `<div class="m5a-banner m5a-banner-err">⛔ [${esc(res.code)}] ${esc(res.error)}</div>`;
-            return;
-          }
-          const voucherNo = P5.ops.nextDocNo('RV', op.unit_id);
-          const revOp = {
-            id: P5.util.uid('OP-REV'),
-            unit_id: op.unit_id,
-            booking_id: op.booking_id || null,
-            invoice_id: op.invoice_id || null,
-            source_op_id: op.id,
-            op_kind: 'REVERSAL',
-            state: 'POSTED',
-            channel: 'INTERNAL',
-            channel_account_id: op.channel_account_id || null,
-            settlement_amount: opAmount(op),
-            settlement_currency: curr,
-            effect_bucket: 'REVERSAL',
-            external_reference: `REV-${op.voucher_no || op.id}`,
-            voucher_no: voucherNo,
-            journal_id: res.journal_id,
-            posted_at: P5.util.nowIso(),
-            created_actor: P5.util.currentActor().userId,
-            reason,
-            row_version: 1
-          };
-          const list = getAllOps().slice();
-          const idx = list.findIndex(o => o.id === op.id);
-          if (idx !== -1) {
-            list[idx] = Object.assign({}, list[idx], { state: 'REVERSED', reversed_by_op_id: revOp.id, row_version: (Number(list[idx].row_version) || 1) + 1 });
-          }
-          list.unshift(revOp);
-          saveOps(list);
-          P5.util.logAudit('finance.receipt.reversed', 'financial_operation', op.id, { reversal_op_id: revOp.id, voucher_no: voucherNo, reason });
-          P5.ui.toast(`تم عكس القيد وإصدار ${voucherNo}.`, 'success');
+          try{await API.db.command('finance.reverse',{reason},op.id,Number(op.row_version));}
+          catch(error){errEl.textContent=error.message;return;}
+          P5.ui.toast('تم رفع طلب القيد العكسي للاعتماد.','success');
           close();
           rerender();
         });
@@ -1675,7 +1385,7 @@
 
     const resetBtn = container.querySelector('#m5cResetBtn');
     if (resetBtn) {
-      resetBtn.addEventListener('click', () => {
+      resetBtn.addEventListener('click', async () => {
         uiState.search = '';
         uiState.branch = '';
         uiState.currency = 'ALL';
@@ -1688,7 +1398,7 @@
     }
 
     container.querySelectorAll('[data-qtab]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         uiState.quickTab = btn.getAttribute('data-qtab') || 'ALL';
         rerender();
       });

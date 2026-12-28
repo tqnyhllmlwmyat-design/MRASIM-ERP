@@ -241,7 +241,7 @@
   ];
   const VALID_PERMS = new Set(PERM_CATALOG.map(p => p.code));
 
-  const CURRENT_USER_ID = 'USR-OWNER-01'; // Simulates logged-in Owner for self-suspend guard
+  const currentUserId = () => API.db.getAll().meta?.actorUserId;
 
   function esc(str) {
     return String(str == null ? '' : str)
@@ -372,7 +372,7 @@
 
     if (!Array.isArray(db.users) || db.users.length === 0) {
       db.users = [
-        { id: CURRENT_USER_ID, display_name: 'أسامة دماج (المالك)', email_normalized: 'osama@mrasim-erp.com', phone_e164: '+967770001001', state: 'ACTIVE', auth_epoch: 1, row_version: 1, created_at: nowIso() },
+        { id: currentUserId(), display_name: 'أسامة دماج (المالك)', email_normalized: 'osama@mrasim-erp.com', phone_e164: '+967770001001', state: 'ACTIVE', auth_epoch: 1, row_version: 1, created_at: nowIso() },
         { id: 'USR-BOOK-01', display_name: 'خالد الشيباني', email_normalized: 'khaled@mrasim-erp.com', phone_e164: '+967771234501', state: 'ACTIVE', auth_epoch: 1, row_version: 1, created_at: nowIso() },
         { id: 'USR-FIN-01', display_name: 'سارة العريقي', email_normalized: 'sara.fin@mrasim-erp.com', phone_e164: '+967772345602', state: 'ACTIVE', auth_epoch: 1, row_version: 1, created_at: nowIso() },
         { id: 'USR-INV-01', display_name: 'ماجد المقطري', email_normalized: 'majed.ops@local.mrasim.invalid', phone_e164: '+967773456703', state: 'INVITED', auth_epoch: 1, row_version: 1, created_at: nowIso() }
@@ -385,7 +385,7 @@
       const orgUnit = units.find(u => u.kind === 'ORG') || units[0];
       const brSan = units.find(u => u.id === 'BR-SAN') || units[0];
       db.role_grants = [
-        { id: 'GR-OWNER-01', user_id: CURRENT_USER_ID, role_id: 'RL-OWNER', unit_id: orgUnit ? orgUnit.id : 'ORG-ROOT', audience: 'STAFF', supplier_id: null, scope_mode: 'SUBTREE', seat_no: 1, valid_from: nowIso(), valid_to: null, state: 'ACTIVE', reason: 'التأسيس الأولي للمالك', row_version: 1 },
+        { id: 'GR-OWNER-01', user_id: currentUserId(), role_id: 'RL-OWNER', unit_id: orgUnit ? orgUnit.id : 'ORG-ROOT', audience: 'STAFF', supplier_id: null, scope_mode: 'SUBTREE', seat_no: 1, valid_from: nowIso(), valid_to: null, state: 'ACTIVE', reason: 'التأسيس الأولي للمالك', row_version: 1 },
         { id: 'GR-BOOK-01', user_id: 'USR-BOOK-01', role_id: 'RL-BOOK', unit_id: brSan ? brSan.id : 'BR-SAN', audience: 'STAFF', supplier_id: null, scope_mode: 'SUBTREE', seat_no: 1, valid_from: nowIso(), valid_to: null, state: 'ACTIVE', reason: 'مسؤول استقبال صنعاء وفروعها', row_version: 1 },
         { id: 'GR-FIN-01', user_id: 'USR-FIN-01', role_id: 'RL-FIN', unit_id: brSan ? brSan.id : 'BR-SAN', audience: 'STAFF', supplier_id: null, scope_mode: 'UNIT', seat_no: 1, valid_from: nowIso(), valid_to: null, state: 'ACTIVE', reason: 'محاسب فرع صنعاء (يشغل المقعد 1/1)', row_version: 1 },
         { id: 'GR-INV-01', user_id: 'USR-INV-01', role_id: 'RL-BOOK', unit_id: brSan ? brSan.id : 'BR-SAN', audience: 'STAFF', supplier_id: null, scope_mode: 'UNIT', seat_no: 2, valid_from: nowIso(), valid_to: null, state: 'PENDING', reason: 'إسناد معلق بانتظار قبول الدعوة', row_version: 1 }
@@ -564,9 +564,10 @@
     modalBackdrop.querySelector('#m1bMCancel').addEventListener('click', closeModal);
     const saveBtn = modalBackdrop.querySelector('#m1bMSave');
     if (saveBtn && onSubmit) {
-      saveBtn.addEventListener('click', () => {
+      saveBtn.addEventListener('click', async () => {
         errEl.classList.remove('is-show');
-        try { onSubmit({ close: closeModal, showErr }); } catch (err) { showErr(err.message || 'تعذّر الحفظ.'); }
+        if (saveBtn.disabled) return; saveBtn.disabled=true;
+        try { await onSubmit({ close: closeModal, showErr }); } catch (err) { showErr(err.message || 'تعذّر الحفظ.'); } finally { saveBtn.disabled=false; }
       });
     }
     modalBackdrop.classList.add('is-open');
@@ -722,7 +723,7 @@
           if (el) el.addEventListener('input', () => { form[k] = el.value; markDirty(); });
         });
       },
-      onSubmit: ({ close }) => {
+      onSubmit: async ({ close }) => {
         const db = API.db.getAll();
         const label = validateLabel(form.label, 120, true);
         const desc = validateLabel(form.description, 500, false);
@@ -740,37 +741,9 @@
           if (permsArr.some(c => c !== 'portal')) throw new Error('إذن المورد مقصور على حسابه.');
         }
 
-        let roleId;
-        if (isEdit) {
-          const target = db.roles.find(r => r.id === existing.id);
-          if (!target) throw new Error('الدور غير موجود.');
-          if (target.is_protected) throw new Error('دور مالك المنشأة محمي.');
-          target.label = label;
-          target.scope_allowed = form.scope_allowed;
-          target.unit_kind_allowed = form.unit_kind_allowed;
-          target.seat_limit = seatLimit;
-          target.state = form.state;
-          target.description = desc;
-          target.row_version = (target.row_version || 1) + 1;
-          roleId = target.id;
-          logAudit('role.save', target.role_code, `تحديث الدور «${label}» (${permsArr.length} أذونات)`);
-        } else {
-          const code = validateRoleCode(form.role_code);
-          if (db.roles.some(r => r.role_code.toUpperCase() === code)) throw new Error('رمز الدور مستخدم مسبقاً.');
-          roleId = uid('RL');
-          db.roles.push({
-            id: roleId, role_code: code, label, audience: form.audience,
-            scope_allowed: form.scope_allowed, unit_kind_allowed: form.unit_kind_allowed,
-            seat_limit: seatLimit, state: form.state, is_protected: 0, description: desc, row_version: 1
-          });
-          logAudit('role.save', code, `إنشاء دور جديد «${label}»`);
-        }
-
-        // Sync role_permissions
-        db.role_permissions = (db.role_permissions || []).filter(rp => rp.role_id !== roleId);
-        permsArr.forEach(c => db.role_permissions.push({ id: uid('RP'), role_id: roleId, permission_code: c, state: 'ENABLED' }));
-
-        API.db.replaceAll(db);
+        await API.db.command('role.save',{role_code:isEdit?existing.role_code:validateRoleCode(form.role_code),label,description:desc,
+          audience:form.audience,scope_allowed:form.scope_allowed,unit_kind_allowed:form.unit_kind_allowed,
+          seat_limit:seatLimit,state:form.state,permissions:permsArr},isEdit?existing.id:undefined,isEdit?Number(existing.row_version):undefined);
         close();
         API.toast('تم حفظ الدور وأذوناته بنجاح.');
         if (onDone) onDone();
@@ -1013,7 +986,7 @@
           grid.querySelector('#' + id).addEventListener('input', (ev) => { form[k] = ev.target.value; markDirty(); });
         });
       },
-      onSubmit: ({ close }) => {
+      onSubmit: async ({ close }) => {
         const db = API.db.getAll();
         const displayName = validateLabel(form.display_name, 160, true);
         const emailNorm = normalizeInviteEmail(form.email);
@@ -1051,34 +1024,11 @@
           }
         }
 
-        const userId = existingUser ? existingUser.id : uid('USR');
-        if (!existingUser) {
-          db.users.push({
-            id: userId, display_name: displayName, email_normalized: emailNorm,
-            phone_e164: phoneE164 || null, state: 'INVITED', auth_epoch: 1, row_version: 1, created_at: nowIso()
-          });
-        }
-        const token = 'inv_' + Math.random().toString(36).slice(2, 12);
-        const expiresAt = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
-        db.auth_records = db.auth_records || [];
-        db.auth_records.push({
-          id: uid('AUT'), user_id: userId, credential_kind: 'PASSWORD_RESET',
-          issuer_key: 'INVITE', state: 'ACTIVE', expires_at: expiresAt, token_preview: token
-        });
-
-        if (role) {
-          const used = (db.role_grants || []).filter(g => g.role_id === role.id && g.unit_id === form.unit_id && g.state !== 'REVOKED').length;
-          db.role_grants.push({
-            id: uid('GR'), user_id: userId, role_id: role.id, unit_id: form.unit_id,
-            audience: role.audience, supplier_id: role.audience === 'SUPPLIER' ? form.supplier_id : null,
-            scope_mode: form.scope_mode, seat_no: used + 1, valid_from: nowIso(), valid_to: null,
-            state: 'PENDING', reason: 'إسناد تلقائي مع الدعوة', row_version: 1
-          });
-        }
-
-        usersUi.lastInviteLink = `https://mrasim.local/invite?token=${token}`;
-        logAudit('auth.invite', emailNorm, `إرسال دعوة (48 ساعة) للمستخدم «${displayName}»`);
-        API.db.replaceAll(db);
+        const result=await API.db.command('auth.invite',{display_name:displayName,email:emailNorm,phone:phoneE164,
+          unit_id:form.unit_id,role_id:form.role_id||null,supplier_id:form.supplier_id||null,scope_mode:form.scope_mode});
+        const link=new URL('./index.php',location.href);
+        link.hash='/invite?token='+encodeURIComponent(result.token);
+        usersUi.lastInviteLink=link.href;
         close();
         API.toast('تم إنشاء الدعوة وإصدار رابط التفعيل (48 ساعة).');
         if (onDone) onDone();
@@ -1113,11 +1063,11 @@
         };
         renderSel();
       },
-      onSubmit: ({ close }) => {
+      onSubmit: async ({ close }) => {
         const db = API.db.getAll();
         const target = db.users.find(u => u.id === user.id);
         if (!target) throw new Error('الحساب غير متاح.');
-        if (target.id === CURRENT_USER_ID) {
+        if (target.id === currentUserId()) {
           throw new Error('راجع حالة حسابك من إعدادات الحساب.');
         }
         const activeGrants = (db.role_grants || []).filter(g => g.user_id === target.id && g.state === 'ACTIVE');
@@ -1131,35 +1081,12 @@
         if (hasProtected) {
           throw new Error('الحساب يمتلك إسنادًا إداريًا محميًا أو خارجيًا.');
         }
-        target.state = form.state;
-        target.auth_epoch = (target.auth_epoch || 1) + 1;
-        target.row_version = (target.row_version || 1) + 1;
-        logAudit('user.state', target.email_normalized, `تغيير حالة «${target.display_name}» إلى ${form.state} (epoch #${target.auth_epoch})`);
-        API.db.replaceAll(db);
+        await API.db.command('user.state',{state:form.state},user.id,Number(user.row_version));
         close();
-        API.toast(`تم تحديث حالة الحساب وإبطال الجلسات السابقة (epoch #${target.auth_epoch}).`);
+        API.toast('تم تحديث حالة الحساب وإبطال الجلسات السابقة.');
         if (onDone) onDone();
       }
     });
-  }
-
-  function simulateAcceptInvite(user, onDone) {
-    const db = API.db.getAll();
-    const target = db.users.find(u => u.id === user.id);
-    if (!target || target.state !== 'INVITED') return;
-    target.state = 'ACTIVE';
-    target.email_verified_at = nowIso();
-    let activated = 0;
-    (db.role_grants || []).forEach(g => {
-      if (g.user_id === target.id && g.state === 'PENDING') { g.state = 'ACTIVE'; activated++; }
-    });
-    (db.auth_records || []).forEach(a => {
-      if (a.user_id === target.id && a.issuer_key === 'INVITE' && a.state === 'ACTIVE') { a.state = 'CONSUMED'; a.used_at = nowIso(); }
-    });
-    logAudit('auth.invite.accept', target.email_normalized, `تفعيل حساب «${target.display_name}» وتنشيط ${activated} إسناد معلق`);
-    API.db.replaceAll(db);
-    API.toast(`تم قبول الدعوة وتفعيل الحساب (${activated} إسناد نشط).`);
-    if (onDone) onDone();
   }
 
   function renderUsers(container, ctx) {
@@ -1280,7 +1207,7 @@
           <tr>
             <td>
               <div class="m1b-cell-text">
-                <span class="m1b-cell-name">${esc(u.display_name)} ${u.id === CURRENT_USER_ID ? '<span class="pill pill-gold" style="font-size:10px;padding:1px 6px;">أنت</span>' : ''}</span>
+                <span class="m1b-cell-name">${esc(u.display_name)} ${u.id === currentUserId() ? '<span class="pill pill-gold" style="font-size:10px;padding:1px 6px;">أنت</span>' : ''}</span>
                 <span class="m1b-cell-sub m1b-mono" style="text-align:right;">${esc(u.email_normalized || '—')}</span>
               </div>
             </td>
@@ -1302,7 +1229,6 @@
           if (!user) return;
           const acts = [];
           if (user.state === 'INVITED') {
-            acts.push({ icon: '✓', label: 'تفعيل الدعوة (قبول تجريبي)', cls: 'is-gold', onClick: () => simulateAcceptInvite(user, () => renderUsers(container, ctx)) });
           }
           acts.push({ icon: '⚙', label: 'تعديل حالة الحساب (user.state)', onClick: () => openUserStateModal(user, () => renderUsers(container, ctx)) });
           acts.push({ icon: '🔑', label: 'إدارة إسنادات المستخدم', onClick: () => API.setState({ workspaceId: 'foundation', pageId: 'role-grants' }) });
@@ -1420,7 +1346,7 @@
         renderSelects();
         grid.querySelector('#gf_reason').addEventListener('input', (ev) => { form.reason = ev.target.value; markDirty(); });
       },
-      onSubmit: ({ close }) => {
+      onSubmit: async ({ close }) => {
         const db = API.db.getAll();
         const user = db.users.find(u => u.id === form.user_id);
         if (!user || !['ACTIVE', 'INVITED'].includes(user.state)) throw new Error('الحساب غير متاح للإسناد.');
@@ -1463,14 +1389,9 @@
         }
 
         const reason = validateLabel(form.reason, 500, false);
-        db.role_grants.push({
-          id: uid('GR'), user_id: user.id, role_id: role.id, unit_id: unit.id,
-          audience: role.audience, supplier_id: supId, scope_mode: form.scope_mode,
-          seat_no: activeOnUnit + 1, valid_from: nowIso(), valid_to: validTo,
-          state: 'ACTIVE', reason, row_version: 1
-        });
-        logAudit('grant.save', role.role_code, `إسناد «${role.label}» إلى «${user.display_name}» في ${unit.name} (مقعد #${activeOnUnit + 1})`);
-        API.db.replaceAll(db);
+        const expiry=validTo?new Intl.DateTimeFormat('sv-SE',{timeZone:API.db.getAll().org_units.find(u=>u.unit_kind==='ORG')?.timezone_name||'UTC',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(validTo)).replace(' ','T'):null;
+        await API.db.command('grant.save',{user_id:user.id,role_id:role.id,unit_id:unit.id,supplier_id:supId,
+          scope_mode:form.scope_mode,valid_to:expiry,reason});
         close();
         API.toast('تم اعتماد إسناد الصلاحية بنجاح.');
         if (onDone) onDone();
@@ -1478,7 +1399,7 @@
     });
   }
 
-  function revokeGrant(grant, container, ctx) {
+  async function revokeGrant(grant, container, ctx) {
     const db = API.db.getAll();
     const target = db.role_grants.find(g => g.id === grant.id);
     if (!target) return;
@@ -1487,10 +1408,8 @@
       API.toast('إسناد المالك محمي.');
       return;
     }
-    target.state = 'REVOKED';
-    target.row_version = (target.row_version || 1) + 1;
-    logAudit('grant.revoke', target.id, `سحب إسناد الدور ${role ? role.role_code : target.role_id}`);
-    API.db.replaceAll(db);
+    try {await API.db.command('grant.revoke',{},grant.id,Number(grant.row_version));}
+    catch(err){API.toast(err.message);return;}
     API.toast('تم سحب الإسناد بنجاح وتحرير المقعد.');
     renderRoleGrants(container, ctx);
   }

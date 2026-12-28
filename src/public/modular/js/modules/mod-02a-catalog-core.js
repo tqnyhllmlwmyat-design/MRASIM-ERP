@@ -1324,26 +1324,13 @@
         grid.querySelector('#ct_name').addEventListener('input', (e) => { form.name_ar = e.target.value; markDirty(); });
         grid.querySelector('#ct_pref').addEventListener('input', (e) => { form.code_prefix = e.target.value.toUpperCase(); markDirty(); });
       },
-      onSubmit: ({ close }) => {
+      onSubmit: async ({ close }) => {
         const db = API.db.getAll();
         const nameAr = validateLabel(form.name_ar, 80, true);
         const pref = validateItemCode(form.code_prefix || 'CST', 'CST').slice(0, 6);
-        if (isEdit) {
-          const target = db.catalog_types.find(t => t.type_id === existing.type_id);
-          if (target) {
-            target.name_ar = nameAr;
-            if (!target.is_system) { target.code_prefix = pref; target.base_behavior = form.base_behavior; target.item_kind = BEHAVIOR_TO_KIND[form.base_behavior] || 'SERVICE'; }
-            target.fields = Array.from(form.fields);
-          }
-        } else {
-          db.catalog_types.push({
-            type_id: 'CUSTOM_' + pref + '_' + Date.now().toString(36).slice(-3).toUpperCase(),
-            name_ar: nameAr, code_prefix: pref, base_behavior: form.base_behavior,
-            item_kind: BEHAVIOR_TO_KIND[form.base_behavior] || 'SERVICE', is_system: false,
-            prep_labels: ['تجهيز', 'إنهاء'], fields: Array.from(form.fields)
-          });
-        }
-        API.db.replaceAll(db);
+        const org=db.org_units.find(u=>u.unit_kind==='ORG');
+        await API.db.command('catalog.typeSave',{type_id:isEdit?existing.type_id:null,name_ar:nameAr,code_prefix:pref,
+          base_behavior:form.base_behavior,fields:Array.from(form.fields)},org.id,Number(org.row_version));
         close();
         API.toast('تم حفظ نوع الكتالوج بنجاح.');
         if (onDone) onDone();
@@ -1365,12 +1352,12 @@
         bodyEl.appendChild(div);
         div.querySelector('#cat_inp').addEventListener('input', (e) => { val = e.target.value; markDirty(); });
       },
-      onSubmit: ({ close }) => {
+      onSubmit: async ({ close }) => {
         const name = validateLabel(val, 60, true);
         const db = API.db.getAll();
         if (db.catalog_categories.includes(name)) throw new Error('التصنيف موجود مسبقاً.');
-        db.catalog_categories.push(name);
-        API.db.replaceAll(db);
+        const org=db.org_units.find(u=>u.unit_kind==='ORG');
+        await API.db.command('catalog.categorySave',{category:name},org.id,Number(org.row_version));
         close();
         API.toast('تمت إضافة التصنيف.');
         if (onDone) onDone();
@@ -1447,11 +1434,11 @@
     `;
 
     container.querySelectorAll('[data-delcat]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const cat = btn.getAttribute('data-delcat');
         const db = API.db.getAll();
-        db.catalog_categories = db.catalog_categories.filter(x => x !== cat);
-        API.db.replaceAll(db);
+        const org=db.org_units.find(u=>u.unit_kind==='ORG');
+        await API.db.command('catalog.categoryDelete',{category:cat},org.id,Number(org.row_version));
         API.toast(`تمت إزالة التصنيف «${cat}».`);
         renderCatalogTypes(container, ctx);
       });
@@ -1464,10 +1451,9 @@
         if (!t) return;
         const acts = [{ icon: '✎', label: 'تعديل النوع والحقول', cls: 'is-gold', onClick: () => openCustomTypeModal(t, () => renderCatalogTypes(container, ctx)) }];
         if (!t.is_system) {
-          acts.push({ icon: '⊘', label: 'حذف النوع المخصص', cls: 'is-danger', onClick: () => {
-            const db = API.db.getAll();
-            db.catalog_types = db.catalog_types.filter(x => x.type_id !== t.type_id);
-            API.db.replaceAll(db);
+          acts.push({ icon: '⊘', label: 'حذف النوع المخصص', cls: 'is-danger', onClick: async () => {
+            const org=API.db.get('org_units').find(u=>u.unit_kind==='ORG');
+            await API.db.command('catalog.typeDelete',{type_id:t.type_id},org.id,Number(org.row_version));
             API.toast('تم حذف النوع المخصص.');
             renderCatalogTypes(container, ctx);
           }});

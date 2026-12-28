@@ -380,11 +380,11 @@
       size: 'md',
       bodyHtml,
       actions: [
-        { label: 'إلغاء', onClick: ({ close }) => close() },
+        { label: 'إلغاء', onClick: async ({ close }) => close() },
         {
           label: isEdit ? 'حفظ التعديلات' : 'إضافة المورد',
           primary: true,
-          onClick: ({ root, setError, close }) => {
+          onClick: async ({ root, setError, close }) => {
             const rawCode = (root.querySelector('[data-m4g-f="code"]').value || '').trim().toUpperCase();
             const rawName = (root.querySelector('[data-m4g-f="name"]').value || '').trim();
             const rawCity = (root.querySelector('[data-m4g-f="city"]').value || '').trim();
@@ -435,29 +435,13 @@
               updated_at: now
             };
 
-            if (isEdit) {
-              const idx = list.findIndex(s => s && s.id === existing.id);
-              if (idx === -1) { setError('تعذّر العثور على سجل المورد.'); return; }
-              list[idx] = Object.assign({}, list[idx], dualPayload);
-              API.db.set('suppliers', list);
-              P4.logAudit('SUPPLIER_UPDATED', existing.id, `تحديث بيانات المورد ${rawName} (${rawCode})`, {
-                supplier_id: existing.id,
-                currency_code: dualPayload.currency_code,
-                row_version: dualPayload.row_version
-              });
-              toast(`تم تحديث بيانات المورد "${rawName}".`, 'success');
-            } else {
-              dualPayload.created_at = now;
-              list.unshift(dualPayload);
-              API.db.set('suppliers', list);
-              P4.logAudit('SUPPLIER_CREATED', dualPayload.id, `إنشاء مورد جديد ${rawName} (${rawCode})`, {
-                supplier_id: dualPayload.id,
-                currency_code: dualPayload.currency_code
-              });
-              toast(`تمت إضافة المورد "${rawName}" بنجاح.`, 'success');
-            }
-
-            P4.bus.emit('ops:supplier-updated', { supplierId: dualPayload.id });
+            const result=await API.db.command('supplier.save',{
+              supplier_name:rawName,supplier_code:rawCode,state:formState.state,managing_unit_id:formState.managing_unit_id,
+              category_id:formState.category_id,city:rawCity,phone:phoneCheck.e164,contact_person:rawContact,
+              currency_code:formState.currency_code,payment_terms_days:Math.round(rawTerms)
+            },isEdit?existing.id:undefined,isEdit?Number(existing.row_version):undefined);
+            P4.bus.emit('ops:supplier-updated',{supplierId:result.id});
+            toast('تم حفظ ملف المورد. صلاحية البوابة تُدار من الأدوار والمنح.','success');
             close();
             if (typeof onSaved === 'function') onSaved();
           }
@@ -494,30 +478,9 @@
       if (!ok) return;
     }
 
-    const list = (API.db.get('suppliers') || []).slice();
-    const idx = list.findIndex(s => s && s.id === supplier.id);
-    if (idx === -1) return;
-
-    const updated = Object.assign({}, list[idx], {
-      code: getSupCode(list[idx]),
-      name: getSupName(list[idx]),
-      supplier_code: getSupCode(list[idx]),
-      supplier_name: getSupName(list[idx]),
-      state: nextState,
-      row_version: Number(list[idx].row_version || 1) + 1,
-      updated_at: P4.util.nowIso()
-    });
-    list[idx] = updated;
-    API.db.set('suppliers', list);
-
-    P4.logAudit(
-      nextState === 'SUSPENDED' ? 'SUPPLIER_SUSPENDED' : 'SUPPLIER_ACTIVATED',
-      supplier.id,
-      `${nextState === 'SUSPENDED' ? 'تعليق' : 'إعادة تفعيل'} المورد ${name}`,
-      { from: curState, to: nextState, open_wo_count: openWoCount }
-    );
-    P4.bus.emit('ops:supplier-updated', { supplierId: supplier.id, state: nextState });
-    toast(nextState === 'SUSPENDED' ? `تم تعليق المورد "${name}".` : `تم تفعيل المورد "${name}".`, nextState === 'SUSPENDED' ? 'warn' : 'success');
+    await API.db.command('supplier.save',{state:nextState},supplier.id,Number(supplier.row_version));
+    P4.bus.emit('ops:supplier-updated',{supplierId:supplier.id,state:nextState});
+    toast(nextState==='SUSPENDED'?'تم تعليق المورد.':'تم تفعيل المورد.','success');
     if (typeof onDone === 'function') onDone();
   }
 

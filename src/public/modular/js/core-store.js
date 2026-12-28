@@ -14,8 +14,13 @@
   let unifiedDb = {};
   const unsupported = () => { throw new Error('هذه العملية لم يكتمل ربطها بقاعدة SQL؛ استخدم واجهة الإدارة الأصلية.'); };
   function notify() { listeners.forEach(fn => fn(state)); }
+  let generation=0, activeWrites=0, pollBusy=false, alive=false;
   async function load() {
-    unifiedDb = await global.MRASIM_SQL_ADAPTER.fetchDb();
+    const seq=++generation;
+    const next=await global.MRASIM_SQL_ADAPTER.fetchDb();
+    if(seq!==generation)return false;
+    const changed=JSON.stringify(next)!==JSON.stringify(unifiedDb);
+    unifiedDb=next;
     const m=unifiedDb.meta;
     const registry=global.MRASIM_REGISTRY;
     // Role/branch selector is derived exclusively from the authenticated session.
@@ -26,12 +31,39 @@
     if (!registry.BRANCHES.length) registry.BRANCHES.push({id:null,code:'—',label:'لا يوجد فرع متاح'});
     state.branchId=registry.BRANCHES.some(b=>b.id===state.branchId)?state.branchId:registry.BRANCHES[0].id;
     state.serverMode=m.driver;
+    state.userId=m.actorUserId;
+    if(!alive){alive=true;setInterval(refreshQuietly,15000);document.addEventListener('visibilitychange',refreshQuietly);}
+    return changed;
+  }
+  function editing() {
+    const selectors='[aria-modal="true"],[class*="modal-backdrop"],[class*="drawer-backdrop"],[class*="modal-bd"],[class*="drawer-bd"]';
+    return Boolean(document.activeElement?.matches('input,textarea,[contenteditable=true]') ||
+      [...document.querySelectorAll(selectors)].some(el=>el.getClientRects().length && getComputedStyle(el).visibility!=='hidden'));
+  }
+  async function refreshQuietly(){
+    if(document.hidden||pollBusy||activeWrites||editing())return;
+    pollBusy=true;
+    try{
+      const changed=await load();
+      if(changed&&!editing()&&!activeWrites)notify();
+    }catch(e){console.warn('MRASIM refresh failed',e.message);}
+    finally{pollBusy=false;}
   }
   async function command(name,data,id,version) {
-    const result=await global.MRASIM_SQL_ADAPTER.command(name,data,id,version);
-    await load();
-    notify();
-    return result;
+    activeWrites++;
+    try{
+      const result=await global.MRASIM_SQL_ADAPTER.command(name,data,id,version);
+      await load();notify();return result;
+    }finally{activeWrites--;}
+  }
+  async function saveCatalog(row,existing) {
+    const fields=['unit_id','item_kind','item_code','parent_id','name','state','is_public','capacity','description',
+      'location_label','setup_minutes','cleanup_minutes','base_price','currency_code','price_unit','attributes','price_rules'];
+    const data=Object.fromEntries(fields.filter(k=>row[k]!==undefined).map(k=>[k,row[k]]));
+    data.category=row.price_rules?.category??row.category??'';
+    data.offering=row.price_rules?.offering??row.offering??'';
+    if(row.price_rules?.photo) data.photo=row.price_rules.photo;
+    return command('catalog.save',data,existing?.id,existing?Number(existing.row_version):undefined);
   }
   let toastTimer = null;
   function toast(msg) {
@@ -65,6 +97,7 @@
     return { steps, completedCount, total: steps.length, coreReady };
   }
 
+  global.addEventListener('unhandledrejection',event=>{ if(event.reason instanceof Error){toast(event.reason.message);} });
   global.MRASIM = {
     getState() { return Object.assign({}, state); },
     setState(patch) {
@@ -89,7 +122,7 @@
     },
     toast,
     db: {
-      load, command,
+      load, command, saveCatalog,
       getAll() { return clone(unifiedDb); },
       get(table) { return clone(Array.isArray(unifiedDb[table])?unifiedDb[table]:[]); },
       replaceAll:unsupported, set:unsupported,

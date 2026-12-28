@@ -488,6 +488,7 @@
   }
 
   function sweepExpiredHolds(opts) {
+    if(global.MRASIM_PRODUCTION_SQL)return {expiredCount:0,expiredIds:[]};
     var bookings = API.db.get('bookings') || [];
     var nowMs = Date.now();
     var expiredIds = [];
@@ -543,6 +544,7 @@
   }
 
   function logAudit(action, target, summary, meta) {
+    if(global.MRASIM_PRODUCTION_SQL)return;
     var st = API.getState();
     var db = API.db.getAll();
     var list = Array.isArray(db.audit_events) ? db.audit_events.slice() : [];
@@ -565,6 +567,7 @@
   }
 
   function pushNotification(payload) {
+    if(global.MRASIM_PRODUCTION_SQL)return;
     var p = payload || {};
     var list = (API.db.get('notifications') || []).slice();
     var item = {
@@ -793,12 +796,15 @@
       b.type = 'button';
       b.className = 'm3a-btn ' + (a.variant === 'primary' ? 'm3a-btn-primary' : a.variant === 'gold' ? 'm3a-btn-gold' : a.variant === 'danger' ? 'm3a-btn-danger' : 'm3a-btn-ghost');
       b.textContent = a.label;
-      b.addEventListener('click', function () {
-        setError('');
-        if (typeof a.onClick === 'function') {
-          var res = a.onClick({ el: bodyEl, root: bd, setError: setError, close: function () { saved = true; forceClose(); } });
-          if (res === true) { saved = true; forceClose(); }
-        }
+      b.addEventListener('click', async function () {
+        if(b.disabled)return;
+        b.disabled=true;setError('');
+        try {
+          if(typeof a.onClick==='function'){
+            const res=await a.onClick({el:bodyEl,root:bd,setError,close:function(){saved=true;forceClose();}});
+            if(res===true){saved=true;forceClose();}
+          }
+        } catch(e){setError(e.message||'تعذر تنفيذ الإجراء.');} finally{b.disabled=false;}
       });
       actBox.appendChild(b);
     });
@@ -1043,7 +1049,7 @@
         {
           label: 'حفظ الحجز الآن',
           variant: 'primary',
-          onClick: function (ctx) {
+          onClick: async function (ctx) {
             var title = (ctx.el.querySelector('#m3aQbTitle').value || '').trim();
             var dVal = ctx.el.querySelector('#m3aQbDate').value;
             var guests = Number(ctx.el.querySelector('#m3aQbGuests').value || 0);
@@ -1064,41 +1070,13 @@
             }
             var cust = getCustomers().find(function (c) { return c.id === selCust; }) || { id: '', name: 'عميل مباشر', phone_e164: '' };
             var pr = resolveEffectivePrice(selItem, startDt);
-            var list = (API.db.get('bookings') || []).slice();
-            var num = 2605 + list.length;
-            var newB = {
-              id: uid('BKG'),
-              booking_no: 'BK-' + selBranch.replace('BR-', '') + '-' + num,
-              unit_id: selBranch,
-              item_id: selItem,
-              item_name: itemObj ? itemObj.name : selItem,
-              customer_id: cust.id,
-              customer_name: cust.name,
-              customer_phone: cust.phone_e164 || '',
-              event_title: title || ('مناسبة ' + cust.name),
-              event_start_at: startDt,
-              event_end_at: endDt,
-              shift_id: selShift,
-              expected_guests: guests,
-              state: selState,
-              hold_expires_at: selState === 'ON_HOLD' ? addHoursIso(24) : null,
-              hold_renewals: 0,
-              source_channel: 'DESK',
-              base_price: pr.base,
-              effective_price: pr.effective,
-              total_amount: pr.effective,
-              deposit_required: dep,
-              deposit_paid: 0,
-              currency_code: pr.currency,
-              applied_rule_name: pr.winner ? pr.winner.name : '',
-              row_version: 1,
-              created_at: nowIso()
-            };
-            list.unshift(newB);
-            API.db.set('bookings', list);
-            logAudit('BOOKING_CREATED', newB.booking_no, 'إنشاء حجز جديد (' + newB.item_name + ' - ' + newB.state + ')');
-            pushNotification({ category: 'BOOKING', title: 'تم إنشاء الحجز ' + newB.booking_no, body: newB.event_title + ' — ' + formatMoney(newB.total_amount, newB.currency_code), severity: 'ok', linkPageId: 'bookings-list', refId: newB.id, unitId: selBranch });
-            API.toast('تم حفظ الحجز ' + newB.booking_no + ' بنجاح.');
+            if(!selCust)return ctx.setError('اختر ملف العميل أولاً من سجل العملاء.');
+            if(endDt<=startDt){const next=new Date(dVal+'T12:00:00Z');next.setUTCDate(next.getUTCDate()+1);endDt=next.toISOString().slice(0,10)+'T'+sm.end;}
+            const result=await API.db.command(selState==='ON_HOLD'?'booking.createHold':'booking.create',{
+              resource_id:selItem,unit_id:selBranch,customer_user_id:cust.id,customer_name:cust.name,phone:cust.phone_e164||'',
+              start:startDt,end:endDt,expected_guests:guests,event_title:title,event_type:'OTHER',source_channel:'DESK',draft:selState==='DRAFT'
+            });
+            API.toast('تم حفظ الحجز '+(result.reference||result.id)+' بنجاح.');
             return true;
           }
         }
@@ -1439,31 +1417,8 @@
             onClick: function (c) {
               var title = (c.el.querySelector('#m3aApTitle').value || '').trim();
               if (!title) return c.setError('أدخل عنوان طلب الاعتماد.');
-              var list = (API.db.get('approvals') || []).slice();
-              var rec = {
-                id: 'AP-' + (305 + list.length),
-                unit_id: br === 'ALL' ? 'BR-SAN' : br,
-                decision_kind: selKind,
-                entity_ref: (c.el.querySelector('#m3aApRef').value || 'MANUAL').trim(),
-                title: title,
-                amount: Number(c.el.querySelector('#m3aApAmt').value || 0),
-                currency_code: selCur,
-                maker_role: st.roleId || 'OWNER',
-                maker_name: 'المستخدم الحالي (' + (st.roleId || 'OWNER') + ')',
-                reviewer_role: 'FINANCE',
-                step_no: 1,
-                total_steps: 1,
-                separate_maker: true,
-                state: 'PENDING',
-                note: (c.el.querySelector('#m3aApNote').value || '').trim(),
-                row_version: 1,
-                created_at: nowIso()
-              };
-              list.unshift(rec);
-              API.db.set('approvals', list);
-              logAudit('APPROVAL_SUBMITTED', rec.id, 'إرسال طلب اعتماد جديد: ' + rec.title);
-              API.toast('تم إرسال طلب الاعتماد ' + rec.id + ' (وسيتطلب مراجعاً مستقلاً).');
-              return true;
+              return c.setError('أنشئ طلب الاعتماد من الحجز أو المستفيد أو العملية المالية التي يرتبط بها؛ لا يجوز إنشاء اعتماد بلا سجل مرجعي موثق.');
+
             }
           }
         ]
@@ -1473,7 +1428,7 @@
 
   function openApprovalDecisionModal(item) {
     var st = API.getState();
-    if (item.separate_maker && item.maker_role === st.roleId) {
+    if (item.requested_by_user_id === API.db.getAll().meta.actorUserId) {
       API.toast('خطأ 403: يلزم مراجع مستقل عن المسؤول عن الطلب.');
       return;
     }
@@ -1498,27 +1453,13 @@
         {
           label: 'تثبيت القرار',
           variant: 'primary',
-          onClick: function (c) {
+          onClick: async function (c) {
             var reason = (c.el.querySelector('#m3aDecReason').value || '').trim();
             if ((decision === 'RETURNED' || decision === 'REJECTED') && !reason) {
               return c.setError('يجب كتابة سبب واضح عند الإرجاع أو الرفض.');
             }
-            var list = (API.db.get('approvals') || []).slice();
-            var idx = list.findIndex(function (x) { return x.id === item.id; });
-            if (idx === -1) return c.setError('تعذر العثور على الطلب.');
-            if (Number(list[idx].row_version || 1) !== Number(item.row_version || 1)) {
-              return c.setError('تعارض 409: تغيّرت نسخة السجل. حدّث الصفحة ثم أعد المحاولة.');
-            }
-            list[idx] = Object.assign({}, list[idx], {
-              state: decision,
-              decision_reason: reason || 'تم الاعتماد وفق السياسة',
-              decided_by_role: st.roleId,
-              decided_at: nowIso(),
-              row_version: Number(list[idx].row_version || 1) + 1
-            });
-            API.db.set('approvals', list);
-            logAudit('APPROVAL_' + decision, item.id, 'قرار اعتماد (' + decision + ') على ' + item.entity_ref);
-            pushNotification({ category: 'APPROVAL', title: 'تم تحديث قرار الاعتماد ' + item.id, body: item.title + ' → ' + decision, severity: decision === 'APPROVED' ? 'ok' : 'warn', linkPageId: 'approvals', refId: item.id, unitId: item.unit_id });
+            await API.db.command('approval.decide',{decision:decision==='APPROVED'?'APPROVE':decision==='RETURNED'?'RETURN':'REJECT',reason},
+              item.id,Number(item.row_version));
             API.toast('تم تثبيت القرار على ' + item.id + ' بنجاح.');
             return true;
           }
@@ -1586,11 +1527,8 @@
       b.addEventListener('click', function () { notifFilter = b.getAttribute('data-nf'); renderNotifications(ctx); });
     });
 
-    function markOne(id) {
-      var next = (API.db.get('notifications') || []).map(function (x) {
-        return x.id === id ? Object.assign({}, x, { read_at: x.read_at || nowIso() }) : x;
-      });
-      API.db.set('notifications', next);
+    async function markOne(id) {
+      await API.db.command('notification.read',{},id);
       syncTopbarBell();
     }
 
@@ -1598,16 +1536,14 @@
       b.addEventListener('click', function () { markOne(b.getAttribute('data-nread')); });
     });
     ctx.mount.querySelectorAll('[data-ngoto]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        markOne(b.getAttribute('data-nid'));
+      b.addEventListener('click', async function () {
+        await markOne(b.getAttribute('data-nid'));
         API.setState({ workspaceId: 'daily-bookings', pageId: b.getAttribute('data-ngoto') });
       });
     });
     var markAllBtn = ctx.actionsSlot.querySelector('#m3aMarkAllRead');
-    if (markAllBtn) markAllBtn.addEventListener('click', function () {
-      var ts = nowIso();
-      var next = (API.db.get('notifications') || []).map(function (x) { return x.read_at ? x : Object.assign({}, x, { read_at: ts }); });
-      API.db.set('notifications', next);
+    if (markAllBtn) markAllBtn.addEventListener('click', async function () {
+      await API.db.command('notification.read',{});
       syncTopbarBell();
       API.toast('تم تحديد جميع الإشعارات كمقروءة.');
     });

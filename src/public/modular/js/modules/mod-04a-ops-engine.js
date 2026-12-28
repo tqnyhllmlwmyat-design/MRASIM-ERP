@@ -190,26 +190,9 @@
     if (db && db.org && db.org.booking_policy && db.org.booking_policy.modules && db.org.booking_policy.modules.suppliers === false) return false;
     return true;
   }
-  function currentActor() {
-    const st = API.getState();
-    const roleId = st.roleId || 'OWNER';
-    const users = API.db.get('users');
-    const roleMap = {
-      OWNER: 'USR-OWNER-01',
-      BOOKINGS: 'USR-BOOK-01',
-      OPERATIONS: 'USR-OPS-01',
-      FINANCE: 'USR-FIN-01',
-      REVIEWER: 'USR-REV-01',
-      INSPECTOR: 'USR-INS-01'
-    };
-    const preferredId = roleMap[roleId];
-    const u = users.find(x => x.id === preferredId) || users.find(x => x.role_id === roleId);
-    return {
-      roleId,
-      userId: u ? u.id : ('ROLE-' + roleId),
-      userName: u ? (u.display_name || u.name) : roleId,
-      branchId: st.branchId || 'ALL'
-    };
+  function currentActor(){
+    const m=API.db.getAll().meta||{},st=API.getState();
+    return {roleId:st.roleId,userId:m.actorUserId,userName:m.actorName,branchId:st.branchId||'ALL'};
   }
   function groupByCurrency(rows, amountFn, currFn) {
     const map = {};
@@ -232,6 +215,7 @@
    * 3. AUDIT (500 CAP) & NOTIFICATIONS
    * ========================================================================= */
   function logAudit(action, target, summary, meta) {
+    if(API.getState().serverMode!=='demo') return null;
     const actor = currentActor();
     let list = API.db.get('audit_events').slice();
     const ev = {
@@ -255,6 +239,7 @@
   }
 
   function pushNotification(payload) {
+    if(API.getState().serverMode!=='demo') return null;
     const p3 = P3();
     if (p3 && typeof p3.pushNotification === 'function') return p3.pushNotification(payload);
     let list = API.db.get('notifications').slice();
@@ -390,9 +375,12 @@
       btn.type = 'button';
       btn.className = 'm4a-btn' + (a.primary ? ' is-primary' : '') + (a.danger ? ' is-danger' : '');
       btn.textContent = a.label || 'إجراء';
-      btn.addEventListener('click', () => {
-        if (typeof a.onClick === 'function') a.onClick({ el: backdrop, root: backdrop, setError, close });
-        else close();
+      btn.addEventListener('click', async () => {
+        if(btn.disabled)return;
+        btn.disabled=true;
+        try { if(typeof a.onClick==='function') await a.onClick({el:backdrop,root:backdrop,setError,close});else close(); }
+        catch(error){setError(error.message||'تعذر تنفيذ الإجراء.');}
+        finally {btn.disabled=false;}
       });
       footEl.appendChild(btn);
     });
@@ -488,7 +476,7 @@
   /* =========================================================================
    * 5. CONSTANTS & YEMENI OPERATIONS UTILITIES
    * ========================================================================= */
-  const CURRENCIES = ['YER', 'SAR', 'USD'];
+  const CURRENCIES = ['YER','YER-OLD','YER-NEW','SAR','USD'];
 
   const WO_STATES = {
     DRAFT: { label: 'مسودة', cls: 'is-muted' },
@@ -763,44 +751,11 @@
     };
   }
 
-  function checkLine(woId, lineId, result, note) {
-    if (!['PASS', 'FAIL', 'NA'].includes(result)) {
-      return { ok: false, code: 422, error: 'نتيجة الفحص غير صالحة (PASS / FAIL / NA).' };
-    }
-    if ((result === 'FAIL' || result === 'NA') && !String(note || '').trim()) {
-      return { ok: false, code: 422, error: 'الملاحظة إلزامية عند تسجيل فشل (FAIL) أو غير منطبق (NA).' };
-    }
-    const lines = API.db.get('work_order_lines').slice();
-    const idx = lines.findIndex(l => l && l.id === lineId && l.work_order_id === woId);
-    if (idx === -1) return { ok: false, code: 404, error: 'بند الفحص غير موجود.' };
-
-    const line = Object.assign({}, lines[idx]);
-    line.check_result = result;
-    line.note = String(note || '').trim();
-    line.state = result === 'FAIL' ? 'RETURNED' : 'ACCEPTED';
-    line.checked_at = nowIso();
-    line.checked_by = currentActor().userId;
-    lines[idx] = line;
-    API.db.set('work_order_lines', lines);
-
-    // Sync parent WO state for READINESS_CHECK / HANDOVER_CHECK
-    const wos = API.db.get('work_orders').slice();
-    const wIdx = wos.findIndex(w => w && w.id === woId);
-    if (wIdx !== -1) {
-      const siblingLines = lines.filter(l => l.work_order_id === woId && l.line_kind === 'CHECK_ITEM');
-      const anyFail = siblingLines.some(l => l.check_result === 'FAIL' && l.state !== 'ACCEPTED');
-      const allDone = siblingLines.length > 0 && siblingLines.every(l => l.state === 'ACCEPTED' || l.state === 'CLOSED');
-      wos[wIdx] = Object.assign({}, wos[wIdx], {
-        state: anyFail ? 'RETURNED' : (allDone ? 'CLOSED' : 'IN_PROGRESS'),
-        row_version: Number(wos[wIdx].row_version || 1) + 1,
-        updated_at: nowIso()
-      });
-      API.db.set('work_orders', wos);
-    }
-
-    logAudit('WO_CHECK_LINE', lineId, `تحديث بند الفحص ${line.description || lineId} إلى ${result}`);
-    bus.emit('ops:wo-updated', { woId, state: wIdx !== -1 ? wos[wIdx].state : '' });
-    return { ok: true, code: 200, line };
+  async function checkLine(woId,lineId,result,note){
+    const wo=API.db.get('work_orders').find(w=>w.id===woId);
+    if(!wo)return {ok:false,code:404,error:'المحضر غير متاح.'};
+    try{const r=await API.db.command('work.check',{line_id:lineId,result,note},wo.id,Number(wo.row_version));return {ok:true,code:200,result:r};}
+    catch(error){return {ok:false,code:409,error:error.message};}
   }
 
   function evaluateBookingGates(bookingId, stage) {
@@ -969,313 +924,30 @@
     return { canProceed, stage: stg, bookingId, bookingState: b.state, blockers, warnings, gates, summary };
   }
 
-  function transitionBookingOps(bookingId, action, opts) {
-    const o = opts || {};
-    const bookings = API.db.get('bookings').slice();
-    const idx = bookings.findIndex(b => b && b.id === bookingId);
-    if (idx === -1) return { ok: false, code: 404, error: 'الحجز غير موجود.' };
-
-    const b = Object.assign({}, bookings[idx]);
-    if (o.expectedRowVersion != null && Number(b.row_version || 1) !== Number(o.expectedRowVersion)) {
-      return { ok: false, code: 409, error: 'تعارض 409: تغيّرت نسخة السجل. حدّث الصفحة ثم أعد المحاولة.' };
-    }
-
-    if (action === 'booking.start') {
-      if (!API.can('operations') && !API.can('inspect')) {
-        return { ok: false, code: 403, error: 'خطأ 403: لا تملك صلاحية بدء تشغيل المناسبة.' };
-      }
-      if (b.state !== 'CONFIRMED') {
-        return { ok: false, code: 409, error: 'تعارض 409: لا يمكن بدء التشغيل إلا من حالة مؤكد (CONFIRMED).' };
-      }
-      const gateReport = evaluateBookingGates(bookingId, 'START');
-      if (!gateReport.canProceed) {
-        return { ok: false, code: 409, error: gateReport.blockers[0].message, gateReport };
-      }
-      b.state = 'IN_PROGRESS';
-      b.started_at = nowIso();
-      b.row_version = Number(b.row_version || 1) + 1;
-      bookings[idx] = b;
-      API.db.set('bookings', bookings);
-      logAudit('BOOKING_STARTED', b.booking_no, `بدء تشغيل المناسبة ${b.booking_no} (${b.event_title})`);
-      pushNotification({ category: 'OPS', title: `بدء تشغيل ${b.booking_no}`, body: `تم تحويل ${b.event_title} إلى قيد التشغيل بعد اجتياز الجاهزية.`, linkPageId: 'events-schedule', refId: b.id, unitId: b.unit_id });
-      bus.emit('ops:booking-transitioned', { bookingId: b.id, action, from: 'CONFIRMED', to: 'IN_PROGRESS' });
-      return { ok: true, code: 200, booking: b, gateReport };
-    }
-
-    if (action === 'booking.close') {
-      if (!API.can('operations')) {
-        return { ok: false, code: 403, error: 'خطأ 403: لا تملك صلاحية إقفال المناسبة.' };
-      }
-      if (b.state !== 'IN_PROGRESS') {
-        return { ok: false, code: 409, error: 'تعارض 409: لا يمكن إقفال المناسبة إلا من حالة قيد التشغيل (IN_PROGRESS).' };
-      }
-      const gateReport = evaluateBookingGates(bookingId, 'CLOSE');
-      if (!gateReport.canProceed) {
-        return { ok: false, code: 409, error: 'أكمل أعمال المناسبة وفحص التسليم أو سجّل اعتماد استثناء.', gateReport };
-      }
-
-      // Compute currency-isolated financial settlement & revenue recognition handoff
-      const bCurr = b.currency_code || b.currency || 'YER';
-      const wos = API.db.get('work_orders').filter(w => w && w.booking_id === bookingId);
-      const woIds = new Set(wos.map(w => w.id));
-      const dmgLines = API.db.get('work_order_lines').filter(l => l && woIds.has(l.work_order_id) && l.line_kind === 'DAMAGE');
-      const damageByCurrency = groupByCurrency(dmgLines, l => Number(l.line_total || (Number(l.quantity_ordered || 1) * Number(l.agreed_unit_cost || 0))), l => {
-        const w = wos.find(x => x.id === l.work_order_id);
-        return l.currency_code || (w && w.currency_code) || bCurr;
-      });
-      const totalsByCurrency = {};
-      totalsByCurrency[bCurr] = {
-        revenue_amount: round2(Number(b.total_amount || 0)),
-        deposit_applied: round2(Number(b.deposit_paid || 0)),
-        damage_deduction: round2(damageByCurrency[bCurr] || 0)
-      };
-      Object.keys(damageByCurrency).forEach(c => {
-        if (!totalsByCurrency[c]) {
-          totalsByCurrency[c] = { revenue_amount: 0, deposit_applied: 0, damage_deduction: round2(damageByCurrency[c]) };
-        }
-      });
-
-      const handoffEvent = {
-        event_id: uid('REV'),
-        event_type: 'finance.revenue_recognition.handoff',
-        idempotency_key: 'REVREC-' + b.id + '-' + bCurr,
-        booking_id: b.id,
-        booking_no: b.booking_no,
-        unit_id: b.unit_id,
-        entry_template: 'PREPAID_REVENUE -> REVENUE',
-        debit_account: 'PREPAID_REVENUE',
-        credit_account: 'REVENUE',
-        totalsByCurrency,
-        emitted_at: nowIso(),
-        actor_role: currentActor().roleId
-      };
-
-      b.state = 'CLOSED';
-      b.closed_at = nowIso();
-      b.closure_notes = String(o.notes || '').trim();
-      b.row_version = Number(b.row_version || 1) + 1;
-      bookings[idx] = b;
-      API.db.set('bookings', bookings);
-
-      // Persist formal Closure Certificate in documents (idempotent by booking_id)
-      const docs = API.db.get('documents').slice();
-      const certId = 'DOC-CLS-' + b.id;
-      if (!docs.some(d => d && d.id === certId)) {
-        const gatesSnap = {};
-        gateReport.gates.forEach(g => { gatesSnap[g.id] = g.status; });
-        docs.unshift({
-          id: certId,
-          doc_kind: 'CLOSURE_CERTIFICATE',
-          doc_no: 'CC-' + b.booking_no,
-          unit_id: b.unit_id,
-          booking_id: b.id,
-          booking_no: b.booking_no,
-          customer_id: b.customer_id,
-          currency_code: bCurr,
-          total_amount: Number(b.total_amount || 0),
-          gates_snapshot: gatesSnap,
-          phase5_handoff: handoffEvent,
-          notes: b.closure_notes,
-          state: 'ISSUED',
-          issued_by: currentActor().userId,
-          issued_at: nowIso(),
-          row_version: 1
-        });
-        API.db.set('documents', docs);
-      }
-
-      logAudit('finance.revenue_recognition.handoff', b.booking_no, `إقفال ${b.booking_no} وإصدار تسليم الاعتراف بالإيراد للمرحلة الخامسة`, handoffEvent);
-      try { global.dispatchEvent(new CustomEvent('mrasim:finance-handoff', { detail: handoffEvent })); } catch (e) {}
-      bus.emit('finance.revenue_recognition.handoff', handoffEvent);
-      bus.emit('ops:booking-transitioned', { bookingId: b.id, action, from: 'IN_PROGRESS', to: 'CLOSED' });
-      pushNotification({ category: 'FINANCE', title: `شهادة إقفال ${b.booking_no}`, body: `تم إقفال ${b.event_title} وترحيل تسليم الإيراد للمالية.`, linkPageId: 'event-closure', refId: b.id, unitId: b.unit_id });
-      return { ok: true, code: 200, booking: b, gateReport, handoffEvent };
-    }
-
-    return { ok: false, code: 422, error: 'إجراء انتقال تشغيلي غير مدعوم.' };
+  async function transitionBookingOps(bookingId,action,opts){
+    const b=API.db.get('bookings').find(x=>x.id===bookingId);
+    if(!b)return {ok:false,code:404,error:'الحجز غير موجود.'};
+    try{const result=await API.db.command(action,{note:opts?.notes||''},b.id,Number(opts?.expectedRowVersion??b.row_version));return {ok:true,code:200,booking:result};}
+    catch(error){return {ok:false,code:409,error:error.message,gateReport:evaluateBookingGates(bookingId,action==='booking.start'?'START':'CLOSE')};}
   }
 
-  /* =========================================================================
-   * 8. FOUR-EYES APPROVAL ENGINE (DELIVERY_ACCEPT / CHECK_EXCEPTION / BENEFICIARY_CHANGE)
-   * ========================================================================= */
-  function requestApproval(kind, target, payload) {
-    if (!['DELIVERY_ACCEPT', 'CHECK_EXCEPTION', 'BENEFICIARY_CHANGE'].includes(kind)) {
-      return { ok: false, code: 422, error: 'نوع الاعتماد غير مدعوم.' };
-    }
-    const p = Object.assign({}, payload || {});
-    if (kind === 'CHECK_EXCEPTION' && (p.check_result === 'PARTIAL' || p.decision === 'PARTIAL')) {
-      return { ok: false, code: 422, error: 'اختر اعتماد الاستثناء أو رفضه أو إعادته.' };
-    }
-
-    const actor = currentActor();
-    const sanitized = Object.assign({}, p);
-    if (kind === 'BENEFICIARY_CHANGE') {
-      const ch = p.channel_id || 'KURAIMI';
-      const rawAcc = String(p.raw_account || '');
-      sanitized.account_mask = maskPayoutChannel(ch, rawAcc);
-      sanitized.account_hash = hashRef(ch + '|' + rawAcc + '|' + (p.holder_name || ''));
-      delete sanitized.raw_account; // NEVER store raw account digits
-    }
-
-    const approvals = API.db.get('approvals').slice();
-    const rec = {
-      id: uid('AP4'),
-      unit_id: (target && target.unit_id) || actor.branchId || 'BR-SAN',
-      decision_kind: kind,
-      entity_type: (target && target.entity_type) || 'WORK_ORDER',
-      entity_ref: (target && target.entity_ref) || (target && target.entity_id) || '',
-      target_id: (target && target.entity_id) || '',
-      booking_id: (target && target.booking_id) || p.booking_id || null,
-      scope: p.scope || null,
-      title: p.title || kind,
-      amount: round2(Number(p.amount || 0)),
-      currency_code: p.currency_code || 'YER',
-      maker_user_id: actor.userId,
-      maker_role: actor.roleId,
-      maker_name: actor.userName,
-      reviewer_role: kind === 'BENEFICIARY_CHANGE' ? 'FINANCE' : 'REVIEWER',
-      separate_maker: true,
-      state: 'PENDING',
-      note: String(p.note || '').trim(),
-      payload: sanitized,
-      subject_digest: hashRef(kind + '|' + ((target && target.entity_id) || '') + '|' + JSON.stringify(sanitized)),
-      row_version: 1,
-      created_at: nowIso()
-    };
-
-    approvals.unshift(rec);
-    API.db.set('approvals', approvals);
-    logAudit('APPROVAL_REQUESTED', rec.id, `طلب اعتماد ${kind}: ${rec.title}`);
-    pushNotification({ category: 'APPROVAL', title: `طلب اعتماد جديد (${rec.id})`, body: rec.title, linkPageId: kind === 'BENEFICIARY_CHANGE' ? 'beneficiaries' : 'approvals', refId: rec.id, unitId: rec.unit_id });
-    bus.emit('ops:approval-requested', rec);
-    return { ok: true, code: 200, approval: rec };
+  async function requestApproval(kind,target,payload){
+    if(kind!=='CHECK_EXCEPTION'||!payload?.work_order_id||!payload?.line_id)return {ok:false,code:422,error:'الاستثناء مرتبط ببند فحص غير مجتاز. افتح محضر الفحص وحدد البند.'};
+    const wo=API.db.get('work_orders').find(w=>w.id===payload.work_order_id);
+    if(!wo)return {ok:false,code:404,error:'محضر الفحص غير متاح.'};
+    try{const r=await API.db.command('work.exception',{line_id:payload.line_id,reason:payload.note},wo.id,Number(wo.row_version));return {ok:true,code:200,approval:{id:r.approval_id||r.id}};}
+    catch(error){return {ok:false,code:409,error:error.message};}
   }
 
-  function decideApproval(approvalId, decision, opts) {
-    const o = opts || {};
-    const approvals = API.db.get('approvals').slice();
-    const idx = approvals.findIndex(a => a && a.id === approvalId);
-    if (idx === -1) return { ok: false, code: 404, error: 'طلب الاعتماد غير موجود.' };
-
-    const rec = Object.assign({}, approvals[idx]);
-    if (rec.state !== 'PENDING') {
-      return { ok: false, code: 409, error: 'تم البت في هذا الطلب مسبقاً.' };
-    }
-    if (o.expectedRowVersion != null && Number(rec.row_version || 1) !== Number(o.expectedRowVersion)) {
-      return { ok: false, code: 409, error: rec.decision_kind === 'BENEFICIARY_CHANGE' ? 'تغيرت بيانات طلب المستفيد.' : 'تعارض 409: تغيّرت نسخة طلب الاعتماد.' };
-    }
-
-    // Strict CHECK_EXCEPTION decision validation (reject PARTIAL with 422)
-    if (rec.decision_kind === 'CHECK_EXCEPTION' && !['APPROVED', 'REJECTED', 'RETURNED'].includes(decision)) {
-      return { ok: false, code: 422, error: 'اختر اعتماد الاستثناء أو رفضه أو إعادته.' };
-    }
-    if (!['APPROVED', 'PARTIAL', 'REJECTED', 'RETURNED'].includes(decision)) {
-      return { ok: false, code: 422, error: 'قرار الاعتماد غير صالح.' };
-    }
-    if ((decision === 'REJECTED' || decision === 'RETURNED') && !String(o.note || '').trim()) {
-      return { ok: false, code: 422, error: 'أدخل سبب الرفض أو الإعادة.' };
-    }
-
-    // Four-eyes RBAC + maker !== reviewer enforcement (403)
-    const actor = currentActor();
-    const canReview = API.can('approve') || (rec.decision_kind === 'DELIVERY_ACCEPT' && API.can('inspect'));
-    const sameMaker = rec.separate_maker !== false && (
-      (rec.maker_user_id && rec.maker_user_id === actor.userId) ||
-      (rec.maker_role && rec.maker_role === actor.roleId && actor.roleId !== 'OWNER')
-    );
-    if (!canReview || sameMaker) {
-      const msg = rec.decision_kind === 'BENEFICIARY_CHANGE'
-        ? 'يتطلب تغيير المستفيد موافقة مستخدم آخر.'
-        : 'يتطلب الطلب مراجعًا مستقلًا ومخوّلًا.';
-      return { ok: false, code: 403, error: msg };
-    }
-
-    // Apply domain side effects
-    if (rec.decision_kind === 'DELIVERY_ACCEPT' && (decision === 'APPROVED' || decision === 'PARTIAL')) {
-      const woId = rec.target_id || rec.entity_ref;
-      const lines = API.db.get('work_order_lines').slice();
-      const targetLines = lines.filter(l => l && l.work_order_id === woId);
-      const customAccepted = o.acceptedByLine || null;
-
-      for (let i = 0; i < targetLines.length; i++) {
-        const l = targetLines[i];
-        const qOrd = Number(l.quantity_ordered || 0);
-        const qSub = Number(l.submitted_quantity || 0);
-        const nextAcc = customAccepted && customAccepted[l.id] != null
-          ? Number(customAccepted[l.id])
-          : (decision === 'APPROVED' ? qSub : Number(l.accepted_quantity || 0));
-
-        if (nextAcc > qSub || nextAcc > qOrd || nextAcc < 0) {
-          return { ok: false, code: 409, error: 'الكمية المقبولة تتجاوز المقدّم أو المتبقي من البند.' };
-        }
-        if (decision === 'PARTIAL' && qSub > 0 && nextAcc >= qSub && targetLines.length === 1) {
-          return { ok: false, code: 422, error: 'للجزئي اختر كمية أقل من الكمية المقدّمة.' };
-        }
-        l.accepted_quantity = nextAcc;
-        l.state = nextAcc === qOrd ? 'ACCEPTED' : (nextAcc > 0 ? 'PART_ACCEPTED' : l.state);
-      }
-      API.db.set('work_order_lines', lines);
-      const recalc = workRecalculate(woId, { persist: true, autoTransition: true });
-      if (!recalc.ok) return recalc;
-    }
-
-    if (rec.decision_kind === 'CHECK_EXCEPTION' && decision === 'APPROVED') {
-      const lines = API.db.get('work_order_lines').slice();
-      const lIdx = lines.findIndex(l => l && (l.id === rec.target_id || l.id === rec.entity_ref));
-      if (lIdx !== -1) {
-        lines[lIdx] = Object.assign({}, lines[lIdx], {
-          state: 'ACCEPTED',
-          check_result: 'NA',
-          exception_approval_id: rec.id,
-          note: (lines[lIdx].note ? lines[lIdx].note + ' | ' : '') + 'معتمد باستثناء: ' + (o.note || 'موافقة المراجع')
-        });
-        API.db.set('work_order_lines', lines);
-      }
-    }
-
-    if (rec.decision_kind === 'BENEFICIARY_CHANGE') {
-      const bens = API.db.get('beneficiaries').slice();
-      const bIdx = bens.findIndex(x => x && (x.id === rec.target_id || x.id === rec.entity_ref));
-      if (bIdx !== -1) {
-        if (decision === 'APPROVED') {
-          const pl = rec.payload || {};
-          bens[bIdx] = Object.assign({}, bens[bIdx], {
-            channel_id: pl.channel_id || bens[bIdx].channel_id,
-            channel_name: getChannelLabel(pl.channel_id || bens[bIdx].channel_id),
-            holder_name: pl.holder_name || bens[bIdx].holder_name,
-            account_mask: pl.account_mask || bens[bIdx].account_mask,
-            account_hash: pl.account_hash || bens[bIdx].account_hash,
-            currency_code: pl.currency_code || bens[bIdx].currency_code,
-            beneficiary_version: Number(bens[bIdx].beneficiary_version || 1) + 1,
-            beneficiary_verified_at: nowIso(),
-            verified_by: actor.userId,
-            state: 'ACTIVE',
-            pending_change: null
-          });
-        } else {
-          bens[bIdx] = Object.assign({}, bens[bIdx], {
-            state: bens[bIdx].beneficiary_verified_at ? 'ACTIVE' : 'REJECTED',
-            pending_change: null
-          });
-        }
-        API.db.set('beneficiaries', bens);
-      }
-    }
-
-    rec.state = decision === 'PARTIAL' ? 'APPROVED' : decision;
-    rec.decision_detail = decision;
-    rec.decided_by_user_id = actor.userId;
-    rec.decided_by_role = actor.roleId;
-    rec.decided_by_name = actor.userName;
-    rec.decision_note = String(o.note || '').trim();
-    rec.decided_at = nowIso();
-    rec.row_version = Number(rec.row_version || 1) + 1;
-    approvals[idx] = rec;
-    API.db.set('approvals', approvals);
-
-    logAudit('APPROVAL_' + decision, rec.id, `قرار ${decision} على ${rec.decision_kind} (${rec.title})`);
-    bus.emit('ops:approval-decided', { approvalId: rec.id, kind: rec.decision_kind, decision, targetId: rec.target_id });
-    return { ok: true, code: 200, approval: rec };
+  async function decideApproval(approvalId, decision, opts) {
+    const o=opts||{},rec=API.db.get('approvals').find(a=>a.id===approvalId);
+    if(!rec)return {ok:false,code:404,error:'طلب الاعتماد غير موجود.'};
+    try{
+      const data={decision,reason:o.note||o.reason||''};
+      if(rec.target_line_id&&o.acceptedByLine&&Object.hasOwn(o.acceptedByLine,rec.target_line_id)) data.accepted_quantity=o.acceptedByLine[rec.target_line_id];
+      const r=await API.db.command('approval.decide',data,rec.id,Number(o.expectedRowVersion??rec.row_version));
+      return {ok:true,code:200,approval:r};
+    }catch(error){return {ok:false,code:409,error:error.message};}
   }
 
   function setDefaultBeneficiary(benId) {

@@ -259,14 +259,14 @@
     }).join('');
 
     const actions = [
-      { label: 'إغلاق', onClick: ({ close }) => close() }
+      { label: 'إغلاق', onClick: async ({ close }) => close() }
     ];
     if (isStart && booking.state === 'CONFIRMED' && gateReport.canProceed) {
       actions.push({
         label: 'بدء التشغيل الآن',
         primary: true,
-        onClick: ({ close, setError }) => {
-          const res = P4.ops.transitionBookingOps(booking.id, 'booking.start');
+        onClick: async ({ close, setError }) => {
+          const res = await P4.ops.transitionBookingOps(booking.id, 'booking.start');
           if (!res.ok) {
             setError(res.error || 'تعذر بدء التشغيل.');
             return;
@@ -280,7 +280,7 @@
       actions.push({
         label: 'الانتقال إلى إقفال المناسبة (#16)',
         primary: true,
-        onClick: ({ close }) => {
+        onClick: async ({ close }) => {
           close();
           P4.nav.openScreen('event-closure', { bookingId: booking.id });
         }
@@ -289,7 +289,7 @@
       actions.push({
         label: 'فتح فحص الجاهزية (#15)',
         primary: true,
-        onClick: ({ close }) => {
+        onClick: async ({ close }) => {
           close();
           P4.nav.openScreen('readiness-handover', { bookingId: booking.id, mode: 'READINESS' });
         }
@@ -305,7 +305,7 @@
 
     if (dlg && dlg.el) {
       dlg.el.querySelectorAll('[data-m4b-jump]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const screenId = btn.getAttribute('data-m4b-jump');
           let extra = {};
           try { extra = JSON.parse(btn.getAttribute('data-m4b-extra') || '{}'); } catch (e) {}
@@ -476,11 +476,11 @@
 
   function bindCardEvents(root, metricsById) {
     root.querySelectorAll('[data-m4b-start]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const id = btn.getAttribute('data-m4b-start');
         const b = P4.util.getBooking(id);
         if (!b) return;
-        const res = P4.ops.transitionBookingOps(id, 'booking.start');
+        const res = await P4.ops.transitionBookingOps(id, 'booking.start');
         if (!res.ok) {
           const report = res.gateReport || P4.ops.evaluateBookingGates(id, 'START');
           openGatesModal(b, report, { title: `عوائق بدء التشغيل (Pre-Flight) — ${b.booking_no}` });
@@ -491,7 +491,7 @@
     });
 
     root.querySelectorAll('[data-m4b-close-check]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const id = btn.getAttribute('data-m4b-close-check');
         const b = P4.util.getBooking(id);
         if (!b) return;
@@ -501,7 +501,7 @@
     });
 
     root.querySelectorAll('[data-m4b-open-closure]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         P4.nav.openScreen('event-closure', { bookingId: btn.getAttribute('data-m4b-open-closure') });
       });
     });
@@ -673,7 +673,7 @@
       </div>`;
 
     ctx.mount.querySelectorAll('[data-m4b-tab]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         viewState.tab = btn.getAttribute('data-m4b-tab');
         rerender();
       });

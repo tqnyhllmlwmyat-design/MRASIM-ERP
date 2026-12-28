@@ -1,8 +1,23 @@
-# Build 47 integration — first QA checkpoint
-The original delivery is preserved verbatim in the preceding commit. This checkpoint is not a production release.
-- Live scoped SQL projection, authenticated CSRF-protected domain commands, hall/section save and archive, 35 module loading, mobile route dispatch.
-- Reject unsupported client snapshot mutations; no browser JSON database or mock installation success.
-- New schema inventory includes complaints and sync conflicts. The remaining work includes command mappings for screens, new entities' live replication/ownership, migrations of deployed DBs, and native setup wizard v3 API integration.
-- v3 setup currently hands off to the original functional setup instead of simulating success.
-- Do not publish Windows/Android artifacts until all real functional tests and missing operations have been completed; a screen registration count is not CRUD coverage.
-- All executable QA is on GitHub Actions. The first checkpoint tests SQLite/MySQL HTTP actions, original security/cloud/transport suites and browser screen navigation.
+# Build 47 — Modular SQL integration candidate (acceptance pending)
+
+Baseline: Build 46 commit 5509c4d65bddb174127dcc218ff0dd174cb6332c.
+Target: release/mrasim-build47-modular-sql. Protected Build 46 unchanged.
+The handoff archive manifest is retained; the local checkpoint manifest records the actual changed source.
+
+## Implementation
+- Retained 35 modular modules / 49 registered screens and existing customer/supplier portal source.
+- SQL projection, authenticated CSRF-protected typed commands, branch permissions, version and idempotency checks. Organization, branches, role grants, catalog, prices, media, CRM and complaints.
+- Bookings, availability, quote/contract/invoice creation, revision, issue, acceptance and digest; editable quote/contract drafts; partial source-line invoice selection against authoritative remaining quantities and amounts.
+- Suppliers, beneficiary review, work orders, proof, checklists, inspections, damage evidence and task progress.
+- Financial receive/verify/refund/application, deposits, transfers, accounts, cash closing, supplier payout and advances, operating expenses, credit and reversals. Added staff advances and settlements, controlled manual adjustments and opening balance vouchers with independent maker/reviewer/executor. Staff/owner beneficiary approvals hold masked references and hashes; no direct bank transfer integration.
+- SQLite backup create/download/verify and diagnostics. Signed branch retry and central conflict journal of verified rejected batches, deduplicated; acknowledging a conflict records review without mutating business rows or acknowledging signed delivery.
+- Preserved native management boundary: the existing independent Windows operations center handles application export, restore, lease and topology. Modular links point to the original operational controls; there is no arbitrary web-to-native command bridge.
+- Setup v3 bridge, installer inventory and source migration CLI for SQLite and MySQL. Existing 23 application tables retained; added financial enum variants and compatible migration paths.
+- CI independent group/driver matrix with fail-fast false; targeted workflow_dispatch. Expanded financial acceptance scenario with independent real actors, double-entry ledger, custody settlement and controlled adjustments.
+
+## Acceptance limitations and outstanding functional coverage
+- No local behavior/syntax tests were rerun for this candidate, at user's instruction. CI must establish actual execution.
+- Distributed identity/CRM writes and staff bank beneficiary propagation still depend on centrally signed authority and existing policy synchronization. The node must not create conflicting global identity or bypass signed ownership.
+- Conflict review does not auto-merge signed transactions; an unavailable predecessor is retried rather than classified as a conflict. Financial correction requires authoritative domain workflows.
+- Native restore/export, MySQL backups, offline topology/lease and phone/Windows installation still need end-to-end acceptance. Existing native controls are retained, not proof of successful modular/browser execution. Some native-only operations are intentionally unavailable in browser to protect local management.
+- Comprehensive acceptance cannot be inferred from mounting 49 screens; individual UI actions, mobile/desktop integration and synchronization need explicit passing evidence. Do not publish installer until release acceptance.

@@ -14,7 +14,7 @@ final class BranchChangeBatch
     private const DIRECT=[
         'suppliers'=>'managing_unit_id','catalog_items'=>'unit_id','bookings'=>'unit_id','calendar_blocks'=>'unit_id',
         'documents'=>'unit_id','work_orders'=>'unit_id','approvals'=>'unit_id','financial_accounts'=>'unit_id',
-        'financial_operations'=>'unit_id','attachments'=>'unit_id',
+        'financial_operations'=>'unit_id','attachments'=>'unit_id','complaints'=>'unit_id',
     ];
     private const CHILDREN=['document_lines','work_order_lines','ledger_entries'];
     private static function id(mixed $s):string{

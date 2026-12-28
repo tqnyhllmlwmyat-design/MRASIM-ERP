@@ -44,6 +44,7 @@
     REJECTED: { label: 'مرفوض', tone: 'err' },
     CANCELLED: { label: 'ملغي', tone: 'muted' },
     ACTIVE: { label: 'مفتوحة (نشطة)', tone: 'info' },
+    SETTLEMENT_PENDING: { label: 'تسوية قيد الاعتماد', tone: 'warn' },
     SETTLED: { label: 'مسوّاة ومقفلة', tone: 'ok' },
     REVERSED: { label: 'معكوسة', tone: 'err' }
   };
@@ -206,21 +207,8 @@
   }
 
   function getStaffCandidates() {
-    const users = P5.util.getUsers();
-    if (users.length) {
-      return users.map(u => ({
-        value: u.id,
-        label: u.full_name || u.name || u.id,
-        meta: u.role || u.role_id || ''
-      }));
-    }
-    return [
-      { value: 'USR-OPS-01', label: 'م. خالد المقطري (العمليات)', meta: 'OPERATIONS' },
-      { value: 'USR-INS-01', label: 'م. هيثم الشيباني (التفتيش)', meta: 'INSPECTOR' },
-      { value: 'USR-FIN-01', label: 'أ. طارق السقاف (المحاسب)', meta: 'FINANCE' },
-      { value: 'USR-PAY-01', label: 'أ. سامي البعداني (أمين الصندوق)', meta: 'CASHIER' },
-      { value: 'USR-REV-01', label: 'أ. نادية العولقي (المراجع)', meta: 'REVIEWER' }
-    ];
+    const ids=new Set(API.db.get('role_grants').filter(g=>g.audience==='STAFF'&&g.state==='ACTIVE').map(g=>g.user_id));
+    return P5.util.getUsers().filter(u=>ids.has(u.id)&&u.state==='ACTIVE').map(u=>({value:u.id,label:u.display_name||u.full_name||u.name||u.id,meta:u.role_id||''}));
   }
 
   function findAdvanceForOp(op) {
@@ -288,7 +276,7 @@
     const pvAll = ops.filter(o => o.op_kind === 'DIRECT_EXPENSE');
     const stvAll = ops.filter(o => o.op_kind === 'STAFF_SETTLEMENT');
     const sodAll = ops.filter(o =>
-      (o.op_kind === 'DIRECT_EXPENSE' || o.op_kind === 'STAFF_ADVANCE') &&
+      (['DIRECT_EXPENSE','STAFF_ADVANCE','STAFF_SETTLEMENT'].includes(o.op_kind)||(o.op_kind==='REVERSAL'&&!!o.staff_user_id)) &&
       (o.state === 'AWAITING_APPROVAL' || o.state === 'APPROVED' || o.state === 'EXECUTION_PENDING')
     );
 
@@ -475,253 +463,30 @@
   // =========================================================================
   // 4. Workflow Actions (SoD Review, Execute, Reject, Reversal)
   // =========================================================================
-  function approveOperation(opId) {
-    const ops = getOps().slice();
-    const idx = ops.findIndex(o => o.id === opId);
-    if (idx === -1) return;
-    const op = ops[idx];
-    if (op.state !== 'AWAITING_APPROVAL') {
-      P5.ui.toast('هذه العملية ليست في حالة بانتظار الاعتماد.', 'warn');
-      return;
-    }
-    const actor = P5.util.currentActor();
-    const check = P5.sod.assertReviewer(op, actor);
-    if (!check.ok) {
-      P5.ui.toast(`⛔ ${check.code}: ${check.error}`, 'error');
-      return;
-    }
-    ops[idx] = Object.assign({}, op, {
-      state: 'APPROVED',
-      decided_by_user_id: actor.userId,
-      decided_at: nowIso(),
-      decision_note: 'معتمد وفق سياسة فصل المهام (SoD)',
-      row_version: (op.row_version || 1) + 1
-    });
-    saveOps(ops);
-    P5.util.logAudit('finance.op.approved', 'financial_operation', op.id, { op_kind: op.op_kind, amount: op.settlement_amount, curr: op.settlement_currency });
-    P5.util.pushNotification('تم اعتماد طلب صرف', `${OP_KIND_LABELS[op.op_kind] || op.op_kind} — ${moneyFmt(op.settlement_amount, op.settlement_currency)} بانتظار المنفّذ المستقل.`, 'info', SCREEN_ID);
-    P5.ui.toast('✅ تم اعتماد الطلب بنجاح (بانتظار التنفيذ من مستخدم مستقل).', 'success');
-    rerender();
+  async function approveOperation(opId){
+    const op=getOps().find(o=>o.id===opId);if(!op)return;
+    try{await API.db.command('finance.approve',{decision:'APPROVED'},opId,Number(op.row_version));rerender();}
+    catch(error){P5.ui.toast(error.message,'error');}
   }
-
-  function rejectOperation(opId) {
-    const ops = getOps();
-    const op = ops.find(o => o.id === opId);
-    if (!op) return;
-    const actor = P5.util.currentActor();
-    const check = P5.sod.assertReviewer(op, actor);
-    if (!check.ok) {
-      P5.ui.toast(`⛔ ${check.code}: ${check.error}`, 'error');
-      return;
-    }
-    P5.ui.openModal({
-      title: `رفض الطلب ${op.id}`,
-      size: 'sm',
-      bodyHtml: `
-        <div class="m5a-field">
-          <label class="m5a-label">سبب الرفض (مطلوب) *</label>
-          <textarea class="m5a-textarea" id="m5eRejReason" placeholder="اكتب مبرر الرفض للتوثيق في سجل التدقيق..."></textarea>
-        </div>
-        <div class="m5e-inline-err" id="m5eRejErr"></div>
-      `,
-      footerHtml: `<button type="button" class="m5a-btn" data-m5a-close>إلغاء</button><button type="button" class="m5a-btn m5a-btn-danger" id="m5eRejOk">تأكيد الرفض</button>`,
-      onMount(el, close) {
-        el.querySelector('#m5eRejOk').addEventListener('click', () => {
-          const reason = (el.querySelector('#m5eRejReason').value || '').trim();
-          const errEl = el.querySelector('#m5eRejErr');
-          if (!reason) {
-            errEl.textContent = 'يرجى إدخال سبب الرفض.';
-            errEl.classList.add('m5e-show');
-            return;
-          }
-          const list = getOps().slice();
-          const i = list.findIndex(x => x.id === opId);
-          if (i !== -1) {
-            list[i] = Object.assign({}, list[i], {
-              state: 'REJECTED',
-              decided_by_user_id: actor.userId,
-              decided_at: nowIso(),
-              decision_note: reason,
-              row_version: (list[i].row_version || 1) + 1
-            });
-            saveOps(list);
-          }
-          P5.util.logAudit('finance.op.rejected', 'financial_operation', opId, { reason });
-          close();
-          P5.ui.toast('تم رفض الطلب وتحرير أي حجز رصيد مرتبط.', 'info');
-          rerender();
-        });
-      }
-    });
+  function rejectOperation(opId){
+    const op=getOps().find(o=>o.id===opId);if(!op)return;
+    P5.ui.openModal({title:'رفض الحركة',bodyHtml:'<textarea class="m5a-textarea" id="m47ExpenseReject" placeholder="سبب الرفض"></textarea>',footerHtml:'<button class="m5a-btn" data-m5a-close>إلغاء</button><button class="m5a-btn m5a-btn-danger" id="m47ExpenseRejectBtn">رفض</button>',onMount(el,close){
+      el.querySelector('#m47ExpenseRejectBtn').addEventListener('click',async()=>{
+        const reason=el.querySelector('#m47ExpenseReject').value.trim();if(!reason)return P5.ui.toast('أدخل السبب.','error');
+        try{await API.db.command('finance.approve',{decision:'REJECTED',reason},opId,Number(op.row_version));close();rerender();}
+        catch(error){P5.ui.toast(error.message,'error');}
+      });
+    }});
   }
-
-  function executeOperation(opId) {
-    const ops = getOps().slice();
-    const idx = ops.findIndex(o => o.id === opId);
-    if (idx === -1) return;
-    const op = ops[idx];
-    if (op.state !== 'APPROVED' && op.state !== 'EXECUTION_PENDING') {
-      P5.ui.toast('يجب اعتماد الطلب أولاً من مراجع مستقل قبل التنفيذ.', 'warn');
-      return;
-    }
-
-    const actor = P5.util.currentActor();
-    // 1. 3-party SoD Executor Guard (403)
-    const sodCheck = P5.sod.assertExecutor(op, actor);
-    if (!sodCheck.ok) {
-      P5.ui.toast(`⛔ ${sodCheck.code}: ${sodCheck.error}`, 'error');
-      return;
-    }
-
-    const curr = op.settlement_currency || 'YER';
-    const amt = op.settlement_amount != null ? op.settlement_amount : op.amount;
-    const postDate = op.posting_date ? (op.posting_date + 'T12:00:00Z') : nowIso();
-
-    // 2. Period Lock Guard (409)
-    const lockCheck = P5.periodLock.assertOpen([op.fund_account_id], postDate);
-    if (!lockCheck.ok) {
-      P5.ui.toast(`⛔ ${lockCheck.code}: ${lockCheck.error}`, 'error');
-      return;
-    }
-
-    // 3. Same-currency Balance Guard (409) — temporarily exclude THIS op's own reservation
-    const fundAcc = P5.accounts.get(op.fund_account_id);
-    if (!fundAcc) {
-      P5.ui.toast('⛔ 409: حساب الصرف/الخزينة غير موجود.', 'error');
-      return;
-    }
-    const rawBal = P5.accounts.getBalance(op.fund_account_id);
-    const totalReserved = P5.accounts.getReservedOutflow(op.fund_account_id);
-    const otherReserved = Math.max(0, P5.money.sub(totalReserved, amt));
-    const effectiveAvail = P5.money.sub(rawBal, otherReserved);
-    if (P5.money.toUnits(amt) > P5.money.toUnits(effectiveAvail)) {
-      P5.ui.toast(`⛔ 409: رصيد الحساب (${fundAcc.account_code}) بعملة ${curr} غير كافٍ: المطلوب ${moneyFmt(amt, curr)} والمتاح ${moneyFmt(effectiveAvail, curr)}.`, 'error');
-      return;
-    }
-
-    if (op.op_kind === 'DIRECT_EXPENSE') {
-      const opexAcc = P5.accounts.ensureSystemAccount(op.unit_id, 'OPERATING_EXPENSE', curr);
-      const voucherNo = P5.ops.nextDocNo('PV', op.unit_id);
-      const jrnRes = P5.ledger.postJournal({
-        operation_id: op.id,
-        op_kind: 'DIRECT_EXPENSE',
-        unit_id: op.unit_id,
-        currency_code: curr,
-        posted_at: postDate,
-        idempotency_key: `EXEC-${op.id}`,
-        description: `صرف مصروف مباشر ${voucherNo}: ${op.description || ''}`,
-        actor,
-        lines: [
-          { account_id: opexAcc.id, direction: 'DEBIT', amount: amt, description: `${CATEGORY_MAP[op.expense_category] || 'مصروف تشغيلي'} (${voucherNo})` },
-          { account_id: op.fund_account_id, direction: 'CREDIT', amount: amt, description: `صرف عبر ${CHANNEL_LABELS[op.channel] || op.channel}` }
-        ]
+  function executeOperation(opId){
+    const op=getOps().find(o=>o.id===opId);if(!op)return;
+    P5.ui.openModal({title:'تنفيذ الحركة المعتمدة',bodyHtml:'<input class="m5a-input" id="m47ExpenseRef" placeholder="مرجع الصرف الفعلي">',footerHtml:'<button class="m5a-btn" data-m5a-close>إلغاء</button><button class="m5a-btn m5a-btn-primary" id="m47ExpenseExecute">تنفيذ</button>',onMount(el,close){
+      el.querySelector('#m47ExpenseExecute').addEventListener('click',async()=>{
+        const reference=el.querySelector('#m47ExpenseRef').value.trim();if(op.channel!=='INTERNAL'&&!reference)return P5.ui.toast('أدخل المرجع.','error');
+        try{await API.db.command('finance.execute',{reference},opId,Number(op.row_version));close();rerender();}
+        catch(error){P5.ui.toast(error.message,'error');}
       });
-      if (!jrnRes.ok) {
-        P5.ui.toast(`⛔ ${jrnRes.code || 409}: ${jrnRes.error}`, 'error');
-        return;
-      }
-
-      ops[idx] = Object.assign({}, op, {
-        state: 'POSTED',
-        voucher_no: voucherNo,
-        journal_id: jrnRes.journal_id,
-        executed_by_user_id: actor.userId,
-        posted_at: postDate,
-        row_version: (op.row_version || 1) + 1
-      });
-      saveOps(ops);
-      recordDocument({
-        unit_id: op.unit_id,
-        doc_kind: 'PAYMENT_VOUCHER',
-        document_no: voucherNo,
-        currency_code: curr,
-        total_amount: amt,
-        operation_id: op.id,
-        party_snapshot: { name: op.payee_name || 'مصروف تشغيلي' }
-      });
-      P5.util.logAudit('finance.expense.posted', 'financial_operation', op.id, { voucherNo, amount: amt, curr, journal_id: jrnRes.journal_id });
-      P5.ui.toast(`✅ تم تنفيذ وترحيل المصروف المباشر بسند رقم ${voucherNo}.`, 'success');
-      rerender();
-      return;
-    }
-
-    if (op.op_kind === 'STAFF_ADVANCE') {
-      const sadvAcc = P5.accounts.ensureSystemAccount(op.unit_id, 'STAFF_ADVANCE', curr);
-      const voucherNo = P5.ops.nextDocNo('AV', op.unit_id);
-      const advId = op.advance_id || nextAdvanceId();
-      const jrnRes = P5.ledger.postJournal({
-        operation_id: op.id,
-        op_kind: 'STAFF_ADVANCE',
-        unit_id: op.unit_id,
-        currency_code: curr,
-        posted_at: postDate,
-        idempotency_key: `EXEC-${op.id}`,
-        description: `صرف عهدة موظف ${advId} (${voucherNo})`,
-        actor,
-        lines: [
-          { account_id: sadvAcc.id, direction: 'DEBIT', amount: amt, description: `عهدة ${advId} — ${op.custodian_name || ''}` },
-          { account_id: op.fund_account_id, direction: 'CREDIT', amount: amt, description: `صرف نقدي/بنكي للعهدة ${voucherNo}` }
-        ]
-      });
-      if (!jrnRes.ok) {
-        P5.ui.toast(`⛔ ${jrnRes.code || 409}: ${jrnRes.error}`, 'error');
-        return;
-      }
-
-      const advs = getAdvances().slice();
-      advs.unshift({
-        id: advId,
-        operation_id: op.id,
-        voucher_no: voucherNo,
-        settlement_no: null,
-        unit_id: op.unit_id,
-        custodian_user_id: op.custodian_user_id,
-        custodian_name: op.custodian_name || P5.util.getUserName(op.custodian_user_id),
-        fund_account_id: op.fund_account_id,
-        currency_code: curr,
-        channel: op.channel,
-        beneficiary_id: op.beneficiary_id || null,
-        beneficiary_mask: op.beneficiary_mask || null,
-        amount: amt,
-        settled_expense_amount: 0,
-        cash_return_amount: 0,
-        cash_topup_amount: 0,
-        remaining_amount: amt,
-        state: 'ACTIVE',
-        purpose: op.description || '',
-        issued_at: postDate,
-        due_date: op.due_date || todayIso(),
-        settled_at: null,
-        maker_user_id: op.requested_by_user_id || op.created_actor,
-        reviewer_user_id: op.decided_by_user_id,
-        executor_user_id: actor.userId
-      });
-      saveAdvances(advs);
-
-      ops[idx] = Object.assign({}, op, {
-        state: 'POSTED',
-        advance_id: advId,
-        voucher_no: voucherNo,
-        journal_id: jrnRes.journal_id,
-        executed_by_user_id: actor.userId,
-        posted_at: postDate,
-        row_version: (op.row_version || 1) + 1
-      });
-      saveOps(ops);
-      recordDocument({
-        unit_id: op.unit_id,
-        doc_kind: 'ADVANCE_VOUCHER',
-        document_no: voucherNo,
-        currency_code: curr,
-        total_amount: amt,
-        operation_id: op.id,
-        advance_id: advId,
-        party_snapshot: { name: op.custodian_name || P5.util.getUserName(op.custodian_user_id) }
-      });
-      P5.util.logAudit('finance.advance.posted', 'staff_advance', advId, { voucherNo, amount: amt, curr, journal_id: jrnRes.journal_id });
-      P5.ui.toast(`✅ تم صرف العهدة ${advId} وإصدار السند ${voucherNo}.`, 'success');
-      rerender();
-    }
+    }});
   }
 
   function openReversalModal(op) {
@@ -731,7 +496,7 @@
       size: 'sm',
       bodyHtml: `
         <div class="m5a-banner m5a-banner-warn">
-          <div>سيُنشأ قيد عكسي معاكس (REVERSAL) عبر <strong>P5.ledger.reverseJournal</strong> مع التحقق من قفل الفترة المحاسبية.</div>
+          <div>سيُنشأ قيد عكسي معاكس (REVERSAL) بعد الاعتماد والتنفيذ المستقل مع التحقق من قفل الفترة المحاسبية.</div>
         </div>
         <div class="m5a-field">
           <label class="m5a-label">مبرر العكس المحاسبي *</label>
@@ -739,9 +504,9 @@
         </div>
         <div class="m5e-inline-err" id="m5eRevErr"></div>
       `,
-      footerHtml: `<button type="button" class="m5a-btn" data-m5a-close>إلغاء</button><button type="button" class="m5a-btn m5a-btn-danger" id="m5eRevOk">تنفيذ العكس (REVERSAL)</button>`,
+      footerHtml: `<button type="button" class="m5a-btn" data-m5a-close>إلغاء</button><button type="button" class="m5a-btn m5a-btn-danger" id="m5eRevOk">طلب العكس (REVERSAL)</button>`,
       onMount(el, close) {
-        el.querySelector('#m5eRevOk').addEventListener('click', () => {
+        el.querySelector('#m5eRevOk').addEventListener('click', async () => {
           const reason = (el.querySelector('#m5eRevReason').value || '').trim();
           const errEl = el.querySelector('#m5eRevErr');
           if (!reason) {
@@ -749,65 +514,10 @@
             errEl.classList.add('m5e-show');
             return;
           }
-          const actor = P5.util.currentActor();
-          const srcId = op.journal_id || op.id;
-          let res = P5.ledger.reverseJournal(op.id, reason, actor);
-          if (!res.ok && op.journal_id && op.journal_id !== op.id) {
-            res = P5.ledger.reverseJournal(op.journal_id, reason, actor);
-          }
-          if (!res.ok) {
-            errEl.textContent = `⛔ ${res.code || 409}: ${res.error}`;
-            errEl.classList.add('m5e-show');
-            return;
-          }
-
-          const ops = getOps().slice();
-          ops.unshift({
-            id: uid('OP-REV'),
-            unit_id: op.unit_id,
-            op_kind: 'REVERSAL',
-            source_op_id: op.id,
-            state: 'POSTED',
-            channel: 'INTERNAL',
-            settlement_amount: op.settlement_amount != null ? op.settlement_amount : op.amount,
-            settlement_currency: op.settlement_currency || 'YER',
-            journal_id: res.journal_id,
-            description: `عكس ${op.voucher_no || op.id}: ${reason}`,
-            posted_at: nowIso(),
-            created_actor: actor.userId,
-            row_version: 1
-          });
-          saveOps(ops);
-
-          // Sync staff_advances if applicable
-          if (op.op_kind === 'STAFF_ADVANCE') {
-            const advs = getAdvances().slice();
-            const ai = advs.findIndex(a => a.id === op.advance_id || a.operation_id === op.id || (op.voucher_no && a.voucher_no === op.voucher_no));
-            if (ai !== -1) {
-              advs[ai] = Object.assign({}, advs[ai], { state: 'REVERSED', remaining_amount: 0 });
-              saveAdvances(advs);
-            }
-          } else if (op.op_kind === 'STAFF_SETTLEMENT' && op.advance_id) {
-            const advs = getAdvances().slice();
-            const ai = advs.findIndex(a => a.id === op.advance_id);
-            if (ai !== -1) {
-              advs[ai] = Object.assign({}, advs[ai], {
-                state: 'ACTIVE',
-                settlement_no: null,
-                settled_expense_amount: 0,
-                cash_return_amount: 0,
-                cash_topup_amount: 0,
-                remaining_amount: advs[ai].amount,
-                settled_at: null
-              });
-              saveAdvances(advs);
-            }
-          }
-
-          P5.util.logAudit('finance.op.reversed', 'financial_operation', op.id, { reason, reversal_journal: res.journal_id, srcId });
-          close();
-          P5.ui.toast(`✅ تم عكس القيد بنجاح (رقم القيد العكسي: ${res.journal_id}).`, 'success');
-          rerender();
+          try {
+            await API.db.command('finance.reverse',{reason},op.id,Number(op.row_version));
+            close();state.activeTab='sod';P5.ui.toast('تم رفع طلب العكس للاعتماد.','success');rerender();
+          } catch(e){errEl.textContent=e.message;errEl.classList.add('m5e-show');}
         });
       }
     });
@@ -921,7 +631,7 @@
         });
         updateHint();
 
-        el.querySelector('#m5eExpSubmit').addEventListener('click', () => {
+        el.querySelector('#m5eExpSubmit').addEventListener('click', async () => {
           const errEl = el.querySelector('#m5eExpErr');
           const amt = Number(el.querySelector('#m5eExpAmt').value);
           const desc = (el.querySelector('#m5eExpDesc').value || '').trim();
@@ -960,38 +670,11 @@
             return;
           }
 
-          const actor = P5.util.currentActor();
-          const opId = uid('OP-EXP');
-          const ops = getOps().slice();
-          ops.unshift({
-            id: opId,
-            unit_id: unitId,
-            op_kind: 'DIRECT_EXPENSE',
-            state: 'AWAITING_APPROVAL',
-            channel,
-            channel_account_id: fundAccountId,
-            fund_account_id: fundAccountId,
-            settlement_amount: amt,
-            settlement_currency: curr,
-            expense_category: category,
-            effect_bucket: 'EXPENSE',
-            payee_name: payee || 'مصروف تشغيلي',
-            external_reference: extRef,
-            description: desc,
-            posting_date: postDate,
-            requested_by_user_id: actor.userId,
-            created_actor: actor.userId,
-            created_at: nowIso(),
-            posted_at: null,
-            row_version: 1
-          });
-          saveOps(ops);
-          P5.util.logAudit('finance.expense.requested', 'financial_operation', opId, { amount: amt, curr, unitId, category });
-          P5.util.pushNotification('طلب مصروف مباشر جديد', `${moneyFmt(amt, curr)} — ${desc} (بانتظار مراجع مستقل)`, 'warn', SCREEN_ID);
-          close();
-          state.activeTab = 'sod';
-          P5.ui.toast(`✅ تم تسجيل طلب المصروف ${opId} وإرساله لطابور الاعتماد (SoD).`, 'success');
-          rerender();
+          try{await API.db.command('finance.expense',{unit_id:unitId,amount:amt,currency:curr,channel,account_id:fundAccountId,
+              reason:category+' — '+desc+(payee?' / '+payee:''),reference:extRef});
+            close();state.activeTab='sod';P5.ui.toast('تم تسجيل طلب المصروف للاعتماد.','success');rerender();
+          }catch(error){errEl.textContent=error.message;errEl.classList.add('m5e-show');}
+
         });
       }
     });
@@ -1058,7 +741,7 @@
           </div>
           <div class="m5a-field">
             <label class="m5a-label">تاريخ الصرف</label>
-            <input type="date" class="m5a-input m5e-mono" id="m5eAdvDate" value="${esc(todayIso())}" />
+            <input type="date" class="m5a-input m5e-mono" readonly id="m5eAdvDate" value="${esc(todayIso())}" />
           </div>
         </div>
         <div class="m5a-field">
@@ -1081,7 +764,8 @@
             benEl.innerHTML = `<div class="m5a-banner m5a-banner-ok">صرف نقدي مباشر (CASH): لا يُشترط حساب مستفيد بنكي موثّق.</div>`;
             return;
           }
-          const check = P5.handoff.getVerifiedBeneficiary('STAFF', custodianId, curr);
+          const list=API.db.get('beneficiaries').filter(b=>['STAFF','OWNER'].includes(b.owner_kind)&&b.owner_id===custodianId&&b.unit_id===unitId&&b.currency_code===curr&&b.channel_id==='BANK');
+          const check={active:list.find(b=>b.state==='ACTIVE'&&b.beneficiary_verified_at)};
           verifiedBen = check.active || null;
           if (verifiedBen) {
             benEl.innerHTML = `<div class="m5a-banner m5a-banner-ok">✅ مستفيد موثّق نشط: <strong>${esc(verifiedBen.bank_name || verifiedBen.channel || '')}</strong> (<span class="m5e-mono">${esc(verifiedBen.account_mask || verifiedBen.id)}</span>)</div>`;
@@ -1125,7 +809,7 @@
         updateBalHint();
         updateBenHint();
 
-        el.querySelector('#m5eAdvSubmit').addEventListener('click', () => {
+        el.querySelector('#m5eAdvSubmit').addEventListener('click', async () => {
           const errEl = el.querySelector('#m5eAdvErr');
           const amt = Number(el.querySelector('#m5eAdvAmt').value);
           const purpose = (el.querySelector('#m5eAdvPurpose').value || '').trim();
@@ -1166,43 +850,10 @@
             return;
           }
 
-          const actor = P5.util.currentActor();
-          const custObj = staffOpts.find(s => s.value === custodianId);
-          const opId = uid('OP-ADV');
-          const advId = nextAdvanceId();
-          const ops = getOps().slice();
-          ops.unshift({
-            id: opId,
-            advance_id: advId,
-            unit_id: unitId,
-            op_kind: 'STAFF_ADVANCE',
-            state: 'AWAITING_APPROVAL',
-            channel,
-            channel_account_id: fundAccountId,
-            fund_account_id: fundAccountId,
-            custodian_user_id: custodianId,
-            custodian_name: custObj ? custObj.label : P5.util.getUserName(custodianId),
-            beneficiary_id: verifiedBen ? verifiedBen.id : null,
-            beneficiary_mask: verifiedBen ? (verifiedBen.account_mask || verifiedBen.id) : (channel === 'CASH' ? 'نقدي مباشر' : null),
-            settlement_amount: amt,
-            settlement_currency: curr,
-            effect_bucket: 'STAFF_ADVANCE',
-            description: purpose,
-            due_date: dueDate,
-            posting_date: postDate,
-            requested_by_user_id: actor.userId,
-            created_actor: actor.userId,
-            created_at: nowIso(),
-            posted_at: null,
-            row_version: 1
-          });
-          saveOps(ops);
-          P5.util.logAudit('finance.advance.requested', 'staff_advance', advId, { opId, amount: amt, curr, custodianId, channel });
-          P5.util.pushNotification('طلب عهدة موظف جديد', `${advId} · ${moneyFmt(amt, curr)} لـ ${custObj ? custObj.label : custodianId}`, 'warn', SCREEN_ID);
-          close();
-          state.activeTab = 'sod';
-          P5.ui.toast(`✅ تم تسجيل طلب العهدة ${advId} وإرساله لطابور الاعتماد (SoD).`, 'success');
-          rerender();
+          try {
+            await API.db.command('finance.staffAdvance',{unit_id:unitId,staff_user_id:custodianId,currency:curr,channel,account_id:fundAccountId,amount:String(amt),reason:purpose,due_date:dueDate});
+            close();state.activeTab='sod';P5.ui.toast('تم رفع طلب العهدة للاعتماد.','success');rerender();
+          } catch(e){errEl.textContent=e.message;errEl.classList.add('m5e-show');}
         });
       }
     });
@@ -1247,7 +898,7 @@
           </div>
           <div class="m5a-field">
             <label class="m5a-label">تاريخ التسوية والترحيل *</label>
-            <input type="date" class="m5a-input m5e-mono" id="m5eSetDate" value="${esc(todayIso())}" />
+            <input type="date" class="m5a-input m5e-mono" readonly id="m5eSetDate" value="${esc(todayIso())}" />
           </div>
         </div>
 
@@ -1264,7 +915,7 @@
         <div class="m5e-calc-box" id="m5eSetCalcBox"></div>
         <div class="m5e-inline-err" id="m5eSetErr"></div>
       `,
-      footerHtml: `<button type="button" class="m5a-btn" data-m5a-close>إلغاء</button><button type="button" class="m5a-btn m5a-btn-success" id="m5eSetConfirm">اعتماد وترحيل التسوية (STV)</button>`,
+      footerHtml: `<button type="button" class="m5a-btn" data-m5a-close>إلغاء</button><button type="button" class="m5a-btn m5a-btn-success" id="m5eSetConfirm">إرسال التسوية للاعتماد</button>`,
       onMount(el, close) {
         const expInput = el.querySelector('#m5eSetExp');
         const dateInput = el.querySelector('#m5eSetDate');
@@ -1366,140 +1017,21 @@
         });
         updatePreview();
 
-        el.querySelector('#m5eSetConfirm').addEventListener('click', () => {
+        el.querySelector('#m5eSetConfirm').addEventListener('click', async () => {
           const c = compute();
           if (!c) {
             errEl.textContent = 'يرجى إدخال قيمة مصروف فعلي صحيحة.';
             errEl.classList.add('m5e-show');
             return;
           }
-          const postDate = (dateInput.value || todayIso()) + 'T12:00:00Z';
-          const desc = (el.querySelector('#m5eSetDesc').value || '').trim() || `تسوية عهدة ${adv.id} (${adv.custodian_name || ''})`;
-
-          const sadvAcc = P5.accounts.ensureSystemAccount(adv.unit_id, 'STAFF_ADVANCE', curr);
-          const opexAcc = P5.accounts.ensureSystemAccount(adv.unit_id, 'OPERATING_EXPENSE', curr);
-
-          // Check cash account when needed
-          if ((c.kind === 'RETURN' || c.kind === 'TOPUP') && !cashAccId) {
-            errEl.textContent = 'يرجى اختيار حساب الصندوق/البنك لمعالجة فرق التسوية.';
-            errEl.classList.add('m5e-show');
-            return;
-          }
-
-          // Period lock check
-          const lockAccounts = [sadvAcc.id, opexAcc.id];
-          if (cashAccId && (c.kind === 'RETURN' || c.kind === 'TOPUP')) lockAccounts.push(cashAccId);
-          const lockCheck = P5.periodLock.assertOpen(lockAccounts, postDate);
-          if (!lockCheck.ok) {
-            errEl.textContent = `⛔ ${lockCheck.code}: ${lockCheck.error}`;
-            errEl.classList.add('m5e-show');
-            return;
-          }
-
-          // V46.3 balance guard on top-up (T = E - A)
-          if (c.kind === 'TOPUP') {
-            const balCheck = P5.accounts.assertSufficientBalance(cashAccId, curr, c.T);
-            if (!balCheck.ok) {
-              errEl.textContent = `⛔ ${balCheck.code}: ${balCheck.error}`;
-              errEl.classList.add('m5e-show');
-              return;
-            }
-          }
-
-          const lines = [];
-          if (P5.money.toUnits(c.E) > 0) {
-            lines.push({ account_id: opexAcc.id, direction: 'DEBIT', amount: c.E, description: `مصروف تسوية ${adv.id}` });
-          }
-          if (P5.money.toUnits(c.R) > 0) {
-            lines.push({ account_id: cashAccId, direction: 'DEBIT', amount: c.R, description: `رد فائض عهدة ${adv.id}` });
-          }
-          lines.push({ account_id: sadvAcc.id, direction: 'CREDIT', amount: c.A, description: `إقفال عهدة ${adv.id}` });
-          if (P5.money.toUnits(c.T) > 0) {
-            lines.push({ account_id: cashAccId, direction: 'CREDIT', amount: c.T, description: `تعويض فرق زيادة مصروف ${adv.id}` });
-          }
-
-          const actor = P5.util.currentActor();
-          const stvNo = P5.ops.nextDocNo('STV', adv.unit_id);
-          const opId = uid('OP-STV');
-
-          const jrnRes = P5.ledger.postJournal({
-            operation_id: opId,
-            op_kind: 'STAFF_SETTLEMENT',
-            unit_id: adv.unit_id,
-            currency_code: curr,
-            posted_at: postDate,
-            idempotency_key: `SET-${adv.id}-${Date.now()}`,
-            description: `تسوية عهدة ${adv.id} (${stvNo}): ${desc}`,
-            actor,
-            lines
-          });
-          if (!jrnRes.ok) {
-            errEl.textContent = `⛔ ${jrnRes.code || 409}: ${jrnRes.error}`;
-            errEl.classList.add('m5e-show');
-            return;
-          }
-
-          // Update staff_advances
-          const advs = getAdvances().slice();
-          const ai = advs.findIndex(x => x.id === adv.id);
-          if (ai !== -1) {
-            advs[ai] = Object.assign({}, advs[ai], {
-              state: 'SETTLED',
-              settlement_no: stvNo,
-              settled_expense_amount: c.E,
-              cash_return_amount: c.R,
-              cash_topup_amount: c.T,
-              remaining_amount: 0,
-              settled_at: postDate
-            });
-            saveAdvances(advs);
-          }
-
-          // Record financial_operations row
-          const ops = getOps().slice();
-          ops.unshift({
-            id: opId,
-            advance_id: adv.id,
-            unit_id: adv.unit_id,
-            op_kind: 'STAFF_SETTLEMENT',
-            state: 'POSTED',
-            channel: c.kind === 'EXACT' ? 'INTERNAL' : (P5.accounts.get(cashAccId) ? P5.accounts.get(cashAccId).account_kind : 'CASH'),
-            fund_account_id: cashAccId || adv.fund_account_id,
-            custodian_name: adv.custodian_name,
-            settlement_amount: Math.max(c.A, c.E),
-            advance_amount: c.A,
-            expense_amount: c.E,
-            cash_return_amount: c.R,
-            cash_topup_amount: c.T,
-            settlement_case: c.kind,
-            settlement_currency: curr,
-            effect_bucket: 'STAFF_ADVANCE',
-            voucher_no: stvNo,
-            journal_id: jrnRes.journal_id,
-            description: desc,
-            posted_at: postDate,
-            created_actor: actor.userId,
-            executed_by_user_id: actor.userId,
-            row_version: 1
-          });
-          saveOps(ops);
-
-          recordDocument({
-            unit_id: adv.unit_id,
-            doc_kind: 'SETTLEMENT_VOUCHER',
-            document_no: stvNo,
-            currency_code: curr,
-            total_amount: Math.max(c.A, c.E),
-            operation_id: opId,
-            advance_id: adv.id,
-            party_snapshot: { name: adv.custodian_name || P5.util.getUserName(adv.custodian_user_id) }
-          });
-
-          P5.util.logAudit('finance.advance.settled', 'staff_advance', adv.id, { stvNo, case: c.kind, A: c.A, E: c.E, R: c.R, T: c.T, curr });
-          close();
-          state.activeTab = 'stv';
-          P5.ui.toast(`✅ تم تسوية وإقفال العهدة ${adv.id} بسند رقم ${stvNo}.`, 'success');
-          rerender();
+          const desc=(el.querySelector('#m5eSetDesc').value||'').trim();
+          if(!desc){errEl.textContent='أدخل بيان التسوية.';errEl.classList.add('m5e-show');return;}
+          const account=P5.accounts.get(cashAccId);
+          if(c.kind!=='EXACT'&&!account){errEl.textContent='اختر حساب معالجة الفرق.';errEl.classList.add('m5e-show');return;}
+          try {
+            await API.db.command('finance.staffSettle',{expense_amount:String(c.E),reason:desc,...(c.kind==='EXACT'?{}:{channel:account.account_kind,account_id:account.id})},adv.operation_id||adv.id,Number(adv.row_version));
+            close();state.activeTab='sod';P5.ui.toast('تم رفع طلب التسوية للاعتماد.','success');rerender();
+          } catch(e){errEl.textContent=e.message;errEl.classList.add('m5e-show');}
         });
       }
     });
@@ -1968,7 +1500,7 @@
 
     const resetBtn = root.querySelector('#m5eResetFilters');
     if (resetBtn) {
-      resetBtn.addEventListener('click', () => {
+      resetBtn.addEventListener('click', async () => {
         state.search = '';
         state.currencyFilter = 'ALL';
         state.stateFilter = 'ALL';
@@ -1978,7 +1510,7 @@
     }
 
     root.querySelectorAll('[data-m5e-tab]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         state.activeTab = btn.getAttribute('data-m5e-tab');
         rerender();
       });
@@ -1992,14 +1524,14 @@
     });
 
     root.querySelectorAll('[data-m5e-settle]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const adv = getAdvances().find(a => a.id === btn.getAttribute('data-m5e-settle'));
         if (adv) openSettlementDrawer(adv);
       });
     });
 
     root.querySelectorAll('[data-m5e-print-adv-stv]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const adv = getAdvances().find(a => a.id === btn.getAttribute('data-m5e-print-adv-stv'));
         if (adv) openSettlementVoucher(null, adv);
       });

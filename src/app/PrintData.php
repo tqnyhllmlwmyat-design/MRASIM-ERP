@@ -4,7 +4,7 @@ declare(strict_types=1);
 const PRINT_KINDS = [
     'BOOKING_ACK'=>'إشعار حجز','QUOTE'=>'عرض سعر','CONTRACT'=>'عقد حجز','INVOICE'=>'فاتورة خدمات','CREDIT_NOTE'=>'إشعار دائن',
     'PAYMENT_RECEIPT'=>'سند قبض','DEPOSIT_RECEIPT'=>'سند قبض تأمين','REFUND_VOUCHER'=>'سند استرداد','SUPPLIER_VOUCHER'=>'سند صرف مورد',
-    'EXPENSE_VOUCHER'=>'سند مصروف','CASH_STATEMENT'=>'كشف إقفال صندوق',
+    'STAFF_ADVANCE_VOUCHER'=>'سند عهدة موظف','STAFF_SETTLEMENT_VOUCHER'=>'سند تسوية عهدة','JOURNAL_VOUCHER'=>'سند قيد محاسبي','EXPENSE_VOUCHER'=>'سند مصروف','CASH_STATEMENT'=>'كشف إقفال صندوق',
 ];
 
 function displayState(string $state): string

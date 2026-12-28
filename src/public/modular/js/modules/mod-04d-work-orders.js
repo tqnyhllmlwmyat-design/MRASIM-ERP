@@ -255,20 +255,12 @@
     if (lastContainer) render(lastContainer, lastCtx);
   }
 
-  function persistWoState(woId, nextState, patch, auditAction, auditSummary) {
-    const wos = API.db.get('work_orders').slice();
-    const idx = wos.findIndex(w => w && w.id === woId);
-    if (idx === -1) return { ok: false, code: 404, error: 'أمر العمل غير موجود.' };
-    const prev = wos[idx].state;
-    wos[idx] = Object.assign({}, wos[idx], patch || {}, {
-      state: nextState,
-      row_version: Number(wos[idx].row_version || 1) + 1,
-      updated_at: P4.util.nowIso()
-    });
-    API.db.set('work_orders', wos);
-    P4.logAudit(auditAction || 'WO_STATE_CHANGED', woId, auditSummary || `تغيير حالة أمر العمل ${woId} من ${prev} إلى ${nextState}`, { from: prev, to: nextState });
-    P4.bus.emit('ops:wo-updated', { woId, bookingId: wos[idx].booking_id, state: nextState });
-    return { ok: true, code: 200, wo: wos[idx] };
+  async function persistWoState(woId,nextState,patch) {
+    const w=API.db.get('work_orders').find(x=>x.id===woId);if(!w)throw new Error('أمر العمل غير متاح.');
+    const command={ISSUED:'work.issue',IN_PROGRESS:'work.progress',CLOSED:'work.close',CANCELLED:'work.cancel'}[nextState];
+    if(!command)throw new Error('يتم اتخاذ قرار الاستلام لكل بند من طلب الاعتماد.');
+    const data=nextState==='IN_PROGRESS'?{progress:0}:nextState==='CANCELLED'?{reason:'إلغاء مؤكد من الإدارة'}:patch||{};
+    return API.db.command(command,data,w.id,Number(w.row_version));
   }
 
   /* =========================================================================
@@ -502,11 +494,11 @@
       size: 'lg',
       bodyHtml,
       actions: [
-        { label: 'إلغاء', onClick: ({ close }) => close() },
+        { label: 'إلغاء', onClick: async ({ close }) => close() },
         {
           label: isEdit ? 'حفظ وإعادة احتساب' : 'إنشاء وحفظ (مسودة)',
           primary: true,
-          onClick: ({ root, setError, close }) => {
+          onClick: async ({ root, setError, close }) => {
             setError('');
             const title = (root.querySelector('[data-m4d-f="title"]').value || '').trim();
             const dueRaw = root.querySelector('[data-m4d-f="due_at"]').value;
@@ -532,72 +524,11 @@
             const curr = formState.currency_code || 'YER';
             const dueIso = dueRaw ? new Date(dueRaw).toISOString() : P4.util.addDaysIso(2, 16, 0);
 
-            // Snapshot for safe rollback if workRecalculate returns 422
-            const prevWos = API.db.get('work_orders').slice();
-            const prevLines = API.db.get('work_order_lines').slice();
-
-            const nextWo = Object.assign(
-              isEdit ? Object.assign({}, existingWo) : {
-                id: woId,
-                work_kind: 'SUPPLIER_ORDER',
-                state: 'DRAFT',
-                created_by: P4.util.currentActor().userId,
-                created_at: P4.util.nowIso(),
-                submitted_amount: 0,
-                accepted_amount: 0,
-                row_version: 1
-              },
-              {
-                work_kind: 'SUPPLIER_ORDER',
-                unit_id: (bk && bk.unit_id) || (sup && sup.managing_unit_id) || (getActiveBranchId() !== 'ALL' ? getActiveBranchId() : 'BR-SAN'),
-                booking_id: formState.booking_id,
-                booking_no: (bk && bk.booking_no) || (isEdit ? existingWo.booking_no : ''),
-                supplier_id: formState.supplier_id,
-                title,
-                currency_code: curr,
-                advance_limit: advLimit,
-                advance_condition: advCond,
-                due_at: dueIso
-              }
-            );
-
-            const wos = prevWos.slice();
-            if (isEdit) {
-              const idx = wos.findIndex(w => w && w.id === woId);
-              if (idx !== -1) wos[idx] = nextWo;
-              else wos.unshift(nextWo);
-            } else {
-              wos.unshift(nextWo);
-            }
-
-            const newLineRecords = formState.lines.map(ln => ({
-              id: ln.id || P4.util.uid('WOL'),
-              work_order_id: woId,
-              line_kind: ln.line_kind === 'MATERIAL' ? 'MATERIAL' : 'SERVICE',
-              description: String(ln.description || '').trim(),
-              quantity_ordered: Number(ln.quantity_ordered),
-              submitted_quantity: Number(ln.submitted_quantity || 0),
-              accepted_quantity: Number(ln.accepted_quantity || 0),
-              agreed_unit_cost: Number(ln.agreed_unit_cost),
-              line_total: round2(Number(ln.quantity_ordered) * Number(ln.agreed_unit_cost)),
-              currency_code: curr,
-              is_required: true,
-              state: isEdit ? (existingLines.find(x => x.id === ln.id)?.state || 'OPEN') : 'OPEN'
-            }));
-
-            const otherLines = prevLines.filter(l => l && l.work_order_id !== woId);
-            API.db.set('work_orders', wos);
-            API.db.set('work_order_lines', otherLines.concat(newLineRecords));
-
-            // Validate through Build 46 engine
-            const res = P4.ops.workRecalculate(woId, { persist: true, autoTransition: false });
-            if (!res.ok) {
-              API.db.set('work_orders', prevWos);
-              API.db.set('work_order_lines', prevLines);
-              return setError(`خطأ ${res.code}: ${res.error}`);
-            }
-
-            P4.logAudit(isEdit ? 'WO_UPDATED' : 'WO_CREATED', woId, `${isEdit ? 'تعديل' : 'إنشاء'} أمر عمل مورد ${woId} (${formatMoney(res.totals.ordered_total, curr)})`);
+            await API.db.command(isEdit?'work.edit':'work.create',{
+              work_kind:'SUPPLIER_ORDER',booking_id:formState.booking_id,supplier_id:formState.supplier_id,
+              title,currency:curr,advance_limit:advLimit,advance_condition:advCond,due_at:dueIso,draft:true,
+              lines:formState.lines.map(l=>({description:l.description,line_kind:l.line_kind,quantity:l.quantity_ordered,unit_cost:l.agreed_unit_cost}))
+            },isEdit?existingWo.id:undefined,isEdit?Number(existingWo.row_version):undefined);
             close();
             rerender();
           }
@@ -688,7 +619,7 @@
       });
 
       linesBox.querySelectorAll('[data-m4d-del-line]').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           if (formState.lines.length <= 1) return;
           const idx = Number(btn.getAttribute('data-m4d-del-line'));
           formState.lines.splice(idx, 1);
@@ -726,7 +657,7 @@
     });
 
     advInput.addEventListener('input', updateTotalsUI);
-    addBtn.addEventListener('click', () => {
+    addBtn.addEventListener('click', async () => {
       if (formState.lines.length >= MAX_LINES) return;
       formState.lines.push({
         id: P4.util.uid('WOL'),
@@ -767,7 +698,7 @@
       <div class="m4a-form-grid" style="margin-bottom:12px">
         <div class="m4a-field is-full">
           <label>مرجع إثبات التسليم (delivery_proof) *</label>
-          <input type="text" class="m4a-input" data-m4d-dp="proof" placeholder="مثال: محضر استلام ميداني موقع #DP-2026-09" value="${esc(wo.delivery_proof || '')}">
+          <input type="text" class="m4a-input" data-m4d-dp="proof" placeholder="مثال: محضر استلام ميداني موقع #DP-2026-09" value="${esc(wo.delivery_proof || '')}"><input type="file" data-m47-proof-file accept="image/jpeg,image/png,image/webp,application/pdf" class="m4a-input">
         </div>
         <div class="m4a-field is-full">
           <label>ملاحظة للمراجع المستقل</label>
@@ -805,79 +736,25 @@
       size: 'lg',
       bodyHtml,
       actions: [
-        { label: 'إلغاء', onClick: ({ close }) => close() },
+        { label: 'إلغاء', onClick: async ({ close }) => close() },
         {
           label: 'تأكيد التسليم وإرسال للمراجعة',
           primary: true,
-          onClick: ({ root, setError, close }) => {
+          onClick: async ({ root, setError, close }) => {
             setError('');
             const proof = (root.querySelector('[data-m4d-dp="proof"]').value || '').trim();
             const note = (root.querySelector('[data-m4d-dp="note"]').value || '').trim();
             if (!proof) return setError('أدخل مرجع إثبات التسليم (delivery_proof).');
 
-            const prevWos = API.db.get('work_orders').slice();
-            const prevLines = API.db.get('work_order_lines').slice();
-
-            const nextLines = prevLines.slice();
-            let totalSubQty = 0;
-            let totalSubAmt = 0;
-            for (let i = 0; i < lines.length; i++) {
-              const l = lines[i];
-              const input = root.querySelector(`[data-m4d-sub-qty="${l.id}"]`);
-              const qSub = Number(input ? input.value : 0);
-              const qOrd = Number(l.quantity_ordered || 0);
-              if (qSub < 0 || qSub > qOrd) {
-                return setError(`الكمية المسلّمة للبند "${l.description}" يجب أن تكون بين 0 و ${qOrd}.`);
-              }
-              const idx = nextLines.findIndex(x => x && x.id === l.id);
-              if (idx !== -1) {
-                nextLines[idx] = Object.assign({}, nextLines[idx], { submitted_quantity: qSub });
-              }
-              totalSubQty = round2(totalSubQty + qSub);
-              totalSubAmt = round2(totalSubAmt + (qSub * Number(l.agreed_unit_cost || 0)));
-            }
-            if (totalSubQty <= 0) {
-              return setError('يجب إدخال كمية مسلّمة أكبر من صفر لبند واحد على الأقل.');
-            }
-
-            const nextWos = prevWos.slice();
-            const wIdx = nextWos.findIndex(w => w && w.id === wo.id);
-            nextWos[wIdx] = Object.assign({}, nextWos[wIdx], {
-              delivery_proof: proof,
-              state: 'SUBMITTED',
-              delivered_at: P4.util.nowIso()
-            });
-
-            API.db.set('work_order_lines', nextLines);
-            API.db.set('work_orders', nextWos);
-
-            const recalc = P4.ops.workRecalculate(wo.id, { persist: true, autoTransition: false });
-            if (!recalc.ok) {
-              API.db.set('work_orders', prevWos);
-              API.db.set('work_order_lines', prevLines);
-              return setError(`خطأ ${recalc.code}: ${recalc.error}`);
-            }
-
-            const apprRes = P4.ops.requestApproval(
-              'DELIVERY_ACCEPT',
-              { entity_type: 'WORK_ORDER', entity_id: wo.id, entity_ref: wo.id, booking_id: wo.booking_id, unit_id: wo.unit_id },
-              {
-                title: `قبول تسليم أمر العمل ${wo.id} (${P4.util.getSupplierName(wo.supplier_id)})`,
-                amount: totalSubAmt,
-                currency_code: curr,
-                note: note || `إثبات التسليم: ${proof}`,
-                delivery_proof: proof,
-                submitted_qty: totalSubQty
-              }
-            );
-            if (!apprRes.ok) {
-              API.db.set('work_orders', prevWos);
-              API.db.set('work_order_lines', prevLines);
-              return setError(`خطأ ${apprRes.code}: ${apprRes.error}`);
-            }
-
-            P4.logAudit('WO_SUBMITTED', wo.id, `تسجيل إثبات تسليم ${wo.id} وإنشاء طلب اعتماد ${apprRes.approval.id}`);
-            P4.syncTopbarBell();
+            const wanted=lines.map(l=>({line_id:l.id,quantity:Number(root.querySelector('[data-m4d-sub-qty="'+l.id+'"]').value)})).filter(l=>l.quantity>0);
+            if(!wanted.length)return setError('أدخل الكمية المسلّمة.');
+            const files=API.db.get('attachments').filter(a=>a.state==='CLEAN'&&a.file_purpose==='DELIVERY_PROOF'&&(a.target_work_order_id===wo.id||lines.some(l=>l.id===a.target_work_line_id)));
+            const selected=root.querySelector('[data-m47-proof-file]').files[0];
+            if(selected){
+              const content=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(selected);});
+              await API.db.command('attachment.upload',{target_type:'work_order',target_id:wo.id,file_purpose:'DELIVERY_PROOF',name:selected.name,content});
+            }else if(!files.length)return setError('ارفع مرفق إثبات التسليم الفعلي.');
+            await API.db.command('work.submit',{lines:wanted,note:proof+' '+note},wo.id,Number(wo.row_version));
             close();
             rerender();
           }
@@ -898,11 +775,11 @@
         size: 'sm',
         bodyHtml: '<div class="m4a-banner"><span>لا يوجد طلب اعتماد <strong>DELIVERY_ACCEPT</strong> معلّق لهذا الأمر حالياً. سجّل إثبات التسليم أولاً لإنشاء طلب اعتماد للرقابة المزدوجة.</span></div>',
         actions: [
-          { label: 'إغلاق', onClick: ({ close }) => close() },
+          { label: 'إغلاق', onClick: async ({ close }) => close() },
           {
             label: 'تسجيل إثبات التسليم',
             primary: true,
-            onClick: ({ close }) => { close(); openSubmitDeliveryModal(wo); }
+            onClick: async ({ close }) => { close(); openSubmitDeliveryModal(wo); }
           }
         ]
       });
@@ -910,7 +787,7 @@
     }
 
     const actor = P4.util.currentActor();
-    const lines = getLinesForWo(wo.id);
+    const lines = getLinesForWo(wo.id).filter(l=>!appr.target_line_id||l.id===appr.target_line_id);
     const curr = wo.currency_code || 'YER';
     const isSameMaker = (appr.maker_user_id && appr.maker_user_id === actor.userId) ||
       (appr.maker_role && appr.maker_role === actor.roleId && actor.roleId !== 'OWNER');
@@ -968,11 +845,11 @@
       size: 'lg',
       bodyHtml,
       actions: [
-        { label: 'إلغاء', onClick: ({ close }) => close() },
+        { label: 'إلغاء', onClick: async ({ close }) => close() },
         {
           label: 'تنفيذ القرار',
           primary: true,
-          onClick: ({ root, setError, close }) => {
+          onClick: async ({ root, setError, close }) => {
             setError('');
             const note = (root.querySelector('[data-m4d-rev-note]').value || '').trim();
             const acceptedByLine = {};
@@ -982,7 +859,7 @@
                 acceptedByLine[l.id] = Number(inp ? inp.value : 0);
               });
             }
-            const res = P4.ops.decideApproval(appr.id, selectedDecision, {
+            const res = await P4.ops.decideApproval(appr.id, selectedDecision, {
               note,
               acceptedByLine,
               expectedRowVersion: appr.row_version
@@ -991,9 +868,7 @@
               return setError(`خطأ ${res.code}: ${res.error}`);
             }
 
-            if (selectedDecision === 'RETURNED') {
-              persistWoState(wo.id, 'RETURNED', { return_reason: note }, 'WO_RETURNED', `إعادة أمر العمل ${wo.id} للتصحيح: ${note}`);
-            }
+
             P4.syncTopbarBell();
             close();
             rerender();
@@ -1006,7 +881,7 @@
     const decBtns = root.querySelectorAll('[data-m4d-dec]');
     const noteReq = root.querySelector('[data-m4d-note-req]');
     decBtns.forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         selectedDecision = btn.getAttribute('data-m4d-dec');
         decBtns.forEach(b => {
           b.classList.remove('m4d-active-approved', 'm4d-active-partial', 'm4d-active-returned');
@@ -1113,20 +988,20 @@
       ` : ''}
     `;
 
-    const actions = [{ label: 'إغلاق النافذة', onClick: ({ close }) => close() }];
+    const actions = [{ label: 'إغلاق النافذة', onClick: async ({ close }) => close() }];
 
     if (EDITABLE_STATES.has(wo.state) && supEnabled) {
       actions.push({
         label: 'تعديل الأمر',
-        onClick: ({ close }) => { close(); openWorkOrderFormModal(wo); }
+        onClick: async ({ close }) => { close(); openWorkOrderFormModal(wo); }
       });
     }
     if (wo.state === 'DRAFT') {
       actions.push({
         label: 'إصدار للمورد (ISSUED)',
         primary: true,
-        onClick: ({ close }) => {
-          persistWoState(wo.id, 'ISSUED', {}, 'WO_ISSUED', `إصدار أمر العمل ${wo.id} للمورد`);
+        onClick: async ({ close }) => {
+          await persistWoState(wo.id, 'ISSUED', {}, 'WO_ISSUED', `إصدار أمر العمل ${wo.id} للمورد`);
           close();
           rerender();
         }
@@ -1136,8 +1011,8 @@
       actions.push({
         label: 'بدء التنفيذ (IN_PROGRESS)',
         primary: wo.state !== 'RETURNED',
-        onClick: ({ close }) => {
-          persistWoState(wo.id, 'IN_PROGRESS', {}, 'WO_IN_PROGRESS', `بدء تنفيذ أمر العمل ${wo.id}`);
+        onClick: async ({ close }) => {
+          await persistWoState(wo.id, 'IN_PROGRESS', {}, 'WO_IN_PROGRESS', `بدء تنفيذ أمر العمل ${wo.id}`);
           close();
           rerender();
         }
@@ -1147,14 +1022,14 @@
       actions.push({
         label: 'تسجيل إثبات التسليم (SUBMITTED)',
         primary: wo.state === 'IN_PROGRESS',
-        onClick: ({ close }) => { close(); openSubmitDeliveryModal(wo); }
+        onClick: async ({ close }) => { close(); openSubmitDeliveryModal(wo); }
       });
     }
     if (pendingAppr || ['SUBMITTED', 'PART_ACCEPTED'].includes(wo.state)) {
       actions.push({
         label: 'مراجعة قبول التسليم (Four-Eyes)',
         primary: true,
-        onClick: ({ close }) => { close(); openDeliveryReviewModal(wo); }
+        onClick: async ({ close }) => { close(); openDeliveryReviewModal(wo); }
       });
     }
     if (['DELIVERED', 'PART_ACCEPTED'].includes(wo.state)) {
@@ -1167,7 +1042,7 @@
             confirmLabel: 'إغلاق نهائي'
           });
           if (!ok) return;
-          persistWoState(wo.id, 'CLOSED', { closed_at: P4.util.nowIso() }, 'WO_CLOSED', `إغلاق أمر العمل ${wo.id}`);
+          await persistWoState(wo.id, 'CLOSED', { closed_at: P4.util.nowIso() }, 'WO_CLOSED', `إغلاق أمر العمل ${wo.id}`);
           close();
           rerender();
         }
@@ -1185,7 +1060,7 @@
             danger: true
           });
           if (!ok) return;
-          persistWoState(wo.id, 'CANCELLED', {}, 'WO_CANCELLED', `إلغاء أمر العمل ${wo.id}`);
+          await persistWoState(wo.id, 'CANCELLED', {}, 'WO_CANCELLED', `إلغاء أمر العمل ${wo.id}`);
           close();
           rerender();
         }
@@ -1223,8 +1098,8 @@
     if (wo.state === 'DRAFT') {
       items.push({
         label: 'إصدار للمورد (ISSUED)',
-        onClick: () => {
-          persistWoState(wo.id, 'ISSUED', {}, 'WO_ISSUED', `إصدار أمر العمل ${wo.id} للمورد`);
+        onClick: async () => {
+          await persistWoState(wo.id, 'ISSUED', {}, 'WO_ISSUED', `إصدار أمر العمل ${wo.id} للمورد`);
           rerender();
         }
       });
@@ -1232,8 +1107,8 @@
     if (['ISSUED', 'ASSIGNED', 'ACCEPTED', 'RETURNED'].includes(wo.state)) {
       items.push({
         label: 'بدء التنفيذ (IN_PROGRESS)',
-        onClick: () => {
-          persistWoState(wo.id, 'IN_PROGRESS', {}, 'WO_IN_PROGRESS', `بدء تنفيذ أمر العمل ${wo.id}`);
+        onClick: async () => {
+          await persistWoState(wo.id, 'IN_PROGRESS', {}, 'WO_IN_PROGRESS', `بدء تنفيذ أمر العمل ${wo.id}`);
           rerender();
         }
       });
@@ -1261,7 +1136,7 @@
             confirmLabel: 'إغلاق'
           });
           if (!ok) return;
-          persistWoState(wo.id, 'CLOSED', { closed_at: P4.util.nowIso() }, 'WO_CLOSED', `إغلاق أمر العمل ${wo.id}`);
+          await persistWoState(wo.id, 'CLOSED', { closed_at: P4.util.nowIso() }, 'WO_CLOSED', `إغلاق أمر العمل ${wo.id}`);
           rerender();
         }
       });
@@ -1278,7 +1153,7 @@
             danger: true
           });
           if (!ok) return;
-          persistWoState(wo.id, 'CANCELLED', {}, 'WO_CANCELLED', `إلغاء أمر العمل ${wo.id}`);
+          await persistWoState(wo.id, 'CANCELLED', {}, 'WO_CANCELLED', `إلغاء أمر العمل ${wo.id}`);
           rerender();
         }
       });
@@ -1512,7 +1387,7 @@
 
     const resetBtn = container.querySelector('[data-m4d-reset]');
     if (resetBtn) {
-      resetBtn.addEventListener('click', () => {
+      resetBtn.addEventListener('click', async () => {
         state.bookingId = 'ALL';
         state.supplierId = 'ALL';
         state.woState = 'ALL';

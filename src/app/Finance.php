@@ -283,6 +283,7 @@ function finDocument(Context $ctx, string $unit, string $kind, string $currency,
     $prefix = [
         'PAYMENT_RECEIPT' => 'RC', 'DEPOSIT_RECEIPT' => 'DR', 'REFUND_VOUCHER' => 'RV',
         'SUPPLIER_VOUCHER' => 'SV', 'EXPENSE_VOUCHER' => 'EV', 'CASH_STATEMENT' => 'CS',
+        'STAFF_ADVANCE_VOUCHER'=>'AV','STAFF_SETTLEMENT_VOUCHER'=>'STV','JOURNAL_VOUCHER'=>'JV',
         'CREDIT_NOTE' => 'CN',
     ][$kind];
     $number = sprintf('%s-%s-%d-%06d', $prefix, $branch['unit_code'], $year, $sequence);
@@ -332,6 +333,7 @@ function finVoucher(Context $ctx, array $op, string $kind, string $note = ''): a
         'booking_ref' => $booking['booking_ref'] ?? null,
         'supplier_name' => $supplier['supplier_name'] ?? null,
         'customer_name' => $customer['display_name'] ?? null,
+        'staff_name'=>!empty($op['staff_user_id'])?($ctx->db->get('users',$op['staff_user_id'])['display_name']??null):null,
     ]);
 }
 
@@ -644,10 +646,16 @@ function finApprovalDigest(array $op, array $summary): string
         $value = $op[$key] ?? null;
         $subject[$key] = str_ends_with($key, '_id') || $key === 'id' ? hex($value) : $value;
     }
+    if(!empty($op['staff_user_id']))$subject['staff_user_id']=hex($op['staff_user_id']);
     $subject['source_amount'] = finFormat(finMoney($op['source_amount']));
     $subject['settlement_amount'] = finFormat(finMoney($op['settlement_amount']));
     if (isset($summary['amount'])) {
         $summary['amount'] = finFormat(finMoney($summary['amount']));
+    }
+    if(in_array($op['op_kind'],['STAFF_ADVANCE','STAFF_SETTLEMENT','MANUAL_ADJUST','OPENING_BALANCE'],true)){
+        if(isset($summary['staff_beneficiary']))ksort($summary['staff_beneficiary']);
+        if(isset($summary['lines']))foreach($summary['lines'] as &$line)ksort($line);
+        unset($line);
     }
     ksort($summary);
     return hash('sha256', packJson([$subject, $summary]), true);
@@ -843,6 +851,11 @@ function finRequestFromSource(Context $ctx, string $kind, array $source, ?int $v
         $fields['effect_bucket'] = 'RECEIVABLE';
     } elseif ($kind === 'DEPOSIT_DEDUCT') {
         $proof = finProofForDamage($ctx, $source, $data['evidence_id'] ?? $data['attachment_id'] ?? null);
+        if($proof['target_work_line_id']){
+            $line=$ctx->db->get('work_order_lines',$proof['target_work_line_id']);
+            if(!$line||$line['line_kind']!=='DAMAGE'||!in_array($line['state'],['ACCEPTED','CLOSED'],true))throw new Fault(409,'لم يحسم بند الضرر في محضر التسليم.');
+            $fields['work_line_id']=$line['id'];
+        }
         $summary['damage_proof_id'] = hex($proof['id']);
         $summary['damage_proof_digest'] = hex($proof['sha256_digest']);
     } elseif ($kind === 'ADVANCE_OFFSET') {
@@ -919,7 +932,7 @@ function finRequestReversal(Context $ctx, array $source, ?int $version, array $d
     workflowVersion($source, $version);
     finActiveSource($ctx, $source);
     if (!in_array($source['op_kind'], ['CUSTOMER_PAY', 'DEPOSIT_IN', 'APPLY_UNAPPLIED', 'DIRECT_EXPENSE', 'CUSTOMER_REFUND',
-        'DEPOSIT_REFUND', 'DEPOSIT_DEDUCT', 'SUPPLIER_PAYOUT', 'SUPPLIER_ADVANCE', 'ADVANCE_OFFSET', 'INTERNAL_TRANSFER'], true)) {
+        'DEPOSIT_REFUND', 'DEPOSIT_DEDUCT', 'SUPPLIER_PAYOUT', 'SUPPLIER_ADVANCE', 'ADVANCE_OFFSET', 'INTERNAL_TRANSFER','STAFF_ADVANCE','STAFF_SETTLEMENT','MANUAL_ADJUST','OPENING_BALANCE'], true)) {
         throw new Fault(422, 'يحتاج هذا القيد إلى وثيقة تصحيح خاصة.');
     }
     $summary = finMovementSummary($data);
@@ -929,6 +942,7 @@ function finRequestReversal(Context $ctx, array $source, ?int $version, array $d
         'supplier_id' => $source['supplier_id'],
         'work_line_id' => $source['work_line_id'],
         'source_op_id' => $source['id'],
+        'staff_user_id'=>$source['staff_user_id']??null,
         'state' => 'AWAITING_APPROVAL',
         'effect_bucket' => $source['effect_bucket'],
     ];
@@ -993,6 +1007,7 @@ function finValidateMovement(Context $ctx, array $op, array $summary, string $st
     $kind = $op['op_kind'];
     $amount = finMoney($op['settlement_amount']);
     $source = $op['source_op_id'] ? $ctx->db->get('financial_operations', $op['source_op_id']) : null;
+    if(in_array($kind,['STAFF_ADVANCE','STAFF_SETTLEMENT','MANUAL_ADJUST','OPENING_BALANCE'],true))finValidateBuild47($ctx,$op,$summary,$stage);
     $rule = finSourceRule($kind);
     if ($rule !== null) {
         if ($source === null || $source['org_id'] !== $op['org_id'] || $source['unit_id'] !== $op['unit_id'] ||
@@ -1017,6 +1032,14 @@ function finValidateMovement(Context $ctx, array $op, array $summary, string $st
     }
     if ($kind === 'DEPOSIT_DEDUCT') {
         $proof = finProofForDamage($ctx, $source, $summary['damage_proof_id'] ?? null);
+        if($op['work_line_id']){
+            $line=$ctx->db->get('work_order_lines',$op['work_line_id']);
+            if(!$line||$line['line_kind']!=='DAMAGE'||$proof['target_work_line_id']!==$line['id']||!in_array($line['state'],['ACCEPTED','CLOSED'],true))
+                throw new Fault(409,'بند الضرر لا يطابق الإثبات المعتمد.');
+            $remaining=finProduct(finQuantity($line['quantity_ordered']),finMoney($line['agreed_unit_cost'],true));
+            foreach($ctx->db->all("SELECT o.settlement_amount FROM financial_operations o WHERE o.org_id=? AND o.work_line_id=? AND o.id<>? AND o.op_kind='DEPOSIT_DEDUCT' AND o.state IN (".FIN_RESERVED.") AND NOT EXISTS(SELECT 1 FROM financial_operations r WHERE r.org_id=o.org_id AND r.source_op_id=o.id AND r.op_kind='REVERSAL' AND r.state='POSTED')",[bytes($op['org_id']),bytes($line['id']),bytes($op['id'])]) as $prior)$remaining-=finMoney($prior['settlement_amount']);
+            if($amount>$remaining)throw new Fault(409,'المبلغ يتجاوز تقدير الضرر المتبقي.');
+        }
         if (hex($proof['sha256_digest']) !== ($summary['damage_proof_digest'] ?? null)) {
             throw new Fault(409, 'تغير دليل التلفيات. يلزم طلب جديد.');
         }
@@ -1124,7 +1147,9 @@ function finExecuteMovement(Context $ctx, array $op, array $data): array
     $op = $ctx->db->update('financial_operations', $op, $changes, $ctx->actor);
     $account = $op['fund_account_id'] ? $ctx->db->get('financial_accounts', $op['fund_account_id']) : null;
     $source = $op['source_op_id'] ? $ctx->db->get('financial_operations', $op['source_op_id']) : null;
-    if ($kind === 'REVERSAL') {
+    if(in_array($kind,['STAFF_ADVANCE','STAFF_SETTLEMENT','MANUAL_ADJUST','OPENING_BALANCE'],true)){
+        $op=finPostLines($ctx,$op,finBuild47Lines($ctx,$op,$summary));
+    }elseif ($kind === 'REVERSAL') {
         $lines = [];
         foreach ($ctx->db->all(
             'SELECT * FROM ledger_entries WHERE org_id=? AND operation_id=? ORDER BY line_no',
@@ -1154,10 +1179,11 @@ function finExecuteMovement(Context $ctx, array $op, array $data): array
         'CUSTOMER_REFUND', 'DEPOSIT_REFUND' => 'REFUND_VOUCHER',
         'SUPPLIER_PAYOUT', 'SUPPLIER_ADVANCE' => 'SUPPLIER_VOUCHER',
         'DIRECT_EXPENSE' => 'EXPENSE_VOUCHER',
+        'STAFF_ADVANCE'=>'STAFF_ADVANCE_VOUCHER','STAFF_SETTLEMENT'=>'STAFF_SETTLEMENT_VOUCHER','MANUAL_ADJUST','OPENING_BALANCE'=>'JOURNAL_VOUCHER',
         'CREDIT_ADJUST' => 'CREDIT_NOTE',
         default => null,
     };
-    $doc = $voucherKind === null ? null : finVoucher($ctx, $op, $voucherKind, $summary['reason']);
+$doc = $voucherKind === null ? null : finVoucher($ctx, $op, $voucherKind, $summary['reason']);
     $event = audit($ctx->db, 'DOMAIN_ACTION', $op['org_id'], $op['unit_id'], $ctx->actor, [
         'action' => 'finance.executed', 'operation_id' => hex($op['id']), 'approval_id' => hex($approval['id']),
         'document_id' => hex($doc['id'] ?? null), 'note' => $notice,
@@ -1374,6 +1400,8 @@ function finSaveAccount(Context $ctx, ?array $account, ?int $version, array $dat
             'org_id' => $ctx->org['id'], 'unit_id' => $unit, 'account_kind' => $kind, 'account_code' => $code,
             'currency_code' => finCurrency($ctx, $unit, $data['currency'] ?? $data['currency_code'] ?? null),
         ], $ctx->actor);
+        $opening=finMoney(($data['opening_balance']??'')===''?'0':$data['opening_balance'],true);
+        if($opening>0){$request=finOpeningRequest($ctx,['account_id'=>hex($account['id']),'amount'=>finFormat($opening),'reason'=>'إثبات الرصيد الافتتاحي للحساب الجديد']);return workflowResult($account,['opening_request_id'=>$request['id']]);}
         return workflowResult($account);
     }
     workflowVersion($account, $version);
@@ -1395,6 +1423,159 @@ function finSaveAccount(Context $ctx, ?array $account, ?int $version, array $dat
     return workflowResult($ctx->db->update('financial_accounts', $account, $changes, $ctx->actor));
 }
 
+/** Staff custody, manual adjustments and opening balance requests. No posted JSON snapshots. */
+
+function finStaffGrant(Context $ctx,string $unit,mixed $id):array{
+    $user=$ctx->db->get('users',requireId($id));
+    if(!$user||$user['state']!=='ACTIVE')throw new Fault(422,'الموظف غير نشط.');
+    foreach($ctx->db->all("SELECT g.*,r.role_code FROM role_grants g JOIN roles r ON r.id=g.role_id AND r.org_id=g.org_id WHERE g.org_id=? AND g.user_id=? AND g.audience='STAFF' AND g.state='ACTIVE' AND r.state='ACTIVE' AND g.valid_from<=? AND (g.valid_to IS NULL OR g.valid_to>?) ORDER BY g.id",[bytes($ctx->org['id']),bytes($user['id']),utc(),utc()]) as $g)
+        if(workflowGrantCovers($ctx,$g,$unit))return $g;
+    throw new Fault(403,'الموظف ليس مفوضًا في نطاق الفرع.');
+}
+function finStaffBeneficiaryDigest(array $body):string{
+    ksort($body);return hash('sha256',packJson($body),true);
+}
+function finStaffBeneficiaryRequest(Context $ctx,array $data):array{
+    $unit=requireId($data['unit_id']??'');$ctx->must('finance',$unit);
+    $grant=finStaffGrant($ctx,$unit,$data['staff_user_id']??'');
+    $currency=finCurrency($ctx,$unit,$data['currency']??null);
+    if(!in_array($currency,['YER','YER-OLD','YER-NEW','SAR','USD'],true))throw new Fault(422,'عملة الحركة غير مدعومة.');
+    $reference=label($data['reference']??'',120);$holder=label($data['holder_name']??'',120);
+    $channel=choiceValue($data['channel']??'BANK',['BANK','CASH']);
+    if($channel==='BANK'&&strlen($reference)<4)throw new Fault(422,'مرجع الحساب غير صالح.');
+    $body=['purpose'=>'STAFF_BENEFICIARY','staff_user_id'=>hex($grant['user_id']),'currency_code'=>$currency,
+        'owner_kind'=>$grant['role_code']==='OWNER'?'OWNER':'STAFF','channel_id'=>$channel,
+        'holder_name'=>$holder,'account_mask'=>$channel==='CASH'?'نقدي مباشر':'•••• '.substr($reference,-4),
+        'account_hash'=>hash('sha256',$channel.'|'.$holder.'|'.$reference),'title'=>'اعتماد مستفيد موظف أو مالك'];
+    $approval=$ctx->db->insert('approvals',['org_id'=>$ctx->org['id'],'unit_id'=>$unit,'target_grant_id'=>$grant['id'],
+        'decision_kind'=>'BENEFICIARY_CHANGE','chain_id'=>newId(),'step_no'=>1,'attempt_no'=>1,'is_final_step'=>1,
+        'target_version'=>$grant['row_version'],'subject_digest'=>finStaffBeneficiaryDigest($body),
+        'policy_snapshot'=>['independent'=>true],'request_summary'=>$body,'requested_by_user_id'=>$ctx->signedIn()['id'],
+        'state'=>'PENDING','currency_code'=>$currency],$ctx->actor);
+    return workflowResult($approval);
+}
+function finStaffBeneficiarySnapshot(Context $ctx,string $unit,string $staff,string $currency,string $channel):array{
+    if($channel==='CASH')return ['channel'=>'CASH','mask'=>'نقدي مباشر'];
+    $grant=finStaffGrant($ctx,$unit,hex($staff));
+    foreach($ctx->db->all("SELECT * FROM approvals WHERE org_id=? AND unit_id=? AND target_grant_id=? AND decision_kind='BENEFICIARY_CHANGE' AND currency_code=? AND state='APPROVED' ORDER BY decided_at DESC,id DESC",[bytes($ctx->org['id']),bytes($unit),bytes($grant['id']),$currency]) as $a){
+        $b=unpackJson($a['request_summary']);
+        if(($b['purpose']??null)!=='STAFF_BENEFICIARY'||($b['staff_user_id']??null)!==hex($staff))continue;
+        if((int)$a['target_version']!==(int)$grant['row_version']||($b['channel_id']??null)!=='BANK'||!hash_equals($a['subject_digest'],finStaffBeneficiaryDigest($b)))break;
+        return ['approval_id'=>hex($a['id']),'channel'=>'BANK','mask'=>$b['account_mask'],'reference_hash'=>$b['account_hash']];
+    }
+    throw new Fault(422,'يحتاج الصرف البنكي إلى مستفيد معتمد في الفرع والعملة.');
+}
+
+function finStaffIdentity(Context $ctx,string $unit,mixed $id):array{
+    $user=$ctx->db->get('users',requireId($id));
+    if(!$user||$user['state']!=='ACTIVE')throw new Fault(422,'الموظف غير نشط.');
+    foreach($ctx->db->all("SELECT g.* FROM role_grants g JOIN roles r ON r.id=g.role_id AND r.org_id=g.org_id WHERE g.org_id=? AND g.user_id=? AND g.audience='STAFF' AND g.state='ACTIVE' AND r.state='ACTIVE' AND g.valid_from<=? AND (g.valid_to IS NULL OR g.valid_to>?)",[bytes($ctx->org['id']),bytes($user['id']),utc(),utc()]) as $g)
+        if(workflowGrantCovers($ctx,$g,$unit))return $user;
+    throw new Fault(403,'الموظف ليس مفوضًا في نطاق الفرع.');
+}
+function finStaffAdvanceRequest(Context $ctx,array $data):array{
+    $unit=requireId($data['unit_id']??'');$ctx->must('finance',$unit);
+    $staff=finStaffIdentity($ctx,$unit,$data['staff_user_id']??'');
+    $currency=finCurrency($ctx,$unit,$data['currency']??null);
+    if(!in_array($currency,['YER','YER-OLD','YER-NEW','SAR','USD'],true))throw new Fault(422,'عملة الحركة غير مدعومة.');
+    $account=finChannel($ctx,$unit,$currency,$data);
+    $summary=finMovementSummary($data);
+    $due=label($data['due_date']??'',10);
+    if(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$due)||!checkdate((int)substr($due,5,2),(int)substr($due,8,2),(int)substr($due,0,4)))throw new Fault(422,'موعد تسوية العهدة غير صالح.');
+    $summary['due_date']=$due;
+    $snapshot=finStaffBeneficiarySnapshot($ctx,$unit,$staff['id'],$currency,$account['account_kind']);
+    $summary['staff_beneficiary']=$snapshot;
+    $op=finNewOperation($ctx,$unit,'STAFF_ADVANCE',finMoney($data['amount']??null),$currency,[
+        'staff_user_id'=>$staff['id'],'channel'=>$account['account_kind'],'channel_account_id'=>$account['id'],'fund_account_id'=>$account['id'],
+        'state'=>'AWAITING_APPROVAL','effect_bucket'=>'STAFF_ADVANCE','beneficiary_mask'=>$snapshot['mask']??null
+    ]);
+    finValidateBuild47($ctx,$op,$summary,'request');return finApproval($ctx,$op,$summary);
+}
+function finStaffSettleRequest(Context $ctx,array $source,?int $version,array $data):array{
+    $ctx->must('finance',$source['unit_id']);workflowVersion($source,$version);finActiveSource($ctx,$source);
+    if($source['op_kind']!=='STAFF_ADVANCE'||!$source['staff_user_id'])throw new Fault(422,'اختر عهدة موظف مرحّلة.');
+    $a=finMoney($source['settlement_amount']);$e=finMoney($data['expense_amount']??null,true);
+    $summary=finMovementSummary($data);$summary['advance_amount']=finFormat($a);$summary['expense_amount']=finFormat($e);
+    $fields=['staff_user_id'=>$source['staff_user_id'],'source_op_id'=>$source['id'],'state'=>'AWAITING_APPROVAL','effect_bucket'=>'STAFF_ADVANCE'];
+    if($a!==$e){
+        $cash=finChannel($ctx,$source['unit_id'],$source['settlement_currency'],$data);
+        if($e>$a)$summary['staff_beneficiary']=finStaffBeneficiarySnapshot($ctx,$source['unit_id'],$source['staff_user_id'],$source['settlement_currency'],$cash['account_kind']);
+        $fields+=['channel'=>$cash['account_kind'],'channel_account_id'=>$cash['id'],'fund_account_id'=>$cash['id']];
+    }
+    $op=finNewOperation($ctx,$source['unit_id'],'STAFF_SETTLEMENT',max($a,$e),$source['settlement_currency'],$fields);
+    finValidateBuild47($ctx,$op,$summary,'request');return finApproval($ctx,$op,$summary);
+}
+function finManualRequest(Context $ctx,array $data):array{
+    $unit=requireId($data['unit_id']??'');$ctx->must('finance',$unit);
+    $currency=finCurrency($ctx,$unit,$data['currency']??$data['currency_code']??null);
+    if(!in_array($currency,['YER','YER-OLD','YER-NEW','SAR','USD'],true))throw new Fault(422,'عملة الحركة غير مدعومة.');
+    $summary=finMovementSummary($data);
+    $list=$data['lines']??null;if(!is_array($list)||count($list)<2||count($list)>100)throw new Fault(422,'أدخل من سطرين إلى مائة سطر قيد.');
+    $sum=['DEBIT'=>0,'CREDIT'=>0];$summary['lines']=[];
+    foreach($list as $l){
+        if(!is_array($l))throw new Fault(422,'سطر القيد غير صالح.');
+        $account=$ctx->record('financial_accounts',$l['account_id']??'');
+        $direction=choiceValue($l['direction']??'',['DEBIT','CREDIT']);$amount=finMoney($l['amount']??null);
+        $sum[$direction]+=$amount;
+        if($sum[$direction]>FIN_MONEY_MAX)throw new Fault(422,'مجموع القيد يتجاوز الحد.');
+        $summary['lines'][]=['account_id'=>hex($account['id']),'direction'=>$direction,'amount'=>finFormat($amount),'description'=>label($l['description']??'',500,false)];
+    }
+    if($sum['DEBIT']!==$sum['CREDIT'])throw new Fault(422,'القيد غير متوازن.');
+    $op=finNewOperation($ctx,$unit,'MANUAL_ADJUST',$sum['DEBIT'],$currency,['state'=>'AWAITING_APPROVAL','effect_bucket'=>'ADJUSTMENT']);
+    finValidateBuild47($ctx,$op,$summary,'request');return finApproval($ctx,$op,$summary);
+}
+function finOpeningRequest(Context $ctx,array $data):array{
+    $account=$ctx->record('financial_accounts',$data['account_id']??'');
+    $ctx->must('finance',$account['unit_id']);$summary=finMovementSummary($data);
+    $op=finNewOperation($ctx,$account['unit_id'],'OPENING_BALANCE',finMoney($data['amount']??null),$account['currency_code'],[
+        'fund_account_id'=>$account['id'],'state'=>'AWAITING_APPROVAL','effect_bucket'=>'OPENING_BALANCE'
+    ]);
+    finValidateBuild47($ctx,$op,$summary,'request');return finApproval($ctx,$op,$summary);
+}
+function finValidateBuild47(Context $ctx,array $op,array $summary,string $stage):void{
+    $kind=$op['op_kind'];$amount=finMoney($op['settlement_amount']);
+    $fund=$op['fund_account_id']?$ctx->db->get('financial_accounts',$op['fund_account_id']):null;
+    if($fund&&($fund['unit_id']!==$op['unit_id']||$fund['org_id']!==$op['org_id']||$fund['currency_code']!==$op['settlement_currency']||$fund['state']!=='ACTIVE'||!in_array($fund['account_kind'],['CASH','BANK'],true)))throw new Fault(409,'حساب الخزينة غير مطابق.');
+    if($kind==='STAFF_ADVANCE'){
+        finStaffIdentity($ctx,$op['unit_id'],hex($op['staff_user_id']));
+        if(!$fund||finCashEntries($ctx,$fund)['balance']<$amount)throw new Fault(409,'رصيد الصرف غير كافٍ.');
+        if(finStaffBeneficiarySnapshot($ctx,$op['unit_id'],$op['staff_user_id'],$op['settlement_currency'],$op['channel'])!=($summary['staff_beneficiary']??null))throw new Fault(409,'تغير المستفيد المعتمد.');
+    }elseif($kind==='STAFF_SETTLEMENT'){
+        $source=$ctx->db->get('financial_operations',$op['source_op_id']);if(!$source||$source['op_kind']!=='STAFF_ADVANCE'||$source['org_id']!==$op['org_id']||$source['unit_id']!==$op['unit_id']||$source['staff_user_id']!==$op['staff_user_id']||$source['settlement_currency']!==$op['settlement_currency'])throw new Fault(409,'العهدة غير مطابقة.');
+        finActiveSource($ctx,$source);
+        $a=finMoney($source['settlement_amount']);$e=finMoney($summary['expense_amount']??null,true);
+        if($a!==finMoney($summary['advance_amount'])||$amount!==max($a,$e)||($a!==$e&&!$fund))throw new Fault(409,'قيم التسوية غير مطابقة.');
+        if($ctx->db->one("SELECT id FROM financial_operations o WHERE o.org_id=? AND o.source_op_id=? AND o.id<>? AND o.op_kind='STAFF_SETTLEMENT' AND o.state IN (".FIN_RESERVED.") AND NOT EXISTS(SELECT 1 FROM financial_operations r WHERE r.org_id=o.org_id AND r.source_op_id=o.id AND r.op_kind='REVERSAL' AND r.state='POSTED')",[bytes($op['org_id']),bytes($source['id']),bytes($op['id'])]))throw new Fault(409,'توجد تسوية مثبتة أو معلقة لهذه العهدة.');
+        if($e>$a){
+            if(finCashEntries($ctx,$fund)['balance']<$e-$a)throw new Fault(409,'رصيد تعويض الفرق غير كافٍ.');
+            if(finStaffBeneficiarySnapshot($ctx,$op['unit_id'],$op['staff_user_id'],$op['settlement_currency'],$op['channel'])!=($summary['staff_beneficiary']??null))throw new Fault(409,'تغير المستفيد المعتمد.');
+        }
+    }elseif($kind==='OPENING_BALANCE'){
+        if(!$fund)throw new Fault(422,'اختر حساب خزينة.');
+        if($ctx->db->one("SELECT id FROM ledger_entries WHERE org_id=? AND account_id=? LIMIT 1",[bytes($op['org_id']),bytes($fund['id'])])||$ctx->db->one("SELECT id FROM financial_operations WHERE org_id=? AND fund_account_id=? AND id<>? AND op_kind='OPENING_BALANCE' AND state IN (".FIN_RESERVED.")",[bytes($op['org_id']),bytes($fund['id']),bytes($op['id'])]))throw new Fault(409,'الرصيد الافتتاحي متاح فقط للحساب الذي لم تبدأ حركته.');
+    }elseif($kind==='MANUAL_ADJUST'){
+        $sum=['DEBIT'=>0,'CREDIT'=>0];$accounts=[];
+        foreach($summary['lines']??[] as $l){
+            $account=$ctx->db->get('financial_accounts',requireId($l['account_id']));
+            // Control and treasury accounts are posted only by their own domain operations.
+            if(!$account||$account['org_id']!==$op['org_id']||$account['unit_id']!==$op['unit_id']||$account['currency_code']!==$op['settlement_currency']||$account['state']!=='ACTIVE'||!in_array($account['account_kind'],['REVENUE','DAMAGE_RECOVERY','SUPPLIER_COST','OPERATING_EXPENSE','COLLECTION_FEE','OPENING_EQUITY'],true))throw new Fault(422,'القيد اليدوي يقتصر على حسابات النتائج وحقوق الملكية؛ حسابات الرقابة تستخدم مسارها النظامي.');
+            $direction=choiceValue($l['direction'],['DEBIT','CREDIT']);$sum[$direction]+=finMoney($l['amount']);$accounts[hex($account['id'])]=true;
+        }
+        if(count($accounts)<2||$sum['DEBIT']!==$amount||$sum['CREDIT']!==$amount)throw new Fault(422,'القيد غير متوازن أو لا يتضمن حسابين مختلفين.');
+    }
+}
+function finBuild47Lines(Context $ctx,array $op,array $summary):array{
+    $kind=$op['op_kind'];$amount=finMoney($op['settlement_amount']);$fund=$op['fund_account_id']?$ctx->db->get('financial_accounts',$op['fund_account_id']):null;
+    if($kind==='STAFF_ADVANCE')return [[finPostingAccount($ctx,$op,'STAFF_ADVANCE'),'DEBIT',$amount,'صرف عهدة موظف'],[$fund,'CREDIT',$amount,'صرف عهدة موظف']];
+    if($kind==='OPENING_BALANCE')return [[$fund,'DEBIT',$amount,'رصيد افتتاحي'],[finPostingAccount($ctx,$op,'OPENING_EQUITY'),'CREDIT',$amount,'حقوق ملكية افتتاحية']];
+    if($kind==='MANUAL_ADJUST')return array_map(fn($l)=>[$ctx->db->get('financial_accounts',requireId($l['account_id'])),$l['direction'],finMoney($l['amount']),$l['description']?:$summary['reason']],$summary['lines']);
+    $a=finMoney($summary['advance_amount']);$e=finMoney($summary['expense_amount'],true);$lines=[];
+    if($e>0)$lines[]=[finPostingAccount($ctx,$op,'OPERATING_EXPENSE'),'DEBIT',$e,'المصروف الفعلي للعهدة'];
+    if($a>$e)$lines[]=[$fund,'DEBIT',$a-$e,'رد فائض العهدة'];
+    $lines[]=[finPostingAccount($ctx,$op,'STAFF_ADVANCE'),'CREDIT',$a,'تسوية وإقفال العهدة'];
+    if($e>$a)$lines[]=[$fund,'CREDIT',$e-$a,'تعويض فرق المصروف'];
+    return $lines;
+}
 function financeAction(Context $ctx, string $name, ?string $idHex, ?int $version, array $data): array
 {
     $ctx->signedIn();
@@ -1444,6 +1625,12 @@ function financeAction(Context $ctx, string $name, ?string $idHex, ?int $version
         'finance.receive' => finReceive($ctx, $data, false),
         'finance.paymentAttempt' => finReceive($ctx, $data, true),
         'finance.expense' => finRequestExpense($ctx, $data),
+        'finance.staffBeneficiary'=>finStaffBeneficiaryRequest($ctx,$data),
+        'finance.staffAdvance'=>finStaffAdvanceRequest($ctx,$data),
+        'finance.staffSettle'=>finStaffSettleRequest($ctx,$ctx->record('financial_operations',$idHex??($data['source_op_id']??'')),$version,$data),
+        'finance.manual'=>finManualRequest($ctx,$data),
+        'finance.opening'=>finOpeningRequest($ctx,$data),
+
         'finance.advance' => finRequestAdvance($ctx, $ctx->record('work_orders', $idHex ?: ($data['order_id'] ?? '')), $version, $data),
         'finance.credit' => finRequestCredit($ctx, finInvoice($ctx, $idHex ?: ($data['invoice_id'] ?? '')), $version, $data),
         'finance.reverse' => finRequestReversal($ctx, $ctx->record('financial_operations', $idHex ?: ($data['source_op_id'] ?? '')), $version, $data),

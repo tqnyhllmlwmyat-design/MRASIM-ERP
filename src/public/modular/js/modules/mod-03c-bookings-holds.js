@@ -36,7 +36,7 @@
     document.head.appendChild(st);
   }
 
-  function updateBookingById(id, expectedVersion, mutator) {
+  async function updateBookingById(id, expectedVersion, mutator) {
     var list = (API.db.get('bookings') || []).slice();
     var idx = list.findIndex(function (x) { return x.id === id; });
     if (idx === -1) return { ok: false, error: 'تعذر العثور على الحجز.' };
@@ -45,11 +45,25 @@
     }
     var updated = mutator(Object.assign({}, list[idx]));
     if (!updated || updated.__error) return { ok: false, error: (updated && updated.__error) || 'إجراء غير مسموح.' };
-    updated.row_version = Number(list[idx].row_version || 1) + 1;
-    updated.updated_at = U.nowIso();
-    list[idx] = updated;
-    API.db.set('bookings', list);
-    return { ok: true, booking: updated };
+    const old=list[idx];
+    let action,data={};
+    if(updated.state==='AWAITING_ALTERNATIVE'&&updated.alt_offer){
+      action='booking.alternative';data={resource_id:updated.alt_offer.item_id,start:updated.alt_offer.start_at,end:updated.alt_offer.end_at};
+    }else if(old.state==='AWAITING_ALTERNATIVE'&&updated.state==='ON_HOLD')action='booking.acceptHold';
+    else if(old.state==='AWAITING_ALTERNATIVE'&&updated.state==='UNDER_REVIEW'){action='booking.respond';data={response:'REJECT'};}
+    else if(updated.state==='ON_HOLD'){
+      if(updated.item_id!==old.item_id||updated.event_start_at!==old.event_start_at)
+        return {ok:false,error:'يجب تقديم البديل وتسجيل موافقة العميل أولاً.'};
+      action='booking.hold';
+    }else if(updated.state==='UNDER_REVIEW')action=old.state==='DRAFT'?'booking.submit':'booking.release';
+    else if(updated.state==='CANCELLED'){action='booking.cancel';data={reason:updated.cancel_reason||''};}
+    else action={CONFIRMED:'booking.confirm',IN_PROGRESS:'booking.start',CLOSED:'booking.close'}[updated.state];
+    if(!action)return {ok:false,error:'انتقال الحالة غير صالح.'};
+    try{
+      await API.db.command(action,data,id,Number(expectedVersion));
+      return {ok:true,booking:API.db.get('bookings').find(x=>x.id===id)};
+    }catch(err){return {ok:false,error:err.message};}
+
   }
 
   /* --------------------------------------------------------------------------
@@ -113,7 +127,7 @@
       bodyHtml: bodyHtml,
       onMount: function (el, helpers) {
         el.querySelectorAll('[data-m3c-tr]').forEach(function (btn) {
-          btn.addEventListener('click', function () {
+          btn.addEventListener('click', async function () {
             var target = btn.getAttribute('data-m3c-tr');
             var note = (el.querySelector('#m3cNote').value || '').trim();
             var depPaid = Number(el.querySelector('#m3cDepPaid').value || 0);
@@ -121,7 +135,7 @@
             if (target === 'ON_HOLD') {
               var ov = P3.checkOverlap({ itemId: booking.item_id, startDt: booking.event_start_at, endDt: booking.event_end_at, excludeBookingId: booking.id });
               if (!ov.ok) return helpers.setError('تعارض 409: ' + ov.error + ' (' + ov.conflicts[0].code + ')');
-              var r = updateBookingById(booking.id, booking.row_version, function (b) {
+              var r = await updateBookingById(booking.id, booking.row_version, function (b) {
                 b.state = 'ON_HOLD';
                 b.hold_expires_at = U.addHoursIso(24);
                 return b;
@@ -141,7 +155,7 @@
               if (depPaid < Number(booking.deposit_required || 0)) {
                 return helpers.setError('تغطية العربون غير مكتملة: المطلوب ' + U.formatMoney(booking.deposit_required, booking.currency_code) + '، المسجل ' + U.formatMoney(depPaid, booking.currency_code) + '.');
               }
-              var r2 = updateBookingById(booking.id, booking.row_version, function (b) {
+              var r2 = await updateBookingById(booking.id, booking.row_version, function (b) {
                 b.state = 'CONFIRMED';
                 b.deposit_paid = depPaid;
                 b.hold_expires_at = null;
@@ -156,7 +170,7 @@
             }
 
             if (target === 'RELEASE') {
-              var r3 = updateBookingById(booking.id, booking.row_version, function (b) {
+              var r3 = await updateBookingById(booking.id, booking.row_version, function (b) {
                 b.state = 'UNDER_REVIEW';
                 b.hold_expires_at = null;
                 return b;
@@ -170,7 +184,7 @@
 
             if (target === 'CANCELLED') {
               if (!note) return helpers.setError('يجب كتابة سبب الإلغاء قبل المتابعة.');
-              var r4 = updateBookingById(booking.id, booking.row_version, function (b) {
+              var r4 = await updateBookingById(booking.id, booking.row_version, function (b) {
                 b.state = 'CANCELLED';
                 b.cancel_reason = note;
                 b.hold_expires_at = null;
@@ -183,7 +197,7 @@
               return;
             }
 
-            var rGen = updateBookingById(booking.id, booking.row_version, function (b) {
+            var rGen = await updateBookingById(booking.id, booking.row_version, function (b) {
               b.state = target;
               if (depPaid > 0) b.deposit_paid = depPaid;
               return b;
@@ -196,7 +210,7 @@
         });
 
         var altBtn = el.querySelector('[data-m3c-alt]');
-        if (altBtn) altBtn.addEventListener('click', function () {
+        if (altBtn) altBtn.addEventListener('click', async function () {
           helpers.close();
           openAlternativesModal(booking);
         });
@@ -242,9 +256,9 @@
       bodyHtml: listHtml,
       onMount: function (el, helpers) {
         el.querySelectorAll('[data-alt-offer]').forEach(function (b) {
-          b.addEventListener('click', function () {
+          b.addEventListener('click', async function () {
             var a = alts[Number(b.getAttribute('data-alt-offer'))];
-            var r = updateBookingById(booking.id, booking.row_version, function (bk) {
+            var r = await updateBookingById(booking.id, booking.row_version, function (bk) {
               bk.state = 'AWAITING_ALTERNATIVE';
               bk.hold_expires_at = null;
               bk.alt_offer = { item_id: a.itemId, item_name: a.itemName, start_at: a.startDt, end_at: a.endDt, price: a.price, expires_at: U.addHoursIso(24), status: 'PENDING' };
@@ -257,9 +271,9 @@
           });
         });
         el.querySelectorAll('[data-alt-apply]').forEach(function (b) {
-          b.addEventListener('click', function () {
+          b.addEventListener('click', async function () {
             var a = alts[Number(b.getAttribute('data-alt-apply'))];
-            var r = updateBookingById(booking.id, booking.row_version, function (bk) {
+            var r = await updateBookingById(booking.id, booking.row_version, function (bk) {
               bk.item_id = a.itemId;
               bk.item_name = a.itemName;
               bk.event_start_at = a.startDt;
@@ -352,10 +366,10 @@
         '</div>' +
       '</div>';
 
-    ctx.actionsSlot.querySelector('#m3cNewBkgBtn').addEventListener('click', function () { P3.openQuickBookingModal(); });
-    ctx.actionsSlot.querySelector('#m3cGoCalBtn').addEventListener('click', function () { API.setState({ workspaceId: 'daily-bookings', pageId: 'calendar' }); });
+    ctx.actionsSlot.querySelector('#m3cNewBkgBtn').addEventListener('click', async function () { P3.openQuickBookingModal(); });
+    ctx.actionsSlot.querySelector('#m3cGoCalBtn').addEventListener('click', async function () { API.setState({ workspaceId: 'daily-bookings', pageId: 'calendar' }); });
     ctx.mount.querySelectorAll('[data-bsf]').forEach(function (b) {
-      b.addEventListener('click', function () { bkgStateFilter = b.getAttribute('data-bsf'); renderBookingsList(ctx); });
+      b.addEventListener('click', async function () { bkgStateFilter = b.getAttribute('data-bsf'); renderBookingsList(ctx); });
     });
     ctx.mount.querySelector('#m3cBkgQ').addEventListener('input', function (e) { bkgSearch = e.target.value; renderBookingsList(ctx); });
 
@@ -445,27 +459,27 @@
         '</div>' +
       '</div>';
 
-    ctx.actionsSlot.querySelector('#m3cSweepBtn').addEventListener('click', function () {
+    ctx.actionsSlot.querySelector('#m3cSweepBtn').addEventListener('click', async function () {
       var res = P3.sweepExpiredHolds({ silent: true });
       API.toast(res.expiredCount ? ('تم تحرير ' + res.expiredCount + ' احتفاظ منتهي.') : 'جميع الاحتفاظات الحالية سارية المفعول.');
       renderHoldsAlternatives(ctx);
     });
-    ctx.actionsSlot.querySelector('#m3cHoldNewBtn').addEventListener('click', function () { P3.openQuickBookingModal({ state: 'ON_HOLD' }); });
+    ctx.actionsSlot.querySelector('#m3cHoldNewBtn').addEventListener('click', async function () { P3.openQuickBookingModal({ state: 'ON_HOLD' }); });
 
     ctx.mount.querySelectorAll('[data-h-confirm]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
+      btn.addEventListener('click', async function () {
         var b = (API.db.get('bookings') || []).find(function (x) { return x.id === btn.getAttribute('data-h-confirm'); });
         if (b) openLifecycleModal(b);
       });
     });
     ctx.mount.querySelectorAll('[data-h-alt]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
+      btn.addEventListener('click', async function () {
         var b = (API.db.get('bookings') || []).find(function (x) { return x.id === btn.getAttribute('data-h-alt'); });
         if (b) openAlternativesModal(b);
       });
     });
     ctx.mount.querySelectorAll('[data-h-renew]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
+      btn.addEventListener('click', async function () {
         var id = btn.getAttribute('data-h-renew');
         var b = (API.db.get('bookings') || []).find(function (x) { return x.id === id; });
         if (!b) return;
@@ -473,7 +487,7 @@
           API.toast('تم بلوغ الحد الأقصى للتمديد (2). يلزم صلاحية اعتماد.');
           return;
         }
-        var r = updateBookingById(b.id, b.row_version, function (bk) {
+        var r = await updateBookingById(b.id, b.row_version, function (bk) {
           var baseMs = Math.max(Date.now(), new Date(bk.hold_expires_at || Date.now()).getTime());
           bk.hold_expires_at = new Date(baseMs + 24 * 3600000).toISOString();
           bk.hold_renewals = Number(bk.hold_renewals || 0) + 1;
@@ -486,25 +500,25 @@
       });
     });
     ctx.mount.querySelectorAll('[data-h-rel]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
+      btn.addEventListener('click', async function () {
         var id = btn.getAttribute('data-h-rel');
         var b = (API.db.get('bookings') || []).find(function (x) { return x.id === id; });
         if (!b) return;
-        UI.confirmDialog({ title: 'تحرير الاحتفاظ المؤقت', message: 'هل تريد تحرير الاحتفاظ للحجز ' + b.booking_no + ' وإعادته إلى قيد المراجعة؟', confirmLabel: 'تحرير الآن', danger: true }).then(function (ok) {
+        UI.confirmDialog({ title: 'تحرير الاحتفاظ المؤقت', message: 'هل تريد تحرير الاحتفاظ للحجز ' + b.booking_no + ' وإعادته إلى قيد المراجعة؟', confirmLabel: 'تحرير الآن', danger: true }).then(async function (ok) {
           if (!ok) return;
-          var r = updateBookingById(b.id, b.row_version, function (bk) { bk.state = 'UNDER_REVIEW'; bk.hold_expires_at = null; return bk; });
+          var r = await updateBookingById(b.id, b.row_version, function (bk) { bk.state = 'UNDER_REVIEW'; bk.hold_expires_at = null; return bk; });
           if (r.ok) { P3.logAudit('HOLD_RELEASED', b.booking_no, 'تحرير الاحتفاظ من شاشة الاحتفاظات'); API.toast('تم تحرير الاحتفاظ بنجاح.'); }
         });
       });
     });
     ctx.mount.querySelectorAll('[data-ao-acc]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
+      btn.addEventListener('click', async function () {
         var b = (API.db.get('bookings') || []).find(function (x) { return x.id === btn.getAttribute('data-ao-acc'); });
         if (!b || !b.alt_offer) return;
         var ao = b.alt_offer;
         var ov = P3.checkOverlap({ itemId: ao.item_id, startDt: ao.start_at, endDt: ao.end_at, excludeBookingId: b.id });
         if (!ov.ok) { API.toast('تعارض 409: الموعد البديل لم يعد متاحاً.'); return; }
-        var r = updateBookingById(b.id, b.row_version, function (bk) {
+        var r = await updateBookingById(b.id, b.row_version, function (bk) {
           bk.item_id = ao.item_id;
           bk.item_name = ao.item_name;
           bk.event_start_at = ao.start_at;
@@ -518,10 +532,10 @@
       });
     });
     ctx.mount.querySelectorAll('[data-ao-dec]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
+      btn.addEventListener('click', async function () {
         var b = (API.db.get('bookings') || []).find(function (x) { return x.id === btn.getAttribute('data-ao-dec'); });
         if (!b) return;
-        var r = updateBookingById(b.id, b.row_version, function (bk) { bk.state = 'UNDER_REVIEW'; bk.alt_offer = null; return bk; });
+        var r = await updateBookingById(b.id, b.row_version, function (bk) { bk.state = 'UNDER_REVIEW'; bk.alt_offer = null; return bk; });
         if (r.ok) { P3.logAudit('ALTERNATIVE_DECLINED', b.booking_no, 'رفض البديل وإعادة الطلب للمراجعة'); API.toast('تم تسجيل رفض البديل وإعادة الحجز للمراجعة.'); }
       });
     });

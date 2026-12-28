@@ -10,14 +10,14 @@
   const SEED_VERSION = '5.0.0';
   const SCALE = 10000;
   const FIN_MONEY_MAX = 999999999999999; // 99,999,999,999.9999 in 10,000ths
-  const SUPPORTED_CURRENCIES = ['YER', 'SAR', 'USD'];
+  const SUPPORTED_CURRENCIES = ['YER', 'YER-OLD', 'YER-NEW', 'SAR', 'USD'];
   const CURRENCY_LABELS = { YER: 'ريال يمني', SAR: 'ريال سعودي', USD: 'دولار أمريكي' };
   const FIN_RESERVED = ['AWAITING_APPROVAL', 'APPROVED', 'EXECUTION_PENDING', 'VERIFIED', 'POSTED'];
   const REVERSIBLE_KINDS = [
     'CUSTOMER_PAY', 'DEPOSIT_IN', 'APPLY_UNAPPLIED', 'DIRECT_EXPENSE',
     'CUSTOMER_REFUND', 'DEPOSIT_REFUND', 'DEPOSIT_DEDUCT',
     'SUPPLIER_PAYOUT', 'SUPPLIER_ADVANCE', 'ADVANCE_OFFSET',
-    'INTERNAL_TRANSFER', 'STAFF_ADVANCE', 'STAFF_SETTLEMENT', 'MANUAL_ADJUST'
+    'INTERNAL_TRANSFER','STAFF_ADVANCE','STAFF_SETTLEMENT','MANUAL_ADJUST','OPENING_BALANCE'
   ];
 
   // =========================================================================
@@ -175,25 +175,8 @@
   }
 
   function currentActor() {
-    const st = API.getState ? API.getState() : {};
-    const role = (REG.ROLES || []).find(r => r.id === st.roleId) || (REG.ROLES || [])[0] || { id: 'OWNER', label: 'المالك', perms: ['*'] };
-    const db = API.db.getAll();
-    const users = Array.isArray(db.users) ? db.users : [];
-    const matched = users.find(u => u.role === role.id || u.role_id === role.id) || null;
-    const fallbackIds = {
-      OWNER: 'USR-OWNER-01',
-      FINANCE: 'USR-FIN-01',
-      REVIEWER: 'USR-REV-01',
-      OPERATIONS: 'USR-OPS-01',
-      RECEPTION: 'USR-REC-01',
-      AUDITOR: 'USR-AUD-01'
-    };
-    return {
-      userId: (matched && matched.id) || fallbackIds[role.id] || ('USR-' + role.id),
-      name: (matched && (matched.full_name || matched.name)) || role.label || role.id,
-      roleId: role.id,
-      role
-    };
+    const m=API.db.getAll().meta||{},st=API.getState();
+    return {userId:m.actorUserId,userName:m.actorName,name:m.actorName,roleId:st.roleId,role:{id:st.roleId,perms:m.permissions||[]},branchId:st.branchId,permissions:m.permissions||[]};
   }
 
   function hasPerm(perm) {
@@ -240,6 +223,7 @@
   }
 
   function logAudit(action, entityType, entityId, details) {
+    if(API.getState().serverMode!=='demo')return;
     const actor = currentActor();
     const db = API.db.getAll();
     const list = Array.isArray(db.audit_events) ? db.audit_events.slice() : [];
@@ -258,6 +242,7 @@
   }
 
   function pushNotification(title, body, severity, linkPage) {
+    if(API.getState().serverMode!=='demo')return;
     const db = API.db.getAll();
     const list = Array.isArray(db.notifications) ? db.notifications.slice() : [];
     list.unshift({

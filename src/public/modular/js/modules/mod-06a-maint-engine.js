@@ -108,23 +108,23 @@
 
   function currentActor() {
     const st = API.getState ? API.getState() : {};
-    const role = st.role || 'OWNER';
+    const role = st.roleId || 'STAFF';
     const roleObj = resolveRoleObj(role);
     const db = API.db.getAll();
     const users = db.users || [];
-    const matched = users.find(u => u.role === role || u.id === st.userId) || users[0] || {};
+    const matched = users.find(u => u.id === db.meta?.actorUserId) || {};
     return {
-      userId: st.userId || matched.id || 'USR-OWNER-01',
+      userId: db.meta?.actorUserId || null,
       name: matched.full_name || matched.name || roleObj.label || role,
       role,
-      branch: st.branch || 'ALL'
+      branch: st.branchId || 'ALL'
     };
   }
 
   function hasPerm(perm) {
     const a = currentActor();
     const roleObj = resolveRoleObj(a.role);
-    return REG && typeof REG.hasPermission === 'function' ? REG.hasPermission(roleObj, perm) : true;
+    return API.can(perm);
   }
 
   function getBranches() {
@@ -185,7 +185,7 @@
 
   function ensureTable(name) {
     const db = API.db.getAll();
-    if (!Array.isArray(db[name])) API.db.set(name, []);
+    if (!Array.isArray(db[name])) return [];
     return API.db.get(name);
   }
 
@@ -432,130 +432,18 @@
       return this.list().find(r => r.unit_id === unitId) || null;
     },
 
-    getEffectiveMode() {
-      const st = API.getState ? API.getState() : {};
-      if (global.__MRASIM_PREVIEW_MODE__) return 'STANDALONE_PREVIEW';
-      return st.serverMode === 'local-node-server' ? 'LOCAL_NODE' : 'STANDALONE';
-    },
-
-    save(unitId, patch) {
-      if (!hasPerm('settings')) return { ok: false, code: 403, error: 'إعداد الخوادم متاح لمالك المنشأة فقط.' };
-      const rows = this.list();
-      const idx = rows.findIndex(r => r.unit_id === unitId);
-      const actor = currentActor();
-      const before = idx >= 0 ? JSON.parse(JSON.stringify(rows[idx])) : null;
-      const next = Object.assign({
-        id: `CFG-${unitId}`,
-        unit_id: unitId,
-        mode: 'LOCAL_NODE',
-        server_url: 'http://127.0.0.1:3080',
-        offline_allowed: true,
-        sync_interval_sec: 120,
-        branch_link_status: 'ONLINE',
-        leases: [],
-        auto_backup_enabled: true,
-        backup_retention_count: 7
-      }, before || {}, patch || {}, {
-        updated_at: nowIso(),
-        updated_by: actor.userId
-      });
-      if (idx >= 0) rows[idx] = next;
-      else rows.push(next);
-      API.db.set('runtime_config', rows);
-      audit.log('RUNTIME_CONFIG_UPDATE', 'runtime_config', next.id, `تحديث إعدادات التشغيل للفرع ${getBranchName(unitId)}`, {
-        unit_id: unitId, before, after: next
-      });
-      return { ok: true, config: next };
-    },
-
-    setMode(unitId, mode, opts) {
-      if (!hasPerm('settings')) return { ok: false, code: 403, error: 'إعداد الخوادم متاح لمالك المنشأة فقط.' };
-      const allowed = ['STANDALONE', 'LOCAL_NODE', 'CENTRAL_SYNC'];
-      if (!allowed.includes(mode)) return { ok: false, code: 422, error: 'نمط التشغيل غير مدعوم.' };
-      const pending = sync.listQueue({ unit_id: unitId }).filter(q => q.status === 'PENDING' || q.status === 'CONFLICT');
-      if (pending.length > 0 && !(opts && opts.ackBackup)) {
-        return {
-          ok: false,
-          code: 409,
-          pendingCount: pending.length,
-          error: `يوجد ${pending.length} عملية غير متزامنة أو متعارضة في طابور الفرع. يجب تأكيد أخذ نسخة احتياطية قبل تبديل النمط.`
-        };
-      }
-      return this.save(unitId, { mode });
-    },
-
-    issueLease(unitId, opts) {
-      if (!hasPerm('settings')) return { ok: false, code: 403, error: 'إصدار تفويض الأوفلاين متاح لمالك المنشأة فقط.' };
-      const o = opts || {};
-      const ttlHours = Math.max(1, Math.min(720, Number(o.ttlHours || 24)));
-      const cfg = this.get(unitId) || this.save(unitId, {}).config;
-      const issued = new Date();
-      const expires = new Date(issued.getTime() + ttlHours * 3600 * 1000);
-      const lease = {
-        lease_id: uid('LSE'),
-        unit_id: unitId,
-        device_id: String(o.device_id || `DEV-${unitId}-01`).trim(),
-        scope: String(o.scope || 'BOOKINGS_AND_RECEIPTS'),
-        ttl_hours: ttlHours,
-        issued_at: issued.toISOString(),
-        expires_at: expires.toISOString(),
-        state: 'ACTIVE',
-        token_hint: `MRSM-${checksumSync(`${unitId}-${issued.toISOString()}`).slice(0, 10).toUpperCase()}`,
-        issued_by: currentActor().userId
-      };
-      const leases = [lease].concat(Array.isArray(cfg.leases) ? cfg.leases : []);
-      const res = this.save(unitId, { leases, offline_allowed: true });
-      if (!res.ok) return res;
-      audit.log('OFFLINE_LEASE_ISSUED', 'offline_lease', lease.lease_id, `إصدار تفويض عمل دون اتصال للفرع ${getBranchName(unitId)} لمدة ${ttlHours} ساعة`, {
-        unit_id: unitId, before: null, after: lease
-      });
-      return { ok: true, lease };
-    },
-
-    revokeLease(unitId, leaseId, reason) {
-      if (!hasPerm('settings')) return { ok: false, code: 403, error: 'إلغاء التفويض متاح لمالك المنشأة فقط.' };
-      const cfg = this.get(unitId);
-      if (!cfg) return { ok: false, code: 404, error: 'إعدادات الفرع غير موجودة.' };
-      const leases = (cfg.leases || []).map(l => Object.assign({}, l));
-      const target = leases.find(l => l.lease_id === leaseId);
-      if (!target) return { ok: false, code: 404, error: 'التفويض غير موجود.' };
-      if (target.state === 'REVOKED') return { ok: false, code: 409, error: 'التفويض ملغى مسبقاً ولا يمكن إعادة تفعيله.' };
-      const before = Object.assign({}, target);
-      target.state = 'REVOKED';
-      target.revoked_at = nowIso();
-      target.revoked_by = currentActor().userId;
-      target.revoke_reason = String(reason || 'إلغاء إداري فوري');
-      this.save(unitId, { leases });
-      audit.log('OFFLINE_LEASE_REVOKED', 'offline_lease', leaseId, `سحب تفويض الأوفلاين ${leaseId} للفرع ${getBranchName(unitId)}`, {
-        unit_id: unitId, before, after: target
-      });
-      return { ok: true, lease: target };
-    },
-
-    async testConnection(unitId) {
-      const start = Date.now();
-      const cfg = this.get(unitId);
-      if (isLiveNodeServer() && typeof global.fetch === 'function') {
-        try {
-          const r = await global.fetch('/api/health');
-          const latencyMs = Date.now() - start;
-          if (r && r.ok) {
-            const j = await r.json();
-            if (cfg) this.save(unitId, { branch_link_status: 'ONLINE', last_ping_at: nowIso(), last_latency_ms: latencyMs });
-            return { ok: true, source: 'live-server', latencyMs, kernelVersion: j.kernelVersion, modulesCount: j.modules && j.modules.count };
-          }
-        } catch (e) {
-          return { ok: false, source: 'live-server', latencyMs: Date.now() - start, error: e.message || 'تعذر الاتصال بالخادم المحلي.' };
-        }
-      }
-      const latencyMs = Math.max(4, Date.now() - start);
-      return {
-        ok: true,
-        source: 'local-fallback',
-        latencyMs,
-        kernelVersion: '1.2.4',
-        note: 'تم التحقق محلياً (وضع المعاينة / Standalone).'
-      };
+    getEffectiveMode() { return API.db.getAll().branch_sync?.mode || 'STANDALONE'; },
+    save(){return {ok:false,error:'إعداد الخادم والمهل وسياسة النسخ الفعلية من مركز التشغيل الأصلي. لا تُحفظ إعدادات اتصال صورية.'};},
+    setMode(){return {ok:false,error:'تغيير نمط التشغيل يتطلب مسار التهيئة الفعلي ونقل مرجعية الكتابة من مركز التشغيل الأصلي.'};},
+    issueLease(){return {ok:false,error:'إصدار تفويض موقّع يتطلب سلطة المنشأة ومسار الاعتماد الأصلي.'};},
+    revokeLease(){return {ok:false,error:'إلغاء التفويض الموقّع يتم من مسار إدارة المرجعية الأصلي.'};},
+    async testConnection(unitId){
+      const start=performance.now();const db=API.db.getAll();
+      if(db.branch_sync?.local_partition!==unitId)return {ok:false,error:'لا يوجد اتصال مباشر موثّق بهذا الفرع من الخادم الحالي.'};
+      try{
+        const out=await global.MRASIM_SQL_ADAPTER.checkHealth();
+        return {ok:Boolean(out.core_23_ready),source:'live-server',latencyMs:Math.round(performance.now()-start),error:out.core_23_ready?null:'مخطط SQL غير مكتمل.'};
+      }catch(e){return {ok:false,error:e.message};}
     }
   };
 
@@ -708,130 +596,33 @@
       return stats;
     },
 
-    enqueue(item) {
-      const rows = ensureTable('sync_queue').slice();
-      const rec = Object.assign({
-        id: uid('SYN-Q'),
-        unit_id: item.unit_id || 'BR-SAN',
-        direction: item.direction || 'PUSH',
-        entity_type: item.entity_type || 'bookings',
-        entity_id: item.entity_id || 'BKG-NEW',
-        op_kind: item.op_kind || 'UPDATE',
-        status: 'PENDING',
-        attempts: 0,
-        max_attempts: 5,
-        last_error: null,
-        idempotency_key: item.idempotency_key || uid('IDEM'),
-        payload_summary: item.payload_summary || 'تحديث بيانات',
-        created_at: nowIso(),
-        updated_at: nowIso()
-      }, item || {});
-      rows.unshift(rec);
-      API.db.set('sync_queue', rows);
-      return { ok: true, item: rec };
+    enqueue() { return {ok:false,error:'الطابور ينشأ من العمليات الفعلية الموقعة فقط.'}; },
+    async runSyncBatch(opts) {
+      const db=API.db.getAll();
+      if(!db.branch_sync?.manual_sync_allowed)return {ok:false,error:'لا توجد مرجعية فرع محلية صالحة للمزامنة اليدوية.'};
+      if(opts?.unit_id&&opts.unit_id!=='ALL'&&opts.unit_id!==db.branch_sync.local_partition)
+        return {ok:false,error:'اختر الفرع الذي يملك الخادم مرجعيته.'};
+      try{
+        const r=await global.MRASIM_SQL_ADAPTER.syncNow(db.meta.orgId);
+        await API.db.load();
+        return {ok:!r.retry||r.delivered>0,synced:r.delivered||0,pending:r.pending,error:r.retry?'لم تؤكد الجهة المركزية التسليم؛ بقيت الدفعة في الطابور.':null};
+      }catch(e){return {ok:false,error:e.message};}
     },
-
-    retryItem(id) {
-      if (!hasPerm('settings')) return { ok: false, code: 403, error: 'إدارة المزامنة متاحة لمالك المنشأة فقط.' };
-      const rows = ensureTable('sync_queue').map(r => Object.assign({}, r));
-      const target = rows.find(r => r.id === id);
-      if (!target) return { ok: false, code: 404, error: 'عنصر الطابور غير موجود.' };
-      if (target.status === 'CONFLICT') return { ok: false, code: 409, error: 'يجب حل التعارض يدوياً قبل إعادة الإرسال.' };
-      const before = Object.assign({}, target);
-      target.attempts = Number(target.attempts || 0) + 1;
-      target.status = 'SYNCED';
-      target.last_error = null;
-      target.updated_at = nowIso();
-      API.db.set('sync_queue', rows);
-      audit.log('SYNC_ITEM_RETRIED', 'sync_queue', id, `إعادة مزامنة العنصر ${id} (${target.entity_id}) بنجاح`, {
-        unit_id: target.unit_id, before, after: target
-      });
-      return { ok: true, item: target };
+    async retryItem(id) {
+      const item=this.listQueue({}).find(x=>x.id===id);
+      if(!item||item.status!=='PENDING')return {ok:false,error:'لا توجد دفعة معلقة بهذا المعرف.'};
+      const res=await this.runSyncBatch({unit_id:item.unit_id});
+      const now=this.listQueue({}).find(x=>x.id===id);
+      if(now?.status!=='SYNCED')return {ok:false,error:res.error||'تمت محاولة تسليم الدفعة الأقدم؛ لم يؤكد تسليم هذه الدفعة بعد.'};
+      return {...res,ok:true,item:now};
     },
-
-    runSyncBatch(opts) {
-      if (!hasPerm('settings')) return { ok: false, code: 403, error: 'تشغيل المزامنة متاح لمالك المنشأة فقط.' };
-      const unitFilter = opts && opts.unit_id && opts.unit_id !== 'ALL' ? opts.unit_id : null;
-      const rows = ensureTable('sync_queue').map(r => Object.assign({}, r));
-      let synced = 0;
-      rows.forEach(r => {
-        if (unitFilter && r.unit_id !== unitFilter) return;
-        if (r.status === 'PENDING' || r.status === 'RETRYING') {
-          r.attempts = Number(r.attempts || 0) + 1;
-          r.status = 'SYNCED';
-          r.last_error = null;
-          r.updated_at = nowIso();
-          synced++;
-        }
-      });
-      API.db.set('sync_queue', rows);
-      if (synced > 0) {
-        audit.log('SYNC_BATCH_RUN', 'sync_queue', unitFilter || 'ALL', `تشغيل دفعة مزامنة: تمت مزامنة ${synced} عنصر(عناصر) بنجاح`, {
-          unit_id: unitFilter || 'ALL', before: null, after: { synced }
-        });
-      }
-      return { ok: true, synced };
+    async resolveConflict(id,strategy,patch,note){
+      const conflict=API.db.get('sync_conflicts').find(c=>c.id===id);
+      if(!conflict||strategy!=='ACKNOWLEDGED')return {ok:false,error:'يسمح بتوثيق المراجعة فقط؛ تسوية الدفعة من مرجعيتها الأصلية.'};
+      try{await API.db.command('sync.ackConflict',{note},id,Number(conflict.row_version));return {ok:true};}
+      catch(e){return {ok:false,error:e.message};}
     },
-
-    resolveConflict(conflictId, strategy, mergedPatch, note) {
-      if (!hasPerm('settings')) return { ok: false, code: 403, error: 'حل التعارضات متاح لمالك المنشأة فقط.' };
-      const valid = ['SERVER_WINS', 'LOCAL_WINS', 'MERGE'];
-      if (!valid.includes(strategy)) return { ok: false, code: 422, error: 'استراتيجية حل التعارض غير صالحة.' };
-      const conflicts = ensureTable('sync_conflicts').map(c => Object.assign({}, c));
-      const target = conflicts.find(c => c.id === conflictId);
-      if (!target) return { ok: false, code: 404, error: 'التعارض غير موجود.' };
-      if (target.status === 'RESOLVED') return { ok: false, code: 409, error: 'التعارض محلول مسبقاً.' };
-      if (target.entity_type === 'ledger_entries' && strategy === 'MERGE') {
-        return { ok: false, code: 422, error: 'يُمنع الدمج العشوائي لقيود دفتر الأستاذ المتوازنة.' };
-      }
-
-      const before = JSON.parse(JSON.stringify(target));
-      target.status = 'RESOLVED';
-      target.resolution_strategy = strategy;
-      target.merged_patch = mergedPatch || null;
-      target.resolution_note = String(note || `تم الحل باعتماد ${strategy}`);
-      target.resolved_by = currentActor().userId;
-      target.resolved_at = nowIso();
-      API.db.set('sync_conflicts', conflicts);
-
-      // Update linked sync_queue item
-      const qRows = ensureTable('sync_queue').map(q => {
-        if (q.id !== target.queue_id) return q;
-        return Object.assign({}, q, {
-          status: strategy === 'SERVER_WINS' ? 'SYNCED' : 'PENDING',
-          last_error: null,
-          updated_at: nowIso()
-        });
-      });
-      API.db.set('sync_queue', qRows);
-
-      audit.log('SYNC_CONFLICT_RESOLVED', 'sync_conflicts', conflictId, `حل تعارض ${target.entity_id} باستراتيجية ${strategy}`, {
-        unit_id: target.unit_id, before, after: target
-      });
-      return { ok: true, conflict: target };
-    },
-
-    purgeDeadLetter(queueId, typedConfirm) {
-      if (!hasPerm('settings')) return { ok: false, code: 403, error: 'مسح الرسائل الميتة متاح لمالك المنشأة فقط.' };
-      if (String(typedConfirm || '').trim().toUpperCase() !== 'PURGE') {
-        return { ok: false, code: 422, error: 'يجب كتابة كلمة PURGE للتأكيد.' };
-      }
-      const rows = ensureTable('sync_queue').slice();
-      const target = rows.find(r => r.id === queueId);
-      if (!target) return { ok: false, code: 404, error: 'العنصر غير موجود.' };
-      if (target.status !== 'FAILED') {
-        return { ok: false, code: 409, error: 'يُسمح بمسح العناصر الفاشلة (FAILED) فقط لحماية البيانات النشطة.' };
-      }
-      if (target.entity_type === 'ledger_entries' || target.is_financial_posted) {
-        return { ok: false, code: 409, error: 'يُمنع مسح عملية مالية مرحّلة من الطابور.' };
-      }
-      const next = rows.filter(r => r.id !== queueId);
-      API.db.set('sync_queue', next);
-      audit.log('SYNC_DEAD_LETTER_PURGED', 'sync_queue', queueId, `مسح رسالة ميتة ${queueId} (${target.entity_id})`, {
-        unit_id: target.unit_id, before: target, after: null
-      });
-      return { ok: true, purged: target };
-    }
+    purgeDeadLetter(){return {ok:false,error:'لا يسمح بحذف دفعة موقعة من سجل التسليم.'};}
   };
 
   // =========================================================================
@@ -839,190 +630,27 @@
   // =========================================================================
   const backup = {
     listSnapshots() {
-      return ensureTable('backup_snapshots').slice();
+      return ensureTable('backup_snapshots').map(s=>({...s,label:s.name,source:'MANUAL',storage:'SERVER_FILE',filename:s.name,size_bytes:s.size,status:'UNCHECKED'}));
     },
-
-    async createSnapshot(label, opts) {
-      if (!hasPerm('settings')) return { ok: false, code: 403, error: 'إنشاء النسخ الاحتياطية متاح لمالك المنشأة فقط.' };
-      const o = opts || {};
-      let dbObj = API.db.getAll();
-      let checksum = '';
-      let source = o.source || 'MANUAL';
-      let storage = 'LOCAL_STORAGE';
-
-      if (isLiveNodeServer() && typeof global.fetch === 'function' && !o.localOnly) {
-        try {
-          const r = await global.fetch(`/api/backup/export?label=${encodeURIComponent(label || 'manual')}`);
-          if (r && r.ok) {
-            const j = await r.json();
-            if (j && j.db) {
-              dbObj = j.db;
-              checksum = j.checksum;
-              storage = 'SERVER_FILE';
-            }
-          }
-        } catch (_) { /* fallback */ }
-      }
-
-      // Clone without inline snapshot blobs to prevent exponential growth
-      const cleanDb = JSON.parse(JSON.stringify(dbObj));
-      if (Array.isArray(cleanDb.backup_snapshots)) {
-        cleanDb.backup_snapshots = cleanDb.backup_snapshots.map(s => {
-          const c = Object.assign({}, s);
-          delete c.payload_inline;
-          return c;
-        });
-      }
-      const serialized = JSON.stringify(cleanDb);
-      if (!checksum) checksum = await sha256Hex(serialized);
-      const tableKeys = Object.keys(cleanDb).filter(k => Array.isArray(cleanDb[k]));
-      const totalRecords = tableKeys.reduce((acc, k) => acc + cleanDb[k].length, 0);
-
-      const snap = {
-        id: uid('BKP'),
-        label: String(label || `نسخة احتياطية ${todayIso()}`),
-        source,
-        storage,
-        filename: `mrasim-backup-${todayIso()}-${Date.now().toString(36)}.json`,
-        kernel_version: '1.2.4',
-        schema_contract: (cleanDb.meta && cleanDb.meta.schemaContract) || 'Build46-Unified-v1',
-        tables_count: tableKeys.length,
-        records_count: totalRecords,
-        size_bytes: serialized.length,
-        checksum,
-        status: 'VERIFIED',
-        created_by: currentActor().userId,
-        created_at: nowIso(),
-        restored_at: null,
-        payload_inline: serialized.length < 1500000 ? cleanDb : null
-      };
-
-      const rows = this.listSnapshots();
-      rows.unshift(snap);
-      if (rows.length > 20) rows.length = 20;
-      API.db.set('backup_snapshots', rows);
-      audit.log('BACKUP_CREATED', 'backup_snapshots', snap.id, `إنشاء نسخة احتياطية (${snap.label}) ببصمة ${checksum.slice(0, 12)}`, {
-        unit_id: 'ALL', before: null, after: { id: snap.id, tables_count: snap.tables_count, records_count: snap.records_count, checksum: snap.checksum }
-      });
-      return { ok: true, snapshot: snap, payload: { format: 'MRASIM-BACKUP-v1', kernelVersion: '1.2.4', createdAt: snap.created_at, label: snap.label, checksum, db: cleanDb } };
+    async createSnapshot() {
+      try{
+        const result=await API.db.command('backup.create',{});
+        const snapshot=this.listSnapshots().find(s=>s.id===result.id);
+        return {ok:true,snapshot:{...snapshot,checksum:result.sha256}};
+      }catch(e){return {ok:false,error:e.message};}
     },
-
-    verifySnapshot(id) {
-      const snap = this.listSnapshots().find(s => s.id === id);
-      if (!snap) return { ok: false, error: 'النسخة الاحتياطية غير موجودة.' };
-      if (!snap.checksum) return { ok: false, status: 'UNCHECKED', error: 'لا توجد بصمة SHA-256 محفوظة.' };
-      return { ok: true, status: 'VERIFIED', checksum: snap.checksum, tables_count: snap.tables_count, records_count: snap.records_count };
+    async verifySnapshot(id){
+      try{
+        const r=await API.db.command('backup.verify',{name:id});
+        return {ok:r.valid,status:r.valid?'VERIFIED':'INVALID',checksum:r.sha256};
+      }catch(e){return {ok:false,status:'UNCHECKED',error:e.message};}
     },
-
-    async dryRunRestore(rawPayload) {
-      let parsed = rawPayload;
-      if (typeof rawPayload === 'string') {
-        try { parsed = JSON.parse(rawPayload); }
-        catch (e) { return { ok: false, code: 422, error: 'ملف JSON غير صالح أو تالف.' }; }
-      }
-      const targetDb = (parsed && parsed.db && typeof parsed.db === 'object') ? parsed.db : parsed;
-      if (!targetDb || typeof targetDb !== 'object' || !Array.isArray(targetDb.org_units)) {
-        return { ok: false, code: 422, error: 'قاعدة بيانات النسخة الاحتياطية غير صالحة للاستعادة (تفتقر إلى org_units).' };
-      }
-      const calcChecksum = await sha256Hex(JSON.stringify(targetDb));
-      const expectedChecksum = parsed && parsed.checksum ? String(parsed.checksum) : null;
-      const checksumMatch = !expectedChecksum || expectedChecksum === calcChecksum || expectedChecksum === checksumSync(JSON.stringify(targetDb));
-      const currentDb = API.db.getAll();
-      const tables = Object.keys(targetDb).filter(k => Array.isArray(targetDb[k]));
-      const tableDiffs = tables.map(t => ({
-        table: t,
-        currentCount: Array.isArray(currentDb[t]) ? currentDb[t].length : 0,
-        backupCount: targetDb[t].length,
-        delta: targetDb[t].length - (Array.isArray(currentDb[t]) ? currentDb[t].length : 0)
-      }));
-      return {
-        ok: checksumMatch,
-        code: checksumMatch ? 200 : 422,
-        error: checksumMatch ? null : 'فشل التحقق من بصمة SHA-256 — الملف قد يكون معدّلاً أو تالفاً.',
-        checksum: calcChecksum,
-        expectedChecksum,
-        checksumMatch,
-        tablesCount: tables.length,
-        totalRecords: tableDiffs.reduce((a, x) => a + x.backupCount, 0),
-        tableDiffs,
-        targetDb
-      };
-    },
-
-    async restoreSnapshot(rawPayloadOrId, opts) {
-      if (!hasPerm('settings')) return { ok: false, code: 403, error: 'استعادة النسخ الاحتياطية متاحة لمالك المنشأة فقط.' };
-      const o = opts || {};
-      const confirmWord = String(o.typedConfirm || '').trim().toUpperCase();
-      if (confirmWord !== 'RESTORE' && confirmWord !== 'استعادة') {
-        return { ok: false, code: 422, error: 'يجب كتابة كلمة RESTORE أو استعادة للتأكيد الصريح.' };
-      }
-
-      let raw = rawPayloadOrId;
-      if (typeof rawPayloadOrId === 'string' && rawPayloadOrId.startsWith('BKP-')) {
-        const snap = this.listSnapshots().find(s => s.id === rawPayloadOrId);
-        if (!snap || !snap.payload_inline) {
-          return { ok: false, code: 404, error: 'النسخة المحددة لا تحتوي على بيانات مضمنة محلياً؛ يرجى رفع ملف JSON.' };
-        }
-        raw = { db: snap.payload_inline, checksum: snap.checksum };
-      }
-
-      const dry = await this.dryRunRestore(raw);
-      if (!dry.ok) return dry;
-
-      // Mandatory automatic pre-restore safety snapshot
-      const safety = await this.createSnapshot(`لقطة أمان تلقائية قبل الاستعادة ${todayIso()}`, {
-        source: 'AUTO_PRE_RESTORE',
-        localOnly: true
-      });
-
-      let nextDb = dry.targetDb;
-      if (o.scope === 'SELECTIVE' && Array.isArray(o.selectedTables) && o.selectedTables.length > 0) {
-        const merged = JSON.parse(JSON.stringify(API.db.getAll()));
-        o.selectedTables.forEach(t => {
-          if (Array.isArray(dry.targetDb[t])) merged[t] = dry.targetDb[t];
-        });
-        nextDb = merged;
-      }
-
-      // Preserve safety snapshot in restored DB snapshot log
-      const existingSnaps = Array.isArray(nextDb.backup_snapshots) ? nextDb.backup_snapshots.slice() : [];
-      if (safety && safety.snapshot) existingSnaps.unshift(safety.snapshot);
-      nextDb.backup_snapshots = existingSnaps;
-
-      if (isLiveNodeServer() && typeof global.fetch === 'function') {
-        try {
-          const r = await global.fetch('/api/backup/restore', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ db: nextDb, confirm: true, createSafetySnapshot: true })
-          });
-          if (!r || !r.ok) {
-            const errBody = r ? await r.json().catch(() => ({})) : {};
-            return { ok: false, code: r ? r.status : 500, error: errBody.error || 'فشلت الاستعادة على الخادم.' };
-          }
-        } catch (e) {
-          return { ok: false, code: 500, error: e.message || 'تعذر الاتصال بالخادم أثناء الاستعادة.' };
-        }
-      }
-
-      API.db.replaceAll(nextDb);
-      audit.log('BACKUP_RESTORED', 'backup_snapshots', safety && safety.snapshot ? safety.snapshot.id : 'RESTORE',
-        `استعادة قاعدة البيانات (${o.scope === 'SELECTIVE' ? 'انتقائية' : 'كاملة'}) مع حفظ لقطة أمان مسبقة`, {
-          unit_id: 'ALL',
-          before: { safetySnapshotId: safety && safety.snapshot ? safety.snapshot.id : null },
-          after: { tablesCount: dry.tablesCount, totalRecords: dry.totalRecords, scope: o.scope || 'FULL' }
-        });
-      return { ok: true, safetySnapshot: safety && safety.snapshot, tablesCount: dry.tablesCount, totalRecords: dry.totalRecords };
-    },
-
-    downloadSnapshot(id) {
-      const snap = this.listSnapshots().find(s => s.id === id);
-      if (!snap) return { ok: false, error: 'النسخة غير موجودة.' };
-      const data = snap.payload_inline
-        ? { format: 'MRASIM-BACKUP-v1', kernelVersion: snap.kernel_version, createdAt: snap.created_at, label: snap.label, checksum: snap.checksum, db: snap.payload_inline }
-        : { format: 'MRASIM-BACKUP-META-v1', snapshot: snap };
-      downloadJson(snap.filename || `${snap.id}.json`, data);
-      return { ok: true };
+    dryRunRestore(){return Promise.resolve({ok:false,error:'استعادة SQL تتم من مركز التشغيل الأصلي بعد إيقاف جميع الكتّاب؛ لا تستعاد إسقاطات JSON.'});},
+    restoreSnapshot(){return this.dryRunRestore();},
+    downloadSnapshot(id){
+      if(!this.listSnapshots().some(s=>s.id===id))return {ok:false,error:'النسخة غير موجودة.'};
+      const a=document.createElement('a');a.href='./api.php?r=backup&id='+encodeURIComponent(id);a.download=id;document.body.appendChild(a);a.click();a.remove();
+      return {ok:true};
     }
   };
 
@@ -1190,84 +818,17 @@
     },
 
     async probeServerApi() {
-      if (!isLiveNodeServer() || typeof global.fetch !== 'function') {
-        return {
-          id: 'PROBE-SERVER',
-          category: 'الخادم والقدرات',
-          title: 'استجابة خادم Node.js المحلي',
-          status: 'PASS',
-          metric: 'Standalone',
-          detail: 'النظام يعمل في وضع المعاينة/التخزين المحلي بدون خادم Node.js.',
-          serverData: null
-        };
-      }
-      try {
-        const [kRes, hRes] = await Promise.all([global.fetch('/api/kernel'), global.fetch('/api/health')]);
-        const k = kRes && kRes.ok ? await kRes.json() : null;
-        const h = hRes && hRes.ok ? await hRes.json() : null;
-        const ok = !!(k && k.ok && h && h.ok);
-        return {
-          id: 'PROBE-SERVER',
-          category: 'الخادم والقدرات',
-          title: 'استجابة خادم Node.js (/api/kernel & /api/health)',
-          status: ok ? 'PASS' : 'WARN',
-          metric: ok ? `v${h.kernelVersion} (${h.uptimeSec}s)` : 'تعذر الفحص',
-          detail: ok ? `الخادم متصل · Node ${h.nodeVersion} · حجم القاعدة ${formatBytes(h.db && h.db.sizeBytes)}` : 'تعذر الوصول إلى نقطة /api/health.',
-          serverData: k,
-          healthData: h
-        };
-      } catch (e) {
-        return {
-          id: 'PROBE-SERVER',
-          category: 'الخادم والقدرات',
-          title: 'استجابة خادم Node.js المحلي',
-          status: 'WARN',
-          metric: 'OFFLINE',
-          detail: e.message || 'تعذر الاتصال بالخادم المحلي.',
-          serverData: null
-        };
-      }
+      try{
+        const out=await global.MRASIM_SQL_ADAPTER.checkHealth();
+        return {id:'PROBE-SERVER',category:'الخادم والقدرات',title:'استجابة خادم PHP وSQL',status:out.core_23_ready?'PASS':'FAIL',metric:out.driver,detail:'مخطط الجداول المتاح للخادم الحالي',serverData:out};
+      }catch(e){return {id:'PROBE-SERVER',category:'الخادم والقدرات',title:'استجابة خادم PHP وSQL',status:'FAIL',metric:'—',detail:e.message,serverData:null};}
     },
 
-    async runAllProbes(opts) {
-      const t0 = Date.now();
-      const pSrv = await this.probeServerApi();
-      const pMod = this.probeModules(pSrv.serverData);
-      const pScr = this.probeScreens();
-      const pTb = this.probeTrialBalance();
-      const pFk = this.probeOrphanFks();
-      const pStg = this.probeStorageParity();
-      const checks = [pMod, pScr, pTb, pFk, pStg, pSrv];
-      const overall = checks.some(c => c.status === 'FAIL') ? 'FAIL' : (checks.some(c => c.status === 'WARN') ? 'WARN' : 'PASS');
-
-      const run = {
-        id: uid('DIAG'),
-        ran_at: nowIso(),
-        ran_by: currentActor().userId,
-        unit_id: currentActor().branch || 'ALL',
-        server_mode: runtime.getEffectiveMode(),
-        overall_status: overall,
-        modules_expected: 35,
-        modules_loaded: pMod.loaded,
-        screens_expected: pScr.expected,
-        screens_mounted: pScr.mounted,
-        tb_balanced: pTb.balanced,
-        tb_diffs: pTb.diffs,
-        orphan_count: pFk.orphanCount,
-        checks: checks.map(c => ({ id: c.id, category: c.category, title: c.title, status: c.status, metric: c.metric, detail: c.detail })),
-        duration_ms: Math.max(1, Date.now() - t0)
-      };
-
-      if (!(opts && opts.ephemeral)) {
-        const runs = this.listRuns();
-        runs.unshift(run);
-        if (runs.length > 30) runs.length = 30;
-        API.db.set('diagnostic_runs', runs);
-        audit.log('SYSTEM_HEALTH_CHECK', 'diagnostic_runs', run.id, `فحص صحة النظام: ${overall} (${run.screens_mounted}/${run.screens_expected} شاشة)`, {
-          unit_id: 'ALL', before: null, after: { overall_status: overall, tb_balanced: run.tb_balanced, orphan_count: run.orphan_count }
-        });
-      }
-      return { ok: true, run };
+    async runAllProbes() {
+      const result=await API.db.command('settings.diagnostic',{});
+      const run=this.listRuns().find(r=>r.id===result.id);
+      if(!run)return {ok:false,error:'لم يظهر سجل الفحص في قاعدة البيانات.'};
+      return {ok:true,run};
     }
   };
 

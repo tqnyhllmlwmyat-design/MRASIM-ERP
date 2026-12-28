@@ -304,11 +304,11 @@
         });
       },
       actions: [
-        { label: 'إلغاء', variant: 'ghost', onClick: function (c) { c.close(); } },
+        { label: 'إلغاء', variant: 'ghost', onClick: async function (c) { c.close(); } },
         {
           label: 'اعتماد الحظر',
           variant: 'primary',
-          onClick: function (c) {
+          onClick: async function (c) {
             var startAt = c.el.querySelector('#m3bStart').value;
             var endAt = c.el.querySelector('#m3bEnd').value;
             var reason = (c.el.querySelector('#m3bReason').value || '').trim();
@@ -322,27 +322,10 @@
               if (!ov.ok) return c.setError('تعارض 409: لا يمكن حظر فترة تحتوي إشغالاً قائماً (' + ov.conflicts[0].code + ' — ' + ov.conflicts[0].title + ').');
             }
 
-            var itemObj = items.find(function (x) { return x.id === selItem; });
-            var list = (API.db.get('calendar_blocks') || []).slice();
-            var rec = {
-              id: U.uid('BLK'),
-              unit_id: selBranch,
-              scope: selScope,
-              item_id: selScope === 'BRANCH' ? '' : selItem,
-              item_name: selScope === 'BRANCH' ? ('كامل ' + U.getBranchName(selBranch)) : (itemObj ? itemObj.name : selItem),
-              block_type: selType,
-              start_at: startAt,
-              end_at: endAt,
-              reason: reason,
-              state: 'ACTIVE',
-              created_by: API.getState().roleId || 'OWNER',
-              row_version: 1,
-              created_at: U.nowIso()
-            };
-            list.unshift(rec);
-            API.db.set('calendar_blocks', list);
-            P3.logAudit('CALENDAR_BLOCK_CREATED', rec.id, 'إنشاء حظر تقويم: ' + rec.item_name + ' (' + rec.block_type + ')');
-            API.toast('تم اعتماد حظر التقويم ' + rec.id + ' بنجاح.');
+            const ids=selScope==='BRANCH'?items.filter(x=>x.unit_id===selBranch&&['HALL','HALL_SECTION','EXCLUSIVE_ASSET'].includes(x.item_kind)&&x.state==='ACTIVE').map(x=>x.id):[selItem];
+            if(!ids.length)return c.setError('لا توجد موارد نشطة.');
+            await API.db.command('calendar.block',{resource_ids:ids,start:startAt,end:endAt,reason:selType+' — '+reason});
+            API.toast('تم اعتماد الحظر في التقويم.');
             return true;
           }
         }
@@ -419,25 +402,15 @@
                 subtitle: rec.item_name + ' (v' + (rec.row_version || 1) + ')',
                 bodyHtml: '<div class="m3a-field"><label>سبب فك الحظر (إلزامي لحفظ سجل التدقيق)</label><textarea class="m3a-textarea" id="m3bRelReason" placeholder="مثال: اكتملت أعمال الصيانة قبل الموعد..."></textarea></div>',
                 actions: [
-                  { label: 'إلغاء', variant: 'ghost', onClick: function (c) { c.close(); } },
+                  { label: 'إلغاء', variant: 'ghost', onClick: async function (c) { c.close(); } },
                   {
                     label: 'تأكيد فك الحظر',
                     variant: 'primary',
-                    onClick: function (c) {
+                    onClick: async function (c) {
                       var rr = (c.el.querySelector('#m3bRelReason').value || '').trim();
                       if (!rr) return c.setError('يجب كتابة سبب فك الحظر.');
-                      var list = (API.db.get('calendar_blocks') || []).slice();
-                      var idx = list.findIndex(function (x) { return x.id === rec.id; });
-                      if (idx === -1 || list[idx].state !== 'ACTIVE') return c.setError('اختر حظراً تشغيلياً سارياً (409).');
-                      list[idx] = Object.assign({}, list[idx], {
-                        state: 'RELEASED',
-                        release_reason: rr,
-                        released_at: U.nowIso(),
-                        row_version: Number(list[idx].row_version || 1) + 1
-                      });
-                      API.db.set('calendar_blocks', list);
-                      P3.logAudit('CALENDAR_BLOCK_RELEASED', rec.id, 'إطلاق حظر التقويم: ' + rr);
-                      API.toast('تم إطلاق الفترة ' + rec.id + ' وعادت متاحة في التقويم.');
+                      await API.db.command('calendar.release',{reason:rr},rec.id,Number(rec.row_version));
+                      API.toast('تم إطلاق الفترة وعادت متاحة في التقويم.');
                       return true;
                     }
                   }

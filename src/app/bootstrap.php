@@ -5,6 +5,7 @@ require_once __DIR__.'/Core.php';
 require_once __DIR__.'/Auth.php';
 require_once __DIR__.'/Read.php';
 require_once __DIR__.'/Manage.php';
+require_once __DIR__.'/ModularActions.php';
 require_once __DIR__.'/Deployment.php';
 require_once __DIR__.'/MigrationControl.php';
 require_once __DIR__.'/Enrollment.php';
@@ -108,6 +109,7 @@ function backupRows(Context $ctx): array
 
 function handleBusiness(Context $ctx, string $name, ?string $id, ?int $version, array $data, ?string $requestId=null): array
 {
+    if (modularOwnCommand($name)) return modularAction($ctx,$name,$id,$version,$data);
     if($name==='branch.remoteBookingMode')return BranchIntentApplication::setMode($ctx,$data);
     if($name==='intent.create')return BranchIntentApplication::create($ctx,$data,$requestId??'');
     if($name==='intent.decide')return BranchIntentApplication::decide($ctx,$id??'',$data);
@@ -150,12 +152,23 @@ function runAction(Context $ctx,array $request): array
     $version=isset($request['version']) ? boundedInt($request['version'],1,2147483647) : null;
     $requestId=label($request['requestId'] ?? '',80);
     if (!preg_match('/^[a-zA-Z0-9-]{16,80}$/D',$requestId)) throw new Fault(422,'مرجع العملية غير صالح.');
+    if ($name==='backup.verify') {
+        backupScope($ctx);
+        $file=$data['name']??null;
+        if(!is_string($file)||!in_array($file,array_column(backupRows($ctx),'name'),true))throw new Fault(404,'النسخة غير متاحة.');
+        $record=$ctx->db->one("SELECT event_details FROM audit_events WHERE org_id=? AND event_kind='DOMAIN_ACTION' AND JSON_EXTRACT(event_details,'$.action')".($ctx->db->mysql?"=JSON_QUOTE('backup.create')":"='backup.create'")." AND JSON_EXTRACT(event_details,'$.name')".($ctx->db->mysql?"=JSON_QUOTE(?)":"=?")." ORDER BY occurred_at DESC LIMIT 1",[bytes($ctx->org['id']),$file]);
+        $expected=$record?unpackJson($record['event_details'])['sha256']??null:null;
+        if(!is_string($expected)||!preg_match('/^[a-f0-9]{64}$/D',$expected))throw new Fault(409,'لا توجد بصمة موثقة عند إنشاء هذه النسخة القديمة.');
+        $actual=hash_file('sha256',$ctx->db->config['storage'].'/backups/'.$file);
+        if(!is_string($actual)||!hash_equals($expected,$actual))throw new Fault(409,'بصمة النسخة غير مطابقة.');
+        return ['valid'=>true,'sha256'=>$actual,'name'=>$file];
+    }
     if ($name==='backup.create') {
         backupScope($ctx);
         if ($ctx->db->mysql) throw new Fault(422,'استخدم النسخ المتسق لقاعدة MySQL من إدارة الخادم.');
         require_once __DIR__.'/Backup.php';
         $backup=createBackup($ctx->db);
-        audit($ctx->db,'DOMAIN_ACTION',$ctx->org['id'],$ctx->org['id'],$ctx->actor,['action'=>'backup.create','name'=>$backup['name']]);
+        audit($ctx->db,'DOMAIN_ACTION',$ctx->org['id'],$ctx->org['id'],$ctx->actor,['action'=>'backup.create','name'=>$backup['name'],'sha256'=>$backup['sha256']]);
         return ['id'=>$backup['name']]+$backup+['message'=>'تم إنشاء نسخة احتياطية.'];
     }
     $dedupe=hash('sha256',hex($ctx->org['id']).'|'.$ctx->actor.'|'.$requestId,true);
@@ -179,7 +192,7 @@ function runAction(Context $ctx,array $request): array
             if ($entity) {
                 $entityTable=match ($name) {
                     'finance.cashClose','finance.beneficiary','supplier.beneficiary'=>'approvals',
-                    'finance.account'=>'financial_accounts',
+                    'finance.account'=>'financial_accounts','complaint.save'=>'complaints','customer.save'=>'users',
                     default=>match ($category) {
                         'booking'=>'bookings','calendar'=>'calendar_blocks','document'=>'documents','finance'=>'financial_operations',
                         'work','operation'=>'work_orders','approval'=>'approvals','catalog'=>'catalog_items','supplier'=>'suppliers',
