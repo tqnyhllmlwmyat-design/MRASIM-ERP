@@ -37,3 +37,11 @@ The handoff archive manifest is retained; the local checkpoint manifest records 
 - Retain both upgrade SQL scripts in the strict installer inventory; keep shared browser code importable in Node 20.
 - Place mobile bottom navigation below transactional dialogs so real save controls receive clicks.
 - Local SQLite desktop/mobile QA exercised hall/customer saves, search/filter and reload, and three wizard sizes. Windows native, MySQL and Android signing still require CI verification. No installer created.
+
+## Independent offline package preparation (not yet constructed)
+- Keep the old Build 46 package workflow closed on this independent branch.
+- Update installed technical schema acceptance to precisely 23 business + 3 technical MySQL tables, including isolated restore and replacement recovery; continue checking the exact signed journal shape.
+- Native preflight consumes structured progress until a terminal message with bounded waits and UTF-8 input, rather than waiting indefinitely for inherited stdout EOF.
+- `Build 47 Modular SQL QA & Verification` offers manual `package-offline` with the completed `verified_windows_run` parameter. It refuses unauthorized branch, stale or missing exact evidence, and unrelated product changes. It uses a successful current full QA or the verified legacy/unaffected, repaired UI, and current Windows evidence chain.
+- Only after the guard passes, package the pinned source, run real offline installation, verify databases/restore/recovery, legacy portals and selected actual modular UI operations, native installer screens and independent Android signing, then deliver an explicitly private QA artifact and independently check EXE SHA-256 and bytes.
+- No EXE is constructed on normal pushes. This workflow is prepared but must pass native preflight before use. Full per-control recording and physical device/branch tests remain a separate acceptance phase, not proven by this preparation.

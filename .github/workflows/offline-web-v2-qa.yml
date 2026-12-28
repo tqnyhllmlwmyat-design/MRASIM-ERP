@@ -21,6 +21,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Reject legacy Build 46 pipeline for independent Build 47 branch
+        if: github.ref == 'refs/heads/qa/build47-pre-exe-independent-fix'
+        run: |
+          echo 'Use Build 47 Modular SQL QA & Verification with package-offline, not the Build 46 installer pipeline.'
+          exit 1
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2

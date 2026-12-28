@@ -15,14 +15,19 @@ on:
         type: choice
         required: true
         default: all
-        options: [all, booking-finance, php, schema, csp, api, crm, booking, operations, finance, maintenance, desktop, mobile, security, cloud, sync]
+        options: [all, booking-finance, php, schema, csp, api, crm, booking, operations, finance, maintenance, desktop, mobile, security, cloud, sync, package-offline]
+      verified_windows_run:
+        description: Completed Windows preflight Run ID (required only for package-offline)
+        required: false
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   php-lint:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'booking-finance' || inputs.group == 'php' }}
+    if: ${{ !(github.ref == 'refs/heads/qa/build47-pre-exe-independent-fix' && github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:windows-only]')) && (github.event_name != 'workflow_dispatch' || inputs.group == 'all' || inputs.group == 'booking-finance' || inputs.group == 'php') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,7 +60,7 @@ jobs:
           PY
 
   js-csp:
-    if: ${{ (github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all' || inputs.group == 'csp' }}
+    if: ${{ !(github.ref == 'refs/heads/qa/build47-pre-exe-independent-fix' && github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:windows-only]')) && ((github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all' || inputs.group == 'csp') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -100,7 +105,7 @@ jobs:
     uses: ./.github/workflows/branch-transport-ci.yml
 
   live-sql-and-ui:
-    if: ${{ github.event_name != 'workflow_dispatch' || contains(fromJSON('["all","booking-finance","api","crm","booking","operations","finance","maintenance","desktop","mobile","schema"]'), inputs.group) }}
+    if: ${{ !(github.ref == 'refs/heads/qa/build47-pre-exe-independent-fix' && github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:windows-only]')) && (github.event_name != 'workflow_dispatch' || contains(fromJSON('["all","booking-finance","api","crm","booking","operations","finance","maintenance","desktop","mobile","schema"]'), inputs.group)) }}
     name: Live ${{ matrix.group }} QA (${{ matrix.driver }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -191,7 +196,7 @@ jobs:
           path: reports/
 
   wizard-ui:
-    if: ${{ (github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all' }}
+    if: ${{ !(github.ref == 'refs/heads/qa/build47-pre-exe-independent-fix' && github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:windows-only]')) && ((github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -294,7 +299,7 @@ jobs:
 
 
   windows-pre-exe:
-    if: ${{ (github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all' }}
+    if: ${{ (github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[qa:booking-finance]'))) || inputs.group == 'all' || (github.ref == 'refs/heads/qa/build47-pre-exe-independent-fix' && github.event_name == 'workflow_dispatch' && inputs.group == 'package-offline') }}
     name: Windows native source and Android signing pre-EXE
     runs-on: windows-2025
     timeout-minutes: 75
@@ -307,7 +312,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
+      - name: Test strict package evidence gate
+        run: python -m unittest discover -s qa/build47 -p test_package_gate.py -v
+      - name: Verify exact successful preflight before any package construction
+        if: github.event_name == 'workflow_dispatch' && inputs.group == 'package-offline'
+        env:
+          MRASIM_RELEASE_ACTIONS_TOKEN: ${{ github.token }}
+          VERIFIED_WINDOWS_RUN: ${{ inputs.verified_windows_run }}
+        run: |
+          python qa/build47/package_gate.py
+          if($LASTEXITCODE -ne 0){throw 'Independent package evidence gate rejected the request'}
       - name: Parse Android export and signing recovery scripts before downloading runtime
         run: |
           $ErrorActionPreference='Stop'
@@ -463,6 +478,7 @@ jobs:
           & .\src\deployment\windows\Inventory-Offline.ps1 -Runtime $env:MRASIM_RUNTIME -ReportDirectory (Join-Path (Resolve-Path reports).Path 'offline-review')
 
       - name: Stage complete current product source without installer construction
+        if: inputs.group != 'package-offline'
         id: native-stage
         run: |
           $ErrorActionPreference='Stop'
@@ -478,6 +494,7 @@ jobs:
           Copy-Item "$stage\runtime\ready.json" reports\ready.json
           "MRASIM_SOURCE_STAGE=$stage" >> $env:GITHUB_ENV
       - name: Real WebView2 loads the three-step wizard and native status bridge
+        if: inputs.group != 'package-offline'
         run: |
           $ErrorActionPreference='Stop'
           $sdk=Join-Path $env:RUNNER_TEMP 'webview2-sdk'
@@ -495,6 +512,43 @@ jobs:
         if: always() && steps.native-stage.outcome == 'success'
         run: |
           & .\qa\build47\windows_pre_exe.ps1 -Stage $env:MRASIM_SOURCE_STAGE -ReportDirectory (Resolve-Path reports).Path
+      - name: Build and test the real offline EXE (manual package request only)
+        if: github.event_name == 'workflow_dispatch' && inputs.group == 'package-offline'
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m pip install playwright
+          if($LASTEXITCODE -ne 0){throw 'UI dependency installation failed'}
+          python -m playwright install chromium
+          if($LASTEXITCODE -ne 0){throw 'Chromium installation failed'}
+          $env:MRASIM_RUN_ADMIN_UI='1'
+          $env:MRASIM_NATIVE_QA_SDK=Join-Path $env:RUNNER_TEMP 'webview2-sdk'
+          $iscc=Join-Path $([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
+          & .\src\deployment\windows\Build-Installer.ps1 -RuntimeDirectory $env:MRASIM_RUNTIME -InnoCompiler $iscc
+          $exe=(Resolve-Path 'src\deployment\windows\output\MRASIM_Setup_Offline_QA.exe').Path
+          $r=Join-Path (Resolve-Path reports).Path 'offline-review'
+          @{bytes=(Get-Item $exe).Length;sha256=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant();version='2.5';build=47;commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}');runId=$env:GITHUB_RUN_ID;runAttempt=$env:GITHUB_RUN_ATTEMPT;ref=$env:GITHUB_REF;distributionApproved=$false;published=$false}|ConvertTo-Json|Set-Content (Join-Path $r 'offline-installer-build.json')
+          & .\src\deployment\windows\Test-Offline.ps1 -Installer $exe -ReportDirectory $r
+          $offline=Get-Content -Raw (Join-Path $r 'offline-network-test.json')|ConvertFrom-Json
+          $smoke=Get-Content -Raw (Join-Path $r 'windows-offline-smoke.json')|ConvertFrom-Json
+          if(!$offline.testPassed -or $smoke.tableCount -ne 23 -or $smoke.physicalTableCount -ne 26 -or !$smoke.technicalSchemaVerified -or $smoke.restoredPhysicalTableCount -ne 26 -or !$smoke.restoredTechnicalSchemaVerified -or $smoke.replacementPhysicalTableCount -ne 26 -or !$smoke.replacementTechnicalSchemaVerified -or !$smoke.restoreIsolatedSchema -or !$smoke.replacementServerRecovery -or !$smoke.installedUiOperations -or !$smoke.installedBuild47ModularUi -or !$smoke.managementBridge){throw 'Installed Build 47 QA evidence incomplete'}
+          & .\qa\native-installer.ps1 -Runtime $env:MRASIM_RUNTIME -ReportDirectory $r
+          foreach($file in @('native-installer.json-before.png','native-installer.json-after.png','native-webview.json.png','installed-admin-routes.json','installed-guest-routes.json')){
+            if(!(Test-Path (Join-Path $r $file) -PathType Leaf)){throw ('Missing installed visual evidence: '+$file)}
+          }
+          New-Item -ItemType Directory -Force verified-package|Out-Null
+          Copy-Item $exe verified-package\MRASIM_Setup_Offline_QA.exe
+          Copy-Item (Join-Path $r 'offline-installer-build.json') verified-package\offline-installer-build.json
+          $meta=Get-Content -Raw verified-package\offline-installer-build.json|ConvertFrom-Json
+          if((Get-FileHash verified-package\MRASIM_Setup_Offline_QA.exe -Algorithm SHA256).Hash -ne $meta.sha256){throw 'Copied EXE digest mismatch'}
+      - name: Upload verified independent QA installer
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.group == 'package-offline'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrasim-build47-independent-offline-qa
+          path: verified-package/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -505,3 +559,25 @@ jobs:
             !reports/**/*.dpapi
             !reports/**/*.key
             !reports/**/*.sql
+
+  package-delivery-verification:
+    if: github.event_name == 'workflow_dispatch' && inputs.group == 'package-offline' && github.ref == 'refs/heads/qa/build47-pre-exe-independent-fix'
+    needs: windows-pre-exe
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mrasim-build47-independent-offline-qa
+          path: verified-package
+      - name: Verify delivered EXE and exact build metadata
+        run: |
+          python - <<'PY'
+          import json,hashlib,os,pathlib
+          p=pathlib.Path('verified-package');exe=p/'MRASIM_Setup_Offline_QA.exe'
+          m=json.loads((p/'offline-installer-build.json').read_text(encoding='utf-8-sig'))
+          assert m['build']==47 and m['commit']==os.environ['GITHUB_SHA'] and str(m['runId'])==os.environ['GITHUB_RUN_ID']
+          assert m['distributionApproved'] is False and m['published'] is False
+          assert exe.stat().st_size==m['bytes']
+          with exe.open('rb') as f: assert hashlib.file_digest(f,'sha256').hexdigest()==m['sha256']
+          print('PASS delivered private QA EXE digest and exact source')
+          PY

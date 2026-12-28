@@ -6,19 +6,40 @@ $payload=@{kind='INSTITUTION';mode='LOCAL';ip='127.0.0.1';endpoint='';key='';nam
 $native=Join-Path $Stage 'deployment\windows'
 $start=New-Object Diagnostics.ProcessStartInfo
 $start.FileName=Join-Path $PSHOME 'powershell.exe'
-$start.Arguments='-NoProfile -ExecutionPolicy RemoteSigned -File "'+(Join-Path $native 'Setup-Bridge.ps1')+'" -Action provision'
+$start.Arguments='-NoProfile -STA -ExecutionPolicy RemoteSigned -File "'+(Join-Path $native 'Setup-Bridge.ps1')+'" -Action provision'
 $start.UseShellExecute=$false
 $start.RedirectStandardInput=$true
 $start.RedirectStandardOutput=$true
 $start.RedirectStandardError=$true
+$start.StandardOutputEncoding=[Text.Encoding]::UTF8
+$start.StandardErrorEncoding=[Text.Encoding]::UTF8
 $start.CreateNoWindow=$true
 $p=[Diagnostics.Process]::Start($start)
-$p.StandardInput.WriteLine(($payload|ConvertTo-Json -Compress));$p.StandardInput.Close()
-$output=$p.StandardOutput.ReadToEndAsync();$err=$p.StandardError.ReadToEndAsync()
-if(!$p.WaitForExit(900000)){$p.Kill();throw 'Provisioning timed out'}
-$lines=@($output.GetAwaiter().GetResult() -split "\r?\n"|Where-Object {$_}|ForEach-Object {$_|ConvertFrom-Json})
-$lines|Select-Object kind,stage|ConvertTo-Json|Set-Content -Encoding UTF8 "$ReportDirectory\native-provision-stages.json"
-if($p.ExitCode -ne 0 -or $lines.kind -contains 'error' -or $lines.kind -notcontains 'result'){throw ('Native provisioning failed: '+(($lines|Where-Object kind -eq 'error').message -join '; '))}
+$errTask=$p.StandardError.ReadToEndAsync()
+$bytes=[Text.Encoding]::UTF8.GetBytes(($payload|ConvertTo-Json -Depth 8 -Compress))
+$p.StandardInput.BaseStream.Write($bytes,0,$bytes.Length);$p.StandardInput.BaseStream.Flush();$p.StandardInput.BaseStream.Close()
+# Use the proven terminal-message protocol instead of waiting for EOF on server subprocess handles.
+$lines=@();$terminal=$false;$watch=[Diagnostics.Stopwatch]::StartNew()
+try {
+ while(!$terminal){
+  $task=$p.StandardOutput.ReadLineAsync()
+  $remaining=[int][Math]::Max(1,360000-$watch.ElapsedMilliseconds)
+  if(!$task.Wait($remaining)){throw 'Native provisioning bridge timed out before terminal message'}
+  $line=$task.GetAwaiter().GetResult()
+  if($null -eq $line){break}
+  if($line -notmatch '^\{'){continue}
+  $message=$line|ConvertFrom-Json
+  $lines+=@($message)
+  if($message.kind -eq 'progress'){Write-Host ('Native provision stage: '+$message.stage)}
+  if($message.kind -in @('result','error')){$terminal=$true}
+ }
+ if(!$p.WaitForExit(15000)){throw 'Native provisioning bridge did not exit after its terminal message'}
+ if(!$terminal -or $p.ExitCode -ne 0 -or $lines.kind -contains 'error' -or $lines.kind -notcontains 'result'){throw ('Native provisioning failed: '+(($lines|Where-Object kind -eq 'error').message -join '; '))}
+} finally {
+ $lines|Select-Object kind,stage|ConvertTo-Json|Set-Content -Encoding UTF8 "$ReportDirectory\native-provision-stages.json"
+ if(!$p.HasExited){$p.Kill()}
+ $p.Dispose()
+}
 foreach($stageName in @('prepare','database','identity','server','android')){
  if($lines.stage -notcontains $stageName){throw "Missing actual native progress stage: $stageName"}
 }

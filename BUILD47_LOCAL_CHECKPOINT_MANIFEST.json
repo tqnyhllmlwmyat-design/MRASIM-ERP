@@ -1,18 +1,18 @@
 {
   "baseline": "5509c4d65bddb174127dcc218ff0dd174cb6332c",
   "branch": "qa/build47-pre-exe-independent-fix",
-  "status": "INDEPENDENT_PRE_EXE_QA_PENDING",
+  "status": "INDEPENDENT_PACKAGE_PREPARATION_NATIVE_QA_PENDING",
   "files": [
     {
       "path": ".github/workflows/build47-modular-sql-qa.yml",
-      "sha256": "76376b87cf64e96d966d94d6fc85b2e0545a21772bb15da7511b43334148a264",
-      "bytes": 27950,
+      "sha256": "f608eacd229b38964a7d8c061b923d8e162b7d59428f8ecec42c2a1d8902240a",
+      "bytes": 34289,
       "change": "new"
     },
     {
       "path": "BUILD47_INTEGRATION_STATUS.md",
-      "sha256": "aa4c253e89ed07fcab760ca83a3d4c34c0ad25943fc2de7b637aefc187ceea17",
-      "bytes": 5469,
+      "sha256": "fbc4d1d838115327f59fe47dbe4d720efc7a841dcade534a695e0f130a03116e",
+      "bytes": 6900,
       "change": "new"
     },
     {
@@ -77,8 +77,8 @@
     },
     {
       "path": "qa/build47/windows_pre_exe.ps1",
-      "sha256": "0c5340b08b8c697ea89dafa217883b779af1dbd85a40439ce85c246bfa5c42dc",
-      "bytes": 2289,
+      "sha256": "1641e3412959f095a48baf6155a7434e93aa69059f380ffb78fc3d4c91f864a6",
+      "bytes": 3202,
       "change": "new"
     },
     {
@@ -650,6 +650,30 @@
       "change": "modified",
       "sha256": "4a86cbbe15917d4f4399297230b7dd37c871c3c01480d744af30f4fdc526bd8b",
       "bytes": 18940
+    },
+    {
+      "path": ".github/workflows/offline-web-v2-qa.yml",
+      "change": "modified",
+      "sha256": "1541d57ae0f0eb9acd91624ec13cb67622144f7e12330335571deb631c7386e0",
+      "bytes": 34608
+    },
+    {
+      "path": "src/deployment/windows/Test-Windows.ps1",
+      "change": "modified",
+      "sha256": "a882686976bbee8ed6f7eb02841ed99b89a95e93478dc4b09edc7b068b31326f",
+      "bytes": 38480
+    },
+    {
+      "path": "qa/build47/package_gate.py",
+      "change": "new",
+      "sha256": "5c407205bf80928281e1ea6fb9eda228004f8dff498ead1b0ea4d6e5b40e9755",
+      "bytes": 4837
+    },
+    {
+      "path": "qa/build47/test_package_gate.py",
+      "change": "new",
+      "sha256": "27b982a733b86b19b97711a4f8de281c5fe9a9e1fdfc414333ad0bf65af8e555",
+      "bytes": 1644
     }
   ]
 }

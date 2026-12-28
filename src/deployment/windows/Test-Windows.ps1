@@ -61,7 +61,7 @@ try {
     $actual=$db->one('SELECT DATABASE() AS db,@@port AS port,CURRENT_USER() AS account');
     if(!$db->mysql||$actual['db']!==$argv[2]||(int)$actual['port']!==43306||$actual['account']!==$expectedUser.'@localhost')throw new RuntimeException();
     $snap=BranchIntentSchema::snapshot($db);
-    if($snap['state']!=='CURRENT'||count($snap['tables'])!==3||count(MRASIM_ENTITIES)!==21)throw new RuntimeException();
+    if($snap['state']!=='CURRENT'||count($snap['tables'])!==3||count(MRASIM_ENTITIES)!==23)throw new RuntimeException();
     if(isset($argv[3])&&$snap!==json_decode(file_get_contents($argv[3]),true,12,JSON_THROW_ON_ERROR))throw new RuntimeException();
     echo json_encode(['business'=>count(MRASIM_ENTITIES),'physical'=>count(MRASIM_ENTITIES)+count($snap['tables']),'technicalSchemaVerified'=>true]);
 } catch(Throwable $e){fwrite(STDERR,'Exact technical journal verification failed.');exit(1);}
@@ -71,7 +71,7 @@ try {
   $raw=& "$install\runtime\php\php.exe" @probeArgs
   if($LASTEXITCODE -ne 0){throw 'Exact technical schema verification failed'}
   $result=($raw -join "`n")|ConvertFrom-Json
-  if($result.business -ne 21 -or $result.physical -ne 24 -or $result.technicalSchemaVerified -ne $true){throw 'Exact physical schema evidence invalid'}
+  if($result.business -ne 23 -or $result.physical -ne 26 -or $result.technicalSchemaVerified -ne $true){throw 'Exact physical schema evidence invalid'}
   return $result
  }finally{Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue}
 }
@@ -352,6 +352,13 @@ try {
    & python (Join-Path $env:GITHUB_WORKSPACE 'qa\test-installed-admin-operations.py') $uiOperations
    if($LASTEXITCODE -ne 0){throw 'Installed UI save/edit/media/booking/document/report operations failed'}
    $checks.installedUiOperations=$true
+   # Test the actual installed Build 47 SQL UI as well as the retained legacy portals.
+   $env:QA_HTTP='43789';$env:QA_VIEWPORT_GROUP='all'
+   try {
+    & python (Join-Path $env:GITHUB_WORKSPACE 'qa\build47\ui_qa.py')
+    if($LASTEXITCODE -ne 0){throw 'Installed Build 47 modular UI acceptance failed'}
+    $checks.installedBuild47ModularUi=$true
+   } finally {Remove-Item Env:QA_HTTP,Env:QA_VIEWPORT_GROUP -ErrorAction SilentlyContinue}
    $env:MRASIM_QA_INSTALL=$install
    $env:MRASIM_QA_DATA=$data
    $env:MRASIM_QA_MANAGEMENT_REPORT=Join-Path (Split-Path $Report) 'management-bridge.json'
