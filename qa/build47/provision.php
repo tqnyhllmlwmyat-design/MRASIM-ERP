@@ -10,8 +10,9 @@ if ($config['secret']==='') {
 }
 $db=new Database($config);
 $db->install();
-BranchIntentSchema::ensure($db);
-initializeMrasim($db,['email'=>'qaowner','name'=>'QA Owner','password'=>getenv('QA_OWNER_PASSWORD')],'Build 47 QA',false,['branch'=>'Branch A','branch_code'=>'MAIN','modules'=>['customers'=>true,'suppliers'=>true]]);
+// The dedicated live-branch intent store is MySQL-only; preserve that boundary.
+if ($db->mysql) BranchIntentSchema::ensure($db);
+initializeMrasim($db,['email'=>authNormalizedEmail('qaowner'),'name'=>'QA Owner','password'=>authNewPassword(getenv('QA_OWNER_PASSWORD'))],'Build 47 QA',false,['branch'=>'Branch A','branch_code'=>'MAIN','modules'=>['customers'=>true,'suppliers'=>true]]);
 $tables=$db->mysql?$db->all("SELECT TABLE_NAME AS name FROM information_schema.tables WHERE table_schema=DATABASE()"):$db->all("SELECT name FROM sqlite_master WHERE type='table'");
 $actual=array_column($tables,'name');
 if(count(MRASIM_ENTITIES)!==23||array_diff(array_keys(MRASIM_ENTITIES),$actual))throw new RuntimeException('Missing application tables');

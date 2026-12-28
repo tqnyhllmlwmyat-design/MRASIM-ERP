@@ -123,6 +123,7 @@ jobs:
           php-version: '8.3'
           extensions: pdo_sqlite, pdo_mysql, mbstring, sodium
       - name: Provision the actual database and launch PHP server
+        id: provision
         shell: bash
         run: |
           set -euo pipefail
@@ -138,17 +139,21 @@ jobs:
           echo "QA_HTTP=$QA_HTTP" >> "$GITHUB_ENV"
           php -S "127.0.0.1:$QA_HTTP" -t src/public >reports/server.log 2>&1 &
           for i in {1..30}; do
-            if curl -fsS "http://127.0.0.1:$QA_HTTP/api.php?r=session" >/dev/null; then break; fi
+            if curl -fsS "http://127.0.0.1:$QA_HTTP/api.php?r=session" >/dev/null; then exit 0; fi
             sleep 1
           done
-          python qa/build47/bridge_qa.py
+          tail -n 60 reports/server.log
+          exit 1
+      - name: Exercise SQL projection, authorization and real catalog writes
+        run: python qa/build47/bridge_qa.py
       - name: Install real Chromium browser test environment
-        if: always()
+        if: always() && steps.provision.outcome == 'success'
+        id: chromium
         run: |
           python -m pip install playwright
           python -m playwright install --with-deps chromium
       - name: Exercise authenticated modular screens at desktop and phone widths
-        if: always()
+        if: always() && steps.provision.outcome == 'success' && steps.chromium.outcome == 'success'
         run: python qa/build47/ui_qa.py
       - uses: actions/upload-artifact@v4
         if: always()
