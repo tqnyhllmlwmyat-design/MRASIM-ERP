@@ -1506,6 +1506,7 @@
   // 10. Idempotent Yemeni Phase 6 Seed Hydration
   // =========================================================================
   function hydratePhase6Seed(force) {
+    if (window.MRASIM_PRODUCTION_SQL) return;
     const db = API.db.getAll();
     if (!force && db.meta && db.meta.phase6SeedVersion === SEED_VERSION) return;
 

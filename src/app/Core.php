@@ -99,6 +99,7 @@ const MRASIM_ENTITIES = [
     'work_orders' => 'T13', 'work_order_lines' => 'T14', 'approvals' => 'T15',
     'financial_accounts' => 'T16', 'financial_operations' => 'T17', 'ledger_entries' => 'T18',
     'attachments' => 'T19', 'notifications' => 'T20', 'audit_events' => 'T21',
+    'complaints' => 'T22', 'sync_conflicts' => 'T23',
 ];
 
 const MRASIM_PERMISSIONS = [
@@ -107,7 +108,7 @@ const MRASIM_PERMISSIONS = [
 ];
 
 const MRASIM_JSON_FIELDS = [
-    'public_contact', 'booking_policy', 'approval_policy', 'currency_policy', 'notification_preferences',
+    'runtime_policy', 'public_contact', 'booking_policy', 'approval_policy', 'currency_policy', 'notification_preferences',
     'public_metadata', 'service_tags', 'business_contact', 'service_hours', 'price_rules', 'policy_snapshot',
     'party_snapshot', 'terms_snapshot', 'request_summary', 'template_data', 'before_state',
     'after_state', 'changed_fields', 'effective_context', 'event_details',

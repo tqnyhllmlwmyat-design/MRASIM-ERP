@@ -15,7 +15,7 @@ $b->pdo->exec('SET FOREIGN_KEY_CHECKS=0');
 foreach(array_keys(MRASIM_ENTITIES) as $t)$b->pdo->exec('DELETE FROM '.$t);
 $b->pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 $r=InitialMigration::copy($a,$b);
-mcheck($r['table_count']===21&&$r['data_verified']&&!$r['activated'],'all 21 tables copied and digests verified without activation');
+mcheck($r['table_count']===23&&$r['data_verified']&&!$r['activated'],'all 23 tables copied and digests verified without activation');
 foreach(array_keys(MRASIM_ENTITIES) as $t)mcheck(InitialMigration::digest($a->pdo,$t)===InitialMigration::digest($b->pdo,$t),"content digest ".$t);
 mcheck($b->get('users',$owner['id'])!==null,'account identity preserved');
 mcheck($a->one("SELECT secret_digest FROM auth_records WHERE user_id=? AND credential_kind='PASSWORD'",[bytes($owner['id'])])===$b->one("SELECT secret_digest FROM auth_records WHERE user_id=? AND credential_kind='PASSWORD'",[bytes($owner['id'])]),'password digest preserved');

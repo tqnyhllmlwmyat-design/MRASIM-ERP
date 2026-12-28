@@ -14,7 +14,7 @@ foreach([$a,$b] as $db){
  $root=hex2bin($org);
  $db->insert('org_units',['id'=>$root,'org_id'=>$root,'unit_kind'=>'ORG','unit_code'=>'QA','display_name'=>'QA','public_slug'=>'qa','state'=>'ACTIVE','timezone_name'=>'UTC','default_currency'=>'USD','hold_minutes'=>60],'qa:seed');
  foreach([$ab,$bb] as $i=>$branch)$db->insert('org_units',['id'=>hex2bin($branch),'org_id'=>$root,'parent_id'=>$root,'unit_kind'=>'BRANCH','unit_code'=>'BR'.($i+1),'display_name'=>'QA branch','state'=>'ACTIVE'],'qa:seed');
- requireCheck((int)$db->pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'")->fetchColumn()===21,'exactly 21 application tables');
+ requireCheck((int)$db->pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'")->fetchColumn()===23,'exactly 23 application tables');
 }
 $ap=[$bn=>['branch'=>$bb,'key'=>sodium_crypto_sign_publickey($kb)]];
 $bp=[$an=>['branch'=>$ab,'key'=>sodium_crypto_sign_publickey($ka)]];

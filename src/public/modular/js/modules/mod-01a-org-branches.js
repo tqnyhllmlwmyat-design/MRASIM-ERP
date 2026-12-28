@@ -409,6 +409,7 @@
   }
 
   function normalizeDbForMod1A() {
+    if (window.MRASIM_PRODUCTION_SQL) return;
     const db = API.db.getAll();
     let changed = false;
 

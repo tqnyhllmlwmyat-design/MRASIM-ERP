@@ -5,7 +5,7 @@ function ck(bool $v,string $s):void{if(!$v)throw new RuntimeException('FAIL '.$s
 function denied(callable $f,int $code,string $s):void{try{$f();throw new LogicException('Unexpected success');}catch(Fault $e){ck($e->status===$code,$s);}}
 $c=require __DIR__.'/../src/app/config.php';
 $ticket=CloudSetup::arm($c);
-ck($ticket['schema_tables']===21,'cloud operator prepares exactly 21 tables');
+ck($ticket['schema_tables']===23,'cloud operator prepares exactly 23 tables');
 $c=require __DIR__.'/../src/app/config.php';
 $payload=['key'=>$ticket['key'],'request_id'=>bin2hex(random_bytes(16)),'endpoint'=>'https://cloud.example.invalid/mrasim/','name'=>'Cloud QA','branch'=>'Branch 1','owner'=>'QA Owner','username'=>'qaowner','password'=>'Synthetic-cloud-2026!'];
 $bad=$payload;$bad['key']=str_repeat('0',64);
@@ -22,5 +22,5 @@ denied(fn()=>CloudSetup::create($c,$bad),409,'second device cannot reuse cloud s
 $bad=$payload;$bad['password']='Synthetic-wrong-2026!';
 denied(fn()=>CloudSetup::create($c,$bad),409,'wrong owner password cannot resume');
 ck((int)$db->pdo->query("SELECT COUNT(*) FROM org_units WHERE unit_kind='ORG'")->fetchColumn()===1,'exactly one institution remains');
-ck((int)$db->pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'")->fetchColumn()===21,'no extra schema tables');
+ck((int)$db->pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'")->fetchColumn()===23,'no extra schema tables');
 try{CloudSetup::arm($c);throw new LogicException('Rearmed nonempty database');}catch(RuntimeException $e){ck(str_contains($e->getMessage(),'empty database'),'existing institution cannot be rearmed');}

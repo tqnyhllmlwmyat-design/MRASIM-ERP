@@ -485,6 +485,7 @@
    * 3. IDEMPOTENT MERGE-BY-ID HYDRATION (Zero-Conflict with Pack 2A & 1B)
    * ========================================================================= */
   function hydrateMod2BData() {
+    if (window.MRASIM_PRODUCTION_SQL) return;
     const db = API.db.getAll();
     let changed = false;
 

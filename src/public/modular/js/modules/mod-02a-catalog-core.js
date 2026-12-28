@@ -441,6 +441,7 @@
   }
 
   function hydrateMod2AData() {
+    if (window.MRASIM_PRODUCTION_SQL) return;
     const db = API.db.getAll();
     let changed = false;
 
@@ -740,9 +741,10 @@
     modalBackdrop.querySelector('#m2aMCancel').addEventListener('click', closeModal);
     const saveBtn = modalBackdrop.querySelector('#m2aMSave');
     if (saveBtn && onSubmit) {
-      saveBtn.addEventListener('click', () => {
+      saveBtn.addEventListener('click', async () => {
+        saveBtn.disabled=true;
         errEl.classList.remove('is-show');
-        try { onSubmit({ close: closeModal, showErr }); } catch (err) { showErr(err.message || 'تعذّر الحفظ.'); }
+        try { await onSubmit({ close: closeModal, showErr }); } catch (err) { showErr(err.message || 'تعذّر الحفظ.'); } finally { saveBtn.disabled=false; }
       });
     }
     modalBackdrop.classList.add('is-open');
@@ -977,7 +979,7 @@
           markDirty();
         });
       },
-      onSubmit: ({ close }) => {
+      onSubmit: async ({ close }) => {
         const db = API.db.getAll();
         const name = validateLabel(form.name, 180, true);
         const desc = validateLabel(form.description, 3000, false);
@@ -1046,7 +1048,10 @@
           logAudit('catalog.save', code, `إضافة ${KIND_LABELS[kind]} «${name}»`);
         }
 
-        API.db.replaceAll(db);
+        const row=isEdit?db.catalog_items.find(i=>i.id===existing.id):db.catalog_items[db.catalog_items.length-1];
+        const data={...row,category:row.price_rules.category,offering:row.price_rules.offering||''};
+        delete data.id; delete data.row_version;
+        await API.db.command('catalog.save',data,isEdit?existing.id:undefined,isEdit?Number(existing.row_version):undefined);
         close();
         API.toast('تم حفظ عنصر الكتالوج.');
         if (onDone) onDone();
@@ -1054,7 +1059,7 @@
     });
   }
 
-  function attemptArchiveItem(item, onDone) {
+  async function attemptArchiveItem(item, onDone) {
     try {
       const db = API.db.getAll();
       const target = db.catalog_items.find(i => i.id === item.id);
@@ -1070,7 +1075,7 @@
       target.row_version = (target.row_version || 1) + 1;
       target.updated_at = nowIso();
       logAudit('catalog.archive', target.item_code, `أرشفة عنصر الكتالوج «${target.name}»`);
-      API.db.replaceAll(db);
+      await API.db.command('catalog.save',{state:'ARCHIVED',is_public:false},item.id,Number(item.row_version));
       API.toast('تم حفظ عنصر الكتالوج.');
       if (onDone) onDone();
     } catch (err) {

@@ -5,7 +5,7 @@ import {
 } from './portal-common.js';
 import {itemPhoto} from './portal-common.js';
 
-const returnRoutes = new Set([...clientRoutes,'context','profile','security','sessions','notification-prefs','notifications']);
+const returnRoutes = new Set([...clientRoutes,'modular','context','profile','security','sessions','notification-prefs','notifications']);
 const signedRoutes = new Set(['context','profile','security','sessions','notification-prefs','notifications']);
 const loginTitles = {staff:'دخول لوحة الإدارة',supplier:'دخول الموردين',customer:'دخول عملاء المنشأة'};
 const notificationTitles = {BOOKING_CONFIRMED:'تأكيد حجز',BOOKING_ALTERNATIVES:'مواعيد بديلة',BOOKING_REQUESTED:'طلب حجز جديد',DOCUMENT_ISSUED:'صدور مستند',PAYMENT_POSTED:'ترحيل دفعة',SUPPLIER_PAYOUT_CONFIRMED:'تأكيد صرف مستحقات',WORK_ASSIGNED:'أمر عمل جديد'};

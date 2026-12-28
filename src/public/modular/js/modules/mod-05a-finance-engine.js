@@ -1244,6 +1244,7 @@
   // 13. Unified Balanced Yemeni Financial Seed (23 Journals, 54 Rows, Diff = 0)
   // =========================================================================
   function hydratePhase5Seed() {
+    if (window.MRASIM_PRODUCTION_SQL) return;
     const db = API.db.getAll();
     if (db.meta && db.meta.phase5SeedVersion === SEED_VERSION && Array.isArray(db.ledger_entries) && db.ledger_entries.length >= 40) {
       return;

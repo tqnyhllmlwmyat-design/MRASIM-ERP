@@ -3,20 +3,20 @@
   'use strict';
 
   const QUICK_TABS = [
-    { key: 'home', label: 'الرئيسية', icon: '⌂', route: 'org-overview' },
+    { key: 'home', label: 'الرئيسية', icon: '⌂', route: 'org-settings' },
     { key: 'bookings', label: 'الحجوزات', icon: '◷', route: 'bookings-list' },
-    { key: 'ops', label: 'التشغيل', icon: '✦', route: 'ops-events' },
-    { key: 'finance', label: 'المالية', icon: '◈', route: 'fin-overview' },
+    { key: 'ops', label: 'التشغيل', icon: '✦', route: 'events-schedule' },
+    { key: 'finance', label: 'المالية', icon: '◈', route: 'invoices' },
     { key: 'menu', label: 'القائمة', icon: '☰', route: '__drawer__' },
   ];
 
   const DRAWER_SHORTCUTS = [
-    { label: 'الهيكل التنظيمي والفروع (#1–#7)', route: 'org-overview' },
-    { label: 'الكتالوج والقاعات والباقات (#8–#13)', route: 'catalog-venues' },
+    { label: 'الهيكل التنظيمي والفروع (#1–#7)', route: 'org-settings' },
+    { label: 'الكتالوج والقاعات والباقات (#8–#13)', route: 'catalog-overview' },
     { label: 'الحجوزات والتقويم والعملاء (#14–#22)', route: 'bookings-list' },
-    { label: 'التشغيل والموردون والشكاوى (#23–#31)', route: 'ops-events' },
-    { label: 'المالية والخزينة ودفتر الأستاذ (#32–#43)', route: 'fin-overview' },
-    { label: 'المزامنة والصيانة والنسخ الاحتياطي (#44–#49)', route: 'maint-runtime' },
+    { label: 'التشغيل والموردون والشكاوى (#23–#31)', route: 'events-schedule' },
+    { label: 'المالية والخزينة ودفتر الأستاذ (#32–#43)', route: 'invoices' },
+    { label: 'المزامنة والصيانة والنسخ الاحتياطي (#44–#49)', route: 'runtime-mode' },
   ];
 
   function navigateTo(routeId) {

@@ -4,6 +4,7 @@
   const ICONS = global.MRASIM_ICONS;
   const REG = global.MRASIM_REGISTRY;
   const API = global.MRASIM;
+  const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
   function getRole() {
     const st = API.getState();
@@ -82,7 +83,19 @@
     return tokens.every(tok => hay.includes(tok));
   }
 
-  function initShell() {
+  async function initShell() {
+    try { await API.db.load(); }
+    catch (error) {
+      document.getElementById('appShell').hidden = true;
+      const notice=document.createElement('section');
+      notice.setAttribute('role','alert');
+      notice.textContent=error.message;
+      const link=document.createElement('a');
+      link.href='./index.php#/login?mode=staff&next=modular';
+      link.textContent='العودة إلى تسجيل الدخول';
+      notice.append(document.createElement('br'),link); document.body.append(notice);
+      return;
+    }
     const appShell = document.getElementById('appShell');
     const wsTrigger = document.getElementById('wsTrigger');
     const wsTriggerIcon = document.getElementById('wsTriggerIcon');
@@ -254,8 +267,8 @@
         <div class="top-menu-header">تبديل الفرع النشط</div>
         ${REG.BRANCHES.map(b => `
           <button type="button" class="top-menu-item ${b.id === currentBranch.id ? 'is-active' : ''}" data-branch-id="${b.id}">
-            <span>${b.label}</span>
-            <span class="menu-subtag">${b.code}</span>
+            <span>${esc(b.label)}</span>
+            <span class="menu-subtag">${esc(b.code)}</span>
           </button>
         `).join('')}
       `;
@@ -266,8 +279,8 @@
         ${REG.ROLES.map(r => `
           <button type="button" class="top-menu-item ${r.id === currentRole.id ? 'is-active' : ''}" data-role-id="${r.id}">
             <span style="display:flex;flex-direction:column;gap:1px;">
-              <span>${r.label}</span>
-              <span style="font-size:10.5px;font-weight:500;color:var(--ink-400);">${r.desc}</span>
+              <span>${esc(r.label)}</span>
+              <span style="font-size:10.5px;font-weight:500;color:var(--ink-400);">${esc(r.desc)}</span>
             </span>
             <span class="menu-subtag">${r.id}</span>
           </button>
@@ -287,7 +300,7 @@
           <span class="crumb-current">بوابة المورد المقيدة</span>
         `;
         screenBadges.innerHTML = `
-          <span class="pill pill-gold">دور: ${role.label}</span>
+          <span class="pill pill-gold">دور: ${esc(role.label)}</span>
           <span class="pill pill-neutral">صلاحية: portal فقط</span>
         `;
         screenTitle.textContent = 'وصول مقيد — بوابة الموردين';
@@ -316,7 +329,7 @@
       screenBadges.innerHTML = `
         <span class="pill pill-emerald">${ctx.ws.title}</span>
         <span class="pill pill-neutral">${ctx.sec.title}</span>
-        <span class="pill pill-gold">${role.label} · ${branch.code}</span>
+        <span class="pill pill-gold">${esc(role.label)} · ${esc(branch.code)}</span>
         ${handler ? '<span class="pill pill-emerald">حزمة مفعّلة</span>' : ''}
       `;
       screenTitle.textContent = ctx.page.title;
@@ -399,7 +412,7 @@
         allScreensSub.textContent = `${REG.WORKSPACES.length} مساحات عمل · ${total} شاشة مستقلة (${mounted} مفعّلة بالحزم)`;
       }
       if (envSubLabel) {
-        const modeText = API.getState().serverMode === 'local-node-server' ? 'خادم محلي Node · JSON' : 'نواة مستقلة · حفظ محلي';
+        const modeText = API.getState().serverMode === 'mysql' ? 'MySQL' : 'SQLite';
         envSubLabel.textContent = `${modeText} (${mounted}/${total})`;
       }
     }
@@ -806,35 +819,11 @@
     API.subscribe(renderAll);
     renderAll();
 
-    // Auto-discover installed overlay modules & load unified DB when served by Node server.js
-    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
-      if (!window.__MRASIM_PREVIEW_MODE__) {
-        Promise.all([
-          fetch('/api/kernel').then(r => r.ok ? r.json() : null).catch(() => null),
-          fetch('/api/db').then(r => r.ok ? r.json() : null).catch(() => null)
-        ]).then(async ([info, dbRes]) => {
-          if (dbRes && dbRes.ok && dbRes.db) API.db.replaceAll(dbRes.db);
-          if (!info || !info.ok) return;
-          API.setState({
-            serverMode: info.mode || 'local-node-server',
-            capabilities: info.capabilities || API.getState().capabilities
-          });
-          const urls = (info.modules || []).map(m => m.url);
-          if (!urls.length) return;
-          for (const u of urls) {
-            await new Promise(resolve => {
-              const s = document.createElement('script');
-              s.src = u;
-              s.async = false;
-              s.onload = resolve;
-              s.onerror = resolve;
-              document.body.appendChild(s);
-            });
-          }
-          renderAll();
-        });
-      }
-    }
+    global.MRASIM_SHELL = {navigate(id) {
+      const ctx=findPageContext(id);
+      if (ctx.page.id===id && canAccessPage(ctx.page,getRole())) selectPage(id,ctx.ws.id);
+    }};
+
   }
 
   if (document.readyState === 'loading') {

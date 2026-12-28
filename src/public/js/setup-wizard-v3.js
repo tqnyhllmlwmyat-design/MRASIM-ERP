@@ -519,32 +519,8 @@ function nowTs(){
   return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, "0")).join(":");
 }
 function runSimulation(){
-  const r = state.run;
-  clearTimeout(simTimer);
-  simTimer = setTimeout(() => {
-    if (r !== state.run || r.done || r.failed) return;
-    if (state.failDemo && !remote() && !independent() && r.index === 1) {
-      r.status[1] = "failed";
-      r.failed = true;
-      r.logs.push({ ts: nowTs(), msg: "ERR: توقف تجريبي عند تشغيل خدمة قاعدة البيانات المحلية.", cls: "err" });
-      render();
-      return;
-    }
-    r.status[r.index] = "done";
-    r.logs.push({ ts: nowTs(), msg: "OK: اكتملت مرحلة «" + r.plan[r.index][0] + "».", cls: "ok" });
-    if (r.index === r.plan.length - 1) {
-      r.done = true;
-      state.password = state.confirm = state.key = "";
-      r.logs.push({ ts: nowTs(), msg: "DONE: اكتملت محاكاة التهيئة بنجاح.", cls: "ok" });
-      render();
-      return;
-    }
-    r.index++;
-    r.status[r.index] = "active";
-    r.logs.push({ ts: nowTs(), msg: "RUN: بدء «" + r.plan[r.index][0] + "»…", cls: "" });
-    render();
-    runSimulation();
-  }, 680);
+  state.password = state.confirm = state.key = "";
+  location.replace("./classic-setup.html");
 }
 
 function hardReset(){

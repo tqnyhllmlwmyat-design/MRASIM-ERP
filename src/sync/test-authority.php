@@ -34,12 +34,12 @@ try{
     $plan=['revision'=>$revision,'active_mode'=>'LOCAL','requested_mode'=>'CLOUD','status'=>'AWAITING_MIGRATION_VERIFICATION','cloud_url'=>'https://example.invalid/mrasim/','sync_seconds'=>60];
     audit($a,'MIGRATION_EVENT',$org,$org,'qa:owner',$plan,['result_code'=>'DEPLOYMENT_PLAN','reason_code'=>sprintf('%010d',$revision)]);
     $r=cmd([$bin.'migrate-initial.php','stage',$src,$dst]);
-    ck($r['table_count']===21&&$r['target_quarantined']&&file_exists($t.'/.standby-manifest.json'),'operator staging creates verified standby manifest and quarantine');
+    ck($r['table_count']===23&&$r['target_quarantined']&&file_exists($t.'/.standby-manifest.json'),'operator staging creates verified standby manifest and quarantine');
     ck(hash_equals($key,file_get_contents($t.'/app.key')),'application key copied without alteration');
     $u=$a->get('org_units',$org);$a->update('org_units',$u,['display_name'=>'Changed after staging'],'qa:owner');
     try{InitialMigration::verify($a,$b);throw new LogicException('Stale replica accepted');}catch(RuntimeException $e){ck(str_contains($e->getMessage(),'Source changed'),'stale standby detected');}
     $r=cmd([$bin.'standby.php','refresh',$src,$dst]);
-    ck($r['refreshed']&&$r['tables']===21&&$b->get('org_units',$org)['display_name']==='Changed after staging','standby refresh includes changes since initial staging');
+    ck($r['refreshed']&&$r['tables']===23&&$b->get('org_units',$org)['display_name']==='Changed after staging','standby refresh includes changes since initial staging');
     ck(file_exists($t.'/.migration-quarantine')&&!file_exists($s.'/.migration-quarantine'),'refresh does not activate second writer');
     $b->execute('UPDATE org_units SET display_name=? WHERE id=?',['Independent change',bytes($org)]);
     cmd([$bin.'standby.php','refresh',$src,$dst],false);
@@ -73,5 +73,5 @@ try{
     try{MobileConnectionProfile::verify($wire,random_bytes(32),$orgHex);throw new LogicException('Wrong pin accepted');}catch(RuntimeException $e){ck(str_contains($e->getMessage(),'certificate'),'wrong certificate pin rejected');}
     cmd([$bin.'publish-connection.php',$src,$dst,$cert,$priv,'https://wrong.invalid/'],false);
     ck(true,'unapproved cloud endpoint rejected');
-    foreach([$a,$b] as $db)ck((int)$db->pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'")->fetchColumn()===21,'cutover retains exact 21 tables');
+    foreach([$a,$b] as $db)ck((int)$db->pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'")->fetchColumn()===23,'cutover retains exact 23 tables');
 }finally{clean($tmp);}

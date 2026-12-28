@@ -61,7 +61,7 @@ ck(BranchIntentStore::installed($a),'exact check literal restored');
 $b->pdo->exec('DROP TABLE mrasim_booking_peer_heartbeat_v1'); // empty disposable table, simulate interrupted additive migration
 ck(BranchIntentStore::existingShapeValid($b)&&!BranchIntentStore::installed($b),'known valid partial technical schema detected');
 BranchIntentStore::ensure($b);ck(BranchIntentStore::installed($b),'repeat additive initialization completes only missing known table');
-ck(count(MRASIM_ENTITIES)===21&&(int)$a->one("SELECT COUNT(*) n FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name LIKE 'mrasim_booking_%_v1'")['n']===3,'additive technical tables, idempotent initializer and 21 business entities intact');
+ck(count(MRASIM_ENTITIES)===23&&(int)$a->one("SELECT COUNT(*) n FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name LIKE 'mrasim_booking_%_v1'")['n']===3,'additive technical tables, idempotent initializer and 23 business entities intact');
 $sa=new BranchIntentStore($a);$sb=new BranchIntentStore($b);
 $hall=hex(newId());$req=['unit_id'=>hex($unit),'resource_id'=>$hall,'resource_ids'=>[$hall],'start'=>'2027-01-15T10:00:00Z','end'=>'2027-01-15T11:00:00Z','expected_guests'=>2,'event_type'=>'WEDDING','package_id'=>null,'extras'=>[],'requirements'=>'private requirements','note'=>'private note','customer_name'=>'private guest','phone'=>'+967700000000','email'=>'guest@qa.invalid'];
 $id=hex(newId());$wire=BranchIntentCodec::makeIntent($scope,$id,'STOP_WHEN_UNVERIFIED',1,$now,$now+30,$req,$center,pub($branch));$v=BranchIntentCodec::intent($wire,$scope,pub($center));$sha=hash('sha256',$wire);$requestDigest=hash('sha256','fixture request input');

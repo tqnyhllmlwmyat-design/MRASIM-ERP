@@ -23,12 +23,12 @@ $mode=getenv('QA_PLACEMENT_MODE');
 if($mode==='migration'){
     initializeMrasim($a,['email'=>authNormalizedEmail('placement-owner'),'name'=>'Placement QA','password'=>'Local-placement-password-2026!'],'Placement QA',false,['branch'=>'A','branch_code'=>'MAIN','mode'=>'local']);
     $legacy=InitialMigration::copy($a,$b);
-    ck($legacy['table_count']===21&&$legacy['data_verified']&&!$legacy['activated'],'legacy21 exact business migration remains valid');
+    ck($legacy['table_count']===23&&$legacy['data_verified']&&!$legacy['activated'],'legacy21 exact business migration remains valid');
     $b->pdo->exec('SET FOREIGN_KEY_CHECKS=0');foreach(array_keys(MRASIM_ENTITIES) as $table)$b->pdo->exec("DELETE FROM $table");$b->pdo->exec('SET FOREIGN_KEY_CHECKS=1');
     BranchIntentSchema::ensure($a);
     ck(BranchIntentSchema::status($a)==='CURRENT'&&BranchIntentSchema::status($b)==='LEGACY','source CURRENT24 empty journal and target LEGACY21');
     $r=InitialMigration::copy($a,$b);
-    ck($r['table_count']===21&&$r['data_verified']&&!$r['activated'],'CURRENT24 empty technical source copies only exact business to LEGACY21');
+    ck($r['table_count']===23&&$r['data_verified']&&!$r['activated'],'CURRENT24 empty technical source copies only exact business to LEGACY21');
     ck(InitialMigration::verify($a,$b)===$r['tables']&&BranchIntentSchema::status($b)==='LEGACY','mixed schemas verified business digests without target transport DDL');
     BranchIntentSchema::ensure($b);
     ck(InitialMigration::verify($a,$b)===$r['tables'],'both CURRENT24 empty technical stores compare exact business schema');
@@ -52,7 +52,7 @@ if($mode==='migration'){
     ck(!file_exists($ac['storage'].'/.cloud-bootstrap.json'),'nonempty cloud technical state creates no ticket');
     clearHeartbeatFixture($a);
     $ticket=CloudSetup::arm($ac);
-    ck($ticket['schema_tables']===21&&BranchIntentSchema::status($a)==='CURRENT','strict empty CURRENT24 cloud arm reports 21 business tables');
+    ck($ticket['schema_tables']===23&&BranchIntentSchema::status($a)==='CURRENT','strict empty CURRENT24 cloud arm reports 23 business tables');
     $payload=['key'=>$ticket['key'],'request_id'=>bin2hex(random_bytes(16)),'endpoint'=>$ac['base_url'],'name'=>'Cloud placement QA','branch'=>'Main','owner'=>'QA Owner','username'=>'cloud-placement-owner','password'=>'Cloud-placement-password-2026!'];
     heartbeatFixture($a);
     deny(fn()=>CloudSetup::create($ac,$payload),'cloud create refuses technical rows added after ticket');
@@ -66,6 +66,6 @@ if($mode==='migration'){
     $b->pdo->exec('CREATE TABLE synthetic_unexpected(id INT PRIMARY KEY) ENGINE=InnoDB');
     deny(fn()=>CloudSetup::arm($bc),'cloud setup refuses unknown physical table');
     $b->pdo->exec('DROP TABLE synthetic_unexpected');
-    $legacy=CloudSetup::arm($bc);ck($legacy['schema_tables']===21&&BranchIntentSchema::status($b)==='LEGACY','legacy21 cloud bootstrap remains valid');
+    $legacy=CloudSetup::arm($bc);ck($legacy['schema_tables']===23&&BranchIntentSchema::status($b)==='LEGACY','legacy21 cloud bootstrap remains valid');
 }else throw new RuntimeException('QA mode required');
 echo "PLACEMENT TECHNICAL SCHEMA CONTRACT PASSED\n";

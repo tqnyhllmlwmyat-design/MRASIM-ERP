@@ -134,6 +134,16 @@ function saveCatalog(Context $ctx, ?string $id, ?int $version, array $data): arr
         if (in_array($offering, ['PACKAGE','OFFER'], true) && $kind !== 'SERVICE') throw new Fault(422, 'العروض والباقات من نوع خدمة فقط.');
         $prices['offering'] = $offering;
     }
+    if (isset($data['attributes'])) {
+        if (!is_array($data['attributes'])) throw new Fault(422,'خصائص المورد غير صالحة.');
+        $a=$data['attributes'];
+        $prices['attributes']=[
+            'min_capacity'=>isset($a['min_capacity'])?boundedInt($a['min_capacity'],1,50000):null,
+            'area_sqm'=>isset($a['area_sqm'])?boundedInt($a['area_sqm'],1,1000000):null,
+            'seating_style'=>label($a['seating_style']??'',100,false),
+            'prep_blocks_calendar'=>(bool)($a['prep_blocks_calendar']??true),
+        ];
+    }
     $price = $data['base_price'] ?? $old['base_price'] ?? 0;
     $currency = $data['currency_code'] ?? $old['currency_code'] ?? $fallbackCurrency;
     if (!is_string($currency) || !preg_match('/^[A-Z][A-Z0-9-]{2,11}$/D', $currency)) throw new Fault(422, 'رمز العملة غير صالح.');

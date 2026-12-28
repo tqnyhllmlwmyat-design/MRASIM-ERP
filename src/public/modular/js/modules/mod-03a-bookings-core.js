@@ -839,6 +839,7 @@
   }
 
   function hydrateMod3Data() {
+    if (window.MRASIM_PRODUCTION_SQL) return;
     var db = API.db.getAll();
     var touched = false;
 

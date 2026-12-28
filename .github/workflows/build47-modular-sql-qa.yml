@@ -77,8 +77,81 @@ jobs:
           print("PASS: Strict CSP, offline fonts, and UI guardrails verified 100%.")
           PY
 
-      - name: 5. Run Existing Sync & Core PHP Tests
+
+  original-api-security:
+    uses: ./.github/workflows/api-security-qa.yml
+  original-cloud-setup:
+    uses: ./.github/workflows/cloud-setup-qa.yml
+  original-branch-transport:
+    uses: ./.github/workflows/branch-transport-ci.yml
+  live-sql-and-ui:
+    name: Live SQL/API and 49-screen browser QA (${{ matrix.driver }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        driver: [sqlite, mysql]
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: mrasim_qa
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-test-only
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-test-only -D mrasim_qa -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      QA_OWNER_PASSWORD: Synthetic-owner-2026!
+      QA_DRIVER: ${{ matrix.driver }}
+      MRASIM_DB_USER: qa
+      MRASIM_DB_PASSWORD: qa-test-only
+      MRASIM_PUBLIC_SLUG: mrasim
+      MRASIM_DEMO: '0'
+      MRASIM_MAIL_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, pdo_mysql, mbstring, sodium
+      - name: Provision the actual database and launch PHP server
+        shell: bash
         run: |
-          if [ -f src/sync/test-native-intent-schema.php ]; then
-            php src/sync/test-native-intent-schema.php
+          set -euo pipefail
+          mkdir -p reports "$RUNNER_TEMP/mrasim-build47"
+          export MRASIM_STORAGE="$RUNNER_TEMP/mrasim-build47"
+          if [[ "$QA_DRIVER" == mysql ]]; then
+            export MRASIM_DB_DSN="mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=mrasim_qa;charset=utf8mb4"
+          else
+            export MRASIM_DB_DSN="sqlite:$MRASIM_STORAGE/mrasim.sqlite"
           fi
+          php qa/build47/provision.php
+          export QA_HTTP="$(python qa/free-test-ports.py 1)"
+          echo "QA_HTTP=$QA_HTTP" >> "$GITHUB_ENV"
+          php -S "127.0.0.1:$QA_HTTP" -t src/public >reports/server.log 2>&1 &
+          for i in {1..30}; do
+            if curl -fsS "http://127.0.0.1:$QA_HTTP/api.php?r=session" >/dev/null; then break; fi
+            sleep 1
+          done
+          python qa/build47/bridge_qa.py
+      - name: Install real Chromium browser test environment
+        if: always()
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Exercise authenticated modular screens at desktop and phone widths
+        if: always()
+        run: python qa/build47/ui_qa.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build47-${{ matrix.driver }}-server-log
+          path: reports/

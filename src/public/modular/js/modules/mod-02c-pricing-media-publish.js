@@ -500,6 +500,7 @@
    * 3. IDEMPOTENT MERGE-BY-ID HYDRATION (Zero-Conflict with 2A & 2B)
    * ========================================================================= */
   function hydrateMod2CData() {
+    if (window.MRASIM_PRODUCTION_SQL) return;
     const db = API.db.getAll();
     let changed = false;
 
