@@ -996,5 +996,6 @@
     }
   }
 
-  API.registerScreen(SCREEN_ID, renderEventClosure);
+  // The shell passes (mount, context); the closure renderer consumes one context object.
+  API.registerScreen(SCREEN_ID, (mount, ctx) => renderEventClosure({ ...ctx, mount }));
 })(window);
