@@ -175,3 +175,70 @@
     display: none !important;
   }
 }
+
+/* Keep the full admin controls accessible at narrow viewport sizes. */
+@media (max-width: 960px) {
+  .app-shell, .main-area, .stage, .screen-mount {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  .app-shell:not(.is-mobile-open) .sidebar {
+    visibility: hidden;
+    pointer-events: none;
+    transform: none;
+  }
+  .mrasim-mob-drawer:not(.open) {
+    visibility: hidden;
+    pointer-events: none;
+    transform: none;
+  }
+  .topbar {
+    height: auto;
+    min-height: var(--topbar-h);
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    gap: 8px;
+    max-width: 100%;
+  }
+  .topbar-right { flex: 1 1 180px; }
+  .topbar-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .screen-identity, .screen-actions { max-width: 100%; min-width: 0; }
+  .screen-subtitle { overflow-wrap: anywhere; }
+  /* Wide operational tables remain scrollable within the content, not the page. */
+  .screen-mount { overflow-x: auto; }
+  .screen-mount > * { min-inline-size: 0; max-inline-size: 100%; }
+}
+@media (max-width: 600px) {
+  .topbar-right, .topbar-left { flex: 1 1 100%; }
+  .topbar-left { justify-content: space-between; gap: 5px; }
+  .topbar-left .top-pill-btn, .topbar-left .top-readiness-btn,
+  .topbar-left .top-cta-btn { padding-inline: 8px; }
+  .topbar .top-menu {
+    position: fixed;
+    inset-inline: 12px;
+    width: auto;
+    min-width: 0 !important;
+    max-height: 60vh;
+    overflow: auto;
+    top: auto;
+    margin-top: 6px;
+  }
+  .m6g-kpis, .m6g-probe-grid, .m6g-ws-body, .m6g-kv-grid {
+    grid-template-columns: minmax(0,1fr) !important;
+  }
+  .m6g-ws-head-left { min-width: 0 !important; }
+  .m6g-probe-metric-row, .m6g-probe-foot, .m6g-banner { flex-wrap: wrap; }
+  .m6g-scr-id, .m6g-section-meta, .m6g-probe-id { overflow-wrap: anywhere; }
+  .m6g-ws-card, .m6g-probe-card, .m6g-kpi, .m6a-card { min-width: 0; }
+  .m6a-toolbar .m6a-input { min-width: 0 !important; width: 100%; }
+  .m6g-summary-grid { grid-template-columns: repeat(2,minmax(0,1fr)) !important; }
+}
+@media (min-width: 961px) {
+  .mrasim-mob-drawer, .mrasim-mob-drawer-backdrop { display: none !important; }
+}

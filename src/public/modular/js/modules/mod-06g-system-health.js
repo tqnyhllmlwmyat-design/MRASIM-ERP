@@ -233,7 +233,7 @@
       : `تقرير صحة النظام الحي · ${serverModeLabel(P6.runtime.getEffectiveMode())}`;
 
     const bodyHtml = `
-      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px;">
+      <div class="m6g-summary-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:14px;">
         <div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;">
           <div style="font-size:10px;color:#64748b;">الحالة العامة</div>
           <div style="font-size:14px;font-weight:800;">${esc(statusLabelAr(overall))}</div>
