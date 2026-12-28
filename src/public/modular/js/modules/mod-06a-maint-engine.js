@@ -129,7 +129,7 @@
 
   function getBranches() {
     const db = API.db.getAll();
-    return (db.org_units || []).filter(u => u && (u.unit_type === 'BRANCH' || u.type === 'BRANCH' || String(u.id || '').startsWith('BR-')));
+    return (db.org_units || []).filter(u => u && (u.unit_kind === 'BRANCH' || u.unit_type === 'BRANCH' || u.type === 'BRANCH' || String(u.id || '').startsWith('BR-')));
   }
 
   function getBranchName(unitId) {
@@ -569,6 +569,7 @@
     },
 
     async buildPackage(unitId, opts) {
+      if (global.MRASIM_PRODUCTION_SQL) return {ok:false,code:422,error:'استخدم مسار الخادم المعتمد لتصدير حزمة الفرع.'};
       if (!hasPerm('settings')) return { ok: false, code: 403, error: 'تصدير حزم الفروع متاح لمالك المنشأة فقط.' };
       const o = opts || {};
       const db = API.db.getAll();

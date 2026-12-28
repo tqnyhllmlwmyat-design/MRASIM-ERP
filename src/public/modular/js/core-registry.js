@@ -216,7 +216,7 @@
           title: 'الربط والتصدير والمزامنة',
           pages: [
             { num: '44', id: 'runtime-mode', title: 'إعدادات نمط التشغيل والربط', icon: 'sliders', perm: 'settings', route: '/maintenance/runtime', tables: ['runtime_config', 'org_units'], keywords: ['نمط تشغيل', 'ربط فروع', 'خادم', 'اتصال', 'تفويض'], subtitle: 'ضبط نمط التشغيل (محلي / مركزي)، ربط الفروع، وتفويض العمل دون اتصال.' },
-            { num: '45', id: 'app-builder-export', title: 'تصدير حزم الفروع والإعدادات', icon: 'package', perm: 'settings', route: '/maintenance/app-export', capability: 'branchConfigExport', tables: ['branch_export_packages', 'org_units', 'runtime_config'], keywords: ['تصدير', 'حزمة فرع', 'تطبيق', 'تهيئة فرع'], subtitle: 'تجهيز وتصدير حزم تهيئة الفروع وملفات الإعداد الجاهزة للتشغيل (بوابة Build 46).' },
+            { num: '45', id: 'app-builder-export', title: 'تصدير حزم الفروع والإعدادات', icon: 'package', perm: 'settings', route: '/maintenance/app-export', actionCapability: 'branchConfigExport', tables: ['branch_export_packages', 'org_units', 'runtime_config'], keywords: ['تصدير', 'حزمة فرع', 'تطبيق', 'تهيئة فرع'], subtitle: 'تجهيز وتصدير حزم تهيئة الفروع وملفات الإعداد الجاهزة للتشغيل (بوابة Build 46).' },
             { num: '46', id: 'sync-queue', title: 'المزامنة والطابور والتعارضات', icon: 'refresh', perm: 'settings', route: '/maintenance/sync', tables: ['sync_queue', 'sync_conflicts', 'runtime_config', 'audit_events'], keywords: ['مزامنة', 'طابور', 'تعارضات', 'نقل بيانات'], subtitle: 'متابعة طابور المزامنة وحل التعارضات وأخطاء النقل بين الفروع.' }
           ]
         },

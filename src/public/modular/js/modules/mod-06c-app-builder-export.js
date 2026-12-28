@@ -335,6 +335,18 @@
   function render(container) {
     if (!container) return;
     injectStyles();
+    // Listing the workspace is separate from granting export authority.
+    // Do not produce the JSON prototype's unsigned browser-side branch package.
+    if (global.MRASIM_PRODUCTION_SQL && !API.hasCapability('branchConfigExport')) {
+      container.innerHTML = `<section class="m6a-wrap" data-export-unavailable="true">
+        <div class="m6a-card">
+          <h2>تصدير حزم الفروع الموقّعة</h2>
+          <p>واجهة التصدير الجديدة غير مرتبطة بمسار إنشاء الحزمة الخادمي بعد. استخدم مسار المزامنة والإدارة الأصلي، حيث يتحقق الخادم من التفويض، وحالة الفرع، والتوقيع.</p>
+          <a class="m6a-btn m6a-btn-primary" href="./index.php#/sync">فتح مسار تصدير الفرع الأصلي</a>
+        </div>
+      </section>`;
+      return;
+    }
 
     const branches = getBranches();
     if (!state.builderBranch && branches.length > 0) {

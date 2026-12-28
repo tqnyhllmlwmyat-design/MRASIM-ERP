@@ -72,7 +72,7 @@
       if (state.workspaceId && state.pageId) {
         state.lastPageByWorkspace[state.workspaceId] = state.pageId;
       }
-      listeners.forEach(fn => { try { fn(state); } catch (e) {} });
+      notify();
     },
     subscribe(fn) {
       listeners.add(fn);

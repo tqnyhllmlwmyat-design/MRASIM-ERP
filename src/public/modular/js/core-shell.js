@@ -533,7 +533,8 @@
 
     function selectPage(pageId, wsId) {
       const ctx = findPageContext(pageId);
-      const patch = { pageId: ctx.page.id, workspaceId: wsId || ctx.ws.id };
+      if (ctx.page.id !== pageId || !canAccessPage(ctx.page, getRole())) { API.toast('هذه الشاشة غير متاحة ضمن صلاحياتك.'); return; }
+      const patch = { pageId: ctx.page.id, workspaceId: ctx.ws.id };
       appShell.classList.remove('is-mobile-open');
       drawerBackdrop.classList.remove('is-open');
       allScreensModal.classList.remove('is-open');
@@ -823,6 +824,7 @@
       const ctx=findPageContext(id);
       if (ctx.page.id===id && canAccessPage(ctx.page,getRole())) selectPage(id,ctx.ws.id);
     }};
+    appShell.dataset.sqlReady = 'true';
 
   }
 
