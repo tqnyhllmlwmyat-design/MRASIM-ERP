@@ -1,0 +1,177 @@
+/* MRASIM ERP Build 47 — Responsive Mobile Bottom Navigation & RTL Side Drawer */
+:root {
+  --mrasim-mob-nav-h: 64px;
+  --mrasim-mob-bg: rgba(12, 47, 39, 0.97);
+  --mrasim-mob-gold: #d4af37;
+  --mrasim-mob-ink: #f7f4ec;
+  --mrasim-mob-muted: rgba(247, 244, 236, 0.68);
+}
+
+.mrasim-mob-bottom-nav {
+  display: none;
+}
+
+.mrasim-mob-drawer-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 22, 18, 0.56);
+  backdrop-filter: blur(4px);
+  z-index: 9990;
+}
+
+.mrasim-mob-drawer-backdrop.open {
+  display: block;
+}
+
+.mrasim-mob-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(320px, 86vw);
+  background: #0c2f27;
+  color: var(--mrasim-mob-ink);
+  z-index: 9995;
+  transform: translateX(100%);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  display: flex;
+  flex-direction: column;
+  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.32);
+}
+
+.mrasim-mob-drawer.open {
+  transform: translateX(0);
+}
+
+.mrasim-mob-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.22);
+}
+
+.mrasim-mob-drawer-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--mrasim-mob-gold);
+}
+
+.mrasim-mob-drawer-close {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--mrasim-mob-ink);
+  border: 0;
+  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.mrasim-mob-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 14px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mrasim-mob-drawer-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  text-align: right;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--mrasim-mob-ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mrasim-mob-drawer-btn.active {
+  background: rgba(212, 175, 55, 0.18);
+  border-color: rgba(212, 175, 55, 0.55);
+  color: #fff;
+}
+
+.mrasim-mob-drawer-footer {
+  padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mrasim-mob-drawer-link {
+  text-align: center;
+  text-decoration: none;
+  padding: 9px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--mrasim-mob-ink);
+}
+
+@media (max-width: 960px) {
+  body {
+    padding-bottom: calc(var(--mrasim-mob-nav-h) + env(safe-area-inset-bottom, 0px) + 12px);
+  }
+
+  .mrasim-mob-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    min-height: var(--mrasim-mob-nav-h);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+    background: var(--mrasim-mob-bg);
+    border-top: 1px solid rgba(212, 175, 55, 0.28);
+    box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.22);
+    z-index: 9980;
+  }
+
+  .mrasim-mob-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border: 0;
+    background: transparent;
+    color: var(--mrasim-mob-muted);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 12px;
+    padding: 5px 2px;
+    cursor: pointer;
+  }
+
+  .mrasim-mob-tab.active {
+    color: var(--mrasim-mob-gold);
+    background: rgba(212, 175, 55, 0.14);
+  }
+
+  .mrasim-mob-tab-ic {
+    font-size: 17px;
+    line-height: 1;
+  }
+}
+
+@media print {
+  .mrasim-mob-bottom-nav,
+  .mrasim-mob-drawer,
+  .mrasim-mob-drawer-backdrop {
+    display: none !important;
+  }
+}

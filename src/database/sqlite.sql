@@ -19,6 +19,7 @@ CREATE TABLE `org_units` (
   `booking_policy` TEXT CHECK (`booking_policy` IS NULL OR (typeof(`booking_policy`) = 'text' AND json_valid(`booking_policy`))),
   `approval_policy` TEXT CHECK (`approval_policy` IS NULL OR (typeof(`approval_policy`) = 'text' AND json_valid(`approval_policy`))),
   `currency_policy` TEXT CHECK (`currency_policy` IS NULL OR (typeof(`currency_policy`) = 'text' AND json_valid(`currency_policy`))),
+  `runtime_policy` TEXT,
   `created_at` TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') CHECK (`created_at` IS NULL OR (typeof(`created_at`) = 'text')),
   `created_actor` TEXT NOT NULL CHECK (`created_actor` IS NULL OR (typeof(`created_actor`) = 'text' AND length(`created_actor`) <= 128 AND length(`created_actor`) = length(CAST(`created_actor` AS BLOB)))),
   `updated_at` TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') CHECK (`updated_at` IS NULL OR (typeof(`updated_at`) = 'text')),
@@ -47,6 +48,10 @@ CREATE TABLE `users` (
   `locale` TEXT NOT NULL DEFAULT 'ar' CHECK (`locale` IS NULL OR (typeof(`locale`) = 'text' AND length(`locale`) <= 12 AND length(`locale`) = length(CAST(`locale` AS BLOB)))),
   `auth_epoch` INTEGER NOT NULL DEFAULT 1 CHECK (`auth_epoch` IS NULL OR (typeof(`auth_epoch`) = 'integer' AND `auth_epoch` BETWEEN 0 AND 4294967295)),
   `notification_preferences` TEXT CHECK (`notification_preferences` IS NULL OR (typeof(`notification_preferences`) = 'text' AND json_valid(`notification_preferences`))),
+  `customer_type` TEXT NOT NULL DEFAULT 'INDIVIDUAL',
+  `company_name` TEXT,
+  `loyalty_tier` TEXT NOT NULL DEFAULT 'STANDARD',
+  `crm_notes` TEXT,
   `created_at` TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') CHECK (`created_at` IS NULL OR (typeof(`created_at`) = 'text')),
   `created_actor` TEXT NOT NULL CHECK (`created_actor` IS NULL OR (typeof(`created_actor`) = 'text' AND length(`created_actor`) <= 128 AND length(`created_actor`) = length(CAST(`created_actor` AS BLOB)))),
   `updated_at` TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') CHECK (`updated_at` IS NULL OR (typeof(`updated_at`) = 'text')),
@@ -627,6 +632,7 @@ CREATE TABLE `financial_operations` (
   `beneficiary_mask` TEXT CHECK (`beneficiary_mask` IS NULL OR (typeof(`beneficiary_mask`) = 'text' AND length(`beneficiary_mask`) <= 80)),
   `beneficiary_snapshot_ref` TEXT CHECK (`beneficiary_snapshot_ref` IS NULL OR (typeof(`beneficiary_snapshot_ref`) = 'text' AND length(`beneficiary_snapshot_ref`) <= 128 AND length(`beneficiary_snapshot_ref`) = length(CAST(`beneficiary_snapshot_ref` AS BLOB)))),
   `executed_by_user_id` BLOB CHECK (`executed_by_user_id` IS NULL OR (typeof(`executed_by_user_id`) = 'blob' AND length(`executed_by_user_id`) = 16)),
+  `staff_user_id` BLOB REFERENCES `users` (`id`) ON UPDATE RESTRICT ON DELETE RESTRICT,
   `verified_at` TEXT CHECK (`verified_at` IS NULL OR (typeof(`verified_at`) = 'text')),
   `executed_at` TEXT CHECK (`executed_at` IS NULL OR (typeof(`executed_at`) = 'text')),
   `posted_at` TEXT CHECK (`posted_at` IS NULL OR (typeof(`posted_at`) = 'text')),
@@ -898,3 +904,71 @@ CREATE INDEX `ix_t21_02` ON `audit_events` (`org_id`, `unit_id`, `occurred_at`, 
 CREATE INDEX `ix_t21_03` ON `audit_events` (`org_id`, `created_actor`, `occurred_at`, `id`);
 CREATE INDEX `ix_t21_04` ON `audit_events` (`trace_id`, `occurred_at`, `id`);
 CREATE INDEX `ix_t21_05` ON `audit_events` (`org_id`, `event_kind`, `occurred_at`, `id`);
+
+-- =============================================================================
+-- BUILD 47 MODULAR SQL EXTENSIONS (t22: complaints, t23: sync_conflicts)
+-- =============================================================================
+
+CREATE TABLE `complaints` (
+  `id` BLOB NOT NULL CHECK (length(`id`) = 16),
+  `org_id` BLOB NOT NULL CHECK (length(`org_id`) = 16),
+  `unit_id` BLOB NOT NULL CHECK (length(`unit_id`) = 16),
+  `booking_id` BLOB CHECK (`booking_id` IS NULL OR length(`booking_id`) = 16),
+  `customer_user_id` BLOB CHECK (`customer_user_id` IS NULL OR length(`customer_user_id`) = 16),
+  `assigned_user_id` BLOB CHECK (`assigned_user_id` IS NULL OR length(`assigned_user_id`) = 16),
+  `complaint_no` TEXT NOT NULL,
+  `category` TEXT NOT NULL DEFAULT 'SERVICE',
+  `severity` TEXT NOT NULL DEFAULT 'MEDIUM' CHECK (`severity` IN ('LOW','MEDIUM','HIGH','CRITICAL')),
+  `state` TEXT NOT NULL DEFAULT 'OPEN' CHECK (`state` IN ('OPEN','IN_PROGRESS','ESCALATED','RESOLVED','CLOSED')),
+  `sla_due_at` TEXT,
+  `summary` TEXT NOT NULL,
+  `resolution_note` TEXT,
+  `resolved_at` TEXT,
+  `closed_at` TEXT,
+  `created_at` TEXT NOT NULL,
+  `created_actor` TEXT NOT NULL,
+  `updated_at` TEXT NOT NULL,
+  `updated_actor` TEXT NOT NULL,
+  `row_version` INTEGER NOT NULL DEFAULT 1 CHECK (`row_version` >= 1),
+  PRIMARY KEY (`id`),
+  UNIQUE (`org_id`, `id`),
+  UNIQUE (`org_id`, `complaint_no`),
+  FOREIGN KEY (`org_id`, `unit_id`) REFERENCES `org_units` (`org_id`, `id`) ON UPDATE RESTRICT ON DELETE RESTRICT,
+  FOREIGN KEY (`org_id`, `booking_id`) REFERENCES `bookings` (`org_id`, `id`) ON UPDATE RESTRICT ON DELETE RESTRICT,
+  FOREIGN KEY (`customer_user_id`) REFERENCES `users` (`id`) ON UPDATE RESTRICT ON DELETE RESTRICT,
+  FOREIGN KEY (`assigned_user_id`) REFERENCES `users` (`id`) ON UPDATE RESTRICT ON DELETE RESTRICT
+);
+
+CREATE TABLE `sync_conflicts` (
+  `id` BLOB NOT NULL CHECK (length(`id`) = 16),
+  `org_id` BLOB NOT NULL CHECK (length(`org_id`) = 16),
+  `unit_id` BLOB NOT NULL CHECK (length(`unit_id`) = 16),
+  `entity_code` TEXT NOT NULL,
+  `entity_id` BLOB NOT NULL CHECK (length(`entity_id`) = 16),
+  `conflict_kind` TEXT NOT NULL DEFAULT 'VERSION_DIVERGENCE',
+  `local_version` INTEGER NOT NULL DEFAULT 1,
+  `remote_version` INTEGER NOT NULL DEFAULT 1,
+  `local_payload` TEXT NOT NULL,
+  `remote_payload` TEXT NOT NULL,
+  `state` TEXT NOT NULL DEFAULT 'OPEN' CHECK (`state` IN ('OPEN','RESOLVED_LOCAL','RESOLVED_REMOTE','MERGED','DISMISSED')),
+  `resolution_strategy` TEXT,
+  `resolved_by_user_id` BLOB CHECK (`resolved_by_user_id` IS NULL OR length(`resolved_by_user_id`) = 16),
+  `resolved_at` TEXT,
+  `resolution_note` TEXT,
+  `created_at` TEXT NOT NULL,
+  `created_actor` TEXT NOT NULL,
+  `updated_at` TEXT NOT NULL,
+  `updated_actor` TEXT NOT NULL,
+  `row_version` INTEGER NOT NULL DEFAULT 1 CHECK (`row_version` >= 1),
+  PRIMARY KEY (`id`),
+  UNIQUE (`org_id`, `id`),
+  FOREIGN KEY (`org_id`, `unit_id`) REFERENCES `org_units` (`org_id`, `id`) ON UPDATE RESTRICT ON DELETE RESTRICT,
+  FOREIGN KEY (`resolved_by_user_id`) REFERENCES `users` (`id`) ON UPDATE RESTRICT ON DELETE RESTRICT
+);
+
+CREATE INDEX `ix_t17_fk14` ON `financial_operations` (`staff_user_id`);
+CREATE INDEX `ix_t22_01` ON `complaints` (`org_id`, `unit_id`, `state`, `sla_due_at`);
+CREATE INDEX `ix_t22_02` ON `complaints` (`org_id`, `booking_id`);
+CREATE INDEX `ix_t22_03` ON `complaints` (`customer_user_id`, `created_at`);
+CREATE INDEX `ix_t23_01` ON `sync_conflicts` (`org_id`, `unit_id`, `state`, `created_at`);
+CREATE INDEX `ix_t23_02` ON `sync_conflicts` (`org_id`, `entity_code`, `entity_id`);

@@ -37,6 +37,7 @@ CREATE TABLE `org_units` (
   `booking_policy` JSON NULL COMMENT 'version وmin_notice_minutes وmax_future_days وdeposit_mode وdeposit_value وdeposit_currency للشرط الثابت وconfirm_with_contract.',
   `approval_policy` JSON NULL COMMENT 'version ومصفوفة decision_kind/threshold/currency/steps/separate_maker/step_up. نطاق الوراثة أقرب سياسة سارية.',
   `currency_policy` JSON NULL COMMENT 'version وخريطة العملة إلى precision وrounding_mode. تسجل على الجذر.',
+  `runtime_policy` JSON NULL,
   `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'توقيت إنشاء الصف UTC',
   `created_actor` VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'فاعل الإنشاء الموثوق',
   `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'آخر وقت تحديث UTC',
@@ -68,6 +69,10 @@ CREATE TABLE `users` (
   `locale` VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'ar' COMMENT 'اللغة المفضلة، افتراضيًا ar.',
   `auth_epoch` INT UNSIGNED NOT NULL DEFAULT 1 COMMENT 'يبدأ من 1. قيمة زائدة لإبطال الجلسات السابقة عند تغيير أمني مؤثر.',
   `notification_preferences` JSON NULL COMMENT 'version وقنوات الاشتراك الاختياري حسب الغرض، مع تاريخ الموافقة.',
+  `customer_type` VARCHAR(32) NOT NULL DEFAULT 'INDIVIDUAL',
+  `company_name` VARCHAR(160) NULL,
+  `loyalty_tier` VARCHAR(32) NOT NULL DEFAULT 'STANDARD',
+  `crm_notes` TEXT NULL,
   `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'توقيت إنشاء الصف UTC',
   `created_actor` VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'فاعل الإنشاء الموثوق',
   `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'آخر وقت تحديث UTC',
@@ -699,6 +704,7 @@ CREATE TABLE `financial_operations` (
   `beneficiary_mask` VARCHAR(80) NULL COMMENT 'لقطة مقنعة للمستفيد، بحسب الجمهور المخول.',
   `beneficiary_snapshot_ref` VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT 'مرجع محمي وغير قابل للاستبدال لنسخة بيانات التوجيه المعتمدة في هذه الحركة.',
   `executed_by_user_id` BINARY(16) NULL COMMENT 'منفذ حركة يدوية. يعرّف التدقيق منفذ الحركة المؤتمتة.',
+  `staff_user_id` BINARY(16) NULL,
   `verified_at` DATETIME(6) NULL COMMENT 'وقت تحقق المطابقة.',
   `executed_at` DATETIME(6) NULL COMMENT 'وقت التنفيذ الموثق في القناة.',
   `posted_at` DATETIME(6) NULL COMMENT 'وقت تثبيت أسطر القيد.',
@@ -981,7 +987,81 @@ ALTER TABLE `notifications` ADD CONSTRAINT `fk_t20_02` FOREIGN KEY (`org_id`, `o
 ALTER TABLE `notifications` ADD CONSTRAINT `fk_t20_03` FOREIGN KEY (`recipient_user_id`) REFERENCES `users` (`id`) ON UPDATE RESTRICT ON DELETE RESTRICT;
 
 -- =============================================================================
--- END OF DDL | Tables: 21 | FK constraints: 74
+-- END OF DDL | Tables: 23 | FK constraints: 81
 -- Any grants, ledger posting, tree validation, approval and audit triggers need
 -- separate secured transactional implementation under contracts P01-P31.
 -- =============================================================================
+
+-- =============================================================================
+-- BUILD 47 MODULAR SQL EXTENSIONS (t22: complaints, t23: sync_conflicts)
+-- =============================================================================
+
+CREATE TABLE `complaints` (
+  `id` BINARY(16) NOT NULL,
+  `org_id` BINARY(16) NOT NULL,
+  `unit_id` BINARY(16) NOT NULL,
+  `booking_id` BINARY(16) NULL,
+  `customer_user_id` BINARY(16) NULL,
+  `assigned_user_id` BINARY(16) NULL,
+  `complaint_no` VARCHAR(64) NOT NULL,
+  `category` VARCHAR(64) NOT NULL DEFAULT 'SERVICE',
+  `severity` VARCHAR(16) NOT NULL DEFAULT 'MEDIUM',
+  `state` VARCHAR(24) NOT NULL DEFAULT 'OPEN',
+  `sla_due_at` DATETIME(6) NULL,
+  `summary` TEXT NOT NULL,
+  `resolution_note` TEXT NULL,
+  `resolved_at` DATETIME(6) NULL,
+  `closed_at` DATETIME(6) NULL,
+  `created_at` DATETIME(6) NOT NULL,
+  `created_actor` VARCHAR(128) NOT NULL,
+  `updated_at` DATETIME(6) NOT NULL,
+  `updated_actor` VARCHAR(128) NOT NULL,
+  `row_version` INT UNSIGNED NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_t22_01` (`org_id`, `id`),
+  UNIQUE KEY `uq_t22_02` (`org_id`, `complaint_no`),
+  KEY `ix_t22_01` (`org_id`, `unit_id`, `state`, `sla_due_at`),
+  KEY `ix_t22_02` (`org_id`, `booking_id`),
+  KEY `ix_t22_03` (`customer_user_id`, `created_at`),
+  CONSTRAINT `ck_t22_severity` CHECK (`severity` IN ('LOW','MEDIUM','HIGH','CRITICAL')),
+  CONSTRAINT `ck_t22_state` CHECK (`state` IN ('OPEN','IN_PROGRESS','ESCALATED','RESOLVED','CLOSED')),
+  CONSTRAINT `ck_t22_ver` CHECK (`row_version` >= 1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `sync_conflicts` (
+  `id` BINARY(16) NOT NULL,
+  `org_id` BINARY(16) NOT NULL,
+  `unit_id` BINARY(16) NOT NULL,
+  `entity_code` VARCHAR(64) NOT NULL,
+  `entity_id` BINARY(16) NOT NULL,
+  `conflict_kind` VARCHAR(64) NOT NULL DEFAULT 'VERSION_DIVERGENCE',
+  `local_version` INT UNSIGNED NOT NULL DEFAULT 1,
+  `remote_version` INT UNSIGNED NOT NULL DEFAULT 1,
+  `local_payload` JSON NOT NULL,
+  `remote_payload` JSON NOT NULL,
+  `state` VARCHAR(24) NOT NULL DEFAULT 'OPEN',
+  `resolution_strategy` VARCHAR(64) NULL,
+  `resolved_by_user_id` BINARY(16) NULL,
+  `resolved_at` DATETIME(6) NULL,
+  `resolution_note` TEXT NULL,
+  `created_at` DATETIME(6) NOT NULL,
+  `created_actor` VARCHAR(128) NOT NULL,
+  `updated_at` DATETIME(6) NOT NULL,
+  `updated_actor` VARCHAR(128) NOT NULL,
+  `row_version` INT UNSIGNED NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_t23_01` (`org_id`, `id`),
+  KEY `ix_t23_01` (`org_id`, `unit_id`, `state`, `created_at`),
+  KEY `ix_t23_02` (`org_id`, `entity_code`, `entity_id`),
+  CONSTRAINT `ck_t23_state` CHECK (`state` IN ('OPEN','RESOLVED_LOCAL','RESOLVED_REMOTE','MERGED','DISMISSED')),
+  CONSTRAINT `ck_t23_ver` CHECK (`row_version` >= 1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE `financial_operations` ADD KEY `ix_t17_fk14` (`staff_user_id`);
+ALTER TABLE `financial_operations` ADD CONSTRAINT `fk_t17_14` FOREIGN KEY (`staff_user_id`) REFERENCES `users` (`id`) ON UPDATE RESTRICT ON DELETE RESTRICT;
+ALTER TABLE `complaints` ADD CONSTRAINT `fk_t22_01` FOREIGN KEY (`org_id`, `unit_id`) REFERENCES `org_units` (`org_id`, `id`) ON UPDATE RESTRICT ON DELETE RESTRICT;
+ALTER TABLE `complaints` ADD CONSTRAINT `fk_t22_02` FOREIGN KEY (`org_id`, `booking_id`) REFERENCES `bookings` (`org_id`, `id`) ON UPDATE RESTRICT ON DELETE RESTRICT;
+ALTER TABLE `complaints` ADD CONSTRAINT `fk_t22_03` FOREIGN KEY (`customer_user_id`) REFERENCES `users` (`id`) ON UPDATE RESTRICT ON DELETE RESTRICT;
+ALTER TABLE `complaints` ADD CONSTRAINT `fk_t22_04` FOREIGN KEY (`assigned_user_id`) REFERENCES `users` (`id`) ON UPDATE RESTRICT ON DELETE RESTRICT;
+ALTER TABLE `sync_conflicts` ADD CONSTRAINT `fk_t23_01` FOREIGN KEY (`org_id`, `unit_id`) REFERENCES `org_units` (`org_id`, `id`) ON UPDATE RESTRICT ON DELETE RESTRICT;
+ALTER TABLE `sync_conflicts` ADD CONSTRAINT `fk_t23_02` FOREIGN KEY (`resolved_by_user_id`) REFERENCES `users` (`id`) ON UPDATE RESTRICT ON DELETE RESTRICT;

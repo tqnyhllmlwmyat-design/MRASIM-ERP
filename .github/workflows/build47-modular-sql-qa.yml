@@ -1,0 +1,84 @@
+name: Build 47 Modular SQL QA & Verification
+
+on:
+  push:
+    branches:
+      - release/mrasim-build47-modular-sql
+  pull_request:
+    branches:
+      - release/mrasim-build47-modular-sql
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  php-sql-and-modular-qa:
+    name: PHP Lint + 23-Table SQLite/MySQL + Modular CSP QA
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Build 47 branch
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, pdo_mysql, mbstring, json
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 1. PHP Syntax Lint (src/app, src/public, src/sync)
+        run: |
+          find src -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: 2. SQLite 23-Table Schema & FK Integrity Check
+        run: |
+          python3 - << 'PY'
+          import sqlite3, re
+          sq = open('src/database/sqlite.sql', encoding='utf-8').read()
+          conn = sqlite3.connect(':memory:')
+          conn.execute('PRAGMA foreign_keys = ON;')
+          conn.executescript(sq)
+          tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchall()]
+          assert len(tables) == 23, f"Expected 23 tables, got {len(tables)}"
+          assert 'complaints' in tables and 'sync_conflicts' in tables
+          assert conn.execute('PRAGMA integrity_check;').fetchone()[0] == 'ok'
+          assert len(conn.execute('PRAGMA foreign_key_check;').fetchall()) == 0
+          print(f"PASS: SQLite 23 tables verified ({', '.join(tables)})")
+          PY
+
+      - name: 3. JS Syntax Check (All 35 Modules + Adapter + Mobile Nav + Setup v3)
+        run: |
+          for f in src/public/modular/js/*.js src/public/modular/js/modules/*.js src/public/js/setup-wizard-v3.js; do
+            node --check "$f"
+          done
+          echo "PASS: All modular & setup JS files syntax clean."
+
+      - name: 4. Strict CSP & Zero-Forbidden-Controls Audit
+        run: |
+          python3 - << 'PY'
+          import os, re
+          for p in ['src/public/modular.php', 'src/public/setup/index.html']:
+              txt = open(p, encoding='utf-8').read()
+              assert "script-src 'self'" in txt, f"Missing strict CSP in {p}"
+              assert 'fonts.googleapis.com' not in txt, f"External font link in {p}"
+              assert not re.search(r'<script\b(?![^>]*\bsrc=)[^>]*>', txt, re.I), f"Inline script in {p}"
+          for root, _, files in os.walk('src/public/modular/js'):
+              for fn in sorted(files):
+                  if not fn.endswith('.js'): continue
+                  c = open(os.path.join(root, fn), encoding='utf-8').read()
+                  c_nc = re.sub(r'/\*.*?\*/|//[^\n]*', '', c, flags=re.S)
+                  assert not re.search(r'<select\b', c_nc, re.I), f"Forbidden <select> in {fn}"
+                  assert not re.search(r'\b(?:window\.)?(?:alert|confirm|prompt)\s*\(', c), f"Forbidden dialog in {fn}"
+          print("PASS: Strict CSP, offline fonts, and UI guardrails verified 100%.")
+          PY
+
+      - name: 5. Run Existing Sync & Core PHP Tests
+        run: |
+          if [ -f src/sync/test-native-intent-schema.php ]; then
+            php src/sync/test-native-intent-schema.php
+          fi

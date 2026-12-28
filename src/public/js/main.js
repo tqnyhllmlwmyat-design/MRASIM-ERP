@@ -46,6 +46,10 @@ function render() {
     go(state.session.staff?'overview':'login','',{mode:'staff'});return;
   }
   if (state.session.mustChangePassword && route.name!=='security') {go('security');return;}
+  if (route.name === 'modular' && state.session.staff) {
+    location.replace('./modular.php');
+    return;
+  }
   const key=route.name+'/'+route.id;
   const staffRoute = contains(adminRoutes,route.name);
   const portalRoute = contains(portalRoutes,route.name);

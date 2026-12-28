@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/../app/bootstrap.php';
+require_once __DIR__.'/../app/ModularBridge.php';
 require_once __DIR__.'/../app/HybridGateway.php';
 webHeaders('application/json');
 try {
@@ -89,7 +90,7 @@ try {
         $result=branchSyncManual($ctx,inputJSON(),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??''));
         outJson(['ok'=>true,'data'=>$result]);
     }
-    ensureMethod($route==='action'?'POST':'GET');
+    ensureMethod(in_array($route,['action','modular-sync','modular-maintenance'],true)?'POST':'GET');
     $ctx=bootContext();
     if ($route==='file') serveAttachment($ctx,(string)($_GET['id'] ?? ''));
     if ($route==='backup') serveBackup($ctx,(string)($_GET['id'] ?? ''));
@@ -101,6 +102,10 @@ try {
         'state'=>stateFor($ctx)+['backups'=>backupRows($ctx)],
         'availability'=>bookingAvailability($ctx,$_GET),
         'action'=>runAction($ctx,inputJSON()),
+        'modular-health'=>ModularBridge::health($ctx),
+        'modular-db'=>ModularBridge::readDb($ctx),
+        'modular-sync'=>ModularBridge::syncMutation($ctx,inputJSON(),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'')),
+        'modular-maintenance'=>ModularBridge::syncMutation($ctx,inputJSON(),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'')),
         default=>throw new Fault(404,'مسار الطلب غير متاح.'),
     };
     outJson(['ok'=>true,'data'=>$data]);
