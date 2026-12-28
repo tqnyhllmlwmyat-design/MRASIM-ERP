@@ -5,6 +5,7 @@ import ctypes, json, os, pathlib, re, subprocess, sys, time, urllib.request
 from datetime import date,datetime,timedelta
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
+os.environ['NO_PROXY']='127.0.0.1,localhost'
 
 OUT=pathlib.Path(sys.argv[1]).resolve(); OUT.mkdir(parents=True,exist_ok=True)
 BASE='http://127.0.0.1:43789'; PORT=9222
@@ -21,16 +22,23 @@ def capture(page,label):
         page.screenshot(path=str(OUT/(re.sub(r'[^A-Za-z0-9_-]','_',label)[:75]+'.png')),mask=[page.locator('input[type=password]')],timeout=8000)
     except Exception:pass
 
+# Loopback is accessed directly even on runners with HTTP(S)_PROXY configured.
+DIRECT=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+PROBES={}
 def targets(port):
     try:
-        with urllib.request.urlopen(f'http://127.0.0.1:{port}/json/list',timeout=3) as r:return json.load(r)
-    except Exception:return []
+        with DIRECT.open(f'http://127.0.0.1:{port}/json/list',timeout=2) as r:items=json.load(r)
+        if not isinstance(items,list):raise ValueError('CDP target list was not an array')
+        PROBES[str(port)]={'targets':[{'type':t.get('type'),'host':urlsplit(t.get('url','')).hostname,'path':urlsplit(t.get('url','')).path} for t in items]}
+        return items
+    except Exception as e:
+        PROBES[str(port)]={'probeError':type(e).__name__+': '+str(e).splitlines()[0][:120]};return []
 
 def native_page(p,host,pathprefix,timeout=180):
     global PORT
     end=time.monotonic()+timeout
     while time.monotonic()<end:
-        for port in (PORT,9222,9223):
+        for port in dict.fromkeys((PORT,9222,9223,9224)):
             tsl=targets(port)
             if any(urlsplit(t.get('url','')).hostname==host and urlsplit(t.get('url','')).path.startswith(pathprefix) for t in tsl):
                 try:
@@ -39,27 +47,43 @@ def native_page(p,host,pathprefix,timeout=180):
                         for page in ctx.pages:
                             u=urlsplit(page.url)
                             if u.hostname==host and u.path.startswith(pathprefix):
-                                PORT=port;RESULT['cdpPort']=port;save();return browser,page
-                except Exception: pass
+                                PORT=port;RESULT['cdpPort']=port;RESULT['lastCdpProbes']=PROBES.copy();save();return browser,page
+                    PROBES[str(port)]['attachError']='CDP reached but matching page not exposed by Playwright'
+                except Exception as e:PROBES[str(port)]['attachError']=safe_error(e)
         time.sleep(.5)
+    RESULT['lastCdpProbes']=PROBES.copy();save()
+    print('NATIVE_CDP_PROBES',json.dumps(PROBES,ensure_ascii=False),flush=True)
     raise RuntimeError('No actual installed WebView2 target: '+host+pathprefix)
 
 def visible(page):
     page.bring_to_front()
-    # The visible native window, not an external Chromium instance.
     try:
         u=ctypes.windll.user32;u.GetForegroundWindow.restype=ctypes.c_void_p; hwnd=u.GetForegroundWindow();u.ShowWindowAsync(ctypes.c_void_p(hwnd),3)
     except Exception:pass
     page.wait_for_timeout(400)
 
-def reopen_shortcut():
-    # Actual installed desktop shortcut; no server/provision command. Only used for a WebView target handoff.
+def reopen_native(kind):
+    # The first video proves the native wizard was already displayed, but the installer/shortcut
+    # spawned a process without an observable debugging target. Close only the idle native windows,
+    # then launch the exact installed executable as a direct child with explicit environment.
+    # No data, setup scripts, runtime binaries, or application settings are changed.
     global PORT
-    PORT=9223
-    cmd="$ErrorActionPreference='Stop'; $s=Get-ChildItem ([Environment]::GetFolderPath('CommonDesktopDirectory')) -Filter '*مراسيم*.lnk' -File | Select-Object -First 1; if(!$s){throw 'Installed shortcut unavailable'}; Start-Process -FilePath $s.FullName"
-    env=os.environ.copy();env['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS']='--force-renderer-accessibility --remote-debugging-port=9223'
-    subprocess.run(['powershell.exe','-NoProfile','-Command',cmd],env=env,check=True,timeout=30)
-    mark('إعادة فتح الاختصار المثبت','PASS','Visible shortcut used to recover native debugging target; no setup bypass.')
+    PORT=9223 if kind=='setup' else 9224
+    exe=pathlib.Path(os.environ['ProgramFiles'])/'MRASIM'/'deployment'/'windows'/'MRASIM.Desktop.exe'
+    assert exe.is_file(), 'Installed desktop executable missing'
+    profile=pathlib.Path(os.environ['LOCALAPPDATA'])/'MRASIM'/'installation.json'
+    if kind=='setup':assert not profile.exists(),'Refusing to relaunch setup after initialization'
+    else:assert profile.is_file(),'Refusing app relaunch before actual setup completion'
+    cmd="$ErrorActionPreference='Stop'; $apps=@(Get-Process -Name MRASIM.Desktop -ErrorAction SilentlyContinue); foreach($p in $apps){if($p.MainWindowHandle -ne [IntPtr]::Zero){[void]$p.CloseMainWindow()}}; foreach($p in $apps){if(!$p.WaitForExit(12000)){throw 'Existing native window did not close normally'}}"
+    subprocess.run(['powershell.exe','-NoProfile','-Command',cmd],check=True,timeout=35)
+    time.sleep(2)
+    env=os.environ.copy()
+    env['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS']=f'--force-renderer-accessibility --remote-debugging-port={PORT}'
+    env['NO_PROXY']='127.0.0.1,localhost'
+    args=[str(exe)]+([] if kind=='setup' else ['--app',BASE+'/'])
+    proc=subprocess.Popen(args,env=env,cwd=str(exe.parent))
+    RESULT.setdefault('nativeRelaunches',[]).append({'kind':kind,'pid':proc.pid,'port':PORT,'exactInstalledExecutable':True});save()
+    mark('إعادة فتح نافذة التطبيق الأصلية','PASS','Direct visible installed EXE, dedicated debugging port; no setup bypass.')
 
 def check_toggle(page,name,wanted):
     q=page.locator(f'input[name={name}]')
@@ -71,8 +95,8 @@ def form_login(page,password):
     f.locator('input[name=email]').fill('qaowner');f.locator('input[name=password]').fill(password);f.locator('button[type=submit]').click()
 
 def wizard_and_login(p):
-    try:browser,page=native_page(p,'setup.mrasim.local','/setup/',55)
-    except Exception:reopen_shortcut();browser,page=native_page(p,'setup.mrasim.local','/setup/',120)
+    try:browser,page=native_page(p,'setup.mrasim.local','/setup/',15)
+    except Exception:reopen_native('setup');browser,page=native_page(p,'setup.mrasim.local','/setup/',75)
     visible(page);page.locator('html[data-native-ready=true]').wait_for(timeout=45000)
     assert page.locator('#stepper .step-item').count()==3
     mark('معالج التهيئة الجديد بثلاث خطوات')
@@ -94,7 +118,7 @@ def wizard_and_login(p):
     except Exception:
         if not page.is_closed():raise
     try:browser,page=native_page(p,'127.0.0.1','/',80)
-    except Exception:reopen_shortcut();browser,page=native_page(p,'127.0.0.1','/',120)
+    except Exception:reopen_native('app');browser,page=native_page(p,'127.0.0.1','/',75)
     visible(page);form_login(page,os.environ['QA_TEMP_PASSWORD'])
     form=page.locator('form[data-p-form=password]');form.wait_for(timeout=90000)
     for k,v in {'current_password':os.environ['QA_TEMP_PASSWORD'],'password':os.environ['QA_OWNER_PASSWORD'],'confirm_password':os.environ['QA_OWNER_PASSWORD']}.items():form.locator(f'input[name={k}]').fill(v)
