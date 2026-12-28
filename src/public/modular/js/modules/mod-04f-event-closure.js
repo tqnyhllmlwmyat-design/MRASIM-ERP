@@ -996,5 +996,5 @@
     }
   }
 
-  API.registerScreen(SCREEN_ID, renderEventClosure);
+  API.registerScreen(SCREEN_ID, (mount, ctx) => renderEventClosure({ ...ctx, mount }));
 })(window);

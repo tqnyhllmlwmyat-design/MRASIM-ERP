@@ -18,18 +18,24 @@ with sync_playwright() as p:
     assert len(pages)==49, len(pages)
     handlers=page.evaluate("MRASIM_REGISTRY.listMountedScreens()")
     assert set(pages)<=set(handlers), sorted(set(pages)-set(handlers))
+    failures=[]
     for screen in pages:
         print("OPEN",screen,flush=True)
-        page.evaluate("(id)=>MRASIM_SHELL.navigate(id)",screen)
-        assert page.evaluate("MRASIM.getState().pageId")==screen,screen
-        assert page.locator("#screenMount").evaluate("(el)=>el.childElementCount > 0"),f"Empty screen: {screen}"
-        if screen=="app-builder-export":
-            assert page.locator("[data-export-unavailable=true]").is_visible()
-            assert page.locator("a[href='./index.php#/sync']").is_visible()
-            assert not page.locator("[data-m6c-build]").count()
-        print("MOUNT",screen,flush=True)
+        try:
+            page.evaluate("(id)=>MRASIM_SHELL.navigate(id)",screen)
+            assert page.evaluate("MRASIM.getState().pageId")==screen,screen
+            assert page.locator("#screenMount").evaluate("(el)=>el.childElementCount > 0"),f"Empty screen: {screen}"
+            if screen=="app-builder-export":
+                assert page.locator("[data-export-unavailable=true]").is_visible()
+                assert page.locator("a[href='./index.php#/sync']").is_visible()
+                assert not page.locator("[data-m6c-build]").count()
+            print("MOUNT",screen,flush=True)
+        except Exception as e:
+            failures.append(f"{screen}: {e}")
+            print("SCREEN FAILURE",screen,str(e),flush=True)
     page.set_viewport_size({"width":390,"height":844})
     page.wait_for_timeout(300)
-    assert page.locator("body").evaluate("(el)=>el.scrollWidth<=window.innerWidth"),"mobile horizontal overflow"
-    assert not errors,errors
+    if not page.locator("body").evaluate("(el)=>el.scrollWidth<=window.innerWidth"):
+        failures.append("mobile horizontal overflow")
+    assert not failures and not errors, {"screen_failures":failures,"browser_errors":errors}
     browser.close()
