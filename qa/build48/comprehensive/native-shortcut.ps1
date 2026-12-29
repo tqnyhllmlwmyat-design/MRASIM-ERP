@@ -1,10 +1,9 @@
 ﻿param([Parameter(Mandatory=$true)][string]$InstallRoot,[Parameter(Mandatory=$true)][string]$DataRoot,[Parameter(Mandatory=$true)][string]$Report)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms
-$original=$env:LOCALAPPDATA
-$isolated=Join-Path $env:RUNNER_TEMP ('b48-shortcut-'+[guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory $isolated|Out-Null
-New-Item -ItemType Junction -Path (Join-Path $isolated 'MRASIM') -Target $DataRoot|Out-Null
+$expectedData=Join-Path $env:LOCALAPPDATA 'MRASIM'
+if([IO.Path]::GetFullPath($DataRoot) -ine [IO.Path]::GetFullPath($expectedData)){throw 'Normal shortcut must use the real per-user QA data root'}
+if((Get-Item -LiteralPath $DataRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Normal shortcut test cannot use a junction'}
 $link=Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'مراسيم.lnk'
 $shell=New-Object -ComObject WScript.Shell
 $shortcut=$shell.CreateShortcut($link)
@@ -30,7 +29,6 @@ function Entry([string]$label,[string]$val){
 }
 function Click($e){$e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()}
 try {
- $env:LOCALAPPDATA=$isolated
  Start-Process -FilePath $shortcut.TargetPath -ArgumentList $shortcut.Arguments
  $null=Later 'Edit' '^اسم المستخدم' '' 180
  if(@(Get-Process 'MRASIM.Desktop' -ErrorAction SilentlyContinue|Where-Object {$_.MainWindowHandle -ne 0}).Count -ne 1){throw 'Multiple visible application windows on normal startup'}
@@ -44,6 +42,5 @@ try {
  @{shortcutTargetVerified=$true;oneWindowAtStartup=$true;visibleLogin=$true;modularWorkspaceFromNormalShortcut=$true;maintenanceLaunch=$true;video=$false}|ConvertTo-Json|Set-Content -Encoding UTF8 $Report
 }finally{
  Get-Process 'MRASIM.Desktop' -ErrorAction SilentlyContinue|Stop-Process -Force -ErrorAction SilentlyContinue
- $env:LOCALAPPDATA=$original
  & "$InstallRoot\deployment\windows\Stop-ManagedServer.ps1" -InstallRoot $InstallRoot -DataRoot $DataRoot
 }

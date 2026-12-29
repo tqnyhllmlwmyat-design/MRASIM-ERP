@@ -2,6 +2,12 @@
 $ErrorActionPreference='Stop'
 $install=Join-Path $env:RUNNER_TEMP ('mrasim-clean-install'+$TestSuffix)
 $data=Join-Path $env:RUNNER_TEMP ('mrasim-clean-data'+$TestSuffix)
+# The regular installed shortcut can only select the real per-user data directory.
+# Avoid a junction: the production lifecycle deliberately rejects reparse points.
+if($env:MRASIM_BUILD48_SHORTCUT_QA -eq '1'){
+ $data=Join-Path $env:LOCALAPPDATA 'MRASIM'
+ if(Test-Path -LiteralPath $data){throw 'Installed Build48 shortcut QA requires a fresh default profile'}
+}
 $checks=[ordered]@{syntheticData=$true;installer=$false;mysqlProvision=$false;tableCount=0;physicalTableCount=0;technicalSchemaVerified=$false;restoredPhysicalTableCount=0;restoredTechnicalSchemaVerified=$false;replacementPhysicalTableCount=0;replacementTechnicalSchemaVerified=$false;guestSession=$false;ownerLogin=$false;unauthorizedActionRejected=$false;organizationVerified=$false;installedApkExport=$false;localDraftIdempotency=$false;requestMismatchRejected=$false;encryptedBackup=$false;wrongPassphraseRejected=$false;restoreIsolatedSchema=$false;signingKeyRecovered=$false;sharedServerBranchIsolation=$false;overlapRejected=$false;mixedBranchRejected=$false;localDiscovery=$false;ddlRejected=$false;replacementServerRecovery=$false;replacementOwnerLogin=$false;replacementApkSigning=$false;scheduledBackupRegistration=$false;scheduledBackupRun=$false}
 # Microsoft MS-SHLLINK StringData and IconEnvironmentDataBlock.
 function Get-ShellLinkIconPath([string]$Path) {
