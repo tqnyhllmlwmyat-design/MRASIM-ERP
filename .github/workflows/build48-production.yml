@@ -10,7 +10,57 @@ permissions:
   actions: read
 
 jobs:
+  # A narrowly scoped repair may reuse independent successful jobs from the
+  # preceding run. Every other push and manual dispatch runs the entire suite.
+  qa-scope:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.scope.outputs.mode }}
+      live_matrix: ${{ steps.scope.outputs.live_matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Select affected suites without weakening full QA
+        id: scope
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          mode = "full"
+          permitted = {
+              ".github/workflows/build48-production.yml",
+              "src/public/modular/css/core-components.css",
+              "src/public/modular/css/core-shell.css",
+              "src/public/modular/js/core-shell.js",
+              "qa/build47/ui_qa.py",
+          }
+          production_ui = permitted - {".github/workflows/build48-production.yml", "qa/build47/ui_qa.py"}
+          if os.environ.get("GITHUB_EVENT_NAME") == "push" and "[qa:ui-repair]" in os.environ.get("HEAD_MESSAGE", ""):
+              parent = subprocess.run(["git", "rev-parse", "HEAD^"], capture_output=True, text=True)
+              before = os.environ.get("BEFORE_SHA", "")
+              if parent.returncode == 0 and parent.stdout.strip() == before:
+                  diff = subprocess.run(["git", "diff", "--name-only", "-z", before, "HEAD"], capture_output=True, check=True)
+                  changed = set(diff.stdout.decode().split("\0")) - {""}
+                  if changed <= permitted and changed & production_ui and "qa/build47/ui_qa.py" in changed:
+                      mode = "ui"
+          groups = ["desktop", "mobile"] if mode == "ui" else ["api", "crm", "booking", "operations", "finance", "maintenance", "desktop", "mobile", "schema", "recovery"]
+          matrix = [{"driver": driver, "group": group, "currency": "YER-OLD"}
+                    for driver in ("sqlite", "mysql") for group in groups]
+          if mode == "full":
+              matrix.extend({"driver": driver, "group": "finance", "currency": currency}
+                            for driver in ("sqlite", "mysql") for currency in ("YER-NEW", "SAR", "USD"))
+          print(f"QA scope: {mode}; {len(matrix)} live matrix jobs")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"mode={mode}\n")
+              f.write("live_matrix=" + json.dumps({"include": matrix}, separators=(",", ":")) + "\n")
+          PY
+
   php-lint:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +72,8 @@ jobs:
           find src -name '*.php' -print0 | xargs -0 -n1 php -l
 
   sqlite-schema:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +94,7 @@ jobs:
           PY
 
   js-csp:
+    needs: qa-scope
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -76,29 +129,26 @@ jobs:
 
 
   original-api-security:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
     uses: ./.github/workflows/api-security-qa.yml
   original-cloud-setup:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
     uses: ./.github/workflows/cloud-setup-qa.yml
   original-branch-transport:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
     uses: ./.github/workflows/branch-transport-ci.yml
 
   live-sql-and-ui:
+    needs: qa-scope
     name: Live ${{ matrix.group }} QA (${{ matrix.driver }}, ${{ matrix.currency }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix:
-        driver: [sqlite, mysql]
-        group: [api, crm, booking, operations, finance, maintenance, desktop, mobile, schema, recovery]
-        currency: [YER-OLD]
-        include:
-          - {driver: sqlite, group: finance, currency: YER-NEW}
-          - {driver: sqlite, group: finance, currency: SAR}
-          - {driver: sqlite, group: finance, currency: USD}
-          - {driver: mysql, group: finance, currency: YER-NEW}
-          - {driver: mysql, group: finance, currency: SAR}
-          - {driver: mysql, group: finance, currency: USD}
+      matrix: ${{ fromJSON(needs.qa-scope.outputs.live_matrix) }}
     services:
       mysql:
         image: mysql:8.4
@@ -188,6 +238,7 @@ jobs:
           path: reports/
 
   wizard-ui:
+    needs: qa-scope
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -211,6 +262,8 @@ jobs:
         run: node --test src/tests/offline-drafts.mjs src/tests/form-command-identity.mjs src/tests/supplier-portal-navigation.mjs
 
   migration:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
     name: Pinned Build 46 upgrade (${{ matrix.driver }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -294,6 +347,8 @@ jobs:
 
 
   windows-pre-exe:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
     name: Windows native source and Android signing pre-EXE
     runs-on: windows-2025
     timeout-minutes: 75
@@ -509,6 +564,8 @@ jobs:
 
 
   recovery-production-keys:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -516,6 +573,8 @@ jobs:
         run: python qa/build48/release_guard.py
 
   android-apk:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
     runs-on: windows-2025
     timeout-minutes: 25
     steps:

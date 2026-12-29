@@ -458,3 +458,7 @@ select:focus-visible {
 .payment48-dialog::backdrop{background:rgba(7,22,18,.68)}
 .payment48-dialog .mp-body{max-height:80dvh;overflow-y:auto}
 .payment48-dialog [hidden]{display:none!important}
+
+/* Native dialogs must not intercept input until showModal() opens them.
+   Shared modal-card/mp-box flex styles intentionally remain for open dialogs. */
+dialog:not([open]) { display: none !important; }

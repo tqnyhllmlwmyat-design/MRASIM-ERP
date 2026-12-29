@@ -66,8 +66,41 @@ with sync_playwright() as p:
             except Exception as e:
                 failures.append(f"mobile {screen}: {e}")
                 print("MOBILE SCREEN FAILURE",screen,str(e),flush=True)
-    # Use real buttons and form inputs (not direct command/API mutation).
+    # Check real native dialog lifecycle on each SQL backend and viewport.
+    # Closed dialogs must never paint or consume clicks, including after dismissal.
+    page.evaluate("()=>MRASIM_SHELL.navigate('system-health')")
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     page.evaluate("()=>MRASIM_SHELL.navigate('halls')")
+    page.wait_for_function("window.scrollY <= 1")
+    assert page.evaluate("""() => parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)
+        >= document.querySelector('.topbar').getBoundingClientRect().height""")
+    dialog_cases = [
+        ("#payment48Launch", "#mrasim-pay-modal", "button"),
+        ("#recovery48Launch", "dialog.recovery48-dialog", "escape"),
+    ]
+    for launch_selector, dialog_selector, close_method in dialog_cases:
+        print("DIALOG LIFECYCLE", dialog_selector, flush=True)
+        dialog = page.locator(dialog_selector)
+        dialog.wait_for(state="attached")
+        assert dialog.count() == 1
+        assert dialog.evaluate("(el) => !el.open && getComputedStyle(el).display === 'none'")
+        if page.locator("#mobileMenuBtn").is_visible():
+            if not page.locator("#appShell").evaluate("(el) => el.classList.contains('is-mobile-open')"):
+                page.locator("#mobileMenuBtn").click()
+        page.locator(launch_selector).click()
+        dialog.wait_for(state="visible")
+        assert dialog.evaluate("(el) => el.open && el.matches(':modal')")
+        if close_method == "escape":
+            page.keyboard.press("Escape")
+        else:
+            dialog.locator("[data-close]").click()
+        dialog.wait_for(state="hidden")
+        assert dialog.evaluate("(el) => !el.open && getComputedStyle(el).display === 'none'")
+        # Close any underlying mobile navigation through the normal screen route.
+        page.evaluate("()=>MRASIM_SHELL.navigate('halls')")
+    assert page.locator("dialog[open]").count() == 0
+
+    # Use real buttons and form inputs (not direct command/API mutation).
     page.get_by_role("button",name="+ إضافة قاعة رئيسية",exact=True).click()
     page.locator("#ci_name").fill("QA Visible Hall")
     page.locator("#ci_code").fill("QA-VISIBLE-HALL")

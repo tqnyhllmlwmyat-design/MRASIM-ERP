@@ -1,3 +1,13 @@
+/* Browser scroll-to-element/focus must clear the responsive sticky topbar. */
+html {
+  scroll-padding-block-start: calc(var(--mrasim-topbar-visible-height, var(--topbar-h, 64px)) + 10px);
+}
+@media (max-width: 960px) {
+  html {
+    scroll-padding-block-end: calc(var(--mrasim-mob-nav-h, 64px) + env(safe-area-inset-bottom, 0px) + 10px);
+  }
+}
+
 .app-shell {
   display: flex;
   min-height: 100vh;

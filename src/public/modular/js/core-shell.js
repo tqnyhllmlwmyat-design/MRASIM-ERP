@@ -97,6 +97,18 @@
       return;
     }
     const appShell = document.getElementById('appShell');
+    const topbar = appShell.querySelector('.topbar');
+    if (topbar) {
+      const updateTopbarHeight = () => document.documentElement.style.setProperty(
+        '--mrasim-topbar-visible-height', `${Math.ceil(topbar.getBoundingClientRect().height)}px`
+      );
+      updateTopbarHeight();
+      if (typeof global.ResizeObserver === 'function') {
+        new global.ResizeObserver(updateTopbarHeight).observe(topbar);
+      } else {
+        global.addEventListener('resize', updateTopbarHeight);
+      }
+    }
     const wsTrigger = document.getElementById('wsTrigger');
     const wsTriggerIcon = document.getElementById('wsTriggerIcon');
     const wsTriggerTitle = document.getElementById('wsTriggerTitle');
@@ -401,11 +413,17 @@
       collapseIcon.style.transform = st.collapsed ? 'rotate(180deg)' : 'rotate(0deg)';
     }
 
+    let renderedPageId = null;
     function renderAll() {
+      const nextPageId = API.getState().pageId;
+      const pageChanged = nextPageId !== renderedPageId;
+      renderedPageId = nextPageId;
       renderCollapseState();
       renderSidebar();
       renderTopControls();
       renderMainStage();
+      // A new screen starts at its own header; same-page edits preserve scroll.
+      if (pageChanged) global.scrollTo({ top: 0, left: 0, behavior: 'instant' });
       const total = getTotalScreenCount();
       const mounted = REG.listMountedScreens().length;
       if (allScreensSub) {
