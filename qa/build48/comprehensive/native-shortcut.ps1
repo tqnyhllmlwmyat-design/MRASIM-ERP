@@ -48,6 +48,7 @@ public static class B48ShortcutNative {
  [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]public static extern uint GetLongPathName(string path,StringBuilder output,uint length);
  [DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr hwnd);
  [DllImport("user32.dll")]public static extern bool ShowWindowAsync(IntPtr hwnd,int mode);
+ [DllImport("user32.dll")]public static extern IntPtr GetForegroundWindow();
 }
 "@
 function LongPath([string]$path){
@@ -87,15 +88,53 @@ function Later([string]$kind,[string]$pattern,[string]$id='',[int]$seconds=90){
  };Start-Sleep -Milliseconds 500}while([DateTime]::UtcNow -lt $end)
  throw "Visible shortcut control not found: $kind $pattern $id"
 }
-function Entry([string]$label,[string]$val){
- $e=Later 'Edit' $label '' 120
- $p=Get-Process -Id $e.Current.ProcessId -ErrorAction SilentlyContinue
- if($p -and $p.MainWindowHandle){[void][B48ShortcutNative]::ShowWindowAsync($p.MainWindowHandle,3);[void][B48ShortcutNative]::SetForegroundWindow($p.MainWindowHandle)}
- $e.SetFocus()
- if(!$e.Current.IsPassword){$e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($val)}
- else{[Windows.Forms.Clipboard]::SetText($val);try{[Windows.Forms.SendKeys]::SendWait('^a');[Windows.Forms.SendKeys]::SendWait('^v')}finally{[Windows.Forms.Clipboard]::Clear()}}
+function FocusApp{
+ $apps=@(Get-Process 'MRASIM.Desktop' -ErrorAction SilentlyContinue|Where-Object {$_.MainWindowHandle -ne 0})
+ if($apps.Count -ne 1){throw 'Expected exactly one visible login window before entering credentials'}
+ $hwnd=$apps[0].MainWindowHandle
+ [void][B48ShortcutNative]::ShowWindowAsync($hwnd,3)
+ [void][B48ShortcutNative]::SetForegroundWindow($hwnd)
+ Start-Sleep -Milliseconds 350
 }
-function Click($e){$e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()}
+function Entry([string]$label,[string]$val){
+ FocusApp
+ $e=Later 'Edit' $label '' 120
+ $e.SetFocus();Start-Sleep -Milliseconds 350
+ if(!$e.Current.HasKeyboardFocus){throw "Visible input lacks keyboard focus: $label"}
+ if(!$e.Current.IsPassword){
+  $pattern=$e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+  $pattern.SetValue($val);Start-Sleep -Milliseconds 350
+  if($pattern.Current.Value -cne $val){throw 'Visible username entry was not accepted'}
+ }else{
+  # The earlier test cleared the clipboard immediately after asynchronous
+  # paste, and focused the UIA provider process rather than the host window.
+  # Type synthetic credentials directly into the confirmed focused field.
+  if($val -cnotmatch '^[A-Za-z0-9!-]+$'){throw 'Unexpected synthetic password character'}
+  [Windows.Forms.SendKeys]::SendWait('^a')
+  [Windows.Forms.SendKeys]::SendWait($val)
+  Start-Sleep -Milliseconds 500
+ }
+}
+function Click($e){
+ $e.SetFocus();Start-Sleep -Milliseconds 250
+ $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+ Start-Sleep -Milliseconds 700
+}
+function DescribeVisibleState{
+ $controls=@(foreach($e in @(Nodes)){
+  try{
+   $c=$e.Current
+   if(!$c.IsOffscreen -and $c.ControlType.ProgrammaticName -in @('ControlType.Button','ControlType.Hyperlink','ControlType.Text','ControlType.Document','ControlType.Edit')){
+    # Never include a value or password. Restrict label lengths; QA data only.
+    $name=if($c.IsPassword){'[masked field]'}else{$c.Name}
+    if($name.Length -gt 150){$name=$name.Substring(0,150)}
+    @{kind=$c.ControlType.ProgrammaticName;name=$name;id=$c.AutomationId;enabled=$c.IsEnabled}
+   }
+  }catch{}
+ })
+ @{controls=@($controls|Select-Object -First 120);foreground=[B48ShortcutNative]::GetForegroundWindow().ToInt64()}|ConvertTo-Json -Depth 4|Set-Content -Encoding UTF8 ($Report+'.failure.json')
+ Write-Host ('Visible shortcut controls: '+(($controls|Where-Object {$_.kind -in @('ControlType.Button','ControlType.Hyperlink')}|Select-Object -First 30|ForEach-Object {$_.name}) -join ' | '))
+}
 try {
  # Invoke the actual installed shortcut, not a reconstructed launch command.
  Invoke-Item -LiteralPath $link
@@ -103,14 +142,20 @@ try {
  $visible=@(Get-Process 'MRASIM.Desktop' -ErrorAction SilentlyContinue|Where-Object {$_.MainWindowHandle -ne 0})
  if($visible.Count -ne 1){throw 'Multiple visible application windows on normal startup'}
  if((LongPath $visible[0].Path) -ine $canonical){throw 'The visible program was not started from the installed executable'}
+ Write-Host 'PASS installed shortcut target, single visible login window and process path'
  Entry '^اسم المستخدم' 'qaowner'
  Entry '^كلمة المرور' $env:QA_OWNER_PASSWORD
  Click (Later 'Button' '^تسجيل الدخول$')
+ Write-Host 'Submitted login through the focused native window'
  $null=Later 'Button' '^دليل كل الشاشات$' 'allScreensBtn' 120
+ Write-Host 'PASS native shortcut login reached modular workspace'
  $m=Later 'Button' '^مركز التشغيل والصيانة' 'nativeManagementLaunch' 60
  Click $m
  $null=Later 'Button' '^إنشاء نسخة احتياطية مشفرة$' '' 90
  @{shortcutTargetVerified=$true;oneWindowAtStartup=$true;visibleLogin=$true;modularWorkspaceFromNormalShortcut=$true;maintenanceLaunch=$true;video=$false}|ConvertTo-Json|Set-Content -Encoding UTF8 $Report
+}catch{
+ try{DescribeVisibleState}catch{Write-Warning 'Could not capture visible control diagnostics'}
+ throw
 }finally{
  Get-Process 'MRASIM.Desktop' -ErrorAction SilentlyContinue|Stop-Process -Force -ErrorAction SilentlyContinue
  & "$InstallRoot\deployment\windows\Stop-ManagedServer.ps1" -InstallRoot $InstallRoot -DataRoot $DataRoot
