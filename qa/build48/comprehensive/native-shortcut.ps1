@@ -49,6 +49,8 @@ public static class B48ShortcutNative {
  [DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr hwnd);
  [DllImport("user32.dll")]public static extern bool ShowWindowAsync(IntPtr hwnd,int mode);
  [DllImport("user32.dll")]public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")]public static extern void mouse_event(uint f,uint dx,uint dy,int data,UIntPtr info);
 }
 "@
 function LongPath([string]$path){
@@ -76,16 +78,23 @@ if($fields[8]){
 $resolved=@($candidates|ForEach-Object {LongPath $_}|Where-Object {$_})
 Write-Host ("Shortcut target COM=[{0}], arguments COM=[{1}], raw args=[{2}], raw base=[{3}], expected=[{4}]" -f $shortcut.TargetPath,$shortcut.Arguments,$fields[32],$basePath,$canonical)
 if($canonical -notin $resolved){throw 'Installed shell link target does not resolve to the expected executable'}
-function Nodes{
- foreach($p in @(Get-Process 'MRASIM.Desktop' -ErrorAction SilentlyContinue|Where-Object {$_.MainWindowHandle -ne 0})){
+function Nodes([int]$HostProcessId=0){
+ foreach($p in @(Get-Process 'MRASIM.Desktop' -ErrorAction SilentlyContinue|Where-Object {$_.MainWindowHandle -ne 0 -and (!$HostProcessId -or $_.Id -eq $HostProcessId)})){
   try{$root=[Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle);foreach($e in $root.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)){$e}}catch{}
  }
 }
-function Later([string]$kind,[string]$pattern,[string]$id='',[int]$seconds=90){
+function FindControl([string]$kind,[string]$pattern,[string]$id='', [int]$HostProcessId=0,[switch]$AllowOffscreen){
+ foreach($e in @(Nodes $HostProcessId)){
+  try{$c=$e.Current;if(($kind -eq '*' -or $c.ControlType.ProgrammaticName -eq ('ControlType.'+$kind)) -and ($AllowOffscreen -or !$c.IsOffscreen) -and $c.IsEnabled -and (($id -and $c.AutomationId -eq $id) -or ($pattern -and $c.Name.Trim() -match $pattern))){return $e}}catch{}
+ }
+}
+function Later([string]$kind,[string]$pattern,[string]$id='',[int]$seconds=90,[int]$HostProcessId=0,[switch]$AllowOffscreen){
  $end=[DateTime]::UtcNow.AddSeconds($seconds)
- do{foreach($e in @(Nodes)){
-  try{$c=$e.Current;if(($kind -eq '*' -or $c.ControlType.ProgrammaticName -eq ('ControlType.'+$kind)) -and !$c.IsOffscreen -and $c.IsEnabled -and (($id -and $c.AutomationId -eq $id) -or ($pattern -and $c.Name.Trim() -match $pattern))){return $e}}catch{}
- };Start-Sleep -Milliseconds 500}while([DateTime]::UtcNow -lt $end)
+ do{
+  $e=FindControl $kind $pattern $id $HostProcessId -AllowOffscreen:$AllowOffscreen
+  if($e){return $e}
+  Start-Sleep -Milliseconds 400
+ }while([DateTime]::UtcNow -lt $end)
  throw "Visible shortcut control not found: $kind $pattern $id"
 }
 function FocusApp{
@@ -120,20 +129,92 @@ function Click($e){
  $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
  Start-Sleep -Milliseconds 700
 }
+function FocusMaintenance($process){
+ $process.Refresh();$handle=$process.MainWindowHandle
+ if($handle -eq [IntPtr]::Zero){throw 'Maintenance window has no main handle'}
+ [void][B48ShortcutNative]::ShowWindowAsync($handle,3)
+ [void][B48ShortcutNative]::SetForegroundWindow($handle)
+ Start-Sleep -Milliseconds 350
+ if([B48ShortcutNative]::GetForegroundWindow() -ne $handle){
+  [void]$shell.AppActivate([int]$process.Id);Start-Sleep -Milliseconds 350
+ }
+ if([B48ShortcutNative]::GetForegroundWindow() -ne $handle){throw 'Maintenance window did not become foreground'}
+}
+function RevealMaintenanceButton($process,[string]$label){
+ FocusMaintenance $process
+ $pattern='^'+[regex]::Escape($label)+'$'
+ $e=FindControl 'Button' $pattern '' $process.Id -AllowOffscreen
+ if($e){
+  try{
+   $scroll=$null
+   if($e.Current.IsOffscreen -and $e.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView()}
+   $e.SetFocus();Start-Sleep -Milliseconds 250
+  }catch{}
+ }
+ $e=FindControl 'Button' $pattern '' $process.Id
+ if($e){return $true}
+ # Chrome accessibility may not expose offscreen controls until the viewport
+ # reaches them. Traverse the actual focused window with ordinary scrolling.
+ FocusMaintenance $process
+ $root=[Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+ $rect=$root.Current.BoundingRectangle
+ if($rect.Width -lt 100 -or $rect.Height -lt 100){throw 'Maintenance window rectangle unavailable'}
+ [void][B48ShortcutNative]::SetCursorPos([int]($rect.X+$rect.Width*0.4),[int]($rect.Y+$rect.Height*0.7))
+ [B48ShortcutNative]::mouse_event(0x0800,0,0,2400,[UIntPtr]::Zero);Start-Sleep -Milliseconds 400
+ for($i=0;$i -le 12;$i++){
+  $e=FindControl 'Button' $pattern '' $process.Id
+  if($e){return $true}
+  if([B48ShortcutNative]::GetForegroundWindow() -ne $process.MainWindowHandle){throw 'Maintenance focus changed during scrolling'}
+  [B48ShortcutNative]::mouse_event(0x0800,0,0,-360,[UIntPtr]::Zero);Start-Sleep -Milliseconds 350
+ }
+ throw "Maintenance button missing, disabled or unreachable after scroll: $label"
+}
+function VerifyMaintenanceButtons([int]$loginProcessId){
+ # Opened by the actual modular sidebar button; never start another host ourselves.
+ $end=[DateTime]::UtcNow.AddSeconds(60);$center=$null
+ do {
+  foreach($p in @(Get-Process 'MRASIM.Desktop' -ErrorAction SilentlyContinue|Where-Object {$_.Id -ne $loginProcessId -and $_.MainWindowHandle -ne 0})){
+   try{
+    if((LongPath $p.Path) -ieq $canonical -and (FindControl '*' '^(إدارة تشغيل مراسيم$|شعار التطبيق — اختياري)' '' $p.Id -AllowOffscreen)){$center=$p;break}
+   }catch{}
+  }
+  if($center){break}
+  Start-Sleep -Milliseconds 400
+ }while([DateTime]::UtcNow -lt $end)
+ if(!$center){throw 'A separate installed maintenance window did not open'}
+ Write-Host 'PASS actual maintenance window launched from modular sidebar'
+ FocusMaintenance $center
+ # Verify every local operation control, not only the first button and not
+ # by invoking destructive operations. Independent-branch renewal is conditional.
+ $labels=@('إنشاء تطبيق Android','إنشاء نسخة احتياطية مشفرة','التحقق واستخراج النسخة للاستعادة','تفعيل النسخ اليومي','تعطيل النسخ اليومي','إيقاف الخادم بأمان')
+ $results=@(foreach($label in $labels){
+  try{
+   $null=RevealMaintenanceButton $center $label
+   Write-Host ("PASS visible maintenance button: "+$label)
+   @{label=$label;status='PASS'}
+  }catch{
+   Write-Warning ("FAIL maintenance button: "+$label+'; '+$_.Exception.Message)
+   @{label=$label;status='FAIL';reason=$_.Exception.Message}
+  }
+ })
+ $results|ConvertTo-Json -Depth 4|Set-Content -Encoding UTF8 ($Report+'.maintenance-buttons.json')
+ if(@($results|Where-Object {$_.status -ne 'PASS'}).Count){throw 'One or more local maintenance buttons were not reachable; see complete button audit'}
+ return $results
+}
 function DescribeVisibleState{
  $controls=@(foreach($e in @(Nodes)){
   try{
    $c=$e.Current
-   if(!$c.IsOffscreen -and $c.ControlType.ProgrammaticName -in @('ControlType.Button','ControlType.Hyperlink','ControlType.Text','ControlType.Document','ControlType.Edit')){
+   if($c.ControlType.ProgrammaticName -in @('ControlType.Button','ControlType.Hyperlink','ControlType.Text','ControlType.Document','ControlType.Edit')){
     # Never include a value or password. Restrict label lengths; QA data only.
     $name=if($c.IsPassword){'[masked field]'}else{$c.Name}
     if($name.Length -gt 150){$name=$name.Substring(0,150)}
-    @{kind=$c.ControlType.ProgrammaticName;name=$name;id=$c.AutomationId;enabled=$c.IsEnabled}
+    @{kind=$c.ControlType.ProgrammaticName;name=$name;id=$c.AutomationId;enabled=$c.IsEnabled;offscreen=$c.IsOffscreen}
    }
   }catch{}
  })
  @{controls=@($controls|Select-Object -First 120);foreground=[B48ShortcutNative]::GetForegroundWindow().ToInt64()}|ConvertTo-Json -Depth 4|Set-Content -Encoding UTF8 ($Report+'.failure.json')
- Write-Host ('Visible shortcut controls: '+(($controls|Where-Object {$_.kind -in @('ControlType.Button','ControlType.Hyperlink')}|Select-Object -First 30|ForEach-Object {$_.name}) -join ' | '))
+ Write-Host ('Visible shortcut controls: '+(($controls|Where-Object {$_.kind -in @('ControlType.Button','ControlType.Hyperlink') -and !$_.offscreen}|Select-Object -First 30|ForEach-Object {$_.name}) -join ' | '))
 }
 try {
  # Invoke the actual installed shortcut, not a reconstructed launch command.
@@ -149,10 +230,10 @@ try {
  Write-Host 'Submitted login through the focused native window'
  $null=Later 'Button' '^دليل كل الشاشات$' 'allScreensBtn' 120
  Write-Host 'PASS native shortcut login reached modular workspace'
- $m=Later 'Button' '^مركز التشغيل والصيانة' 'nativeManagementLaunch' 60
+ $m=Later 'Button' '^مركز التشغيل والصيانة — Windows$' 'nativeManagementLaunch' 60
  Click $m
- $null=Later 'Button' '^إنشاء نسخة احتياطية مشفرة$' '' 90
- @{shortcutTargetVerified=$true;oneWindowAtStartup=$true;visibleLogin=$true;modularWorkspaceFromNormalShortcut=$true;maintenanceLaunch=$true;video=$false}|ConvertTo-Json|Set-Content -Encoding UTF8 $Report
+ $buttons=@(VerifyMaintenanceButtons $visible[0].Id)
+ @{shortcutTargetVerified=$true;oneWindowAtStartup=$true;visibleLogin=$true;modularWorkspaceFromNormalShortcut=$true;maintenanceLaunch=$true;maintenanceButtons=$buttons;video=$false}|ConvertTo-Json|Set-Content -Encoding UTF8 $Report
 }catch{
  try{DescribeVisibleState}catch{Write-Warning 'Could not capture visible control diagnostics'}
  throw
