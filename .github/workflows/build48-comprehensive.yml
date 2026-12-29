@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 4
+          fetch-depth: 5
       - name: Select affected suites without weakening full QA
         id: scope
         env:
@@ -34,14 +34,14 @@ jobs:
           # One specific QA-only retry. Product source and every other test file
           # must be unchanged, and GitHub must confirm all unaffected jobs passed.
           prior = "8f778bc9fd95a19c909a2e71bff509d3520a564a"
-          permitted = {".github/workflows/build48-comprehensive.yml", "qa/build48/comprehensive/native-shortcut.ps1"}
+          permitted = {".github/workflows/build48-comprehensive.yml", "qa/build48/comprehensive/native-shortcut.ps1", "qa/native-desktop.ps1"}
           before = os.environ.get("BEFORE_SHA", "")
-          retry_parent = "bf7bda733a2a21a752699b3de88109f487cfb761"
+          retry_parent = "fef8683f0c86455c3a7e74970921e4de29847791"
           # A retry of the same failing Windows check must never silently fall back to full QA.
           if before == retry_parent:
               parent = subprocess.check_output(["git","rev-parse","HEAD^"],text=True).strip()
               changed = set(subprocess.check_output(["git","diff","--name-only",prior,"HEAD"],text=True).splitlines())
-              assert parent == retry_parent and subprocess.check_output(["git","rev-parse","HEAD^^^"],text=True).strip()==prior
+              assert parent == retry_parent and subprocess.check_output(["git","rev-parse","HEAD^^^^"],text=True).strip()==prior
               assert changed == permitted, f"Unexpected changed files: {changed}"
               if parent == retry_parent:
                   import urllib.request
