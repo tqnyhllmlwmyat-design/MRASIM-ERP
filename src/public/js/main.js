@@ -45,7 +45,8 @@ function render() {
   if ((!modules.customers && (publicRoutes.includes(route.name)||clientRoutes.includes(route.name)||route.name==='signup'||(route.name==='login'&&route.query.get('mode')==='customer'))) || (!modules.suppliers && (supplierPortal || (route.name==='login' && route.query.get('mode')==='supplier')))) {
     go(state.session.staff?'overview':'login','',{mode:'staff'});return;
   }
-  if (state.session.mustChangePassword && route.name!=='security') {go('security');return;}
+  if (state.session.mustChangePassword && route.name!=='security') {go('security','',route.query.get('next')==='modular'?{next:'modular'}:{});return;}
+  if (route.name==='login' && route.query.get('next')==='modular' && state.session.staff && !state.session.mustChangePassword) {location.replace('./modular.php');return;}
   if (route.name === 'modular' && state.session.staff) {
     location.replace('./modular.php');
     return;

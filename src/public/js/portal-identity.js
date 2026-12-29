@@ -26,7 +26,7 @@ export function returnFromLogin(route) {
     return {name:next,id:/^[0-9a-f]{32}$/i.test(target) ? target : '',query:out};
 }
 function continueLogin(route) {
-    if (state.session.mustChangePassword) {go('security');return;}
+    if (state.session.mustChangePassword) {go('security','',route.query.get('next')==='modular'?{next:'modular'}:{});return;}
     const next=returnFromLogin(route);
     go(next.name,next.id,next.query);
 }
@@ -86,7 +86,7 @@ function verify(route) {
 }
 function forgot() {
     return authCard({title:'استعادة الوصول للحساب',subtitle:'أنشئ رمز الطلب، واعرضه للجهة المعتمدة، ثم الصق رمز الاعتماد على الجهاز نفسه.',glyph:'key',
-        body:form('forgot',field('اسم المستخدم أو رقم الهاتف','identity',{required:true,max:254,full:true}),'إنشاء طلب الاستعادة')
+        body:form('forgot',field('اسم المستخدم أو رقم الهاتف (اتركه فارغاً إن سبق ربط الجهاز)','identity',{max:254,full:true}),'إنشاء طلب الاستعادة')
             +'<div data-recovery-request hidden><p data-recovery-destination></p><textarea dir="ltr" rows="4" readonly aria-label="رمز الطلب"></textarea></div>'
             +form('recovery-verify',field('رمز الاعتماد','approval',{type:'textarea',required:true,full:true,max:24000}),'التحقق من الرمز')
             +'<div data-recovery-reset hidden>'+form('reset',hidden('approval','')+field('اسم المستخدم الجديد (اختياري)','username',{max:254,full:true})+authPassword('password','كلمة المرور الجديدة',true)+authPassword('confirm_password','تأكيد كلمة المرور الجديدة',true),'حفظ بيانات الدخول الجديدة')+'</div>'
@@ -282,6 +282,7 @@ export async function identitySubmit(key,data,el) {
         notify('حُفظت كلمة المرور الجديدة.');
         el.reset();
         if (!currentUser()) go('login');
+        else if(state.session.staff && route.query.get('next')==='modular')go('modular');
         return;
     }
     const prefs=currentUser()?.notification_preferences || {};

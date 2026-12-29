@@ -593,6 +593,7 @@ function authLogin(Context $ctx, array $data): array
     authActivateSession($result);
     $view=authView($ctx);
     if (!$view['session']['user']) throw new Fault(403,'هذا الحساب لا يملك مساحة عمل مفعلة. تواصل مع الإدارة.');
+    recovery48RememberLogin($ctx,$user,$remember);
     return $view;
 }
 

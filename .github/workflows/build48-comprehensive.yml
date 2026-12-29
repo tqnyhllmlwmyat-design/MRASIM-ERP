@@ -1,0 +1,930 @@
+name: Build 48 Comprehensive Acceptance (no video)
+
+on:
+  push:
+    branches: [qa/build48-comprehensive-acceptance]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # A narrowly scoped repair may reuse independent successful jobs from the
+  # preceding run. Every other push and manual dispatch runs the entire suite.
+  qa-scope:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.scope.outputs.mode }}
+      live_matrix: ${{ steps.scope.outputs.live_matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Select affected suites without weakening full QA
+        id: scope
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          mode = "full"
+          permitted = {
+              ".github/workflows/build48-production.yml",
+              "src/public/modular/css/core-components.css",
+              "src/public/modular/css/core-shell.css",
+              "src/public/modular/js/core-shell.js",
+              "qa/build47/ui_qa.py",
+          }
+          production_ui = permitted - {".github/workflows/build48-production.yml", "qa/build47/ui_qa.py"}
+          if False:  # Never reuse prior test results for comprehensive acceptance.
+              parent = subprocess.run(["git", "rev-parse", "HEAD^"], capture_output=True, text=True)
+              before = os.environ.get("BEFORE_SHA", "")
+              if parent.returncode == 0 and parent.stdout.strip() == before:
+                  diff = subprocess.run(["git", "diff", "--name-only", "-z", before, "HEAD"], capture_output=True, check=True)
+                  changed = set(diff.stdout.decode().split("\0")) - {""}
+                  if changed <= permitted and changed & production_ui and "qa/build47/ui_qa.py" in changed:
+                      mode = "ui"
+          groups = ["desktop", "mobile"] if mode == "ui" else ["api", "crm", "booking", "operations", "finance", "maintenance", "desktop", "mobile", "schema", "recovery", "recovery-extended", "portal-ui", "finance-mixed", "load"]
+          matrix = [{"driver": driver, "group": group, "currency": "YER-OLD"}
+                    for driver in ("sqlite", "mysql") for group in groups]
+          if mode == "full":
+              matrix.extend({"driver": driver, "group": "finance", "currency": currency}
+                            for driver in ("sqlite", "mysql") for currency in ("YER-NEW", "SAR", "USD"))
+          print(f"QA scope: {mode}; {len(matrix)} live matrix jobs")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"mode={mode}\n")
+              f.write("live_matrix=" + json.dumps({"include": matrix}, separators=(",", ":")) + "\n")
+          PY
+
+  php-lint:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+      - name: 1. PHP Syntax Lint (src/app, src/public, src/sync)
+        run: |
+          find src -name '*.php' -print0 | xargs -0 -n1 php -l
+
+  sqlite-schema:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 2. SQLite 23-Table Schema & FK Integrity Check
+        run: |
+          python3 - << 'PY'
+          import sqlite3, re
+          sq = open('src/database/sqlite.sql', encoding='utf-8').read()
+          conn = sqlite3.connect(':memory:')
+          conn.execute('PRAGMA foreign_keys = ON;')
+          conn.executescript(sq)
+          tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchall()]
+          assert len(tables) == 23, f"Expected 23 tables, got {len(tables)}"
+          assert 'complaints' in tables and 'sync_conflicts' in tables
+          assert conn.execute('PRAGMA integrity_check;').fetchone()[0] == 'ok'
+          assert len(conn.execute('PRAGMA foreign_key_check;').fetchall()) == 0
+          print(f"PASS: SQLite 23 tables verified ({', '.join(tables)})")
+          PY
+
+  js-csp:
+    needs: qa-scope
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: 3. JS Syntax Check (All 35 Modules + Adapter + Mobile Nav + Setup v3)
+        run: |
+          for f in src/public/modular/js/*.js src/public/modular/js/modules/*.js src/public/js/setup-wizard-v3.js; do
+            node --check "$f"
+          done
+          echo "PASS: All modular & setup JS files syntax clean."
+
+      - name: 4. Strict CSP & Zero-Forbidden-Controls Audit
+        run: |
+          python3 - << 'PY'
+          import os, re
+          for p in ['src/public/modular.php', 'src/public/setup/index.html']:
+              txt = open(p, encoding='utf-8').read()
+              assert "script-src 'self'" in txt, f"Missing strict CSP in {p}"
+              assert 'fonts.googleapis.com' not in txt, f"External font link in {p}"
+              assert not re.search(r'<script\b(?![^>]*\bsrc=)[^>]*>', txt, re.I), f"Inline script in {p}"
+          for root, _, files in os.walk('src/public/modular/js'):
+              for fn in sorted(files):
+                  if not fn.endswith('.js'): continue
+                  c = open(os.path.join(root, fn), encoding='utf-8').read()
+                  c_nc = re.sub(r'/\*.*?\*/|//[^\n]*', '', c, flags=re.S)
+                  assert not re.search(r'<select\b', c_nc, re.I), f"Forbidden <select> in {fn}"
+                  assert not re.search(r'\b(?:window\.)?(?:alert|confirm|prompt)\s*\(', c), f"Forbidden dialog in {fn}"
+          print("PASS: Strict CSP, offline fonts, and UI guardrails verified 100%.")
+          PY
+
+
+  original-api-security:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
+    uses: ./.github/workflows/api-security-qa.yml
+  original-cloud-setup:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
+    uses: ./.github/workflows/cloud-setup-qa.yml
+  original-branch-transport:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
+    uses: ./.github/workflows/branch-transport-ci.yml
+
+  live-sql-and-ui:
+    needs: qa-scope
+    name: Live ${{ matrix.group }} QA (${{ matrix.driver }}, ${{ matrix.currency }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.qa-scope.outputs.live_matrix) }}
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: mrasim_qa
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-test-only
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-test-only -D mrasim_qa -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      QA_OWNER_PASSWORD: Synthetic-owner-2026!
+      QA_VIEWPORT_GROUP: ${{ matrix.group }}
+      QA_DRIVER: ${{ matrix.driver }}
+      QA_CURRENCY: ${{ matrix.currency }}
+      MRASIM_DB_USER: qa
+      MRASIM_DB_PASSWORD: qa-test-only
+      MRASIM_PUBLIC_SLUG: mrasim
+      MRASIM_DEMO: '0'
+      MRASIM_MAIL_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, pdo_mysql, mbstring, sodium
+      - name: Provision the actual database and launch PHP server
+        id: provision
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports "$RUNNER_TEMP/mrasim-build47"
+          export MRASIM_STORAGE="$RUNNER_TEMP/mrasim-build47"
+          if [[ "$QA_DRIVER" == mysql ]]; then
+            export MRASIM_DB_DSN="mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=mrasim_qa;charset=utf8mb4"
+          else
+            export MRASIM_DB_DSN="sqlite:$MRASIM_STORAGE/mrasim.sqlite"
+          fi
+          echo "MRASIM_DB_DSN=$MRASIM_DB_DSN" >> "$GITHUB_ENV"
+          echo "MRASIM_STORAGE=$MRASIM_STORAGE" >> "$GITHUB_ENV"
+          php qa/build47/provision.php
+          if [[ "$QA_VIEWPORT_GROUP" =~ ^(recovery-extended|portal-ui|finance-mixed)$ ]]; then php qa/build48/comprehensive/provision_roles.php; fi
+          export QA_HTTP="$(python qa/free-test-ports.py 1)"
+          echo "QA_HTTP=$QA_HTTP" >> "$GITHUB_ENV"
+          PHP_CLI_SERVER_WORKERS=4 php -S "127.0.0.1:$QA_HTTP" -t src/public >reports/server.log 2>&1 &
+          for i in {1..30}; do
+            if curl -fsS "http://127.0.0.1:$QA_HTTP/api.php?r=session" >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          tail -n 60 reports/server.log
+          exit 1
+      - name: Test recovery crypto, security, single-use and owner protection
+        if: matrix.group == 'recovery'
+        run: |
+          python -m pip install -r tools/requirements-recovery.txt
+          python qa/build48/recovery_e2e.py
+          php qa/build48/recovery_sql.php
+      - name: Extended account recovery, role, session, replay and real issuer tests
+        if: matrix.group == 'recovery-extended'
+        run: |
+          python -m pip install -r tools/requirements-recovery.txt
+          python qa/build48/comprehensive/recovery_extended.py
+      - name: One institution with all four currencies and bank approval evidence
+        if: matrix.group == 'finance-mixed'
+        run: python qa/build48/comprehensive/finance_mixed.py
+      - name: Bounded concurrent real reads and duplicate writes
+        if: matrix.group == 'load'
+        run: python qa/build48/comprehensive/load.py
+      - name: Exercise SQL projection, authorization and real catalog writes
+        if: matrix.group == 'api'
+        run: python qa/build47/bridge_qa.py
+      - name: Verify canonical document digest contract and reject tampered content
+        if: matrix.group == 'booking'
+        run: php qa/build47/document-digest-qa.php
+      - name: Execute the selected domain group
+        if: contains(fromJSON('["crm","booking","operations","finance","maintenance"]'), matrix.group)
+        run: python qa/build47/domain_groups_qa.py
+      - name: Verify installed schema
+        if: matrix.group == 'schema'
+        run: python qa/build47/schema_qa.py
+      - name: Install real Chromium browser test environment
+        if: (matrix.group == 'desktop' || matrix.group == 'mobile' || matrix.group == 'portal-ui') && steps.provision.outcome == 'success'
+        id: chromium
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Exercise authenticated modular screens at desktop and phone widths
+        if: (matrix.group == 'desktop' || matrix.group == 'mobile') && steps.provision.outcome == 'success' && steps.chromium.outcome == 'success'
+        run: python qa/build47/ui_qa.py
+      - name: Actual visible portal recovery and bank account workflows
+        if: matrix.group == 'portal-ui' && steps.chromium.outcome == 'success'
+        run: python qa/build48/comprehensive/portal_ui.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build48-${{ matrix.driver }}-${{ matrix.group }}-${{ matrix.currency }}-server-log
+          path: reports/
+
+  wizard-ui:
+    needs: qa-scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Three-step wizard (simulated native bridge)
+        run: python qa/build47/wizard_ui_qa.py
+      - name: Original operations center UI
+        if: always()
+        run: python qa/test-desktop-control-ui.py
+      - name: Shared modal windows
+        if: always()
+        run: python qa/test-shared-dialog-ui.py
+      - name: Offline drafts, request identity, supplier portal navigation
+        if: always()
+        run: node --test src/tests/offline-drafts.mjs src/tests/form-command-identity.mjs src/tests/supplier-portal-navigation.mjs
+
+  migration:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
+    name: Pinned Build 46 upgrade (${{ matrix.driver }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        driver: [sqlite, mysql]
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: mrasim_qa
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-test-only
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-test-only -D mrasim_qa -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      QA_DRIVER: ${{ matrix.driver }}
+      QA_CURRENCY: ${{ matrix.currency }}
+      MRASIM_DB_USER: qa
+      MRASIM_DB_PASSWORD: qa-test-only
+      MRASIM_DEMO: '1'
+      MRASIM_MAIL_ENABLED: '0'
+      MRASIM_PUBLIC_SLUG: mrasim
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 5509c4d65bddb174127dcc218ff0dd174cb6332c
+          path: qa-b46
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, pdo_mysql, mbstring, sodium
+      - name: Populate original Build 46, back up, apply upgrade twice and compare all original rows
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MRASIM_STORAGE="$RUNNER_TEMP/mrasim-migration"
+          mkdir -p reports "$MRASIM_STORAGE"
+          if [[ "$QA_DRIVER" == mysql ]]; then
+            export MRASIM_DB_DSN="mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=mrasim_qa;charset=utf8mb4"
+          else
+            export MRASIM_DB_DSN="sqlite:$MRASIM_STORAGE/mrasim.sqlite"
+          fi
+          php qa/build47/migration_fixture.php qa-b46 before reports/original-digests.json
+          backup="$RUNNER_TEMP/build46-backup"
+          if [[ "$QA_DRIVER" == mysql ]]; then
+            docker exec "${{ job.services.mysql.id }}" mysqldump -uqa -pqa-test-only --no-tablespaces --single-transaction mrasim_qa > "$backup"
+          else
+            python - "$MRASIM_STORAGE/mrasim.sqlite" "$backup" <<'PY'
+          import sqlite3,sys
+          with sqlite3.connect(sys.argv[1]) as a, sqlite3.connect(sys.argv[2]) as b:
+              a.backup(b)
+          PY
+          fi
+          digest="$(sha256sum "$backup" | cut -d' ' -f1)"
+          if php src/bin/upgrade-build47.php --offline --backup="$backup" --sha256="$(printf '0%.0s' {1..64})"; then
+            echo 'Wrong backup digest accepted'; exit 1
+          fi
+          for attempt in 1 2; do
+            php src/bin/upgrade-build47.php --offline --backup="$backup" --sha256="$digest"
+            php qa/build47/migration_fixture.php . after reports/original-digests.json
+          done
+          for attempt in 1 2; do
+            php src/bin/upgrade-build48.php --offline --backup="$backup" --sha256="$digest"
+            php qa/build47/migration_fixture.php . after reports/original-digests.json
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build48-migration-${{ matrix.driver }}
+          path: reports/
+
+
+  migration47:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
+    name: Pinned Build 47 direct upgrade (${{ matrix.driver }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        driver: [sqlite, mysql]
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: mrasim_qa
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-test-only
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-test-only -D mrasim_qa -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      QA_DRIVER: ${{ matrix.driver }}
+      QA_CURRENCY: ${{ matrix.currency }}
+      MRASIM_DB_USER: qa
+      MRASIM_DB_PASSWORD: qa-test-only
+      MRASIM_DEMO: '1'
+      MRASIM_MAIL_ENABLED: '0'
+      MRASIM_PUBLIC_SLUG: mrasim
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: cf6c0c6891ce9c7e264145618e47183638e8e934
+          path: qa-b47
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, pdo_mysql, mbstring, sodium
+      - name: Populate original Build 47, back up, apply upgrade twice and compare all original rows
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MRASIM_STORAGE="$RUNNER_TEMP/mrasim-migration"
+          mkdir -p reports "$MRASIM_STORAGE"
+          if [[ "$QA_DRIVER" == mysql ]]; then
+            export MRASIM_DB_DSN="mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=mrasim_qa;charset=utf8mb4"
+          else
+            export MRASIM_DB_DSN="sqlite:$MRASIM_STORAGE/mrasim.sqlite"
+          fi
+          php qa/build48/comprehensive/migration47.php qa-b47 before reports/original-digests.json
+          backup="$RUNNER_TEMP/build47-backup"
+          if [[ "$QA_DRIVER" == mysql ]]; then
+            docker exec "${{ job.services.mysql.id }}" mysqldump -uqa -pqa-test-only --no-tablespaces --single-transaction mrasim_qa > "$backup"
+          else
+            python - "$MRASIM_STORAGE/mrasim.sqlite" "$backup" <<'PY'
+          import sqlite3,sys
+          with sqlite3.connect(sys.argv[1]) as a, sqlite3.connect(sys.argv[2]) as b:
+              a.backup(b)
+          PY
+          fi
+          digest="$(sha256sum "$backup" | cut -d' ' -f1)"
+          if php src/bin/upgrade-build48.php --offline --backup="$backup" --sha256="$(printf '0%.0s' {1..64})"; then
+            echo 'Wrong backup digest accepted'; exit 1
+          fi
+          for attempt in 1 2; do
+            php src/bin/upgrade-build48.php --offline --backup="$backup" --sha256="$digest"
+            php qa/build48/comprehensive/migration47.php . after reports/original-digests.json
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build48-direct-migration-${{ matrix.driver }}
+          path: reports/
+
+
+  three-node-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      branch-a:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+      branch-b:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+      center:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: qa-root-only
+          MYSQL_DATABASE: transport
+          MYSQL_USER: qa
+          MYSQL_PASSWORD: qa-transport-only
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -uqa -pqa-transport-only -D transport -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, mbstring, sodium
+      - name: Three independent MySQL servers, offline queue, signed finance and four currencies
+        env:
+          SYNC_QA_PASSWORD: qa-transport-only
+          SYNC_QA_PORT_A: ${{ job.services['branch-a'].ports[3306] }}
+          SYNC_QA_PORT_B: ${{ job.services['branch-b'].ports[3306] }}
+          SYNC_QA_PORT_C: ${{ job.services.center.ports[3306] }}
+        run: |
+          set -o pipefail
+          mkdir -p reports
+          php qa/build48/comprehensive/three_node_finance.php | tee reports/three-node-finance.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build48-three-node-sync
+          path: reports/
+
+  windows-pre-exe:
+    needs: [qa-scope, php-lint, sqlite-schema, js-csp, original-api-security, original-cloud-setup, original-branch-transport, live-sql-and-ui, wizard-ui, migration, migration47, recovery-production-keys, three-node-sync]
+    if: needs.qa-scope.outputs.mode == 'full'
+    name: Windows native source and Android signing pre-EXE
+    runs-on: windows-2025
+    timeout-minutes: 75
+    env:
+      HAS_SOURCE: 'true'
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Test strict package evidence gate
+        run: python -m unittest discover -s qa/build47 -p test_package_gate.py -v
+      - name: Parse Android export and signing recovery scripts before downloading runtime
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($file in @('src/deployment/windows/Export-Android.ps1','src/deployment/windows/Android-Branding.ps1','src/deployment/windows/Local-Backup.ps1','src/deployment/windows/Management-Bridge.ps1','qa/test-android-identities.ps1')){
+            $tokens=$null;$errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file),[ref]$tokens,[ref]$errors)|Out-Null
+            if($errors.Count){throw ($errors.Message -join '; ')}
+          }
+      - name: Verify product target projection before packaging
+        run: .\qa\b35-resilient\test-target-projection.ps1
+      - name: Reject invalid encoding and syntax in every tracked Windows script
+        run: .\qa\test-windows-script-encoding.ps1
+      - name: Test atomic Android identity write and update
+        run: .\qa\test-android-identity-write.ps1
+      - name: Probe Windows environment
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force reports | Out-Null
+          $sdk=$env:ANDROID_HOME
+          if(!$sdk){$sdk=$env:ANDROID_SDK_ROOT}
+          $jdk=$env:JAVA_HOME_17_X64
+          $iscc=Join-Path $([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
+          $paths=@(
+            (Join-Path $jdk 'bin\javac.exe'),
+            (Join-Path $jdk 'bin\keytool.exe'),
+            (Join-Path $sdk 'platforms\android-35\android.jar'),
+            (Join-Path $sdk 'build-tools\35.0.0\aapt2.exe'),
+            (Join-Path $sdk 'build-tools\35.0.0\d8.bat'),
+            (Join-Path $sdk 'build-tools\35.0.0\zipalign.exe'),
+            (Join-Path $sdk 'build-tools\35.0.0\apksigner.bat'),
+            $iscc
+          )
+          $report=@($paths | ForEach-Object { @{path=$_;present=(Test-Path $_)} })
+          $report | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 reports\windows-environment.json
+          Get-Content reports\windows-environment.json
+          if($report.present -contains $false){throw 'Required runner tool missing'}
+      - name: Check native bridge UTF-8 input before downloading runtime
+        run: .\src\deployment\windows\Test-BridgeInput.ps1
+      - name: Prepare PHP MySQL Caddy and Android runtime
+        if: env.HAS_SOURCE == 'true'
+        env:
+          MRASIM_BUILD_API_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP 'mrasim-runtime'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          function Download($url,$name,$algorithm,$expected){
+            $out=Join-Path $env:RUNNER_TEMP $name
+            curl.exe --fail --location --retry 3 --silent --show-error --output $out $url
+            if($LASTEXITCODE -ne 0){throw "Download failed: $name"}
+            if((Get-FileHash $out -Algorithm $algorithm).Hash.ToLowerInvariant() -ne $expected.ToLowerInvariant()){throw "Digest mismatch: $name"}
+            return $out
+          }
+          $php=Download 'https://downloads.php.net/~windows/releases/archives/php-8.4.28-nts-Win32-vs17-x64.zip' 'mrasim-php.zip' 'SHA256' 'c1f9280588b7b6ad7b518969022f0b0175f106fab9d0639ad0e4ce7cd47ac1ed'
+          Expand-Archive $php (Join-Path $root 'php')
+          $mysql=Download 'https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip' 'mrasim-mysql.zip' 'MD5' '7b94489d5524dea9b27097068bea25a8'
+          $tmp=Join-Path $env:RUNNER_TEMP 'mrasim-mysql-unpacked'
+          Expand-Archive $mysql $tmp
+          Move-Item (Join-Path $tmp 'mysql-8.4.13-winx64') (Join-Path $root 'mysql')
+          $rel=Invoke-RestMethod 'https://api.github.com/repos/caddyserver/caddy/releases/tags/v2.11.9' -Headers @{Authorization=('Bearer '+$env:MRASIM_BUILD_API_TOKEN)}
+          $asset=$rel.assets | Where-Object name -eq 'caddy_2.11.9_windows_amd64.zip' | Select-Object -First 1
+          if(!$asset -or $asset.digest -notmatch '^sha256:[a-f0-9]{64}$'){throw 'Missing Caddy asset digest'}
+          $caddy=Download $asset.browser_download_url 'mrasim-caddy.zip' 'SHA256' ($asset.digest.Substring(7))
+          Expand-Archive $caddy (Join-Path $root 'caddy')
+          $sdk=$env:ANDROID_HOME
+          if(!$sdk){$sdk=$env:ANDROID_SDK_ROOT}
+          Copy-Item $env:JAVA_HOME_17_X64 (Join-Path $root 'jdk') -Recurse
+          New-Item -ItemType Directory -Force (Join-Path $root 'android') | Out-Null
+          Copy-Item (Join-Path $sdk 'platforms\android-35\android.jar') (Join-Path $root 'android\android.jar')
+          Copy-Item (Join-Path $sdk 'build-tools\35.0.0') (Join-Path $root 'android\build-tools') -Recurse
+          "MRASIM_RUNTIME=$root" >> $env:GITHUB_ENV
+          Get-FileHash $php,$mysql,$caddy -Algorithm SHA256 | ConvertTo-Json | Set-Content -Encoding UTF8 reports\download-sha256.json
+          $manifest=@{
+            php=@{url='https://downloads.php.net/~windows/releases/archives/php-8.4.28-nts-Win32-vs17-x64.zip';sha256=(Get-FileHash $php -Algorithm SHA256).Hash}
+            mysql=@{url='https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip';sha256=(Get-FileHash $mysql -Algorithm SHA256).Hash}
+            caddy=@{url=$asset.browser_download_url;sha256=(Get-FileHash $caddy -Algorithm SHA256).Hash}
+            androidCommandLine=@{url='https://dl.google.com/android/repository/commandlinetools-win-15859902_latest.zip';sha256='90ae805d20434428bffcb699c290860f19bb5f66a67e6b330067e3de801fb04a'}
+          }
+          $manifest|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 reports\runtime-manifest.json
+      - name: Build WebView2 desktop host and stage the offline browser runtime
+        run: |
+          $ErrorActionPreference='Stop'
+          $sdkZip=Join-Path $env:RUNNER_TEMP 'webview2-sdk.zip'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $sdkZip 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg'
+          if($LASTEXITCODE -ne 0){throw 'WebView2 SDK download failed'}
+          $sdk=Join-Path $env:RUNNER_TEMP 'webview2-sdk'
+          Expand-Archive $sdkZip $sdk
+          & .\src\deployment\windows\Build-DesktopHost.ps1 -SdkDirectory $sdk -OutputDirectory (Join-Path $env:MRASIM_RUNTIME 'desktop')
+          $runtime=Join-Path $env:MRASIM_RUNTIME 'prerequisites'
+          New-Item -ItemType Directory -Force $runtime|Out-Null
+          $webview=Join-Path $runtime 'webview2-x64.exe'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $webview 'https://go.microsoft.com/fwlink/?linkid=2124701'
+          if($LASTEXITCODE -ne 0){throw 'Offline WebView2 runtime download failed'}
+          $sig=Get-AuthenticodeSignature $webview
+          if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation'){throw 'Offline WebView2 runtime signature invalid'}
+          @{sha256=(Get-FileHash $webview -Algorithm SHA256).Hash;source='https://go.microsoft.com/fwlink/?linkid=2124701';signer=$sig.SignerCertificate.Subject}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $runtime 'webview2-x64.json')
+      - name: Parse every Windows deployment script before packaging
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          Get-ChildItem src\deployment\windows -Filter *.ps1 | ForEach-Object {
+            $tokens=$null;$errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)|Out-Null
+            if($errors.Count){$errors|ForEach-Object {Write-Host $_.Message};throw "PowerShell syntax invalid: $($_.Name)"}
+          }
+      - name: First-run wizard validation and state journal QA
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          & .\src\deployment\windows\First-Run.ps1 -SelfTest
+      - name: Validate source and runtime
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          $php=Join-Path $env:MRASIM_RUNTIME 'php\php.exe'
+          & $php -v
+          if($LASTEXITCODE -ne 0){throw 'PHP failed'}
+          & (Join-Path $env:MRASIM_RUNTIME 'mysql\bin\mysqld.exe') --version
+          if($LASTEXITCODE -ne 0){throw 'MySQL failed'}
+          & (Join-Path $env:MRASIM_RUNTIME 'caddy\caddy.exe') version
+          if($LASTEXITCODE -ne 0){throw 'Caddy failed'}
+          $count=0
+          Get-ChildItem src -Recurse -Filter *.php | ForEach-Object {
+            & $php -n -l $_.FullName
+            if($LASTEXITCODE -ne 0){throw "PHP lint failed: $($_.Name)"}
+            $count++
+          }
+          Get-ChildItem src\public\js -Filter *.js | ForEach-Object {
+            node --check $_.FullName
+            if($LASTEXITCODE -ne 0){throw "JS syntax failed: $($_.Name)"}
+            $count++
+          }
+          "Source syntax checks passed: $count" | Set-Content reports\syntax.txt
+      - name: Verify Web V2 draft regressions
+        run: |
+          node --test src/tests/offline-drafts.mjs
+          if($LASTEXITCODE -ne 0){throw 'Web V2 regression check failed'}
+      - name: Fetch and verify Microsoft Visual C++ for internal offline QA
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path $env:MRASIM_RUNTIME 'prerequisites'
+          New-Item -ItemType Directory -Force $dir|Out-Null
+          $vc=Join-Path $dir 'vc_redist.x64.exe'
+          curl.exe --fail --location --retry 3 --silent --show-error --proto '=https' --proto-redir '=https' --output $vc 'https://aka.ms/vc14/vc_redist.x64.exe'
+          if($LASTEXITCODE -ne 0){throw 'Microsoft download failed'}
+          $sig=Get-AuthenticodeSignature $vc
+          if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation'){throw 'Microsoft signature invalid'}
+          @{source='https://aka.ms/vc14/vc_redist.x64.exe';sha256=(Get-FileHash $vc -Algorithm SHA256).Hash;signer=$sig.SignerCertificate.Subject;thumbprint=$sig.SignerCertificate.Thumbprint;version=(Get-Item $vc).VersionInfo.ProductVersion;distributionApproved=$false}|ConvertTo-Json|Set-Content -Encoding UTF8 (Join-Path $dir 'vc-redist.json')
+      - name: Inventory academic offline runtime and license evidence
+        if: env.HAS_SOURCE == 'true'
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\src\deployment\windows\Inventory-Offline.ps1 -Runtime $env:MRASIM_RUNTIME -ReportDirectory (Join-Path (Resolve-Path reports).Path 'offline-review')
+
+      - name: Stage complete current product source without installer construction
+        id: native-stage
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=Join-Path $env:RUNNER_TEMP 'mrasim-build47-stage'
+          . .\src\deployment\windows\Stage-InstallerSource.ps1
+          $source=(Resolve-Path src).Path
+          Copy-MrasimInstallerSource -SourceRoot $source -StageRoot $stage -Mode Offline
+          Copy-Item $env:MRASIM_RUNTIME "$stage\runtime" -Recurse
+          Copy-MrasimInstallerNativeRuntime -SourceRoot $source -StageRoot $stage -RuntimeDirectory $env:MRASIM_RUNTIME
+          & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -File "$stage\deployment\windows\Prepare-Offline.ps1" -InstallRoot $stage
+          if($LASTEXITCODE -ne 0){throw 'Offline preparation failed'}
+          Copy-Item "$stage\offline-setup.log" reports\offline-setup.log
+          Copy-Item "$stage\runtime\ready.json" reports\ready.json
+          "MRASIM_SOURCE_STAGE=$stage" >> $env:GITHUB_ENV
+      - name: Real WebView2 loads the three-step wizard and native status bridge
+        run: |
+          $ErrorActionPreference='Stop'
+          $sdk=Join-Path $env:RUNNER_TEMP 'webview2-sdk'
+          $native=Join-Path $env:MRASIM_SOURCE_STAGE 'deployment\windows'
+          $qaDir=Join-Path $env:RUNNER_TEMP 'mrasim-qa-native'
+          & .\src\deployment\windows\Build-DesktopHost.ps1 -SdkDirectory $sdk -OutputDirectory $qaDir -Qa
+          Copy-Item "$qaDir\MRASIM.Desktop.exe" "$native\MRASIM.Desktop.QA.exe"
+          $env:MRASIM_QA_REPORT=Join-Path (Resolve-Path reports).Path 'native-wizard.json'
+          $proc=Start-Process "$native\MRASIM.Desktop.QA.exe" -PassThru
+          if(!$proc.WaitForExit(120000)){$proc.Kill();throw 'Native WebView2 wizard timed out'}
+          if($proc.ExitCode -ne 0 -or !(Test-Path $env:MRASIM_QA_REPORT)){throw 'Native WebView2 wizard failed'}
+          $report=Get-Content -Raw $env:MRASIM_QA_REPORT|ConvertFrom-Json
+          if(!$report.nativeWebView2 -or !$report.actualStatusBridge -or !$report.wizardVisible){throw 'Native status bridge not demonstrated'}
+      - name: Actual local setup bridge, runtime provisioning, progress and Android signing with independent identities
+        if: always() && steps.native-stage.outcome == 'success'
+        run: |
+          & .\qa\build47\windows_pre_exe.ps1 -Stage $env:MRASIM_SOURCE_STAGE -ReportDirectory (Resolve-Path reports).Path
+      - name: Build and test the real offline EXE (explicitly authorized only)
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m pip install playwright
+          if($LASTEXITCODE -ne 0){throw 'UI dependency installation failed'}
+          python -m playwright install chromium
+          if($LASTEXITCODE -ne 0){throw 'Chromium installation failed'}
+          $env:MRASIM_RUN_ADMIN_UI='1'
+          $env:MRASIM_BUILD48_SHORTCUT_QA='1'
+          $env:MRASIM_NATIVE_QA_SDK=Join-Path $env:RUNNER_TEMP 'webview2-sdk'
+          $iscc=Join-Path $([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
+          & .\src\deployment\windows\Build-Installer.ps1 -RuntimeDirectory $env:MRASIM_RUNTIME -InnoCompiler $iscc
+          $exe=(Resolve-Path 'src\deployment\windows\output\MRASIM_Setup_Offline_QA.exe').Path
+          $r=Join-Path (Resolve-Path reports).Path 'offline-review'
+          @{bytes=(Get-Item $exe).Length;sha256=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant();version='2.5';build=48;commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}');productTree=(git rev-parse 'HEAD:src');runId=$env:GITHUB_RUN_ID;runAttempt=$env:GITHUB_RUN_ATTEMPT;ref=$env:GITHUB_REF;distributionApproved=$false;published=$false}|ConvertTo-Json|Set-Content (Join-Path $r 'offline-installer-build.json')
+          & .\src\deployment\windows\Test-Offline.ps1 -Installer $exe -ReportDirectory $r
+          $offline=Get-Content -Raw (Join-Path $r 'offline-network-test.json')|ConvertFrom-Json
+          $smoke=Get-Content -Raw (Join-Path $r 'windows-offline-smoke.json')|ConvertFrom-Json
+          if(!$offline.testPassed -or $smoke.tableCount -ne 23 -or $smoke.physicalTableCount -ne 26 -or !$smoke.technicalSchemaVerified -or $smoke.restoredPhysicalTableCount -ne 26 -or !$smoke.restoredTechnicalSchemaVerified -or $smoke.replacementPhysicalTableCount -ne 26 -or !$smoke.replacementTechnicalSchemaVerified -or !$smoke.restoreIsolatedSchema -or !$smoke.replacementServerRecovery -or !$smoke.installedUiOperations -or !$smoke.installedBuild47ModularUi -or !$smoke.managementBridge -or !$smoke.reinstallPreservedData -or !$smoke.normalShortcutVerified){throw 'Installed Build 48 QA evidence incomplete'}
+          & .\qa\native-installer.ps1 -Runtime $env:MRASIM_RUNTIME -ReportDirectory $r
+          foreach($file in @('native-installer.json-before.png','native-installer.json-after.png','native-webview.json.png','installed-admin-routes.json','installed-guest-routes.json')){
+            if(!(Test-Path (Join-Path $r $file) -PathType Leaf)){throw ('Missing installed visual evidence: '+$file)}
+          }
+          New-Item -ItemType Directory -Force verified-package|Out-Null
+          Copy-Item $exe verified-package\MRASIM_Setup_Offline_QA.exe
+          Copy-Item (Join-Path $r 'offline-installer-build.json') verified-package\offline-installer-build.json
+          $meta=Get-Content -Raw verified-package\offline-installer-build.json|ConvertFrom-Json
+          if((Get-FileHash verified-package\MRASIM_Setup_Offline_QA.exe -Algorithm SHA256).Hash -ne $meta.sha256){throw 'Copied EXE digest mismatch'}
+      - name: Upload verified independent QA installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrasim-build48-comprehensive-offline-qa
+          path: verified-package/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build48-windows-pre-exe
+          path: |
+            reports/**
+            !reports/**/*.p12
+            !reports/**/*.dpapi
+            !reports/**/*.key
+            !reports/**/*.sql
+
+
+  recovery-production-keys:
+    needs: qa-scope
+    if: needs.qa-scope.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require approved, committed public developer keys and no packaged secrets
+        run: python qa/build48/release_guard.py
+
+  android-apk:
+    needs: [qa-scope, php-lint, sqlite-schema, js-csp, original-api-security, original-cloud-setup, original-branch-transport, live-sql-and-ui, wizard-ui, migration, migration47, recovery-production-keys, three-node-sync]
+    if: needs.qa-scope.outputs.mode == 'full'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build independently signed QA APK from current Android source
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $project=(Resolve-Path src).Path
+          $runtime=Join-Path $project 'runtime'
+          New-Item -ItemType Directory -Force "$runtime\android",reports|Out-Null
+          $sdk=$env:ANDROID_HOME
+          if(!$sdk){$sdk=$env:ANDROID_SDK_ROOT}
+          Copy-Item $env:JAVA_HOME_17_X64 "$runtime\jdk" -Recurse
+          Copy-Item "$sdk\platforms\android-35\android.jar" "$runtime\android\android.jar"
+          Copy-Item "$sdk\build-tools\35.0.0" "$runtime\android\build-tools" -Recurse
+          $test=Join-Path $env:RUNNER_TEMP 'mrasim-build48-qa'
+          New-Item -ItemType Directory -Force $test|Out-Null
+          Copy-Item "$project\public\icons\icon-512.png" "$test\logo.png"
+          @{orgId='0123456789abcdef0123456789abcdef';name='MRASIM Build48 QA';logo="$test\logo.png";endpoint='https://192.0.2.1:43790/';pin='';nextVersion=1}|ConvertTo-Json|Set-Content -Encoding UTF8 "$test\settings.json"
+          & "$project\deployment\windows\Export-Android.ps1" -InstallRoot $project -Settings "$test\settings.json" -Destination (Join-Path (Resolve-Path reports).Path 'MRASIM-QA.apk')
+          & "$runtime\android\build-tools\apksigner.bat" verify --print-certs reports\MRASIM-QA.apk
+          if($LASTEXITCODE -ne 0){throw 'APK signature verification failed'}
+          Get-FileHash reports\MRASIM-QA.apk -Algorithm SHA256|ConvertTo-Json|Set-Content reports\apk-sha256.json
+          & "$project\deployment\windows\Export-Android.ps1" -InstallRoot $project -Settings "$test\settings.json" -Destination (Join-Path (Resolve-Path reports).Path 'MRASIM-QA-v2.apk')
+          & "$runtime\android\build-tools\apksigner.bat" verify --print-certs reports\MRASIM-QA-v2.apk
+          if($LASTEXITCODE -ne 0){throw 'Updated APK signature verification failed'}
+          $a=Get-Content -Raw -Encoding UTF8 reports\MRASIM-QA.apk.json|ConvertFrom-Json
+          $b=Get-Content -Raw -Encoding UTF8 reports\MRASIM-QA-v2.apk.json|ConvertFrom-Json
+          if($a.package -ne $b.package -or $a.certificateSha256 -ne $b.certificateSha256 -or $b.versionCode -le $a.versionCode){throw 'Update identity was not preserved'}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build48-android-qa
+          path: |
+            reports/*.apk
+            reports/*.json
+          if-no-files-found: error
+
+  package-delivery-verification:
+    needs: windows-pre-exe
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mrasim-build48-comprehensive-offline-qa
+          path: verified-package
+      - name: Verify delivered EXE and exact build metadata
+        run: |
+          python - <<'PY'
+          import json,hashlib,os,pathlib
+          p=pathlib.Path('verified-package');exe=p/'MRASIM_Setup_Offline_QA.exe'
+          m=json.loads((p/'offline-installer-build.json').read_text(encoding='utf-8-sig'))
+          assert m['build']==48 and m['commit']==os.environ['GITHUB_SHA'] and str(m['runId'])==os.environ['GITHUB_RUN_ID']
+          assert m['distributionApproved'] is False and m['published'] is False
+          assert exe.stat().st_size==m['bytes']
+          with exe.open('rb') as f: assert hashlib.file_digest(f,'sha256').hexdigest()==m['sha256']
+          print('PASS delivered private QA EXE digest and exact source')
+          PY
+
+  android-emulator:
+    needs: android-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: build48-android-qa
+          path: qa
+      - name: Prepare hardware-accelerated Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          sudo chmod 660 /dev/kvm
+          SDK="$ANDROID_HOME"
+          export PATH="$SDK/cmdline-tools/latest/bin:$SDK/emulator:$SDK/platform-tools:$PATH"
+          test -f qa/MRASIM-QA.apk
+          sdkmanager --install "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          printf 'no\n' | avdmanager create avd -n mrasim-qa -k "system-images;android-35;google_apis;x86_64" --force
+          emulator -avd mrasim-qa -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data > reports/emulator.log 2>&1 &
+          echo "$!" > reports/emulator.pid
+          timeout 240 adb wait-for-device
+          for i in $(seq 1 90); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+      - name: Install and cold start APK offline twice
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="$ANDROID_HOME"
+          export PATH="$SDK/platform-tools:$PATH"
+          pkg=org.mrasim.i0123456789abcdef0123456789abcdef
+          adb install qa/MRASIM-QA.apk
+          adb shell pm path "$pkg" | grep '^package:'
+          adb shell dumpsys package "$pkg" > reports/before-update.txt
+          adb install -r qa/MRASIM-QA-v2.apk
+          adb shell dumpsys package "$pkg" > reports/after-update.txt
+          python - <<'PYUPDATE'
+          import re,pathlib
+          def info(name):
+              text=pathlib.Path(name).read_text()
+              return tuple(re.search(p,text).group(1).strip() for p in (r'userId=(\d+)',r'firstInstallTime=(.*)',r'versionCode=(\d+)'))
+          before=info('reports/before-update.txt');after=info('reports/after-update.txt')
+          assert before[:2]==after[:2] and int(after[2])>int(before[2]),(before,after)
+          print('PASS installed update preserves original app identity')
+          PYUPDATE
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = "1"
+          adb logcat -c
+          for n in 1 2; do
+            adb shell am force-stop "$pkg"
+            adb shell am start -W -n "$pkg/org.mrasim.app.MainActivity"
+            success=0
+            for i in $(seq 1 12); do
+              sleep 5
+              if adb shell uiautomator dump /sdcard/mrasim-ui.xml >/dev/null 2>&1; then
+                adb pull /sdcard/mrasim-ui.xml "reports/offline-$n.xml" >/dev/null
+                if python -c 'import sys,xml.etree.ElementTree as E; x=E.parse(sys.argv[1]); text=" ".join((n.get("text","")+" "+n.get("content-desc","")) for n in x.iter("node")); sys.exit(0 if "MRASIM Build48 QA" in text and "القاعات" in text else 1)' "reports/offline-$n.xml"; then success=1; break; fi
+              fi
+            done
+            adb exec-out screencap -p > "reports/offline-$n.png"
+            adb shell pidof "$pkg"
+            test "$success" = "1"
+          done
+          adb logcat -d -b crash > reports/crash.log
+          if grep -F "$pkg" reports/crash.log; then exit 1; fi
+          printf '%s\n' 'PASS APK installed and launched' 'PASS airplane mode enabled' 'PASS branded visitor UI rendered offline' 'PASS cold restart retained local visitor shell' > reports/android-qa.txt
+      - name: Collect emulator logs
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p reports
+          "$ANDROID_HOME/platform-tools/adb" logcat -d -t 500 > reports/logcat.txt 2>&1 || true
+          "$ANDROID_HOME/platform-tools/adb" emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build48-comprehensive-emulator-qa
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7

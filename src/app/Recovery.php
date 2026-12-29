@@ -50,6 +50,35 @@ function recovery48Device(): string {
     $_SESSION['recovery48_device'] ??= bin2hex(random_bytes(32));
     return hash('sha256',$_SESSION['recovery48_device']);
 }
+// A recovery hint is not an authentication credential. Only explicit "remember
+// this device" logins establish an opaque, revocable account association.
+const RECOVERY48_DEVICE_ISSUER = 'BUILD48_RECOVERY_DEVICE';
+const RECOVERY48_DEVICE_COOKIE = 'mrasim_recovery_device';
+function recovery48Remembered(Context $ctx): ?array {
+    $token=$_COOKIE[RECOVERY48_DEVICE_COOKIE]??null;
+    if(!is_string($token)||!preg_match('/\A[a-f0-9]{64}\z/D',$token))return null;
+    $row=$ctx->db->one("SELECT * FROM auth_records WHERE credential_kind='DEVICE' AND issuer_key=? AND selector_digest=? AND state='ACTIVE' AND expires_at>?",
+        [RECOVERY48_DEVICE_ISSUER,bytes(authDigest($ctx->db->config,'recovery48-device',$token)),utc()]);
+    if(!$row)return null;
+    $meta=unpackJson($row['public_metadata']);
+    return ($meta['org']??null)===hex($ctx->org['id'])?$row:null;
+}
+function recovery48RememberLogin(Context $ctx,array $user,bool $remember): void {
+    // Independent branch credentials remain centrally governed.
+    if(class_exists('BranchRuntimeBootstrap',false)&&BranchRuntimeBootstrap::verifiedFor($ctx->db)?->mode()==='BRANCH_ACTIVE')return;
+    $token=$remember?bin2hex(random_bytes(32)):null;
+    $old=recovery48Remembered($ctx);
+    if(!$remember&&!$old)return;
+    $ctx->db->tx($ctx->org['id'],function()use($ctx,$old,$user,$token){
+        if($old){$current=$ctx->db->get('auth_records',$old['id']);if($current&&$current['state']==='ACTIVE')$ctx->db->update('auth_records',$current,['state'=>'REVOKED','revoked_at'=>utc()],'user:'.hex($user['id']));}
+        if($token!==null)$ctx->db->insert('auth_records',['user_id'=>$user['id'],'credential_kind'=>'DEVICE','issuer_key'=>RECOVERY48_DEVICE_ISSUER,
+          'selector_digest'=>authDigest($ctx->db->config,'recovery48-device',$token),'state'=>'ACTIVE','expires_at'=>utc(time()+2592000),
+          'public_metadata'=>['org'=>hex($ctx->org['id']),'device_name'=>'Recovery hint (requires approval)']],'user:'.hex($user['id']));
+    });
+    $cookie=session_get_cookie_params();
+    setcookie(RECOVERY48_DEVICE_COOKIE,$token??'', ['expires'=>$token===null?time()-3600:time()+2592000,
+        'path'=>'/','secure'=>$cookie['secure'],'httponly'=>true,'samesite'=>'Strict']);
+}
 function recovery48Central(Context $ctx): void {
     if (class_exists('BranchRuntimeBootstrap',false) && BranchRuntimeBootstrap::verifiedFor($ctx->db)?->mode()==='BRANCH_ACTIVE')
         throw new Fault(403,'استعادة الهوية تتم لدى الخادم صاحب السلطة.');
@@ -57,17 +86,25 @@ function recovery48Central(Context $ctx): void {
 function recovery48Request(Context $ctx,array $data): array {
     recovery48Central($ctx);
     if ($ctx->user!==null) throw new Fault(403,'سجّل الخروج أولاً.');
-    $identity=label($data['identity']??'',254);
-    $isPhone=preg_match('/\A[+0-9 ()-]+\z/D',$identity)===1;
-    $lookup=$isPhone ? authPhone($identity) : authNormalizedEmail($identity);
+    $identity=label($data['identity']??'',254,false);
+    $hint=$identity===''?recovery48Remembered($ctx):null;
+    if($identity===''&&!$hint)throw new Fault(422,'لا يوجد حساب مرتبط بهذا الجهاز؛ تواصل مع الإدارة.');
+    $isPhone=$identity!==''&&preg_match('/\A[+0-9 ()-]+\z/D',$identity)===1;
+    $lookup=$hint?hex($hint['user_id']):($isPhone ? authPhone($identity) : authNormalizedEmail($identity));
     $keys=recovery48Keys($ctx);
-    $result=$ctx->db->tx($ctx->org['id'],function()use($ctx,$lookup,$isPhone,$keys) {
+    $result=$ctx->db->tx($ctx->org['id'],function()use($ctx,$lookup,$isPhone,$keys,$hint) {
         authCheckRate($ctx,'RECOVERY48_REQUEST','',15,3600);
         authCheckRate($ctx,'RECOVERY48_IDENTITY',(string)$lookup,4,3600);
         authLogAttempt($ctx,'RECOVERY48_REQUEST','','REQUESTED');
         authLogAttempt($ctx,'RECOVERY48_IDENTITY',(string)$lookup,'REQUESTED');
         $column=$isPhone?'phone_e164':'email_normalized';
-        $user=$ctx->db->one("SELECT * FROM users WHERE $column=? AND state='ACTIVE'",[$lookup]);
+        if($hint){
+            $fresh=recovery48Remembered($ctx);
+            $user=$fresh&&$fresh['id']===$hint['id']?$ctx->db->get('users',$fresh['user_id']):null;
+        }else{
+            $user=$ctx->db->one("SELECT * FROM users WHERE $column=? AND state='ACTIVE'",[$lookup]);
+        }
+        if($user&&$user['state']!=='ACTIVE')$user=null;
         if (!$user || !authCredential($ctx->db,$user['id'],'PASSWORD')) return null;
         $owner=recovery48Owner($ctx,$user['id']);
         $recipient=$owner?recovery48Developer('encryption'):$keys['box_public'];

@@ -434,6 +434,13 @@ try {
  # Retire the original synthetic authority; recover into a wholly new MySQL data directory.
  & "$install\deployment\windows\Stop-ManagedServer.ps1" -InstallRoot $install -DataRoot $data
  $checks.gracefulMaintenanceStop=$true
+ if($env:MRASIM_BUILD48_SHORTCUT_QA -eq '1'){
+  $env:QA_OWNER_PASSWORD=$pass
+  try{
+   & (Join-Path $env:GITHUB_WORKSPACE 'qa\build48\comprehensive\native-shortcut.ps1') -InstallRoot $install -DataRoot $data -Report (Join-Path (Split-Path $Report) 'normal-shortcut.json')
+   $checks.normalShortcutVerified=$true
+  }finally{Remove-Item Env:QA_OWNER_PASSWORD -ErrorAction SilentlyContinue}
+ }
  # In-place reinstall with the exact same bundle; live data is outside Program Files.
  if($BundledRuntime){
   $before=@{}

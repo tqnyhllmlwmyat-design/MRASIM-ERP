@@ -83,7 +83,7 @@ function Complete-Installation {
         & "$PSScriptRoot\Export-Android.ps1" -InstallRoot $root -Settings $settings -Destination $apk | Out-Null
     }
     if(!(Test-Path $apk -PathType Leaf)){throw 'لم يتم إنشاء ملف تطبيق Android.'}
-    return @{login_url='http://127.0.0.1:43789/#/login?mode=staff';apk=$apk;mode=$identity.activeMode;remote=$false}
+    return @{login_url='http://127.0.0.1:43789/#/login?mode=staff&next=modular';apk=$apk;mode=$identity.activeMode;remote=$false}
 }
 
 try {

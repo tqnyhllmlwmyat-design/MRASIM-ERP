@@ -116,10 +116,8 @@ try{
  if(!$distributedRuntime -and (Test-Path $worker -PathType Leaf) -and !(Test-Path "$data\storage\.migration-quarantine") -and !(Test-Path "$data\storage\.standby-worker-stop")){
   Start-Process "$root\runtime\php\php.exe" -ArgumentList @('"'+"$root\bin\standby-worker.php"+'"','loop','"'+$worker+'"') -WindowStyle Hidden
  }
- Open-MrasimWindow 'http://127.0.0.1:43789/'
- $control=Join-Path $PSScriptRoot 'MRASIM.Desktop.exe'
- if(!(Test-Path $control -PathType Leaf)){throw 'مكوّن مركز التشغيل غير موجود. أعد تثبيت مراسيم.'}
- Start-Process -FilePath $control -ArgumentList '--manage' -Wait
+ # The normal local shortcut opens one login window; authorized users open maintenance on demand.
+ Open-MrasimWindow 'http://127.0.0.1:43789/#/login?mode=staff&next=modular'
 
  }catch{
  Close-StartupSplash $splash
