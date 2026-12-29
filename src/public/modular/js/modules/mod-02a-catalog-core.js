@@ -322,7 +322,7 @@
 
   function formatMoney(val, cur) {
     const n = Number(val || 0);
-    return n.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ' + (cur || 'YER');
+    return n.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ' + (cur || 'YER-OLD');
   }
 
   function formatDurationAr(mins) {
@@ -478,7 +478,7 @@
           id: 'HL-SAN-001', unit_id: bSan, parent_id: null, item_kind: 'HALL', item_code: 'HL-SAN-001',
           name: 'القاعة الملكية الكبرى – صنعاء', state: 'ACTIVE', is_public: 1, capacity: 1200,
           location_label: 'الدور الأرضي · البوابة الملكية', description: 'قاعة زفاف ومناسبات كبرى مجهزة بنظام صوت وإضاءة بانورامي.',
-          setup_minutes: 180, cleanup_minutes: 120, base_price: 1800000, currency_code: 'YER', price_unit: 'FIXED',
+          setup_minutes: 180, cleanup_minutes: 120, base_price: 1800000, currency_code: 'YER-OLD', price_unit: 'FIXED',
           attributes: { min_capacity: 300, area_sqm: 1620, seating_style: 'طاولات وكراسي', prep_blocks_calendar: true },
           price_rules: { category: 'ملكي فاخر', offering: '', photo: 'royal', rules: [
             { name: 'موسم عيد الفطر', effective_window: { from: '2027-03-10T00:00', to: '2027-03-20T23:59' }, unit_price: 2450000, priority: 10 },
@@ -490,7 +490,7 @@
           id: 'SEC-SAN-001', unit_id: bSan, parent_id: 'HL-SAN-001', item_kind: 'HALL_SECTION', item_code: 'SEC-SAN-001',
           name: 'جناح كبار الشخصيات (VIP) – القاعة الملكية', state: 'ACTIVE', is_public: 1, capacity: 250,
           location_label: 'الجناح الشمالي · مدخل مستقل', description: 'جناح استقبال فاخر مرتبط بالقاعة الملكية مع مجلس عربي متكامل.',
-          setup_minutes: 60, cleanup_minutes: 45, base_price: 550000, currency_code: 'YER', price_unit: 'FIXED',
+          setup_minutes: 60, cleanup_minutes: 45, base_price: 550000, currency_code: 'YER-OLD', price_unit: 'FIXED',
           attributes: { min_capacity: 60, area_sqm: 340, seating_style: 'مجلس عربي', prep_blocks_calendar: true },
           price_rules: { category: 'استقبال VIP', offering: '', photo: 'reception', rules: [] },
           row_version: 1, updated_at: nowIso()
@@ -499,7 +499,7 @@
           id: 'SEC-SAN-002', unit_id: bSan, parent_id: 'HL-SAN-001', item_kind: 'HALL_SECTION', item_code: 'SEC-SAN-002',
           name: 'قسم المأدبة الشرقية – القاعة الملكية', state: 'ACTIVE', is_public: 1, capacity: 450,
           location_label: 'الجناح الشرقي · صالة البوفيه', description: 'صالة ولائم وبوفيه مفتوح متصلة مباشرة بالمطبخ المركزي.',
-          setup_minutes: 90, cleanup_minutes: 60, base_price: 720000, currency_code: 'YER', price_unit: 'FIXED',
+          setup_minutes: 90, cleanup_minutes: 60, base_price: 720000, currency_code: 'YER-OLD', price_unit: 'FIXED',
           attributes: { min_capacity: 120, area_sqm: 610, seating_style: 'طاولات وكراسي', prep_blocks_calendar: true },
           price_rules: { category: 'مآدب وولائم', offering: '', photo: 'banquet', rules: [] },
           row_version: 1, updated_at: nowIso()
@@ -508,7 +508,7 @@
           id: 'HL-ADN-001', unit_id: bAdn, parent_id: null, item_kind: 'HALL', item_code: 'HL-ADN-001',
           name: 'حديقة وقاعة الكورنيش للأفراح – عدن', state: 'ACTIVE', is_public: 1, capacity: 850,
           location_label: 'خور مكسر · الإطلالة البحرية', description: 'قاعة مفتوحة ومغطاة بإطلالة بحرية مميزة لحفلات الزفاف والمناسبات.',
-          setup_minutes: 150, cleanup_minutes: 90, base_price: 1350000, currency_code: 'YER', price_unit: 'FIXED',
+          setup_minutes: 150, cleanup_minutes: 90, base_price: 1350000, currency_code: 'YER-OLD', price_unit: 'FIXED',
           attributes: { min_capacity: 200, area_sqm: 1150, seating_style: 'مختلط', prep_blocks_calendar: true },
           price_rules: { category: 'حدائق ومفتوح', offering: '', photo: 'garden', rules: [
             { name: 'موسم عيد الأضحى', effective_window: { from: '2027-05-15T00:00', to: '2027-05-25T23:59' }, unit_price: 1850000, priority: 10 }
@@ -519,7 +519,7 @@
           id: 'SEC-ADN-001', unit_id: bAdn, parent_id: 'HL-ADN-001', item_kind: 'HALL_SECTION', item_code: 'SEC-ADN-001',
           name: 'تراس الاستقبال البحري – عدن', state: 'DRAFT', is_public: 0, capacity: 200,
           location_label: 'التراس الخارجي المفتوح', description: 'تراس استقبال مسائي قيد التجهيز النهائي قبل النشر.',
-          setup_minutes: 60, cleanup_minutes: 45, base_price: 380000, currency_code: 'YER', price_unit: 'FIXED',
+          setup_minutes: 60, cleanup_minutes: 45, base_price: 380000, currency_code: 'YER-OLD', price_unit: 'FIXED',
           attributes: { min_capacity: 50, area_sqm: 270, seating_style: 'مختلط', prep_blocks_calendar: true },
           price_rules: { category: 'تراس خارجي', offering: '', photo: 'ceremony', rules: [] },
           row_version: 1, updated_at: nowIso()
@@ -528,7 +528,7 @@
           id: 'HL-TAZ-001', unit_id: bTaz, parent_id: null, item_kind: 'HALL', item_code: 'HL-TAZ-001',
           name: 'قاعة تعز المركزية للمناسبات', state: 'ACTIVE', is_public: 1, capacity: 500,
           location_label: 'شارع جمال · الطابق الأول', description: 'قاعة عائلية ومؤتمرات مجهزة بتكييف مركزي ومواقف خاصة.',
-          setup_minutes: 90, cleanup_minutes: 60, base_price: 820000, currency_code: 'YER', price_unit: 'FIXED',
+          setup_minutes: 90, cleanup_minutes: 60, base_price: 820000, currency_code: 'YER-OLD', price_unit: 'FIXED',
           attributes: { min_capacity: 125, area_sqm: 675, seating_style: 'طاولات وكراسي', prep_blocks_calendar: true },
           price_rules: { category: 'قاعات عائلية', offering: '', photo: 'hall', rules: [] },
           row_version: 1, updated_at: nowIso()
@@ -777,7 +777,7 @@
       cleanup_minutes: existing.cleanup_minutes || 0,
       prep_blocks_calendar: existing.attributes ? existing.attributes.prep_blocks_calendar !== false : true,
       base_price: existing.base_price != null ? String(existing.base_price) : '0',
-      currency_code: existing.currency_code || 'YER',
+      currency_code: existing.currency_code || 'YER-OLD',
       price_unit: existing.price_unit || 'FIXED',
       state: existing.state || 'ACTIVE',
       is_public: Number(existing.is_public) === 1,
@@ -788,7 +788,7 @@
       capacity: isSection ? '200' : '500', min_capacity: '50', area_sqm: isSection ? '280' : '650',
       seating_style: 'طاولات وكراسي', setup_minutes: isSection ? 60 : 120, cleanup_minutes: isSection ? 45 : 90,
       prep_blocks_calendar: true, base_price: isSection ? '450000' : '1200000',
-      currency_code: 'YER', price_unit: 'FIXED', state: 'ACTIVE', is_public: true, description: ''
+      currency_code: 'YER-OLD', price_unit: 'FIXED', state: 'ACTIVE', is_public: true, description: ''
     };
 
     if (isSection && !form.parent_id) {
@@ -935,7 +935,7 @@
 
           const curM = grid.querySelector('#ci_cur_m'); curM.innerHTML = '';
           curM.appendChild(createSelect({
-            options: [{ value: 'YER', label: 'YER' }, { value: 'SAR', label: 'SAR' }, { value: 'USD', label: 'USD' }],
+            options: [{ value: 'YER-OLD', label: 'ريال يمني قديم (YER-OLD)' }, { value: 'YER-NEW', label: 'ريال يمني جديد (YER-NEW)' }, { value: 'SAR', label: 'SAR' }, { value: 'USD', label: 'USD' }],
             value: form.currency_code,
             onChange: (v) => { form.currency_code = v; markDirty(); renderSelects(); }
           }));

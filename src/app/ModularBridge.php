@@ -7,9 +7,9 @@ declare(strict_types=1);
  */
 final class ModularBridge
 {
-    public const BUILD_VERSION = '47.0.0-modular-sql';
+    public const BUILD_VERSION = '48.0.0-modular-sql';
     // Do not collapse the two existing Yemeni monetary units during migration.
-    public const SUPPORTED_CURRENCIES = ['YER', 'YER-OLD', 'YER-NEW', 'SAR', 'USD'];
+    public const SUPPORTED_CURRENCIES = ['YER-OLD','YER-NEW','SAR','USD'];
     // Explicit command allowlist; all authorization and state transitions are
     // enforced by the same transactional domain handlers as the legacy portals.
     private const COMMANDS = [
@@ -289,7 +289,7 @@ final class ModularBridge
         }
         return [
             'meta'=>[
-                'system'=>'MRASIM_ERP','kernelVersion'=>self::BUILD_VERSION,'schemaContract'=>'build47-23-tables-sql',
+                'system'=>'MRASIM_ERP','kernelVersion'=>self::BUILD_VERSION,'schemaContract'=>'build48-23-tables-sql',
                 'orgId'=>$org['id'],'orgName'=>$org['display_name'],'publicSlug'=>$org['public_slug'],'currencyDefault'=>$org['default_currency'],
                 'supportedCurrencies'=>self::SUPPORTED_CURRENCIES,'csrfToken'=>$session['csrf'],
                 'actorUserId'=>$session['user']['id'],'actorName'=>$session['user']['display_name'],

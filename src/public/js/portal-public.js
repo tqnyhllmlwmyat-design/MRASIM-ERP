@@ -77,6 +77,9 @@ export function publicFooter() {
     return `<footer class="p-footer"><div class="p-wrap p-footer-inner">${brand()}<nav aria-label="روابط الموقع">${links.map(([key,label])=>`<a href="${htmlLink(key)}">${label}</a>`).join('')}<a href="${attr(trackHref())}">متابعة طلب</a>${state.session.modules?.suppliers?`<a href="${htmlLink('login','',{mode:'supplier'})}">دخول الموردين</a>`:''}</nav>${phoneLink(contactPhone(org()))}</div></footer>`;
 }
 export function mobileNav(active) {
+    if (currentUser() && !state.session.supplier && !state.session.staff){
+      return `<nav class="p-mobile-nav p-client-bottom" aria-label="التنقل السفلي"><a href="#/home"${active==='home'?' aria-current="page"':''}>${icon('home',20)}<small>الرئيسية</small></a><a href="#/client">${icon('menu',20)}<small>القائمة</small></a></nav>`;
+    }
     const tabs = [['home','الرئيسية','home'],['halls','القاعات','building'],['search','بحث','search'],['favorites','المفضلة','heart'],['client-bookings','طلباتي','calendar']];
     return `<nav class="p-mobile-nav" aria-label="التنقل السفلي">${tabs.map(([key,label,glyph])=>key==='search'
         ? `<a class="p-bottom-search" href="${htmlLink('catalog')}" aria-label="البحث في القاعات والعروض والخدمات"><span>${icon(glyph,22)}</span><small>${label}</small></a>`

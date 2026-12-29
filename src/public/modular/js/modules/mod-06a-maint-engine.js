@@ -727,7 +727,7 @@
 
     probeTrialBalance() {
       const db = API.db.getAll();
-      const currencies = ['YER', 'SAR', 'USD'];
+      const currencies = ['YER-OLD','YER-NEW','SAR','USD'];
       const diffs = {};
       let allBalanced = true;
       const parts = [];
@@ -739,7 +739,7 @@
           if (d !== 0 || !tb.balanced) allBalanced = false;
           parts.push(`${c}: فرق ${d}`);
         } else {
-          const entries = (db.ledger_entries || []).filter(e => (e.currency_code || 'YER') === c);
+          const entries = (db.ledger_entries || []).filter(e => (e.currency_code || 'YER-OLD') === c);
           let dr = 0, cr = 0;
           entries.forEach(e => {
             const amt = Math.round(Number(e.amount || 0) * 10000);
@@ -1193,7 +1193,7 @@
         {
           id: 'DIAG-2026-002', ran_at: '2026-12-28T15:20:00Z', ran_by: 'USR-OWNER-01', unit_id: 'ALL',
           server_mode: 'LOCAL_NODE', overall_status: 'PASS', modules_expected: 35, modules_loaded: 35,
-          screens_expected: 49, screens_mounted: 49, tb_balanced: true, tb_diffs: { YER: 0, SAR: 0, USD: 0 },
+          screens_expected: 49, screens_mounted: 49, tb_balanced: true, tb_diffs: { 'YER-OLD': 0, 'YER-NEW': 0, SAR: 0, USD: 0 },
           orphan_count: 0, duration_ms: 14,
           checks: [
             { id: 'PROBE-MODULES', category: 'الوحدات الإضافية', title: 'سلامة حزم الوحدات المركّبة (35 وحدة)', status: 'PASS', metric: '35/35', detail: 'جميع الوحدات الـ 35 محمّلة.' },
@@ -1203,7 +1203,7 @@
         {
           id: 'DIAG-2026-001', ran_at: '2026-12-27T18:00:00Z', ran_by: 'USR-REV-01', unit_id: 'BR-TAZ',
           server_mode: 'STANDALONE', overall_status: 'WARN', modules_expected: 35, modules_loaded: 28,
-          screens_expected: 49, screens_mounted: 43, tb_balanced: true, tb_diffs: { YER: 0, SAR: 0, USD: 0 },
+          screens_expected: 49, screens_mounted: 43, tb_balanced: true, tb_diffs: { 'YER-OLD': 0, 'YER-NEW': 0, SAR: 0, USD: 0 },
           orphan_count: 0, duration_ms: 18,
           checks: [
             { id: 'PROBE-MODULES', category: 'الوحدات الإضافية', title: 'فحص قبل اكتمال المرحلة السادسة', status: 'WARN', metric: '28/35', detail: 'قبل تثبيت حزمة المرحلة السادسة.' }

@@ -151,7 +151,7 @@
   }
 
   function opCurrency(op) {
-    return String((op && (op.settlement_currency || op.currency_code)) || 'YER').toUpperCase();
+    return String((op && (op.settlement_currency || op.currency_code)) || 'YER-OLD').toUpperCase();
   }
 
   function isPendingVerification(op) {
@@ -403,7 +403,7 @@
     const formState = {
       unit_id: defaultBranch,
       purpose: 'RENT',
-      currency: 'YER',
+      currency: 'YER-OLD',
       channel: 'BANK',
       invoice_id: '',
       booking_id: '',

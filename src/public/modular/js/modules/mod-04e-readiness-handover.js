@@ -220,7 +220,7 @@
           quantity_ordered: qty,
           agreed_unit_cost: unit,
           line_total: total,
-          currency_code: l.currency_code || (w && w.currency_code) || 'YER'
+          currency_code: l.currency_code || (w && w.currency_code) || 'YER-OLD'
         });
       });
   }
@@ -273,7 +273,7 @@
   }
 
   function computeSettlementByCurrency(booking, damageLines) {
-    const bCurr = (booking && (booking.currency_code || booking.currency)) || 'YER';
+    const bCurr = (booking && (booking.currency_code || booking.currency)) || 'YER-OLD';
     const depositPaid = Number((booking && (booking.deposit_paid || booking.security_deposit || 0)) || 0);
     const depositMap = {};
     depositMap[bCurr] = P4.util.round2(depositPaid);
@@ -627,7 +627,7 @@
                 work_order_id: wo.id,
                 line_id: line.id,
                 scope,
-                currency_code: booking.currency_code || booking.currency || 'YER',
+                currency_code: booking.currency_code || booking.currency || 'YER-OLD',
                 note
               }
             );
@@ -695,7 +695,7 @@
   }
 
   function openAddDamageModal(booking, wo, onDone) {
-    const bCurr = (booking && (booking.currency_code || booking.currency)) || 'YER';
+    const bCurr = (booking && (booking.currency_code || booking.currency)) || 'YER-OLD';
     const dlg = P4.ui.modal({
       title: 'إضافة بند ضرر أو تلف (DAMAGE)',
       size: 'sm',
@@ -1082,7 +1082,7 @@
                     <div class="m4e-booking-meta" style="margin-top:4px">
                       <span>الفرع: <strong>${esc(P4.util.getBranchName(activeBooking.unit_id))}</strong></span>
                       <span>الحالة: <strong>${esc(activeBooking.state || '—')}</strong></span>
-                      <span>العملة: <strong>${esc(activeBooking.currency_code || activeBooking.currency || 'YER')}</strong></span>
+                      <span>العملة: <strong>${esc(activeBooking.currency_code || activeBooking.currency || 'YER-OLD')}</strong></span>
                     </div>
                   </div>
                   ${wos.length > 1 ? '' : (activeWo ? `<span class="m4a-badge is-info">${esc(activeWo.id)}</span>` : '')}

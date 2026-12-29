@@ -1,5 +1,5 @@
 import {
-    esc, attr, icon, state, go, link, htmlLink, act, rows, currentUser, accountRoute, clientRoutes, orgName, nameOf,
+    esc, attr, icon, state, go, link, htmlLink, api, act, rows, currentUser, accountRoute, clientRoutes, orgName, nameOf,
     field, check, hidden, form, panel, pageHead, routeBtn, actionBtn, iconBtn, empty, status, dt, dataList, rowCard, settingLinks,
     showSheet, setMessage, notify, isOnline
 } from './portal-common.js';
@@ -58,7 +58,7 @@ function login(route) {
     }
     const demo=state.session?.demo ? `<details class="p-demo-credentials"${revealCredentials?' open':''}><summary>حسابات التجربة</summary><div class="p-demo-users">${[['admin','الإدارة'],['client','العميل'],['supplier','المورد'],['finance','المالية'],['reviewer','المراجع']].map(([role,label])=>actionBtn('fill-demo',label,'','secondary',{role})).join('')}</div><small>كلمة المرور المشتركة <b dir="ltr">Mrasim-demo-2026!</b></small></details>` : '';
     const navigation=(state.session.branchExternalEnrollment?`<a href="${htmlLink('branch-external-redeem','',{mode})}">تفعيل وصول بإذن المنشأة</a>`:(mode==='customer' && state.session.modules?.customers ? `<a href="${htmlLink('signup','',keepQuery(route))}">إنشاء حساب جديد</a>` : ''))+(mode!=='staff'?`<a href="${htmlLink('login','',{mode:'staff'})}">دخول الإدارة</a>`:'')+(mode!=='customer'&&state.session.modules?.customers?`<a href="${htmlLink('login','',{mode:'customer'})}">دخول العملاء</a>`:'')+(mode!=='supplier'&&state.session.modules?.suppliers?`<a href="${htmlLink('login','',{mode:'supplier'})}">دخول الموردين</a>`:'');
-    return authCard({title,subtitle:mode==='supplier'?'استخدم الحساب الذي أنشأته إدارة المنشأة.':'',route:'home',glyph:'user',body:`${form('login',authEmail()+authPassword()+check('البقاء متصلًا على هذا الجهاز','remember'),'تسجيل الدخول')}${demo}<div class="p-auth-links">${state.session.demo?`<a href="${htmlLink('forgot')}">نسيت كلمة المرور؟</a>`:'<span>لاستعادة الحساب تواصل مع الإدارة</span>'}${navigation}</div>${!mode ? `<div class="p-auth-workspaces"><a href="${htmlLink('login','',{mode:'staff'})}">${icon('layout',17)}دخول الإدارة</a><a href="${htmlLink('login','',{mode:'supplier'})}">${icon('briefcase',17)}دخول الموردين</a></div>` : ''}`});
+    return authCard({title,subtitle:mode==='supplier'?'استخدم الحساب الذي أنشأته إدارة المنشأة.':'',route:'home',glyph:'user',body:`${form('login',authEmail()+authPassword()+check('البقاء متصلًا على هذا الجهاز','remember'),'تسجيل الدخول')}${demo}<div class="p-auth-links">${`<a href="${htmlLink('forgot')}">نسيت اسم المستخدم أو كلمة المرور؟</a>`}${navigation}</div>${!mode ? `<div class="p-auth-workspaces"><a href="${htmlLink('login','',{mode:'staff'})}">${icon('layout',17)}دخول الإدارة</a><a href="${htmlLink('login','',{mode:'supplier'})}">${icon('briefcase',17)}دخول الموردين</a></div>` : ''}`});
 }
 function signedAccessGate(route) {
     return authCard({title:'وصول محلي بإذن المنشأة',body:`<p>يتطلب هذا الفرع المستقل إذنًا موقّعًا من إدارة المنشأة للعميل أو المورد. لا يمكن إنشاء حساب عام في الفرع.</p>${routeBtn('branch-external-redeem','تفعيل وصول بإذن المنشأة','shield','primary','',{mode:modeOf(route)})}`});
@@ -85,11 +85,14 @@ function verify(route) {
     return authCard({title:'الحساب المحلي',subtitle:'يعمل حساب مراسيم باسم المستخدم وكلمة المرور، دون اشتراط التحقق بالبريد.',glyph:'user',body:routeBtn(currentUser()?accountRoute():'login',currentUser()?'مساحة العمل':'تسجيل الدخول')});
 }
 function forgot() {
-    return authCard({title:'استعادة الوصول للحساب',subtitle:'تواصل مع إدارة المنشأة لمعالجة الوصول إلى حسابك المحلي. لا يُرسل النظام روابط استعادة بالبريد.',glyph:'key',body:routeBtn('login','العودة إلى تسجيل الدخول')});
+    return authCard({title:'استعادة الوصول للحساب',subtitle:'أنشئ رمز الطلب، واعرضه للجهة المعتمدة، ثم الصق رمز الاعتماد على الجهاز نفسه.',glyph:'key',
+        body:form('forgot',field('اسم المستخدم أو رقم الهاتف','identity',{required:true,max:254,full:true}),'إنشاء طلب الاستعادة')
+            +'<div data-recovery-request hidden><p data-recovery-destination></p><textarea dir="ltr" rows="4" readonly aria-label="رمز الطلب"></textarea></div>'
+            +form('recovery-verify',field('رمز الاعتماد','approval',{type:'textarea',required:true,full:true,max:24000}),'التحقق من الرمز')
+            +'<div data-recovery-reset hidden>'+form('reset',hidden('approval','')+field('اسم المستخدم الجديد (اختياري)','username',{max:254,full:true})+authPassword('password','كلمة المرور الجديدة',true)+authPassword('confirm_password','تأكيد كلمة المرور الجديدة',true),'حفظ بيانات الدخول الجديدة')+'</div>'
+            +routeBtn('login','العودة إلى تسجيل الدخول')});
 }
-function reset(route) {
-    return forgot();
-}
+function reset() { return forgot(); }
 function twoFactor(route) {
     if(state.session.branchExternalLocal)return security(route);
     const loggedIn=currentUser();
@@ -182,7 +185,7 @@ function showDemoToken(title,result,route) {
     showSheet(title,`<div class="p-sheet-copy"><p>رمز المعاينة في البيئة التجريبية</p><strong class="p-demo-token" dir="ltr">${esc(token)}</strong><div class="p-form-actions">${routeBtn(route,'استخدام الرمز','arrow-left','primary','',{token})}</div></div>`);
     return true;
 }
-export const identityForms=new Set(['login','signup','branch-external-redeem','invite','verify','forgot','reset','totp-login','totp-begin','totp-enable','totp-disable','profile','password','notification-prefs']);
+export const identityForms=new Set(['login','signup','branch-external-redeem','invite','verify','forgot','recovery-verify','reset','totp-login','totp-begin','totp-enable','totp-disable','profile','password','notification-prefs']);
 export async function identitySubmit(key,data,el) {
     const route=state.route;
     if(key==='branch-external-redeem'){
@@ -220,12 +223,25 @@ export async function identitySubmit(key,data,el) {
         return;
     }
     if(key==='forgot') {
-        const result=await act('auth.forgot',data);
-        const shown=showDemoToken('استعادة كلمة المرور',result,'reset');
-        if (!shown) setMessage(document.querySelector('[data-p-form="forgot"]') || el,'إذا كان البريد مرتبطًا بحساب، فستصلك تعليمات الاستعادة.','success');
+        const result=await api('action',{body:{action:'auth.recoveryRequest',data}});
+        const target=document.querySelector('[data-recovery-request]');
+        target.hidden=false; target.querySelector('textarea').value=result.request;
+        target.querySelector('[data-recovery-destination]').textContent=result.destination==='developer'?'انسخ الرمز وأرسله إلى مطور النظام المعتمد.':'انسخ الرمز وقدمه لإدارة المنشأة للتحقق من هويتك.';
         return;
     }
-    if(key==='verify' || key==='reset') {
+    if(key==='recovery-verify') {
+        const result=await api('action',{body:{action:'auth.recoveryVerify',data}});
+        if (!result.verified) throw new Error('تعذر التحقق من الرمز.');
+        const target=document.querySelector('[data-recovery-reset]'); target.hidden=false;
+        target.querySelector('[name="approval"]').value=data.approval; return;
+    }
+    if(key==='reset') {
+        checkNewPassword(data);
+        const result=await act('auth.recoveryComplete',data);
+        notify('تم تحديث بيانات الدخول: '+result.username);
+        go('login'); return;
+    }
+    if(key==='verify') {
         checkNewPassword(data);
         await act(key==='verify' ? 'auth.emailVerify' : 'auth.reset',data);
         notify(key==='verify' ? 'تم التحقق من البريد.' : 'تم تعيين كلمة المرور الجديدة.');

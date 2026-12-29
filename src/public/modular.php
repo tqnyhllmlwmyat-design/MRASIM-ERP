@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 header('Content-Type: text/html; charset=UTF-8');
-header('X-Mrasim-Build: 47.0.0-modular-sql');
+header('X-Mrasim-Build: 48.0.0-modular-sql');
 header('Cache-Control: no-cache');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
@@ -52,11 +52,13 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-sr
       <nav class="sidebar-nav" id="sidebarNav" aria-label="أقسام وصفحات مساحة العمل"></nav>
 
       <div class="sidebar-footer">
+        <button type="button" class="native-management-launch" id="payment48Launch" hidden>حسابات الدفع</button>
+        <button type="button" class="native-management-launch" id="recovery48Launch" hidden>استعادة الحسابات</button>
         <button type="button" class="native-management-launch" id="nativeManagementLaunch" hidden>مركز التشغيل والصيانة — Windows</button>
-        <div class="env-card" title="مراسيم Build 47 · SQL">
+        <div class="env-card" title="مراسيم Build 48 · SQL">
           <span class="status-dot" aria-hidden="true"></span>
           <div class="env-meta">
-            <span class="env-title">مراسيم Build 47 · SQL</span>
+            <span class="env-title">مراسيم Build 48 · SQL</span>
             <span class="env-sub" id="envSubLabel">SQLite + MySQL · مزامنة حية</span>
           </div>
         </div>
@@ -224,6 +226,8 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-sr
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="./modular/js/build47-sql-adapter.js"></script>
+  <script src="./modular/js/admin-recovery-overlay.js" defer></script>
+  <script src="./modular/js/admin-payments-overlay.js" defer></script>
   <script src="./modular/js/core-icons.js"></script>
   <script src="./modular/js/core-registry.js"></script>
   <script src="./modular/js/core-store.js"></script>

@@ -63,7 +63,7 @@ function orgSave(Context $ctx, array $data, ?int $version=null): array
         'public_contact'=>$contact, 'booking_policy'=>$policy,
         'public_listing'=>(int)($next['customers'] && (array_key_exists('public_listing',$data)?(bool)$data['public_listing']:(array_key_exists('customers',$data)?$next['customers']:(bool)$org['public_listing']))),
         'timezone_name'=>isset($data['timezone_name'])?choiceValue($data['timezone_name'],DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC)):$org['timezone_name'],
-        'default_currency'=>isset($data['default_currency'])?choiceValue($data['default_currency'],['YER','YER-OLD','YER-NEW','SAR','USD']):$org['default_currency'],
+        'default_currency'=>isset($data['default_currency'])?choiceValue($data['default_currency'],['YER-OLD','YER-NEW','SAR','USD']):$org['default_currency'],
         'hold_minutes'=>boundedInt($data['hold_minutes'] ?? $org['hold_minutes'], 5, 2880),
     ], $ctx->actor);
     authRevokeDisabledPortalSessions($ctx,$flags,$next);
@@ -145,7 +145,7 @@ function saveCatalog(Context $ctx, ?string $id, ?int $version, array $data): arr
     }
     $price = $data['base_price'] ?? $old['base_price'] ?? 0;
     $currency = $data['currency_code'] ?? $old['currency_code'] ?? $fallbackCurrency;
-    if (!is_string($currency) || !preg_match('/^[A-Z][A-Z0-9-]{2,11}$/D', $currency)) throw new Fault(422, 'رمز العملة غير صالح.');
+    if (!is_string($currency) || !in_array($currency,MRASIM_CURRENCIES,true)) throw new Fault(422, 'رمز العملة غير صالح.');
     if (array_key_exists('rules', $options) && $options['rules'] !== ($oldPrices['rules'] ?? null)) {
         if (!is_array($options['rules']) || !array_is_list($options['rules']) || count($options['rules']) > 60) {
             throw new Fault(422, 'قائمة الأسعار الموسمية غير صالحة.');
@@ -212,7 +212,7 @@ function saveSupplier(Context $ctx, ?string $id, ?int $version, array $data): ar
     if (!is_array($tags) || count($tags) > 30) throw new Fault(422, 'قائمة الخدمات غير صالحة.');
     $contact = unpackJson($old['business_contact'] ?? null);
     foreach (['phone'=>40,'email'=>254,'city'=>120,'contact_person'=>160,'category_id'=>80] as $k=>$n) if (isset($data[$k])) $contact[$k] = label($data[$k], $n, false);
-    if(isset($data['currency_code']))$contact['currency_code']=choiceValue($data['currency_code'],['YER','YER-OLD','YER-NEW','SAR','USD']);
+    if(isset($data['currency_code']))$contact['currency_code']=choiceValue($data['currency_code'],['YER-OLD','YER-NEW','SAR','USD']);
     if(isset($data['payment_terms_days']))$contact['payment_terms_days']=boundedInt($data['payment_terms_days'],0,365);
     if($old && $unit['id']!==$old['managing_unit_id'] && $ctx->db->one('SELECT id FROM work_orders WHERE org_id=? AND supplier_id=? LIMIT 1',[bytes($ctx->org['id']),bytes($old['id'])]))
         throw new Fault(409,'لا يمكن نقل مورد له أوامر عمل مرتبطة.');

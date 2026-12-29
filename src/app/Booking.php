@@ -1616,7 +1616,7 @@ function bookingDocStore(Context $ctx, array $booking, string $kind, array $data
     $source = bookingDocSource($ctx, $booking, $kind, $data['related_doc_id'] ?? $data['source_doc_id'] ?? null);
     $policy = bookingActivePolicy($ctx, $booking);
     $currency = strtoupper((string) ($data['currency_code'] ?? $data['currency'] ?? $source['currency_code'] ?? $draft['currency_code'] ?? $previous['currency_code'] ?? $policy['currency']));
-    if (!preg_match('/^[A-Z0-9][A-Z0-9-]{0,11}$/D', $currency) || ($source && $currency !== $source['currency_code'])) {
+    if (!in_array($currency,MRASIM_CURRENCIES,true) || ($source && $currency !== $source['currency_code'])) {
         throw new Fault(422, 'عملة الوثيقة يجب أن تكون صالحة وتطابق وثيقة المصدر.');
     }
     $input = $data['lines'] ?? null;

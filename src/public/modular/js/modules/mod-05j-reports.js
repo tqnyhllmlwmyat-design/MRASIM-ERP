@@ -125,7 +125,7 @@
   // 2. Module State
   // =========================================================================
   const state = {
-    currency: 'YER',
+    currency: 'YER-OLD',
     branchLocal: '',
     from: '2026-12-01',
     to: todayIso() > '2026-12-31' ? todayIso() : '2026-12-31',
@@ -1239,7 +1239,7 @@
     ];
 
     const currOpts = [
-      { value: 'YER', label: 'ريال يمني (YER)', meta: 'YER' },
+      { value: 'YER-OLD', label: 'ريال يمني قديم (YER-OLD)' }, { value: 'YER-NEW', label: 'ريال يمني جديد (YER-NEW)' },
       { value: 'SAR', label: 'ريال سعودي (SAR)', meta: 'SAR' },
       { value: 'USD', label: 'دولار أمريكي (USD)', meta: 'USD' }
     ];

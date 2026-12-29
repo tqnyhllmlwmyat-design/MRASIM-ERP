@@ -153,7 +153,7 @@
           if (!b) return;
           var pr = P3.resolveEffectivePrice(b.item_id, b.event_start_at);
           var baseEff = pr.effective || Number(b.total_amount || 0);
-          var cur = b.currency_code || pr.currency || 'YER';
+          var cur = b.currency_code || pr.currency || 'YER-OLD';
           curInp.value = cur;
           var sub = baseEff + Number(addInp.value || 0);
           var disc = Math.max(0, Math.min(50, Number(discInp.value || 0)));
@@ -177,7 +177,7 @@
             if (!b) return c.setError('اختر حجزاً مرتبطاً.');
             var pr = P3.resolveEffectivePrice(b.item_id, b.event_start_at);
             var baseEff = pr.effective || Number(b.total_amount || 0);
-            var cur = b.currency_code || pr.currency || 'YER';
+            var cur = b.currency_code || pr.currency || 'YER-OLD';
             var addons = Number(c.el.querySelector('#m3eQtAddons').value || 0);
             var disc = Math.max(0, Math.min(50, Number(c.el.querySelector('#m3eQtDisc').value || 0)));
             var sub = baseEff + addons;

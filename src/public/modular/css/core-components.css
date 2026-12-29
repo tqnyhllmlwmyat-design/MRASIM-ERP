@@ -277,3 +277,184 @@
   display: inline-flex;
   animation: fadeSlideUp 180ms ease-out;
 }
+
+/* === MRASIM_V5_ADMIN_UNIFIED_MODALS_AND_SELECTS === */
+:root {
+  --z-modal-backdrop: 10000;
+  --z-modal: 10010;
+  --z-confirm: 10025;
+  --z-kebab: 10035;
+  --z-toast: 10050;
+}
+
+/* Fix Z-Index inversion & center ALL Admin shell + module modals above mobile bottom nav & drawers */
+.modal-backdrop,
+#m1aSmartModal,
+#m1bSmartModal,
+#m2aSmartModal,
+#m2bSmartModal,
+#m2cSmartModal,
+.m3a-modal-backdrop,
+.m4a-modal-backdrop,
+.m5a-modal-bd,
+.m5a-drawer-bd,
+.m6a-modal-bd,
+.m6a-drawer-bd {
+  z-index: 10000 !important;
+}
+
+.modal-backdrop.is-open {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: max(14px, env(safe-area-inset-top, 0px)) 12px max(14px, env(safe-area-inset-bottom, 0px)) !important;
+  background: rgba(10, 28, 22, 0.56) !important;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.modal-card,
+.m3a-modal,
+.m4a-modal-box,
+.m5a-modal,
+.m6a-modal {
+  z-index: 10010 !important;
+  margin: auto !important;
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  border-radius: 16px !important;
+  box-shadow: 0 24px 64px rgba(12, 36, 29, 0.28) !important;
+}
+
+.modal-body,
+.m3a-modal-body,
+.m4a-modal-body,
+.m5a-modal-body,
+.m6a-modal-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+/* Confirm dialogs & floating kebabs strictly above modals */
+#m3aConfirmBackdrop,
+#m4aConfirmBackdrop,
+.m3a-confirm-backdrop {
+  z-index: 10025 !important;
+}
+
+#m4aKebabFloat,
+#m5aKebabFloat,
+#m6aKebab {
+  z-index: 10035 !important;
+}
+
+/* Toast notifications always on top */
+.toast,
+#toast {
+  z-index: 10050 !important;
+}
+
+/* Unified MRASIM Emerald/Gold RTL <select> in /admin */
+select {
+  font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #10211b;
+  min-height: 40px;
+  padding: 0 12px 0 36px;
+  padding-inline-start: 12px;
+  padding-inline-end: 36px;
+  border: 1px solid #c9d5cf;
+  border-radius: 10px;
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%231b4d3e' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: left 10px center;
+  background-size: 16px 16px;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  cursor: pointer;
+  line-height: 1.45;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+select:hover:not(:disabled) {
+  border-color: #21634f;
+  background-color: #f3f9f6;
+}
+
+select:focus,
+select:focus-visible {
+  outline: none;
+  border-color: #1b4d3e;
+  box-shadow: 0 0 0 3px rgba(207, 165, 58, 0.28);
+  background-color: #ffffff;
+}
+
+/* Mobile-safe responsive adjustments for rigid grids & modals */
+@media (max-width: 640px) {
+  .modal-card,
+  .m3a-modal,
+  .m4a-modal-box,
+  .m5a-modal,
+  .m6a-modal {
+    width: calc(100vw - 20px) !important;
+    max-width: calc(100vw - 20px) !important;
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .m5a-modal-bd,
+  .m6a-modal-bd {
+    padding: 10px !important;
+  }
+  .m5g-cc-grid,
+  .m5g-wiz-steps,
+  .m5g-sod-chain,
+  .m6e-stepper {
+    grid-template-columns: 1fr !important;
+  }
+}
+/* === /MRASIM_V5_ADMIN_UNIFIED_MODALS_AND_SELECTS === */
+.recovery48-dialog {position:fixed;inset:0;margin:auto;width:min(640px,calc(100% - 24px));max-height:88dvh;overflow:auto;border:1px solid #d9cba1;border-radius:16px;background:white;color:#133b2c;padding:18px}
+.recovery48-dialog::backdrop{background:rgba(12,32,24,.6)}
+.recovery48-dialog form{display:grid;gap:12px}
+.recovery48-dialog label{display:grid;gap:6px}
+.recovery48-dialog textarea{width:100%;resize:vertical}
+.recovery48-dialog [hidden]{display:none!important}
+
+.mp-box{width:min(980px,100%);max-height:92dvh;background:#fbfaf6;color:#142a22;border-radius:18px;border:1px solid #d9ccb4;box-shadow:0 24px 60px rgba(0,0,0,.35);display:flex;flex-direction:column;overflow:hidden}
+.mp-head{background:linear-gradient(135deg,#0f2a22,#163d31);color:#fffdf9;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.mp-head h2{margin:0;font-size:16px;font-weight:800}
+.mp-close{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);color:#fff;border-radius:10px;padding:6px 12px;cursor:pointer;font:700 13px inherit}
+.mp-tabs{display:flex;gap:6px;padding:10px 16px;background:#f2eee4;border-bottom:1px solid #dfd5c2;overflow-x:auto}
+.mp-tab{border:1px solid #d5c8b0;background:#fff;color:#163d31;border-radius:10px;padding:8px 14px;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
+.mp-tab.active{background:#0f2a22;color:#f7e7b4;border-color:#0f2a22}
+.mp-body{padding:16px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:14px}
+.mp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.mp-card{background:#fff;border:1px solid #e2d8c5;border-radius:14px;padding:13px;display:flex;flex-direction:column;gap:8px}
+.mp-card h4{margin:0;font-size:14px;color:#0f2a22}
+.mp-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#eef4ed;color:#154234;border:1px solid #c9decb}
+.mp-badge.gold{background:#fbf3df;color:#7a560f;border-color:#e5cb8d}
+.mp-badge.warn{background:#fff3e0;color:#8a4b00;border-color:#f0c78a}
+.mp-badge.err{background:#fdecea;color:#8f1d1d;border-color:#f3b5b5}
+.mp-form{background:#fff;border:1px solid #dfd5c2;border-radius:14px;padding:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.mp-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:#274238}
+.mp-form input,.mp-form select,.mp-form textarea{padding:8px 10px;border:1px solid #cfc2ab;border-radius:9px;font-family:inherit;font-size:13px;font-weight:600;background:#fffdf9;color:#142a22}
+.mp-btn{padding:8px 13px;border-radius:9px;border:1px solid #0f2a22;background:#0f2a22;color:#f7e7b4;font-family:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.mp-btn.sec{background:#fff;color:#0f2a22;border-color:#c6b89e}
+.mp-btn.ok{background:#185a3a;border-color:#185a3a;color:#fff}
+.mp-btn.danger{background:#9b2226;border-color:#9b2226;color:#fff}
+.mp-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.mp-table{width:100%;border-collapse:collapse;font-size:12.5px;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #e2d8c5}
+.mp-table th,.mp-table td{padding:9px 10px;border-bottom:1px solid #eee6d8;text-align:right;vertical-align:middle}
+.mp-table th{background:#f5f0e5;color:#163d31;font-weight:800}
+.mp-note{padding:10px 12px;border-radius:10px;background:#f4f8f4;border:1px solid #cde0cf;font-size:12.5px;color:#154234}
+.payment48-dialog {position:fixed;inset:0;margin:auto;width:min(980px,calc(100% - 24px));max-height:90dvh;overflow:auto;padding:0}
+.payment48-dialog::backdrop{background:rgba(7,22,18,.68)}
+.payment48-dialog .mp-body{max-height:80dvh;overflow-y:auto}
+.payment48-dialog [hidden]{display:none!important}

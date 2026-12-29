@@ -139,7 +139,7 @@
     const p3 = P3();
     if (p3 && p3.util && typeof p3.util.formatMoney === 'function') return p3.util.formatMoney(amount, currency);
     const num = Number(amount || 0);
-    return num.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ' + (currency || 'YER');
+    return num.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ' + (currency || 'YER-OLD');
   }
   function addDaysIso(days, hour, min) {
     const p3 = P3();
@@ -197,7 +197,7 @@
   function groupByCurrency(rows, amountFn, currFn) {
     const map = {};
     (rows || []).forEach(r => {
-      const c = (currFn ? currFn(r) : (r.currency_code || r.currency)) || 'YER';
+      const c = (currFn ? currFn(r) : (r.currency_code || r.currency)) || 'YER-OLD';
       const val = Number(amountFn ? amountFn(r) : (r.amount || 0)) || 0;
       map[c] = round2((map[c] || 0) + val);
     });
@@ -476,7 +476,7 @@
   /* =========================================================================
    * 5. CONSTANTS & YEMENI OPERATIONS UTILITIES
    * ========================================================================= */
-  const CURRENCIES = ['YER','YER-OLD','YER-NEW','SAR','USD'];
+  const CURRENCIES = ['YER-OLD','YER-NEW','SAR','USD'];
 
   const WO_STATES = {
     DRAFT: { label: 'مسودة', cls: 'is-muted' },
@@ -745,7 +745,7 @@
         submitted_total: submittedTotal,
         accepted_total: acceptedTotal,
         advance_limit: advLimit,
-        currency_code: wo.currency_code || 'YER'
+        currency_code: wo.currency_code || 'YER-OLD'
       },
       transition: prevState !== wo.state ? { from: prevState, to: wo.state } : null
     };
@@ -1000,8 +1000,8 @@
 
     // 2. Suppliers — preserve mod-02b SUP-01 & SUP-02 keys while enriching + adding 3 Yemeni suppliers
     const seedSuppliers = [
-      { id: 'SUP-01', code: 'SUP-CAT-01', supplier_code: 'SUP-CAT-01', name: 'مؤسسة الذوق الملكي للضيافة', supplier_name: 'مؤسسة الذوق الملكي للضيافة', category_id: 'CATERING', managing_unit_id: 'BR-SAN', city: 'صنعاء', phone_e164: '+967771400101', contact_person: 'عادل قحطان', currency_code: 'YER', payment_terms_days: 7, portal_enabled: true, state: 'ACTIVE', row_version: 2 },
-      { id: 'SUP-02', code: 'SUP-AUD-02', supplier_code: 'SUP-AUD-02', name: 'أضواء الخليج للصوتيات والإضاءة', supplier_name: 'أضواء الخليج للصوتيات والإضاءة', category_id: 'AUDIO_VISUAL', managing_unit_id: 'BR-ADN', city: 'عدن', phone_e164: '+967712500202', contact_person: 'سامي باوزير', currency_code: 'YER', payment_terms_days: 10, portal_enabled: true, state: 'ACTIVE', row_version: 2 },
+      { id: 'SUP-01', code: 'SUP-CAT-01', supplier_code: 'SUP-CAT-01', name: 'مؤسسة الذوق الملكي للضيافة', supplier_name: 'مؤسسة الذوق الملكي للضيافة', category_id: 'CATERING', managing_unit_id: 'BR-SAN', city: 'صنعاء', phone_e164: '+967771400101', contact_person: 'عادل قحطان', currency_code: 'YER-OLD', payment_terms_days: 7, portal_enabled: true, state: 'ACTIVE', row_version: 2 },
+      { id: 'SUP-02', code: 'SUP-AUD-02', supplier_code: 'SUP-AUD-02', name: 'أضواء الخليج للصوتيات والإضاءة', supplier_name: 'أضواء الخليج للصوتيات والإضاءة', category_id: 'AUDIO_VISUAL', managing_unit_id: 'BR-ADN', city: 'عدن', phone_e164: '+967712500202', contact_person: 'سامي باوزير', currency_code: 'YER-OLD', payment_terms_days: 10, portal_enabled: true, state: 'ACTIVE', row_version: 2 },
       { id: 'SUP-03', code: 'SUP-FLR-03', supplier_code: 'SUP-FLR-03', name: 'بستان الياسمين لتنسيق الزهور والكوشات', supplier_name: 'بستان الياسمين لتنسيق الزهور والكوشات', category_id: 'FLOWERS_KOSHA', managing_unit_id: 'BR-SAN', city: 'صنعاء', phone_e164: '+967773600303', contact_person: 'أمل الأصبحي', currency_code: 'SAR', payment_terms_days: 5, portal_enabled: false, state: 'ACTIVE', row_version: 1 },
       { id: 'SUP-04', code: 'SUP-LED-04', supplier_code: 'SUP-LED-04', name: 'دار الإبداع للإنارة والشاشات المسرحية', supplier_name: 'دار الإبداع للإنارة والشاشات المسرحية', category_id: 'AUDIO_VISUAL', managing_unit_id: 'BR-ADN', city: 'عدن', phone_e164: '+967735700404', contact_person: 'مروان العولقي', currency_code: 'USD', payment_terms_days: 14, portal_enabled: true, state: 'ACTIVE', row_version: 1 },
       { id: 'SUP-05', code: 'SUP-SEC-05', supplier_code: 'SUP-SEC-05', name: 'درع السعيدة للحراسات وتنظيم المواقف', supplier_name: 'درع السعيدة للحراسات وتنظيم المواقف', category_id: 'SECURITY_VALET', managing_unit_id: 'BR-TAZ', city: 'تعز', phone_e164: '+967777800505', contact_person: 'وضاح المقطري', currency_code: 'SAR', payment_terms_days: 7, portal_enabled: false, state: 'ACTIVE', row_version: 1 }
@@ -1018,15 +1018,15 @@
 
     // 3. Beneficiaries (masked only — zero raw account numbers!)
     const seedBens = [
-      { id: 'BEN-001', owner_kind: 'SUPPLIER', owner_id: 'SUP-01', owner_name: 'مؤسسة الذوق الملكي للضيافة', unit_id: 'BR-SAN', currency_code: 'YER', channel_id: 'KURAIMI', channel_name: getChannelLabel('KURAIMI'), holder_name: 'مؤسسة الذوق الملكي للضيافة', account_mask: maskPayoutChannel('KURAIMI', '1200458910'), account_hash: hashRef('KURAIMI|1200458910'), is_default: true, beneficiary_version: 2, beneficiary_verified_at: addDaysIso(-12, 10, 0), state: 'ACTIVE' },
+      { id: 'BEN-001', owner_kind: 'SUPPLIER', owner_id: 'SUP-01', owner_name: 'مؤسسة الذوق الملكي للضيافة', unit_id: 'BR-SAN', currency_code: 'YER-OLD', channel_id: 'KURAIMI', channel_name: getChannelLabel('KURAIMI'), holder_name: 'مؤسسة الذوق الملكي للضيافة', account_mask: maskPayoutChannel('KURAIMI', '1200458910'), account_hash: hashRef('KURAIMI|1200458910'), is_default: true, beneficiary_version: 2, beneficiary_verified_at: addDaysIso(-12, 10, 0), state: 'ACTIVE' },
       { id: 'BEN-002', owner_kind: 'SUPPLIER', owner_id: 'SUP-01', owner_name: 'مؤسسة الذوق الملكي للضيافة', unit_id: 'BR-SAN', currency_code: 'SAR', channel_id: 'YKB', channel_name: getChannelLabel('YKB'), holder_name: 'مؤسسة الذوق الملكي للضيافة', account_mask: maskPayoutChannel('YKB', '8842019022'), account_hash: hashRef('YKB|8842019022'), is_default: true, beneficiary_version: 1, beneficiary_verified_at: addDaysIso(-10, 11, 0), state: 'ACTIVE' },
-      { id: 'BEN-003', owner_kind: 'SUPPLIER', owner_id: 'SUP-02', owner_name: 'أضواء الخليج للصوتيات والإضاءة', unit_id: 'BR-ADN', currency_code: 'YER', channel_id: 'JEEB', channel_name: getChannelLabel('JEEB'), holder_name: 'سامي باوزير — أضواء الخليج', account_mask: maskPayoutChannel('JEEB', '712500202'), account_hash: hashRef('JEEB|712500202'), is_default: true, beneficiary_version: 1, beneficiary_verified_at: addDaysIso(-8, 12, 0), state: 'ACTIVE' },
-      { id: 'BEN-004', owner_kind: 'SUPPLIER', owner_id: 'SUP-03', owner_name: 'بستان الياسمين لتنسيق الزهور والكوشات', unit_id: 'BR-SAN', currency_code: 'SAR', channel_id: 'KURAIMI', channel_name: getChannelLabel('KURAIMI'), holder_name: 'بستان الياسمين للديكور', account_mask: maskPayoutChannel('KURAIMI', '3009124455'), account_hash: hashRef('KURAIMI|3009124455'), is_default: false, beneficiary_version: 1, beneficiary_verified_at: null, state: 'PENDING_APPROVAL', pending_change: { from_channel: 'محفظة فلوسك', from_mask: '••••••0303', from_currency: 'YER', to_channel: 'بنك الكريمي للتمويل الأصغر', to_mask: '•••• •••• 4455', to_currency: 'SAR', approval_id: 'AP-401' } },
+      { id: 'BEN-003', owner_kind: 'SUPPLIER', owner_id: 'SUP-02', owner_name: 'أضواء الخليج للصوتيات والإضاءة', unit_id: 'BR-ADN', currency_code: 'YER-OLD', channel_id: 'JEEB', channel_name: getChannelLabel('JEEB'), holder_name: 'سامي باوزير — أضواء الخليج', account_mask: maskPayoutChannel('JEEB', '712500202'), account_hash: hashRef('JEEB|712500202'), is_default: true, beneficiary_version: 1, beneficiary_verified_at: addDaysIso(-8, 12, 0), state: 'ACTIVE' },
+      { id: 'BEN-004', owner_kind: 'SUPPLIER', owner_id: 'SUP-03', owner_name: 'بستان الياسمين لتنسيق الزهور والكوشات', unit_id: 'BR-SAN', currency_code: 'SAR', channel_id: 'KURAIMI', channel_name: getChannelLabel('KURAIMI'), holder_name: 'بستان الياسمين للديكور', account_mask: maskPayoutChannel('KURAIMI', '3009124455'), account_hash: hashRef('KURAIMI|3009124455'), is_default: false, beneficiary_version: 1, beneficiary_verified_at: null, state: 'PENDING_APPROVAL', pending_change: { from_channel: 'محفظة فلوسك', from_mask: '••••••0303', from_currency: 'YER-OLD', to_channel: 'بنك الكريمي للتمويل الأصغر', to_mask: '•••• •••• 4455', to_currency: 'SAR', approval_id: 'AP-401' } },
       { id: 'BEN-005', owner_kind: 'SUPPLIER', owner_id: 'SUP-04', owner_name: 'دار الإبداع للإنارة والشاشات المسرحية', unit_id: 'BR-ADN', currency_code: 'USD', channel_id: 'YKB', channel_name: getChannelLabel('YKB'), holder_name: 'دار الإبداع للإنارة', account_mask: maskPayoutChannel('YKB', '5521094411'), account_hash: hashRef('YKB|5521094411'), is_default: true, beneficiary_version: 1, beneficiary_verified_at: addDaysIso(-6, 9, 0), state: 'ACTIVE' },
       { id: 'BEN-006', owner_kind: 'SUPPLIER', owner_id: 'SUP-05', owner_name: 'درع السعيدة للحراسات وتنظيم المواقف', unit_id: 'BR-TAZ', currency_code: 'SAR', channel_id: 'CASH', channel_name: getChannelLabel('CASH'), holder_name: 'وضاح المقطري — درع السعيدة', account_mask: maskPayoutChannel('CASH', ''), account_hash: hashRef('CASH|SUP-05'), is_default: true, beneficiary_version: 1, beneficiary_verified_at: addDaysIso(-5, 14, 0), state: 'ACTIVE' },
       { id: 'BEN-007', owner_kind: 'OWNER', owner_id: 'USR-OWNER-01', owner_name: 'أسامة دماج (المالك)', unit_id: 'ORG-ROOT', currency_code: 'USD', channel_id: 'YKB', channel_name: getChannelLabel('YKB'), holder_name: 'أسامة دماج', account_mask: maskPayoutChannel('YKB', '0001997781'), account_hash: hashRef('YKB|0001997781'), is_default: true, beneficiary_version: 3, beneficiary_verified_at: addDaysIso(-20, 10, 0), state: 'ACTIVE' },
-      { id: 'BEN-008', owner_kind: 'STAFF', owner_id: 'USR-OPS-01', owner_name: 'طارق الهمداني', unit_id: 'BR-SAN', currency_code: 'YER', channel_id: 'FLOUSK', channel_name: getChannelLabel('FLOUSK'), holder_name: 'طارق الهمداني', account_mask: maskPayoutChannel('FLOUSK', '774100201'), account_hash: hashRef('FLOUSK|774100201'), is_default: true, beneficiary_version: 1, beneficiary_verified_at: addDaysIso(-9, 10, 0), state: 'ACTIVE' },
-      { id: 'BEN-009', owner_kind: 'STAFF', owner_id: 'USR-INS-01', owner_name: 'فؤاد الصلاحي', unit_id: 'BR-ADN', currency_code: 'YER', channel_id: 'JEEB', channel_name: getChannelLabel('JEEB'), holder_name: 'فؤاد الصلاحي', account_mask: maskPayoutChannel('JEEB', '776100401'), account_hash: hashRef('JEEB|776100401'), is_default: true, beneficiary_version: 1, beneficiary_verified_at: addDaysIso(-7, 10, 0), state: 'ACTIVE' }
+      { id: 'BEN-008', owner_kind: 'STAFF', owner_id: 'USR-OPS-01', owner_name: 'طارق الهمداني', unit_id: 'BR-SAN', currency_code: 'YER-OLD', channel_id: 'FLOUSK', channel_name: getChannelLabel('FLOUSK'), holder_name: 'طارق الهمداني', account_mask: maskPayoutChannel('FLOUSK', '774100201'), account_hash: hashRef('FLOUSK|774100201'), is_default: true, beneficiary_version: 1, beneficiary_verified_at: addDaysIso(-9, 10, 0), state: 'ACTIVE' },
+      { id: 'BEN-009', owner_kind: 'STAFF', owner_id: 'USR-INS-01', owner_name: 'فؤاد الصلاحي', unit_id: 'BR-ADN', currency_code: 'YER-OLD', channel_id: 'JEEB', channel_name: getChannelLabel('JEEB'), holder_name: 'فؤاد الصلاحي', account_mask: maskPayoutChannel('JEEB', '776100401'), account_hash: hashRef('JEEB|776100401'), is_default: true, beneficiary_version: 1, beneficiary_verified_at: addDaysIso(-7, 10, 0), state: 'ACTIVE' }
     ];
     API.db.set('beneficiaries', mergeById(API.db.get('beneficiaries'), seedBens));
 
@@ -1044,12 +1044,12 @@
 
     // 5. Work Orders (normalizing WO-SUP-401 from mod-01a cleanly!)
     const seedWos = [
-      { id: 'WO-SUP-401', unit_id: 'BR-SAN', booking_id: 'BKG-2026-301', booking_no: 'BK-SAN-2601', work_kind: 'SUPPLIER_ORDER', supplier_id: 'SUP-01', title: 'تكليف مورد الضيافة والبوفيه — حفل زفاف آل المتوكل', currency_code: 'YER', agreed_amount: 350000, total_amount: 350000, submitted_amount: 0, accepted_amount: 0, advance_limit: 100000, advance_condition: 'بعد تأكيد قائمة الطعام قبل الحفل بـ 48 ساعة', due_at: addHoursIso(5), severity: 'NORMAL', state: 'ASSIGNED', created_by: 'USR-OPS-01', row_version: 2 },
-      { id: 'WO-RDY-402', unit_id: 'BR-SAN', booking_id: 'BKG-2026-301', booking_no: 'BK-SAN-2601', work_kind: 'READINESS_CHECK', supplier_id: null, title: 'فحص جاهزية القاعة الملكية — حفل آل المتوكل', currency_code: 'YER', agreed_amount: 0, total_amount: 0, due_at: addHoursIso(2), severity: 'NORMAL', state: 'IN_PROGRESS', created_by: 'USR-OPS-01', row_version: 1 },
-      { id: 'WO-SUP-403', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', booking_no: 'BK-ADN-2601', work_kind: 'SUPPLIER_ORDER', supplier_id: 'SUP-02', title: 'تشغيل الصوتيات والإضاءة المسرحية — حفل د. سارة', currency_code: 'YER', agreed_amount: 225000, total_amount: 225000, submitted_amount: 225000, accepted_amount: 0, advance_limit: 75000, advance_condition: 'عند تركيب المسرح والاختبار', delivery_proof: 'محضر استلام موقع #DP-403', due_at: addHoursIso(1), severity: 'NORMAL', state: 'SUBMITTED', created_by: 'USR-OPS-01', row_version: 2 },
+      { id: 'WO-SUP-401', unit_id: 'BR-SAN', booking_id: 'BKG-2026-301', booking_no: 'BK-SAN-2601', work_kind: 'SUPPLIER_ORDER', supplier_id: 'SUP-01', title: 'تكليف مورد الضيافة والبوفيه — حفل زفاف آل المتوكل', currency_code: 'YER-OLD', agreed_amount: 350000, total_amount: 350000, submitted_amount: 0, accepted_amount: 0, advance_limit: 100000, advance_condition: 'بعد تأكيد قائمة الطعام قبل الحفل بـ 48 ساعة', due_at: addHoursIso(5), severity: 'NORMAL', state: 'ASSIGNED', created_by: 'USR-OPS-01', row_version: 2 },
+      { id: 'WO-RDY-402', unit_id: 'BR-SAN', booking_id: 'BKG-2026-301', booking_no: 'BK-SAN-2601', work_kind: 'READINESS_CHECK', supplier_id: null, title: 'فحص جاهزية القاعة الملكية — حفل آل المتوكل', currency_code: 'YER-OLD', agreed_amount: 0, total_amount: 0, due_at: addHoursIso(2), severity: 'NORMAL', state: 'IN_PROGRESS', created_by: 'USR-OPS-01', row_version: 1 },
+      { id: 'WO-SUP-403', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', booking_no: 'BK-ADN-2601', work_kind: 'SUPPLIER_ORDER', supplier_id: 'SUP-02', title: 'تشغيل الصوتيات والإضاءة المسرحية — حفل د. سارة', currency_code: 'YER-OLD', agreed_amount: 225000, total_amount: 225000, submitted_amount: 225000, accepted_amount: 0, advance_limit: 75000, advance_condition: 'عند تركيب المسرح والاختبار', delivery_proof: 'محضر استلام موقع #DP-403', due_at: addHoursIso(1), severity: 'NORMAL', state: 'SUBMITTED', created_by: 'USR-OPS-01', row_version: 2 },
       { id: 'WO-SUP-404', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', booking_no: 'BK-ADN-2601', work_kind: 'SUPPLIER_ORDER', supplier_id: 'SUP-04', title: 'تركيب شاشات LED وإضاءة محيطية — قاعة الخليج', currency_code: 'USD', agreed_amount: 480, total_amount: 480, submitted_amount: 0, accepted_amount: 0, advance_limit: 150, advance_condition: 'دفعة حجز معدات الشاشات', due_at: addHoursIso(3), severity: 'NORMAL', state: 'IN_PROGRESS', created_by: 'USR-OPS-01', row_version: 1 },
-      { id: 'WO-HND-405', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', booking_no: 'BK-ADN-2601', work_kind: 'HANDOVER_CHECK', supplier_id: null, title: 'محضر استلام وتسليم قاعة الخليج وفحص الأضرار', currency_code: 'YER', agreed_amount: 45000, total_amount: 45000, due_at: addHoursIso(4), severity: 'HIGH', state: 'RETURNED', created_by: 'USR-INS-01', row_version: 1 },
-      { id: 'WO-CMP-406', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', booking_no: 'BK-ADN-2601', work_kind: 'COMPLAINT', complaint_id: 'CMP-2026-0043', supplier_id: null, title: 'أمر عمل شكوى حرجة: تأخر تجهيز ركن الضيافة النسائي', currency_code: 'YER', agreed_amount: 0, total_amount: 0, due_at: addHoursIso(-0.5), severity: 'CRITICAL', state: 'IN_PROGRESS', created_by: 'USR-OPS-01', row_version: 1 },
+      { id: 'WO-HND-405', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', booking_no: 'BK-ADN-2601', work_kind: 'HANDOVER_CHECK', supplier_id: null, title: 'محضر استلام وتسليم قاعة الخليج وفحص الأضرار', currency_code: 'YER-OLD', agreed_amount: 45000, total_amount: 45000, due_at: addHoursIso(4), severity: 'HIGH', state: 'RETURNED', created_by: 'USR-INS-01', row_version: 1 },
+      { id: 'WO-CMP-406', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', booking_no: 'BK-ADN-2601', work_kind: 'COMPLAINT', complaint_id: 'CMP-2026-0043', supplier_id: null, title: 'أمر عمل شكوى حرجة: تأخر تجهيز ركن الضيافة النسائي', currency_code: 'YER-OLD', agreed_amount: 0, total_amount: 0, due_at: addHoursIso(-0.5), severity: 'CRITICAL', state: 'IN_PROGRESS', created_by: 'USR-OPS-01', row_version: 1 },
       { id: 'WO-SUP-407', unit_id: 'BR-TAZ', booking_id: 'BKG-2026-305', booking_no: 'BK-TAZ-2601', work_kind: 'SUPPLIER_ORDER', supplier_id: 'SUP-05', title: 'تأمين بوابات وتنظيم مواقف السيارات — زفاف آل الشرعبي', currency_code: 'SAR', agreed_amount: 1800, total_amount: 1800, submitted_amount: 1800, accepted_amount: 1800, advance_limit: 500, advance_condition: 'تأمين طاقم الحراسة', due_at: addDaysIso(4, 15, 0), delivered_at: addDaysIso(3, 18, 0), severity: 'NORMAL', state: 'CLOSED', created_by: 'USR-OPS-01', row_version: 2 },
       { id: 'WO-RDY-408', unit_id: 'BR-TAZ', booking_id: 'BKG-2026-305', booking_no: 'BK-TAZ-2601', work_kind: 'READINESS_CHECK', supplier_id: null, title: 'فحص جاهزية قاعة اللؤلؤة — زفاف آل الشرعبي', currency_code: 'SAR', agreed_amount: 0, total_amount: 0, due_at: addDaysIso(4, 14, 0), severity: 'NORMAL', state: 'CLOSED', created_by: 'USR-INS-01', row_version: 2 }
     ];
@@ -1066,14 +1066,14 @@
 
     // 6. Work Order Lines
     const seedLines = [
-      { id: 'WOL-401', work_order_id: 'WO-SUP-401', line_kind: 'SERVICE', description: 'بوفيه ولائم يمنية مفتوح (100 ضيف إضافي)', quantity_ordered: 1, submitted_quantity: 0, accepted_quantity: 0, agreed_unit_cost: 350000, line_total: 350000, currency_code: 'YER', is_required: true, state: 'OPEN' },
+      { id: 'WOL-401', work_order_id: 'WO-SUP-401', line_kind: 'SERVICE', description: 'بوفيه ولائم يمنية مفتوح (100 ضيف إضافي)', quantity_ordered: 1, submitted_quantity: 0, accepted_quantity: 0, agreed_unit_cost: 350000, line_total: 350000, currency_code: 'YER-OLD', is_required: true, state: 'OPEN' },
       { id: 'WOL-402', work_order_id: 'WO-RDY-402', line_kind: 'CHECK_ITEM', description: 'فحص نظافة القاعة والمقاعد والمنصة الرئيسية', quantity_ordered: 1, submitted_quantity: 1, accepted_quantity: 1, agreed_unit_cost: 0, line_total: 0, is_required: true, check_result: 'PASS', note: 'القاعة نظيفة وجاهزة تماماً', state: 'ACCEPTED' },
       { id: 'WOL-403', work_order_id: 'WO-RDY-402', line_kind: 'CHECK_ITEM', description: 'اختبار المولد الاحتياطي والتكييف المركزي', quantity_ordered: 1, submitted_quantity: 0, accepted_quantity: 0, agreed_unit_cost: 0, line_total: 0, is_required: true, check_result: 'FAIL', note: 'انخفاض ضغط غاز التكييف في الجناح الشرقي — قيد المعالجة', state: 'RETURNED' },
-      { id: 'WOL-404', work_order_id: 'WO-SUP-403', line_kind: 'SERVICE', description: 'تشغيل نظام صوتيات وإضاءة مسرحية (5 ساعات)', quantity_ordered: 5, submitted_quantity: 5, accepted_quantity: 0, agreed_unit_cost: 45000, line_total: 225000, currency_code: 'YER', is_required: true, state: 'SUBMITTED' },
+      { id: 'WOL-404', work_order_id: 'WO-SUP-403', line_kind: 'SERVICE', description: 'تشغيل نظام صوتيات وإضاءة مسرحية (5 ساعات)', quantity_ordered: 5, submitted_quantity: 5, accepted_quantity: 0, agreed_unit_cost: 45000, line_total: 225000, currency_code: 'YER-OLD', is_required: true, state: 'SUBMITTED' },
       { id: 'WOL-405', work_order_id: 'WO-SUP-404', line_kind: 'MATERIAL', description: 'تأجير وتشغيل شاشات LED مسرحية (4 وحدات)', quantity_ordered: 4, submitted_quantity: 0, accepted_quantity: 0, agreed_unit_cost: 120, line_total: 480, currency_code: 'USD', is_required: true, state: 'IN_PROGRESS' },
       { id: 'WOL-406', work_order_id: 'WO-HND-405', line_kind: 'CHECK_ITEM', description: 'جرد طاولات ومقاعد قاعة الخليج', quantity_ordered: 1, submitted_quantity: 1, accepted_quantity: 1, agreed_unit_cost: 0, line_total: 0, is_required: true, check_result: 'PASS', note: 'العدد مطابق 100%', state: 'ACCEPTED' },
       { id: 'WOL-407', work_order_id: 'WO-HND-405', line_kind: 'CHECK_ITEM', description: 'فحص سلامة طاولات كبار الشخصيات VIP', quantity_ordered: 1, submitted_quantity: 0, accepted_quantity: 0, agreed_unit_cost: 0, line_total: 0, is_required: true, check_result: 'FAIL', note: 'تأخر الفحص بسبب استمرار مغادرة الضيوف — طلب استثناء قيد المراجعة', state: 'RETURNED' },
-      { id: 'WOL-408', work_order_id: 'WO-HND-405', line_kind: 'DAMAGE', description: 'كسر لوح زجاجي لركن الضيافة + تلف غطائي طاولة', quantity_ordered: 1, submitted_quantity: 1, accepted_quantity: 1, agreed_unit_cost: 45000, line_total: 45000, currency_code: 'YER', is_required: false, note: 'يُخصم من مبلغ التأمين عند التسوية', state: 'ACCEPTED' },
+      { id: 'WOL-408', work_order_id: 'WO-HND-405', line_kind: 'DAMAGE', description: 'كسر لوح زجاجي لركن الضيافة + تلف غطائي طاولة', quantity_ordered: 1, submitted_quantity: 1, accepted_quantity: 1, agreed_unit_cost: 45000, line_total: 45000, currency_code: 'YER-OLD', is_required: false, note: 'يُخصم من مبلغ التأمين عند التسوية', state: 'ACCEPTED' },
       { id: 'WOL-409', work_order_id: 'WO-SUP-407', line_kind: 'SERVICE', description: 'طاقم حراسة وتنظيم مواقف (6 أفراد)', quantity_ordered: 6, submitted_quantity: 6, accepted_quantity: 6, agreed_unit_cost: 300, line_total: 1800, currency_code: 'SAR', is_required: true, state: 'CLOSED' },
       { id: 'WOL-410', work_order_id: 'WO-RDY-408', line_kind: 'CHECK_ITEM', description: 'جاهزية قاعة اللؤلؤة والكهرباء والصوتيات', quantity_ordered: 1, submitted_quantity: 1, accepted_quantity: 1, agreed_unit_cost: 0, line_total: 0, is_required: true, check_result: 'PASS', note: 'مكتمل بالكامل', state: 'ACCEPTED' }
     ];
@@ -1086,12 +1086,12 @@
         title: 'اعتماد تغيير حساب مورد الزهور (بستان الياسمين) إلى الكريمي SAR', amount: 0, currency_code: 'SAR',
         maker_user_id: 'USR-OPS-01', maker_role: 'OPERATIONS', maker_name: 'طارق الهمداني', reviewer_role: 'FINANCE', separate_maker: true, state: 'PENDING',
         note: 'طلب المورد تحويل مستحقات الكوشات بالريال السعودي؛ بانتظار اعتماد المالية أو المراجع.',
-        payload: { channel_id: 'KURAIMI', holder_name: 'بستان الياسمين للديكور', account_mask: '•••• •••• 4455', account_hash: hashRef('KURAIMI|3009124455'), currency_code: 'SAR', from_channel: 'محفظة فلوسك', from_mask: '••••••0303', from_currency: 'YER' },
+        payload: { channel_id: 'KURAIMI', holder_name: 'بستان الياسمين للديكور', account_mask: '•••• •••• 4455', account_hash: hashRef('KURAIMI|3009124455'), currency_code: 'SAR', from_channel: 'محفظة فلوسك', from_mask: '••••••0303', from_currency: 'YER-OLD' },
         row_version: 1, created_at: addHoursIso(-3)
       },
       {
         id: 'AP-402', unit_id: 'BR-ADN', decision_kind: 'DELIVERY_ACCEPT', entity_type: 'WORK_ORDER', entity_ref: 'WO-SUP-403', target_id: 'WO-SUP-403', booking_id: 'BKG-2026-304',
-        title: 'قبول تسليم أمر العمل WO-SUP-403 (صوتيات قاعة الخليج)', amount: 225000, currency_code: 'YER',
+        title: 'قبول تسليم أمر العمل WO-SUP-403 (صوتيات قاعة الخليج)', amount: 225000, currency_code: 'YER-OLD',
         maker_user_id: 'USR-OPS-01', maker_role: 'OPERATIONS', maker_name: 'طارق الهمداني', reviewer_role: 'REVIEWER', separate_maker: true, state: 'PENDING',
         note: 'تم إرفاق محضر الاستلام الموقع #DP-403 لكمية 5 ساعات.',
         payload: { delivery_proof: 'محضر استلام موقع #DP-403', submitted_qty: 5 },
@@ -1099,7 +1099,7 @@
       },
       {
         id: 'AP-403', unit_id: 'BR-ADN', decision_kind: 'CHECK_EXCEPTION', entity_type: 'WORK_ORDER_LINE', entity_ref: 'WOL-407', target_id: 'WOL-407', booking_id: 'BKG-2026-304',
-        title: 'طلب استثناء فحص بند طاولات VIP في محضر التسليم WO-HND-405', amount: 0, currency_code: 'YER',
+        title: 'طلب استثناء فحص بند طاولات VIP في محضر التسليم WO-HND-405', amount: 0, currency_code: 'YER-OLD',
         maker_user_id: 'USR-INS-01', maker_role: 'OPERATIONS', maker_name: 'فؤاد الصلاحي', reviewer_role: 'REVIEWER', separate_maker: true, state: 'PENDING',
         note: 'طلب استثناء لتأخر فحص طاولات VIP بسبب تمديد الحفل.',
         payload: { work_order_id: 'WO-HND-405', check_result: 'FAIL' },

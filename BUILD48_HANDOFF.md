@@ -1,0 +1,8 @@
+# Build 48 QA handoff
+Baseline: cf6c0c6891ce9c7e264145618e47183638e8e934 (Build 47). No old branch or sync implementation was modified.
+- New SQL recovery uses auth_records PASSWORD_RESET records, X25519 sealed boxes, Ed25519 verification and Argon2id. Organization public keys are derived from the installation master secret and can be exported in the owner workspace. Keep master secret in encrypted backup.
+- The two production developer public keys are generated with PyNaCl 1.6.2 and versioned in src/config/recovery and Installer-Source-Inventory.json. The QA recovery job generates its own disposable pair in its isolated runner; these keys never reach a product artifact. Private developer keys remain external. Rotate locally using --keys ABSOLUTE_EXTERNAL_DIRECTORY --init-keys --replace, then deploy both new public keys together; prior external keys are retained as a backup.
+- Bank channel selection and account administration use financial_accounts, and approval routes through the existing double-entry finVerify implementation. No automatic external bank confirmation is fabricated. A bank integration needs an actual provider contract and credentials.
+- Existing data with an ambiguous YER currency is not silently relabelled. upgrade-build48.php validates all monetary columns and installs guards after the operator verifies a restorable backup; resolve ambiguous historical amounts before migration.
+- CI jobs are independent with fail-fast disabled on matrix suites. Windows pre-EXE and independently signed Android QA APK are exercised; this is not a distribution-approved release.
+- Sources: the exact reference Build 47 source and the supplied phone backup. The changes reuse the phone styling and the existing production Build 47 functionality.

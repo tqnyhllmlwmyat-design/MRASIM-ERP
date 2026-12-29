@@ -314,7 +314,7 @@
   };
   const PRICE_UNIT_LABELS = { FIXED: 'ثابت للمناسبة', HOUR: 'لكل ساعة', ITEM: 'لكل وحدة/ضيف' };
   const CURRENCY_OPTS = [
-    { value: 'YER', label: 'YER (ريال يمني)' },
+    { value: 'YER-OLD', label: 'ريال يمني قديم (YER-OLD)' }, { value: 'YER-NEW', label: 'ريال يمني جديد (YER-NEW)' },
     { value: 'SAR', label: 'SAR (ريال سعودي)' },
     { value: 'USD', label: 'USD (دولار أمريكي)' }
   ];
@@ -331,7 +331,7 @@
 
   function formatMoney(val, cur) {
     const n = Number(val || 0);
-    return `${n.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${cur || 'YER'}`;
+    return `${n.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${cur || 'YER-OLD'}`;
   }
   function formatDurationAr(mins) {
     const m = Math.max(0, parseInt(mins || 0, 10));
@@ -379,7 +379,7 @@
   }
 
   function validateCurrency(raw) {
-    const s = String(raw || 'YER').trim().toUpperCase();
+    const s = String(raw || 'YER-OLD').trim().toUpperCase();
     if (!/^[A-Z][A-Z0-9-]{2,11}$/.test(s)) throw new Error('رمز العملة غير صالح.');
     return s;
   }
@@ -518,7 +518,7 @@
           name: 'كوشة ومنصة العروسين الملكية بإضاءة ليزر – صنعاء', state: 'ACTIVE', is_public: 1, capacity: null,
           location_label: 'مخزن التجهيزات الملكية · فرع صنعاء',
           description: 'منصة كوشة ملكية بإضاءة مسرحية متحركة وتحكم رقمي خاص بمناسبة واحدة في الفترة.',
-          setup_minutes: 120, cleanup_minutes: 60, base_price: 280000, currency_code: 'YER', price_unit: 'FIXED',
+          setup_minutes: 120, cleanup_minutes: 60, base_price: 280000, currency_code: 'YER-OLD', price_unit: 'FIXED',
           attributes: { stock_qty: 1, requires_technician: true, prep_blocks_calendar: true, compatible_hall_ids: ['HL-SAN-001'] },
           price_rules: { category: 'كوشة وديكور', offering: 'ADDON', photo: 'ceremony', rules: [] },
           row_version: 1, updated_at: nowIso()
@@ -528,7 +528,7 @@
           name: 'نظام صوتيات وإضاءة مسرحية خارجية – عدن', state: 'ACTIVE', is_public: 1, capacity: null,
           location_label: 'غرفة التحكم · حديقة الكورنيش',
           description: 'نظام صوت احترافي مقاوم للرطوبة البحرية مع ميكروفونات لاسلكية وإضاءة معمارية.',
-          setup_minutes: 90, cleanup_minutes: 45, base_price: 195000, currency_code: 'YER', price_unit: 'HOUR',
+          setup_minutes: 90, cleanup_minutes: 45, base_price: 195000, currency_code: 'YER-OLD', price_unit: 'HOUR',
           attributes: { stock_qty: 1, requires_technician: true, prep_blocks_calendar: true, compatible_hall_ids: ['HL-ADN-001'] },
           price_rules: { category: 'صوتيات وإضاءة', offering: 'ADDON', photo: 'ceremony', rules: [] },
           row_version: 1, updated_at: nowIso()
@@ -538,7 +538,7 @@
           name: 'شاشة LED بانورامية عالية الدقة – تعز', state: 'INACTIVE', is_public: 0, capacity: null,
           location_label: 'مستودع قاعة تعز المركزية',
           description: 'شاشة عرض مسرحية 6×3 متر — موقوفة مؤقتاً للصيانة الدورية.',
-          setup_minutes: 90, cleanup_minutes: 60, base_price: 160000, currency_code: 'YER', price_unit: 'FIXED',
+          setup_minutes: 90, cleanup_minutes: 60, base_price: 160000, currency_code: 'YER-OLD', price_unit: 'FIXED',
           attributes: { stock_qty: 1, requires_technician: true, prep_blocks_calendar: true, compatible_hall_ids: ['HL-TAZ-001'] },
           price_rules: { category: 'تجهيزات حصرية', offering: 'ADDON', photo: 'hall', rules: [] },
           row_version: 1, updated_at: nowIso()
@@ -549,7 +549,7 @@
           name: 'مواقف سيارات مظللة مع خدمة صف السيارات – صنعاء', state: 'ACTIVE', is_public: 1, capacity: null,
           location_label: 'الساحة الأمامية · البوابة الملكية',
           description: 'تنظيم دخول وخروج وخدمة صف سيارات حتى 180 مركبة طوال فترة المناسبة.',
-          setup_minutes: 0, cleanup_minutes: 0, base_price: 0, currency_code: 'YER', price_unit: 'FIXED',
+          setup_minutes: 0, cleanup_minutes: 0, base_price: 0, currency_code: 'YER-OLD', price_unit: 'FIXED',
           attributes: { supply_unit: 'باقة مواقف', min_order_qty: 1, max_order_qty: 1, compatible_hall_ids: ['HL-SAN-001'] },
           price_rules: { category: 'تجهيزات حصرية', offering: '', photo: 'hall', rules: [] },
           row_version: 1, updated_at: nowIso()
@@ -559,7 +559,7 @@
           name: 'طقم تنسيق طاولات VIP ومباخر نحاسية – تعز', state: 'ACTIVE', is_public: 1, capacity: null,
           location_label: 'قسم التجهيزات · تعز',
           description: 'أطقم فاخرة لكل طاولة ضيافة مع بخور عود ومباخر نحاسية تقليدية.',
-          setup_minutes: 30, cleanup_minutes: 20, base_price: 15000, currency_code: 'YER', price_unit: 'ITEM',
+          setup_minutes: 30, cleanup_minutes: 20, base_price: 15000, currency_code: 'YER-OLD', price_unit: 'ITEM',
           attributes: { supply_unit: 'طقم طاولة', min_order_qty: 5, max_order_qty: 80, compatible_hall_ids: ['HL-TAZ-001'] },
           price_rules: { category: 'ضيافة', offering: '', photo: 'table', rules: [] },
           row_version: 1, updated_at: nowIso()
@@ -570,7 +570,7 @@
           name: 'ضيافة القهوة العربية والتمور والشاي العدني – صنعاء', state: 'ACTIVE', is_public: 1, capacity: null,
           location_label: 'فرع صنعاء',
           description: 'طاقم ضيافة داخلي متكامل لتقديم القهوة العربية والشاي العدني طوال ساعات الحفل.',
-          setup_minutes: 45, cleanup_minutes: 30, base_price: 110000, currency_code: 'YER', price_unit: 'FIXED',
+          setup_minutes: 45, cleanup_minutes: 30, base_price: 110000, currency_code: 'YER-OLD', price_unit: 'FIXED',
           attributes: {
             execution_mode: 'فريق داخلي', supplier_id: null, staff_count: 4, service_hours: 5, min_guests: 50,
             applicable_hall_ids: ['HL-SAN-001'], compatible_hall_ids: ['HL-SAN-001']
@@ -583,7 +583,7 @@
           name: 'بوفيه الولائم اليمنية والشرقية المفتوح – صنعاء', state: 'ACTIVE', is_public: 1, capacity: null,
           location_label: 'فرع صنعاء (تنفيذ مورد خارجي)',
           description: 'تنفيذ بوفيه مفتوح متكامل للضيوف عبر مورد الضيافة المعتمد.',
-          setup_minutes: 90, cleanup_minutes: 60, base_price: 6500, currency_code: 'YER', price_unit: 'ITEM',
+          setup_minutes: 90, cleanup_minutes: 60, base_price: 6500, currency_code: 'YER-OLD', price_unit: 'ITEM',
           attributes: {
             execution_mode: 'مورد خارجي', supplier_id: 'SUP-01', staff_count: 8, service_hours: 4, min_guests: 100,
             applicable_hall_ids: ['HL-SAN-001'], compatible_hall_ids: ['HL-SAN-001']
@@ -596,7 +596,7 @@
           name: 'تغطية تصوير فوتوغرافي وإخراج سينمائي – عدن', state: 'ACTIVE', is_public: 1, capacity: null,
           location_label: 'فرع عدن (تنفيذ مورد خارجي)',
           description: 'تصوير كامل للمناسبة مع مونتاج سينمائي عبر المورد الخارجي المعتمد.',
-          setup_minutes: 30, cleanup_minutes: 15, base_price: 45000, currency_code: 'YER', price_unit: 'HOUR',
+          setup_minutes: 30, cleanup_minutes: 15, base_price: 45000, currency_code: 'YER-OLD', price_unit: 'HOUR',
           attributes: {
             execution_mode: 'مورد خارجي', supplier_id: 'SUP-02', staff_count: 3, service_hours: 5, min_guests: 0,
             applicable_hall_ids: ['HL-ADN-001'], compatible_hall_ids: ['HL-ADN-001']
@@ -610,7 +610,7 @@
           name: 'باقة الزفاف الملكية الماسية – صنعاء', state: 'ACTIVE', is_public: 1, capacity: null,
           location_label: 'فرع صنعاء',
           description: 'باقة متكاملة تجمع القاعة الملكية الكبرى مع الكوشة الملكية وضيافة القهوة والشاي العدني.',
-          setup_minutes: 180, cleanup_minutes: 120, base_price: 1920000, currency_code: 'YER', price_unit: 'FIXED',
+          setup_minutes: 180, cleanup_minutes: 120, base_price: 1920000, currency_code: 'YER-OLD', price_unit: 'FIXED',
           attributes: {
             bundle_item_ids: ['HL-SAN-001', 'EXA-SAN-001', 'SRV-SAN-001'],
             bundle_components_sum: 2190000, savings_amount: 270000, savings_percent: 12.33,
@@ -624,7 +624,7 @@
           name: 'عرض شتاء الكورنيش الترويجي – عدن', state: 'ACTIVE', is_public: 1, capacity: null,
           location_label: 'فرع عدن',
           description: 'عرض ترويجي محدود المدة يجمع حديقة الكورنيش ونظام الصوتيات والإضاءة المسرحية.',
-          setup_minutes: 150, cleanup_minutes: 90, base_price: 1320000, currency_code: 'YER', price_unit: 'FIXED',
+          setup_minutes: 150, cleanup_minutes: 90, base_price: 1320000, currency_code: 'YER-OLD', price_unit: 'FIXED',
           attributes: {
             bundle_item_ids: ['HL-ADN-001', 'EXA-ADN-001'],
             bundle_components_sum: 1545000, savings_amount: 225000, savings_percent: 14.56,
@@ -907,7 +907,7 @@
       setup_minutes: Number(existing.setup_minutes || 0),
       cleanup_minutes: Number(existing.cleanup_minutes || 0),
       base_price: String(existing.base_price ?? 0),
-      currency_code: existing.currency_code || 'YER',
+      currency_code: existing.currency_code || 'YER-OLD',
       price_unit: existing.price_unit || 'FIXED',
       state: existing.state || 'ACTIVE',
       is_public: Number(existing.is_public) === 1,
@@ -929,7 +929,7 @@
       setup_minutes: defaultKind === 'AMENITY' ? 0 : 60,
       cleanup_minutes: defaultKind === 'AMENITY' ? 0 : 30,
       base_price: '0',
-      currency_code: 'YER',
+      currency_code: 'YER-OLD',
       price_unit: 'FIXED',
       state: 'ACTIVE',
       is_public: true,
@@ -1459,7 +1459,7 @@
       setup_minutes: Number(existing.setup_minutes || 0),
       cleanup_minutes: Number(existing.cleanup_minutes || 0),
       base_price: String(existing.base_price ?? 0),
-      currency_code: existing.currency_code || 'YER',
+      currency_code: existing.currency_code || 'YER-OLD',
       price_unit: existing.price_unit || 'FIXED',
       state: existing.state || 'ACTIVE',
       is_public: Number(existing.is_public) === 1,
@@ -1479,7 +1479,7 @@
       setup_minutes: 30,
       cleanup_minutes: 15,
       base_price: '0',
-      currency_code: 'YER',
+      currency_code: 'YER-OLD',
       price_unit: 'FIXED',
       state: 'ACTIVE',
       is_public: true,
@@ -1950,7 +1950,7 @@
       category: existing.price_rules?.category || (existing.price_rules?.offering === 'OFFER' ? 'عروض موسمية' : 'باقات الزفاف'),
       bundle_item_ids: new Set(Array.isArray(attrs.bundle_item_ids) ? attrs.bundle_item_ids : []),
       base_price: String(existing.base_price ?? 0),
-      currency_code: existing.currency_code || 'YER',
+      currency_code: existing.currency_code || 'YER-OLD',
       valid_from: attrs.valid_from || '',
       valid_to: attrs.valid_to || '',
       savings_note: attrs.savings_note || '',
@@ -1965,7 +1965,7 @@
       category: defaultOffering === 'OFFER' ? 'عروض موسمية' : 'باقات الزفاف',
       bundle_item_ids: new Set(),
       base_price: '0',
-      currency_code: 'YER',
+      currency_code: 'YER-OLD',
       valid_from: defaultOffering === 'OFFER' ? '2027-01-01' : '',
       valid_to: defaultOffering === 'OFFER' ? '2027-03-31' : '',
       savings_note: '',

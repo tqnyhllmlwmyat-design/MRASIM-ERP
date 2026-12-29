@@ -369,7 +369,7 @@
   function renderBookingCardHtml(b, m) {
     const esc = P4.util.esc;
     const sm = STATE_META[b.state] || { label: b.state || '—', cls: 'is-muted' };
-    const curr = b.currency_code || b.currency || 'YER';
+    const curr = b.currency_code || b.currency || 'YER-OLD';
     const hall = b.item_name || b.hall_name || 'قاعة غير محددة';
     const branch = P4.util.getBranchName(b.unit_id);
     const customer = b.customer_name || 'عميل غير محدد';

@@ -146,7 +146,7 @@ function finCurrency(Context $ctx, string $unit, mixed $value = null): string
 {
     $branch = $ctx->unit($unit);
     $currency = strtoupper(trim((string) ($value === null || $value === '' ? ($branch['default_currency'] ?: $ctx->org['default_currency']) : $value)));
-    if (!preg_match('/^[A-Z][A-Z0-9-]{1,11}$/D', $currency)) {
+    if (!in_array($currency,MRASIM_CURRENCIES,true)) {
         throw new Fault(422, 'رمز العملة غير صالح.');
     }
     return $currency;
@@ -484,9 +484,15 @@ function finReceive(Context $ctx, array $data, bool $customer): array
     if ($invoice !== null && $currency !== $invoice['currency_code']) {
         throw new Fault(422, 'استخدم عملة الفاتورة في مسار المطابقة اليدوية.');
     }
-    if ($customer && (strtoupper((string) ($data['channel'] ?? 'BANK')) !== 'BANK' || !empty($data['account_id']) || !empty($data['channel_account_id']))) {
+    if ($customer && (strtoupper((string) ($data['channel'] ?? 'BANK')) !== 'BANK')) {
         throw new Fault(422, 'يُسجّل إثبات العميل على قناة التحويل البنكي المحددة للفرع.');
     }
+    if ($customer && !empty($data['channel_account_id'])) {
+        $selected=$ctx->record('financial_accounts',$data['channel_account_id']);
+        if ($selected['unit_id']!==$booking['unit_id'] || $selected['currency_code']!==$currency || $selected['account_kind']!=='BANK' || $selected['state']!=='ACTIVE'||empty($selected['display_reference']))
+            throw new Fault(422,'حساب الدفع غير متاح لهذه العملية.');
+    }
+    if ($customer && !empty($data['account_id'])) throw new Fault(422,'استخدم حساب قناة الدفع المعتمد.');
     $account = finChannel($ctx, $booking['unit_id'], $currency, $data, $customer ? 'BANK' : 'CASH');
     $reference = finReference($data['reference'] ?? '');
     finUniqueReference($ctx, $account['id'], 'MANUAL_RECEIPT', $reference);
@@ -1439,7 +1445,7 @@ function finStaffBeneficiaryRequest(Context $ctx,array $data):array{
     $unit=requireId($data['unit_id']??'');$ctx->must('finance',$unit);
     $grant=finStaffGrant($ctx,$unit,$data['staff_user_id']??'');
     $currency=finCurrency($ctx,$unit,$data['currency']??null);
-    if(!in_array($currency,['YER','YER-OLD','YER-NEW','SAR','USD'],true))throw new Fault(422,'عملة الحركة غير مدعومة.');
+    if(!in_array($currency,['YER-OLD','YER-NEW','SAR','USD'],true))throw new Fault(422,'عملة الحركة غير مدعومة.');
     $reference=label($data['reference']??'',120);$holder=label($data['holder_name']??'',120);
     $channel=choiceValue($data['channel']??'BANK',['BANK','CASH']);
     if($channel==='BANK'&&strlen($reference)<4)throw new Fault(422,'مرجع الحساب غير صالح.');
@@ -1477,7 +1483,7 @@ function finStaffAdvanceRequest(Context $ctx,array $data):array{
     $unit=requireId($data['unit_id']??'');$ctx->must('finance',$unit);
     $staff=finStaffIdentity($ctx,$unit,$data['staff_user_id']??'');
     $currency=finCurrency($ctx,$unit,$data['currency']??null);
-    if(!in_array($currency,['YER','YER-OLD','YER-NEW','SAR','USD'],true))throw new Fault(422,'عملة الحركة غير مدعومة.');
+    if(!in_array($currency,['YER-OLD','YER-NEW','SAR','USD'],true))throw new Fault(422,'عملة الحركة غير مدعومة.');
     $account=finChannel($ctx,$unit,$currency,$data);
     $summary=finMovementSummary($data);
     $due=label($data['due_date']??'',10);
@@ -1508,7 +1514,7 @@ function finStaffSettleRequest(Context $ctx,array $source,?int $version,array $d
 function finManualRequest(Context $ctx,array $data):array{
     $unit=requireId($data['unit_id']??'');$ctx->must('finance',$unit);
     $currency=finCurrency($ctx,$unit,$data['currency']??$data['currency_code']??null);
-    if(!in_array($currency,['YER','YER-OLD','YER-NEW','SAR','USD'],true))throw new Fault(422,'عملة الحركة غير مدعومة.');
+    if(!in_array($currency,['YER-OLD','YER-NEW','SAR','USD'],true))throw new Fault(422,'عملة الحركة غير مدعومة.');
     $summary=finMovementSummary($data);
     $list=$data['lines']??null;if(!is_array($list)||count($list)<2||count($list)>100)throw new Fault(422,'أدخل من سطرين إلى مائة سطر قيد.');
     $sum=['DEBIT'=>0,'CREDIT'=>0];$summary['lines']=[];

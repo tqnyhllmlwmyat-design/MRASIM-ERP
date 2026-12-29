@@ -32,6 +32,7 @@ function Assert-MrasimProductSourcePath([string]$Relative){
  if($Relative -notmatch '^(app|bin|database|public|config|sync)/|^deployment/(android|windows)/'){
   throw "Product inventory outside approved source roots: $Relative"
  }
+ if($Relative -cmatch '^config/recovery/developer_(encryption|signing)_public\.key$'){return}
  $leaf=Split-Path -Leaf $Relative
  if((Test-MrasimQaSource $Relative) -or $leaf -match '^(test|qa)[-.]' -or $leaf -match '^\.env(?:\.|$)' -or [IO.Path]::GetExtension($leaf) -in @('.apk','.p12','.jks','.dpapi','.pem','.key','.pfx','.sqlite','.sqlite3','.db','.log') -or ($Relative.StartsWith('config/') -and $Relative -ne 'config/local.example.php')){
   throw "Forbidden product source inventory entry: $Relative"

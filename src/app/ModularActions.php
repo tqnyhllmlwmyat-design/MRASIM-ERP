@@ -219,7 +219,7 @@ function modularAction(Context $ctx,string $name,?string $id,?int $version,array
         $prefs=unpackJson($old['notification_preferences']??null);
         $crm=$prefs['crm']??[];
         $crm['org_id']=hex($ctx->org['id']);$crm['unit_id']=hex($unit['id']);
-        $crm['preferred_currency']=choiceValue($data['preferred_currency']??$crm['preferred_currency']??$ctx->org['default_currency'],['YER','YER-OLD','YER-NEW','SAR','USD']);
+        $crm['preferred_currency']=choiceValue($data['preferred_currency']??$crm['preferred_currency']??$ctx->org['default_currency'],['YER-OLD','YER-NEW','SAR','USD']);
         if(isset($data['national_id_or_cr'])&&$data['national_id_or_cr']!==($crm['identifier_mask']??null)){
             $identifier=label($data['national_id_or_cr'],80,false);
             $crm['identifier_mask']=$identifier===''?'':str_repeat('•',max(0,mb_strlen($identifier)-4)).mb_substr($identifier,-4);

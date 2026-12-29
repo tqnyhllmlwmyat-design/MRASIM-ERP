@@ -379,7 +379,7 @@
     const isAdvance = !!(opts && opts.mode === 'ADVANCE');
     const suppliers = getSuppliers();
     const initialSupId = (preAcc && preAcc.supplier_id) || (opts && opts.supplier_id) || (suppliers[0] && suppliers[0].id) || '';
-    const initialCurr = String((preAcc && preAcc.settlement_currency) || (opts && opts.currency_code) || (getSupplierById(initialSupId) && getSupplierById(initialSupId).currency_code) || 'YER').toUpperCase();
+    const initialCurr = String((preAcc && preAcc.settlement_currency) || (opts && opts.currency_code) || (getSupplierById(initialSupId) && getSupplierById(initialSupId).currency_code) || 'YER-OLD').toUpperCase();
     const initialUnit = (preAcc && preAcc.unit_id) || (getSupplierById(initialSupId) && getSupplierById(initialSupId).managing_unit_id) || 'BR-SAN';
     const initialAmt = preAcc ? accrualStats(preAcc).remainingAllocatable : ((opts && opts.amount) || '');
     const initialWo = (preAcc && preAcc.work_order_id) || (opts && opts.work_order_id) || '';
@@ -1304,7 +1304,7 @@
               mode: 'ADVANCE',
               supplier_id: wo ? wo.supplier_id : '',
               work_order_id: id,
-              currency_code: wo ? wo.currency_code : 'YER',
+              currency_code: wo ? wo.currency_code : 'YER-OLD',
               amount: wo ? (wo.advance_limit || '') : ''
             }, draw);
           }

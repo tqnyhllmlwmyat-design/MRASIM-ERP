@@ -9,7 +9,7 @@
   const SCREEN_ID = 'cash-close';
 
   const DENOMINATIONS = {
-    YER: [1000, 500, 250, 200, 100, 50, 20, 10, 5],
+    'YER-OLD': [1000, 500, 250, 200, 100, 50, 20, 10, 5], 'YER-NEW': [1000, 500, 250, 200, 100, 50, 20, 10, 5],
     SAR: [500, 200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.25],
     USD: [100, 50, 20, 10, 5, 2, 1, 0.25]
   };
@@ -248,7 +248,7 @@
     // Net variance per currency from posted 5310 ledger entries OR closed records
     const db = getDb();
     const entries = Array.isArray(db.ledger_entries) ? db.ledger_entries : [];
-    const varianceByCurr = { YER: 0, SAR: 0, USD: 0 };
+    const varianceByCurr = { 'YER-OLD': 0, 'YER-NEW': 0, SAR: 0, USD: 0 };
     const unitSet = new Set(cashAccounts.map(a => a.unit_id));
 
     entries.forEach(e => {
@@ -257,7 +257,7 @@
       if (branchId === 'ALL' && unitSet.size && !unitSet.has(e.unit_id) && e.unit_id) {
         // still include valid branch entries
       }
-      const c = String(e.currency_code || 'YER').toUpperCase();
+      const c = String(e.currency_code || 'YER-OLD').toUpperCase();
       if (!(c in varianceByCurr)) varianceByCurr[c] = 0;
       // Debit 5310 = shortage (negative impact on cash), Credit 5310 = overage (positive impact on cash)
       const u = P5.money.toUnits(e.amount);
@@ -272,7 +272,7 @@
     // Pending variance preview per currency (for awareness)
     const pendingVar = {};
     pending.forEach(p => {
-      const c = p.currency_code || 'YER';
+      const c = p.currency_code || 'YER-OLD';
       pendingVar[c] = P5.money.add(pendingVar[c] || 0, p.variance || 0);
     });
 
@@ -299,7 +299,7 @@
     const currs = P5.currency.SUPPORTED;
     return `<div class="m5h-kpi-chips">${currs.map(c => {
       const val = map[c] || 0;
-      const cls = P5.money.toUnits(val) < 0 ? 'm5h-chip-err' : (c === 'YER' ? 'm5h-chip-yer' : (c === 'SAR' ? 'm5h-chip-sar' : 'm5h-chip-usd'));
+      const cls = P5.money.toUnits(val) < 0 ? 'm5h-chip-err' : (c === 'YER-OLD' ? 'm5h-chip-yer' : (c === 'SAR' ? 'm5h-chip-sar' : 'm5h-chip-usd'));
       return `<span class="m5h-chip ${cls}"><span class="m5h-ltr">${esc(fmtSigned(val, c))}</span></span>`;
     }).join('')}</div>`;
   }
@@ -313,7 +313,7 @@
     const fromDate = datePart(rec.period_from);
     const toDate = datePart(rec.period_to);
     const stmt = P5.ledger.accountStatement(rec.account_id, fromDate, toDate);
-    const curr = rec.currency_code || (acc ? acc.currency_code : 'YER');
+    const curr = rec.currency_code || (acc ? acc.currency_code : 'YER-OLD');
     const docNo = rec.document_no || rec.id;
     const branchName = P5.util.getBranchName(rec.unit_id);
 
@@ -511,9 +511,9 @@
 
         function currentCounted() {
           const acc = currentAcc();
-          const curr = acc.currency_code || 'YER';
+          const curr = acc.currency_code || 'YER-OLD';
           if (wiz.countMode === 'denom') {
-            const denoms = DENOMINATIONS[curr] || DENOMINATIONS.YER;
+            const denoms = DENOMINATIONS[curr] || DENOMINATIONS['YER-OLD'];
             let totalU = 0;
             denoms.forEach(d => {
               const q = parseInt(wiz.denomCounts[String(d)] || '0', 10);
@@ -532,7 +532,7 @@
 
         function renderWiz() {
           const acc = currentAcc();
-          const curr = acc.currency_code || 'YER';
+          const curr = acc.currency_code || 'YER-OLD';
           const fromIso = toFromIso(wiz.fromDate);
           const toIso = toToIso(wiz.toDate);
           const invalidRange = !wiz.fromDate || !wiz.toDate || wiz.fromDate > wiz.toDate;
@@ -543,7 +543,7 @@
           const varUnits = P5.money.toUnits(variance);
           const showExpected = !wiz.blindMode || wiz.revealed;
 
-          const denoms = DENOMINATIONS[curr] || DENOMINATIONS.YER;
+          const denoms = DENOMINATIONS[curr] || DENOMINATIONS['YER-OLD'];
 
           bodyEl.innerHTML = `
             <div class="m5h-wiz-grid">
@@ -708,7 +708,7 @@
 
         function updateDynamicSummary() {
           const acc = currentAcc();
-          const curr = acc.currency_code || 'YER';
+          const curr = acc.currency_code || 'YER-OLD';
           const invalidRange = !wiz.fromDate || !wiz.toDate || wiz.fromDate > wiz.toDate;
           const overlap = invalidRange ? { ok: true } : P5.periodLock.hasOverlap(acc.id, toFromIso(wiz.fromDate), toToIso(wiz.toDate));
           const figs = invalidRange ? { opening: 0, inflows: 0, outflows: 0, expected: 0 } : computePeriodFigures(acc.id, wiz.fromDate, wiz.toDate);
@@ -748,7 +748,7 @@
         if (submitBtn) {
           submitBtn.addEventListener('click', async () => {
             const acc = currentAcc();
-            const curr = acc.currency_code || 'YER';
+            const curr = acc.currency_code || 'YER-OLD';
             const fromIso = toFromIso(wiz.fromDate);
             const toIso = toToIso(wiz.toDate);
             if (!wiz.fromDate || !wiz.toDate || wiz.fromDate > wiz.toDate) {
@@ -813,7 +813,7 @@
     const rec = getCloses().find(c => c.id === closeId);
     if (!rec) return;
     const acc = P5.accounts.get(rec.account_id);
-    const curr = rec.currency_code || 'YER';
+    const curr = rec.currency_code || 'YER-OLD';
     const varUnits = P5.money.toUnits(rec.variance || 0);
     const sodCheck = P5.sod.assertReviewer(rec);
     const overlap = P5.periodLock.hasOverlap(rec.account_id, rec.period_from, rec.period_to, rec.id);
@@ -939,7 +939,7 @@
           <td><span class="m5h-ltr m5h-mono">${esc(a.account_code)}</span></td>
           <td><strong>${esc(a.account_name)}</strong><div style="font-size:11px;color:#64748b;">${esc(a.display_reference || '—')}</div></td>
           <td>${esc(P5.util.getBranchName(a.unit_id))}</td>
-          <td><span class="m5h-chip ${a.currency_code === 'YER' ? 'm5h-chip-yer' : (a.currency_code === 'SAR' ? 'm5h-chip-sar' : 'm5h-chip-usd')}">${esc(a.currency_code)}</span></td>
+          <td><span class="m5h-chip ${a.currency_code === 'YER-OLD' ? 'm5h-chip-yer' : (a.currency_code === 'SAR' ? 'm5h-chip-sar' : 'm5h-chip-usd')}">${esc(a.currency_code)}</span></td>
           <td><strong><span class="m5h-ltr">${esc(fmt(bal, a.currency_code))}</span></strong></td>
           <td>${last ? `<span class="m5h-ltr" style="font-size:12px;">${esc(datePart(last.period_from))} ← ${esc(datePart(last.period_to))}</span><div style="font-size:11px;color:#166534;">${esc(last.document_no || last.id)}</div>` : '<span style="color:#64748b;">لم يُقفل بعد</span>'}</td>
           <td>
@@ -1119,7 +1119,7 @@
 
     const currOpts = [
       { value: 'ALL', label: 'جميع العملات' },
-      { value: 'YER', label: 'YER — ريال يمني' },
+      { value: 'YER-OLD', label: 'ريال يمني قديم (YER-OLD)' }, { value: 'YER-NEW', label: 'ريال يمني جديد (YER-NEW)' },
       { value: 'SAR', label: 'SAR — ريال سعودي' },
       { value: 'USD', label: 'USD — دولار أمريكي' }
     ];

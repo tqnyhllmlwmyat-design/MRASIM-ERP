@@ -339,6 +339,7 @@ class Database
     public function insert(string $table, array $data, string $actor): array
     {
         $this->table($table);
+        mrasimCurrencyFields($data);
         $data['id'] ??= newId();
         $data['created_at'] ??= utc();
         $data['created_actor'] = $actor;
@@ -476,6 +477,7 @@ class Database
         foreach (['id', 'org_id', 'created_at', 'created_actor', 'reversal_of_unique'] as $immutable) {
             unset($values[$immutable]);
         }
+        mrasimCurrencyFields($values);
         $oldVersion = (int) $old['row_version'];
         $this->requireGuardedTransaction($table);
         if ($this->branchWriteFence !== null) {
@@ -741,6 +743,14 @@ function decryptLocal(array $config, string $ciphertext): string
     return $value;
 }
 
+const MRASIM_CURRENCIES = ['YER-OLD','YER-NEW','SAR','USD'];
+function mrasimCurrencyFields(array $data): void {
+    foreach (['default_currency','currency_code','deposit_currency','source_currency','settlement_currency'] as $field) {
+        if (isset($data[$field]) && !in_array($data[$field],MRASIM_CURRENCIES,true))
+            throw new Fault(422,'اختر إحدى العملات الأربع المعتمدة.');
+    }
+}
+
 function ensureAccount(Database $db, string $org, string $unit, string $kind, string $currency, string $actor): array
 {
     $names = [
@@ -753,7 +763,7 @@ function ensureAccount(Database $db, string $org, string $unit, string $kind, st
         'STAFF_ADVANCE'=>'عهد وسلف الموظفين','OPENING_EQUITY'=>'الأرصدة الافتتاحية وحقوق الملكية',
         'OPERATING_EXPENSE' => 'مصروفات التشغيل', 'COLLECTION_FEE' => 'رسوم التحصيل', 'FX_BRIDGE' => 'تسوية العملات',
     ];
-    if (!isset($names[$kind]) || preg_match('/\A[A-Z0-9-]{2,12}\z/', $currency) !== 1) {
+    if (!isset($names[$kind]) || !in_array($currency,MRASIM_CURRENCIES,true)) {
         throw new Fault(422, 'نوع الحساب أو العملة غير صالح.');
     }
     $params = [bytes($org), bytes($unit), $kind, $currency];

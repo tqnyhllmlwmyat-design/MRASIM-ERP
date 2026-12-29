@@ -31,7 +31,7 @@ session=good(call("session"))
 good(call("action",{"action":"auth.login","data":{"email":"qaowner","password":os.environ["QA_OWNER_PASSWORD"]},"requestId":uuid.uuid4().hex},session["csrf"]))
 csrf=good(call("session"))["csrf"]
 branch=next(u["id"] for u in db()["org_units"] if u["unit_kind"]=="BRANCH")
-currency="YER-OLD"
+currency=os.environ.get("QA_CURRENCY","YER-OLD")
 
 def make_booking():
     hall=command("catalog.save",{"unit_id":branch,"item_kind":"HALL","name":"QA Domain Hall","item_code":"QA-DOMAIN","capacity":100,"base_price":1000,"currency_code":currency,"price_unit":"FIXED","state":"ACTIVE"})["id"]

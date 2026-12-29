@@ -50,7 +50,7 @@
     });
     var totals = {};
     bookings.forEach(function (b) {
-      var cur = b.currency_code || 'YER';
+      var cur = b.currency_code || 'YER-OLD';
       totals[cur] = (totals[cur] || 0) + Number(b.total_amount || 0);
     });
     return { count: bookings.length, byCurrency: totals, bookings: bookings };
@@ -67,7 +67,7 @@
     var branches = U.getBranches();
     var selBranch = (existing && existing.unit_id) || branches[0].id;
     var selSeg = (existing && existing.segment) || 'REGULAR';
-    var selCur = (existing && existing.preferred_currency) || 'YER';
+    var selCur = (existing && existing.preferred_currency) || 'YER-OLD';
 
     UI.modal({
       title: isEdit ? ('تعديل ملف العميل — ' + existing.name) : 'إضافة عميل جديد (سجل CRM)',
@@ -88,7 +88,7 @@
           '</div>' +
           '<div class="m3a-field"><label>العملة المفضلة</label>' +
             UI.dropdownHtml('c_cur', [
-              { value: 'YER', label: 'ريال يمني (YER)' },
+              { value: 'YER-OLD', label: 'ريال يمني قديم (YER-OLD)' }, { value: 'YER-NEW', label: 'ريال يمني جديد (YER-NEW)' },
               { value: 'SAR', label: 'ريال سعودي (SAR)' },
               { value: 'USD', label: 'دولار أمريكي (USD)' }
             ], selCur) +

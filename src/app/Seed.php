@@ -13,7 +13,7 @@ function initializeMrasim(Database $db, array $owner, string $orgName, bool $dem
     new DateTimeZone($zone);
     $currency = (string) $db->config['currency'];
     $slug = (string) $db->config['public_slug'];
-    if (preg_match('/\A[A-Z0-9-]{2,12}\z/', $currency) !== 1 || preg_match('/\A[a-z0-9][a-z0-9-]{0,79}\z/', $slug) !== 1) {
+    if (!in_array($currency,MRASIM_CURRENCIES,true) || preg_match('/\A[a-z0-9][a-z0-9-]{0,79}\z/', $slug) !== 1) {
         throw new RuntimeException('Set a valid currency code and public slug.');
     }
     $id = newId();
@@ -52,6 +52,10 @@ function initializeMrasim(Database $db, array $owner, string $orgName, bool $dem
                 'SAR' => ['precision' => 2, 'rounding_mode' => 'HALF_UP'],
             ]],
         ], $actor);
+        $keys=recovery48Keys(new Context($db,$slug));
+        $org=$db->update('org_units',$org,['runtime_policy'=>['recovery_public'=>[
+            'org'=>hex($id),'org_box'=>recovery48Encode($keys['box_public']),'org_sign'=>recovery48Encode($keys['sign_public'])
+        ]]],$actor);
         $user = mrasimSeedUser($db, $owner['email'], $owner['name'], $owner['password'], $demo, $actor);
         $ownerRole = mrasimSeedRole($db, $id, 'OWNER', 'مدير المنشأة', 'STAFF', ['*'], $actor, true);
         mrasimSeedGrant($db, $id, $id, $user['id'], $ownerRole, $actor);

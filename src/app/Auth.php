@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/Core.php';
 require_once __DIR__ . '/Modules.php';
+require_once __DIR__ . '/Recovery.php';
 
 function startAppSession(array $config): void
 {
@@ -435,7 +436,8 @@ function authNewPassword(mixed $password): string
 
 function authSetPassword(Database $db, string $user, string $password, string $actor): array
 {
-    $digest = password_hash($password, defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT);
+    if (!defined('PASSWORD_ARGON2ID')) throw new Fault(503,'Argon2id is unavailable.');
+    $digest = password_hash($password, PASSWORD_ARGON2ID);
     $current = authCredential($db, $user, 'PASSWORD');
     if ($current !== null) {
         return $db->update('auth_records', $current, ['secret_digest' => $digest, 'used_at' => utc(), 'public_metadata' => array_diff_key(unpackJson($current['public_metadata']), ['must_change_password'=>true])], $actor);
@@ -1192,6 +1194,12 @@ function authAction(Context $ctx, string $name, array $data): array
         'logout' => authLogout($ctx),
         'invite' => authInvite($ctx, $data),
         'password' => authPasswordChange($ctx, $data),
+        'recoveryRequest' => recovery48Request($ctx,$data),
+        'recoveryInspect' => recovery48Approve($ctx,$data,true),
+        'recoveryApprove' => recovery48Approve($ctx,$data),
+        'recoveryVerify' => recovery48Complete($ctx,$data,false),
+        'recoveryComplete' => recovery48Complete($ctx,$data,true),
+        'recoveryKeys' => recovery48PublicKeys($ctx),
         'forgot', 'reset', 'emailVerify' => throw new Fault(403, 'استعادة الحساب عن طريق الإدارة المحلية فقط.'),
         'sessionRevoke' => authSessionRevoke($ctx, $data),
         'profile' => authProfile($ctx, $data),

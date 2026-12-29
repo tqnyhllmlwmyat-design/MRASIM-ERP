@@ -223,7 +223,7 @@
 
   function printHealthReport(probeState, coverage, targetRun) {
     const runInfo = targetRun || P6.health.getLatestRun();
-    const tbDiffs = (targetRun && targetRun.tb_diffs) || (probeState.pTb && probeState.pTb.diffs) || { YER: 0, SAR: 0, USD: 0 };
+    const tbDiffs = (targetRun && targetRun.tb_diffs) || (probeState.pTb && probeState.pTb.diffs) || { 'YER-OLD': 0, 'YER-NEW': 0, SAR: 0, USD: 0 };
     const checks = (targetRun && Array.isArray(targetRun.checks) && targetRun.checks.length)
       ? targetRun.checks
       : probeState.probes;
@@ -244,7 +244,7 @@
         </div>
         <div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;">
           <div style="font-size:10px;color:#64748b;">فروقات ميزان المراجعة</div>
-          <div style="font-size:12px;font-weight:800;" class="m6a-ltr">YER:${esc(tbDiffs.YER || 0)} · SAR:${esc(tbDiffs.SAR || 0)} · USD:${esc(tbDiffs.USD || 0)}</div>
+          <div style="font-size:12px;font-weight:800;" class="m6a-ltr">YER:${esc(tbDiffs['YER-OLD'] || 0)} · SAR:${esc(tbDiffs.SAR || 0)} · USD:${esc(tbDiffs.USD || 0)}</div>
         </div>
         <div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;">
           <div style="font-size:10px;color:#64748b;">المفاتيح اليتيمة / التخزين</div>
@@ -374,7 +374,7 @@
 
   function openRunDetailsDrawer(run, probeState, coverage) {
     const checks = Array.isArray(run.checks) ? run.checks : [];
-    const diffs = run.tb_diffs || { YER: 0, SAR: 0, USD: 0 };
+    const diffs = run.tb_diffs || { 'YER-OLD': 0, 'YER-NEW': 0, SAR: 0, USD: 0 };
     P6.ui.openDrawer({
       title: `سجل الفحص التشخيصي — ${run.id}`,
       bodyHtml: `
@@ -457,8 +457,8 @@
       const coverage = computeCoverageMatrix();
       const ps = state.probeState;
       const runs = P6.health.listRuns();
-      const tbDiffs = ps.pTb.diffs || { YER: 0, SAR: 0, USD: 0 };
-      const tbDiffSummary = `YER: ${tbDiffs.YER || 0} · SAR: ${tbDiffs.SAR || 0} · USD: ${tbDiffs.USD || 0}`;
+      const tbDiffs = ps.pTb.diffs || { 'YER-OLD': 0, 'YER-NEW': 0, SAR: 0, USD: 0 };
+      const tbDiffSummary = `YER: ${tbDiffs['YER-OLD'] || 0} · SAR: ${tbDiffs.SAR || 0} · USD: ${tbDiffs.USD || 0}`;
       const overallTone = statusTone(ps.overall);
       const scrTone = coverage.totalMissing === 0 && coverage.totalScreens === 49 ? 'ok' : 'warn';
       const tbTone = ps.pTb.balanced ? 'ok' : 'err';

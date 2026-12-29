@@ -10,8 +10,8 @@
   const SEED_VERSION = '5.0.0';
   const SCALE = 10000;
   const FIN_MONEY_MAX = 999999999999999; // 99,999,999,999.9999 in 10,000ths
-  const SUPPORTED_CURRENCIES = ['YER', 'YER-OLD', 'YER-NEW', 'SAR', 'USD'];
-  const CURRENCY_LABELS = { YER: 'ريال يمني', SAR: 'ريال سعودي', USD: 'دولار أمريكي' };
+  const SUPPORTED_CURRENCIES = ['YER-OLD', 'YER-NEW', 'SAR', 'USD'];
+  const CURRENCY_LABELS = { 'YER-OLD': 'ريال يمني قديم', 'YER-NEW': 'ريال يمني جديد', SAR: 'ريال سعودي', USD: 'دولار أمريكي' };
   const FIN_RESERVED = ['AWAITING_APPROVAL', 'APPROVED', 'EXECUTION_PENDING', 'VERIFIED', 'POSTED'];
   const REVERSIBLE_KINDS = [
     'CUSTOMER_PAY', 'DEPOSIT_IN', 'APPLY_UNAPPLIED', 'DIRECT_EXPENSE',
@@ -317,7 +317,7 @@
     },
     fmt(val, curr) {
       const n = this.fromUnits(this.toUnits(val));
-      const decimals = curr === 'YER' && Math.abs(n - Math.round(n)) < 0.001 ? 0 : 2;
+      const decimals = curr === 'YER-OLD' && Math.abs(n - Math.round(n)) < 0.001 ? 0 : 2;
       const str = n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
       return curr ? `${str} ${curr}` : str;
     },
@@ -346,7 +346,7 @@
     groupByCurrency(rows, amountFn, currFn) {
       const map = {};
       (rows || []).forEach(r => {
-        const c = String(currFn ? currFn(r) : (r.currency_code || r.settlement_currency || 'YER')).toUpperCase();
+        const c = String(currFn ? currFn(r) : (r.currency_code || r.settlement_currency || 'YER-OLD')).toUpperCase();
         const u = money.toUnits(amountFn ? amountFn(r) : (r.settlement_amount != null ? r.settlement_amount : r.amount));
         if (!Number.isFinite(u)) return;
         map[c] = (map[c] || 0) + u;
@@ -359,7 +359,7 @@
       const keys = SUPPORTED_CURRENCIES.filter(c => map && map[c] != null && money.toUnits(map[c]) !== 0);
       if (!keys.length) return `<span class="m5a-curr-chip">${esc(emptyText || '0')}</span>`;
       return `<div class="m5a-curr-chips">${keys.map(c => {
-        const cls = c === 'YER' ? 'm5a-c-yer' : (c === 'SAR' ? 'm5a-c-sar' : 'm5a-c-usd');
+        const cls = c === 'YER-OLD' ? 'm5a-c-yer' : (c === 'SAR' ? 'm5a-c-sar' : 'm5a-c-usd');
         return `<span class="m5a-curr-chip ${cls}"><span class="m5a-ltr">${esc(money.fmt(map[c], c))}</span></span>`;
       }).join('')}</div>`;
     }
@@ -488,7 +488,7 @@
       const db = API.db.getAll();
       const list = Array.isArray(db.financial_accounts) ? db.financial_accounts.slice() : [];
       const u = unitId || 'BR-SAN';
-      const c = String(curr || 'YER').toUpperCase();
+      const c = String(curr || 'YER-OLD').toUpperCase();
       let acc = list.find(a => a.unit_id === u && a.account_kind === kind && a.currency_code === c);
       if (acc) return acc;
       const meta = coa.getMeta(kind);
@@ -748,7 +748,7 @@
     },
 
     trialBalance(opts) {
-      const curr = String((opts && opts.currency_code) || 'YER').toUpperCase();
+      const curr = String((opts && opts.currency_code) || 'YER-OLD').toUpperCase();
       const unitId = (opts && opts.unit_id) || 'ALL';
       const from = opts && opts.from;
       const to = opts && opts.to;
@@ -1237,36 +1237,36 @@
 
     const seedAccounts = [
       // Treasury Accounts (8 across BR-SAN, BR-ADN, BR-TAZ in YER, SAR, USD)
-      { id: 'ACC-CASH-SAN-YER', unit_id: 'BR-SAN', account_code: '1010-SAN-YER', account_name: 'صندوق فرع صنعاء (ريال يمني)', account_kind: 'CASH', currency_code: 'YER', state: 'ACTIVE', display_reference: 'خزينة رئيسية - صنعاء', row_version: 1 },
-      { id: 'ACC-BANK-SAN-YER', unit_id: 'BR-SAN', account_code: '1020-SAN-YER', account_name: 'بنك الكريمي - فرع صنعاء (YER)', account_kind: 'BANK', currency_code: 'YER', state: 'ACTIVE', display_reference: 'KRM-••••-1104', row_version: 1 },
+      { id: 'ACC-CASH-SAN-YER', unit_id: 'BR-SAN', account_code: '1010-SAN-YER', account_name: 'صندوق فرع صنعاء (ريال يمني)', account_kind: 'CASH', currency_code: 'YER-OLD', state: 'ACTIVE', display_reference: 'خزينة رئيسية - صنعاء', row_version: 1 },
+      { id: 'ACC-BANK-SAN-YER', unit_id: 'BR-SAN', account_code: '1020-SAN-YER', account_name: 'بنك الكريمي - فرع صنعاء (YER)', account_kind: 'BANK', currency_code: 'YER-OLD', state: 'ACTIVE', display_reference: 'KRM-••••-1104', row_version: 1 },
       { id: 'ACC-BANK-SAN-USD', unit_id: 'BR-SAN', account_code: '1020-SAN-USD', account_name: 'بنك اليمن والكويت - صنعاء (USD)', account_kind: 'BANK', currency_code: 'USD', state: 'ACTIVE', display_reference: 'YKB-••••-8821', row_version: 1 },
-      { id: 'ACC-CASH-ADN-YER', unit_id: 'BR-ADN', account_code: '1010-ADN-YER', account_name: 'صندوق فرع عدن (ريال يمني)', account_kind: 'CASH', currency_code: 'YER', state: 'ACTIVE', display_reference: 'خزينة رئيسية - عدن', row_version: 1 },
-      { id: 'ACC-BANK-ADN-YER', unit_id: 'BR-ADN', account_code: '1020-ADN-YER', account_name: 'بنك الكريمي - فرع عدن (YER)', account_kind: 'BANK', currency_code: 'YER', state: 'ACTIVE', display_reference: 'KRM-••••-2209', row_version: 1 },
+      { id: 'ACC-CASH-ADN-YER', unit_id: 'BR-ADN', account_code: '1010-ADN-YER', account_name: 'صندوق فرع عدن (ريال يمني)', account_kind: 'CASH', currency_code: 'YER-OLD', state: 'ACTIVE', display_reference: 'خزينة رئيسية - عدن', row_version: 1 },
+      { id: 'ACC-BANK-ADN-YER', unit_id: 'BR-ADN', account_code: '1020-ADN-YER', account_name: 'بنك الكريمي - فرع عدن (YER)', account_kind: 'BANK', currency_code: 'YER-OLD', state: 'ACTIVE', display_reference: 'KRM-••••-2209', row_version: 1 },
       { id: 'ACC-BANK-ADN-USD', unit_id: 'BR-ADN', account_code: '1020-ADN-USD', account_name: 'بنك اليمن والكويت - عدن (USD)', account_kind: 'BANK', currency_code: 'USD', state: 'ACTIVE', display_reference: 'YKB-••••-7740', row_version: 1 },
       { id: 'ACC-CASH-TAZ-SAR', unit_id: 'BR-TAZ', account_code: '1010-TAZ-SAR', account_name: 'صندوق فرع تعز (ريال سعودي)', account_kind: 'CASH', currency_code: 'SAR', state: 'ACTIVE', display_reference: 'خزينة رئيسية - تعز', row_version: 1 },
       { id: 'ACC-BANK-TAZ-SAR', unit_id: 'BR-TAZ', account_code: '1020-TAZ-SAR', account_name: 'بنك الكريمي - فرع تعز (SAR)', account_kind: 'BANK', currency_code: 'SAR', state: 'ACTIVE', display_reference: 'KRM-••••-3318', row_version: 1 },
       // Control & GL Sub-Accounts
-      { id: 'ACC-RECV-SAN-YER', unit_id: 'BR-SAN', account_code: '1110-SAN-YER', account_name: 'ذمم العملاء - صنعاء (YER)', account_kind: 'RECEIVABLE', currency_code: 'YER', state: 'ACTIVE', row_version: 1 },
-      { id: 'ACC-RECV-ADN-YER', unit_id: 'BR-ADN', account_code: '1110-ADN-YER', account_name: 'ذمم العملاء - عدن (YER)', account_kind: 'RECEIVABLE', currency_code: 'YER', state: 'ACTIVE', row_version: 1 },
+      { id: 'ACC-RECV-SAN-YER', unit_id: 'BR-SAN', account_code: '1110-SAN-YER', account_name: 'ذمم العملاء - صنعاء (YER)', account_kind: 'RECEIVABLE', currency_code: 'YER-OLD', state: 'ACTIVE', row_version: 1 },
+      { id: 'ACC-RECV-ADN-YER', unit_id: 'BR-ADN', account_code: '1110-ADN-YER', account_name: 'ذمم العملاء - عدن (YER)', account_kind: 'RECEIVABLE', currency_code: 'YER-OLD', state: 'ACTIVE', row_version: 1 },
       { id: 'ACC-RECV-TAZ-SAR', unit_id: 'BR-TAZ', account_code: '1110-TAZ-SAR', account_name: 'ذمم العملاء - تعز (SAR)', account_kind: 'RECEIVABLE', currency_code: 'SAR', state: 'ACTIVE', row_version: 1 },
-      { id: 'ACC-PREV-SAN-YER', unit_id: 'BR-SAN', account_code: '2110-SAN-YER', account_name: 'إيرادات مؤجلة - صنعاء (YER)', account_kind: 'PREPAID_REVENUE', currency_code: 'YER', state: 'ACTIVE', row_version: 1 },
-      { id: 'ACC-PREV-ADN-YER', unit_id: 'BR-ADN', account_code: '2110-ADN-YER', account_name: 'إيرادات مؤجلة - عدن (YER)', account_kind: 'PREPAID_REVENUE', currency_code: 'YER', state: 'ACTIVE', row_version: 1 },
+      { id: 'ACC-PREV-SAN-YER', unit_id: 'BR-SAN', account_code: '2110-SAN-YER', account_name: 'إيرادات مؤجلة - صنعاء (YER)', account_kind: 'PREPAID_REVENUE', currency_code: 'YER-OLD', state: 'ACTIVE', row_version: 1 },
+      { id: 'ACC-PREV-ADN-YER', unit_id: 'BR-ADN', account_code: '2110-ADN-YER', account_name: 'إيرادات مؤجلة - عدن (YER)', account_kind: 'PREPAID_REVENUE', currency_code: 'YER-OLD', state: 'ACTIVE', row_version: 1 },
       { id: 'ACC-PREV-TAZ-SAR', unit_id: 'BR-TAZ', account_code: '2110-TAZ-SAR', account_name: 'إيرادات مؤجلة - تعز (SAR)', account_kind: 'PREPAID_REVENUE', currency_code: 'SAR', state: 'ACTIVE', row_version: 1 },
       { id: 'ACC-REV-TAZ-SAR',  unit_id: 'BR-TAZ', account_code: '4110-TAZ-SAR', account_name: 'إيرادات محققة - تعز (SAR)', account_kind: 'REVENUE', currency_code: 'SAR', state: 'ACTIVE', row_version: 1 },
-      { id: 'ACC-DEPL-ADN-YER', unit_id: 'BR-ADN', account_code: '2120-ADN-YER', account_name: 'تأمينات التلفيات - عدن (YER)', account_kind: 'DEPOSIT_LIABILITY', currency_code: 'YER', state: 'ACTIVE', row_version: 1 },
-      { id: 'ACC-DMGR-ADN-YER', unit_id: 'BR-ADN', account_code: '4210-ADN-YER', account_name: 'تعويضات الأضرار - عدن (YER)', account_kind: 'DAMAGE_RECOVERY', currency_code: 'YER', state: 'ACTIVE', row_version: 1 },
+      { id: 'ACC-DEPL-ADN-YER', unit_id: 'BR-ADN', account_code: '2120-ADN-YER', account_name: 'تأمينات التلفيات - عدن (YER)', account_kind: 'DEPOSIT_LIABILITY', currency_code: 'YER-OLD', state: 'ACTIVE', row_version: 1 },
+      { id: 'ACC-DMGR-ADN-YER', unit_id: 'BR-ADN', account_code: '4210-ADN-YER', account_name: 'تعويضات الأضرار - عدن (YER)', account_kind: 'DAMAGE_RECOVERY', currency_code: 'YER-OLD', state: 'ACTIVE', row_version: 1 },
       { id: 'ACC-HELD-SAN-USD', unit_id: 'BR-SAN', account_code: '2130-SAN-USD', account_name: 'أرصدة عملاء غير مطبقة - صنعاء (USD)', account_kind: 'CUSTOMER_FUNDS_HELD', currency_code: 'USD', state: 'ACTIVE', row_version: 1 },
-      { id: 'ACC-SUPC-ADN-YER', unit_id: 'BR-ADN', account_code: '5110-ADN-YER', account_name: 'تكاليف موردين - عدن (YER)', account_kind: 'SUPPLIER_COST', currency_code: 'YER', state: 'ACTIVE', row_version: 1 },
-      { id: 'ACC-SUPP-ADN-YER', unit_id: 'BR-ADN', account_code: '2210-ADN-YER', account_name: 'ذمم موردين - عدن (YER)', account_kind: 'SUPPLIER_PAYABLE', currency_code: 'YER', state: 'ACTIVE', row_version: 1 },
+      { id: 'ACC-SUPC-ADN-YER', unit_id: 'BR-ADN', account_code: '5110-ADN-YER', account_name: 'تكاليف موردين - عدن (YER)', account_kind: 'SUPPLIER_COST', currency_code: 'YER-OLD', state: 'ACTIVE', row_version: 1 },
+      { id: 'ACC-SUPP-ADN-YER', unit_id: 'BR-ADN', account_code: '2210-ADN-YER', account_name: 'ذمم موردين - عدن (YER)', account_kind: 'SUPPLIER_PAYABLE', currency_code: 'YER-OLD', state: 'ACTIVE', row_version: 1 },
       { id: 'ACC-SUPC-TAZ-SAR', unit_id: 'BR-TAZ', account_code: '5110-TAZ-SAR', account_name: 'تكاليف موردين - تعز (SAR)', account_kind: 'SUPPLIER_COST', currency_code: 'SAR', state: 'ACTIVE', row_version: 1 },
       { id: 'ACC-SUPP-TAZ-SAR', unit_id: 'BR-TAZ', account_code: '2210-TAZ-SAR', account_name: 'ذمم موردين - تعز (SAR)', account_kind: 'SUPPLIER_PAYABLE', currency_code: 'SAR', state: 'ACTIVE', row_version: 1 },
       { id: 'ACC-SUAD-ADN-USD', unit_id: 'BR-ADN', account_code: '1310-ADN-USD', account_name: 'مقدمات موردين - عدن (USD)', account_kind: 'SUPPLIER_ADVANCE', currency_code: 'USD', state: 'ACTIVE', row_version: 1 },
-      { id: 'ACC-SADV-SAN-YER', unit_id: 'BR-SAN', account_code: '1320-SAN-YER', account_name: 'عُهد وسلف الموظفين - صنعاء (YER)', account_kind: 'STAFF_ADVANCE', currency_code: 'YER', state: 'ACTIVE', row_version: 1 },
-      { id: 'ACC-SADV-ADN-YER', unit_id: 'BR-ADN', account_code: '1320-ADN-YER', account_name: 'عُهد وسلف الموظفين - عدن (YER)', account_kind: 'STAFF_ADVANCE', currency_code: 'YER', state: 'ACTIVE', row_version: 1 },
-      { id: 'ACC-OPEX-SAN-YER', unit_id: 'BR-SAN', account_code: '5210-SAN-YER', account_name: 'مصروفات تشغيلية - صنعاء (YER)', account_kind: 'OPERATING_EXPENSE', currency_code: 'YER', state: 'ACTIVE', row_version: 1 },
-      { id: 'ACC-OVSH-ADN-YER', unit_id: 'BR-ADN', account_code: '5310-ADN-YER', account_name: 'فروق جرد الصناديق - عدن (YER)', account_kind: 'CASH_SHORT_OVER', currency_code: 'YER', state: 'ACTIVE', row_version: 1 },
-      { id: 'ACC-EQUITY-SAN-YER', unit_id: 'BR-SAN', account_code: '3010-SAN-YER', account_name: 'أرصدة افتتاحية - صنعاء (YER)', account_kind: 'OPENING_EQUITY', currency_code: 'YER', state: 'ACTIVE', row_version: 1 },
-      { id: 'ACC-EQUITY-ADN-YER', unit_id: 'BR-ADN', account_code: '3010-ADN-YER', account_name: 'أرصدة افتتاحية - عدن (YER)', account_kind: 'OPENING_EQUITY', currency_code: 'YER', state: 'ACTIVE', row_version: 1 },
+      { id: 'ACC-SADV-SAN-YER', unit_id: 'BR-SAN', account_code: '1320-SAN-YER', account_name: 'عُهد وسلف الموظفين - صنعاء (YER)', account_kind: 'STAFF_ADVANCE', currency_code: 'YER-OLD', state: 'ACTIVE', row_version: 1 },
+      { id: 'ACC-SADV-ADN-YER', unit_id: 'BR-ADN', account_code: '1320-ADN-YER', account_name: 'عُهد وسلف الموظفين - عدن (YER)', account_kind: 'STAFF_ADVANCE', currency_code: 'YER-OLD', state: 'ACTIVE', row_version: 1 },
+      { id: 'ACC-OPEX-SAN-YER', unit_id: 'BR-SAN', account_code: '5210-SAN-YER', account_name: 'مصروفات تشغيلية - صنعاء (YER)', account_kind: 'OPERATING_EXPENSE', currency_code: 'YER-OLD', state: 'ACTIVE', row_version: 1 },
+      { id: 'ACC-OVSH-ADN-YER', unit_id: 'BR-ADN', account_code: '5310-ADN-YER', account_name: 'فروق جرد الصناديق - عدن (YER)', account_kind: 'CASH_SHORT_OVER', currency_code: 'YER-OLD', state: 'ACTIVE', row_version: 1 },
+      { id: 'ACC-EQUITY-SAN-YER', unit_id: 'BR-SAN', account_code: '3010-SAN-YER', account_name: 'أرصدة افتتاحية - صنعاء (YER)', account_kind: 'OPENING_EQUITY', currency_code: 'YER-OLD', state: 'ACTIVE', row_version: 1 },
+      { id: 'ACC-EQUITY-ADN-YER', unit_id: 'BR-ADN', account_code: '3010-ADN-YER', account_name: 'أرصدة افتتاحية - عدن (YER)', account_kind: 'OPENING_EQUITY', currency_code: 'YER-OLD', state: 'ACTIVE', row_version: 1 },
       { id: 'ACC-EQUITY-TAZ-SAR', unit_id: 'BR-TAZ', account_code: '3010-TAZ-SAR', account_name: 'أرصدة افتتاحية - تعز (SAR)', account_kind: 'OPENING_EQUITY', currency_code: 'SAR', state: 'ACTIVE', row_version: 1 },
       { id: 'ACC-EQUITY-SAN-USD', unit_id: 'BR-SAN', account_code: '3010-SAN-USD', account_name: 'أرصدة افتتاحية - صنعاء (USD)', account_kind: 'OPENING_EQUITY', currency_code: 'USD', state: 'ACTIVE', row_version: 1 },
       { id: 'ACC-EQUITY-ADN-USD', unit_id: 'BR-ADN', account_code: '3010-ADN-USD', account_name: 'أرصدة افتتاحية - عدن (USD)', account_kind: 'OPENING_EQUITY', currency_code: 'USD', state: 'ACTIVE', row_version: 1 }
@@ -1280,11 +1280,11 @@
 
     // Seed Documents (Invoices, Receipts, Closed Cash Statement)
     const seedDocs = [
-      { id: 'DOC-INV-301', unit_id: 'BR-SAN', booking_id: 'BKG-2026-301', doc_kind: 'INVOICE', document_no: 'INV-SAN-2026-000001', state: 'ISSUED', currency_code: 'YER', total_amount: 2150000, issued_at: '2026-12-18T10:00:00Z', due_at: '2026-12-30', revision_no: 1, row_version: 1, party_snapshot: { name: 'آل المتوكل' } },
-      { id: 'DOC-INV-304', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', doc_kind: 'INVOICE', document_no: 'INV-ADN-2026-000001', state: 'ISSUED', currency_code: 'YER', total_amount: 1620000, issued_at: '2026-12-19T10:00:00Z', due_at: '2026-12-28', revision_no: 1, row_version: 1, party_snapshot: { name: 'د. سارة الحميري' } },
+      { id: 'DOC-INV-301', unit_id: 'BR-SAN', booking_id: 'BKG-2026-301', doc_kind: 'INVOICE', document_no: 'INV-SAN-2026-000001', state: 'ISSUED', currency_code: 'YER-OLD', total_amount: 2150000, issued_at: '2026-12-18T10:00:00Z', due_at: '2026-12-30', revision_no: 1, row_version: 1, party_snapshot: { name: 'آل المتوكل' } },
+      { id: 'DOC-INV-304', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', doc_kind: 'INVOICE', document_no: 'INV-ADN-2026-000001', state: 'ISSUED', currency_code: 'YER-OLD', total_amount: 1620000, issued_at: '2026-12-19T10:00:00Z', due_at: '2026-12-28', revision_no: 1, row_version: 1, party_snapshot: { name: 'د. سارة الحميري' } },
       { id: 'DOC-INV-305', unit_id: 'BR-TAZ', booking_id: 'BKG-2026-305', doc_kind: 'INVOICE', document_no: 'INV-TAZ-2026-000001', state: 'ISSUED', currency_code: 'SAR', total_amount: 16800, issued_at: '2026-12-20T10:00:00Z', due_at: '2027-01-05', revision_no: 1, row_version: 1, party_snapshot: { name: 'أ. عبدالرحمن الشرعبي' } },
       { id: 'DOC-INV-308', unit_id: 'BR-TAZ', booking_id: 'BKG-2026-308', doc_kind: 'INVOICE', document_no: 'INV-TAZ-2026-000002', state: 'ISSUED', currency_code: 'SAR', total_amount: 12000, issued_at: '2026-12-15T10:00:00Z', due_at: '2026-12-22', revision_no: 1, row_version: 1, party_snapshot: { name: 'أ. عبدالرحمن الشرعبي' } },
-      { id: 'DOC-CS-SAN-2026-001', unit_id: 'BR-SAN', doc_kind: 'CASH_STATEMENT', document_no: 'CS-SAN-2026-000001', state: 'ISSUED', statement_account_id: 'ACC-CASH-SAN-YER', statement_from: '2026-12-20T00:00:00Z', statement_to: '2026-12-25T23:59:59Z', currency_code: 'YER', total_amount: 2290000, issued_at: '2026-12-26T08:00:00Z', row_version: 1 }
+      { id: 'DOC-CS-SAN-2026-001', unit_id: 'BR-SAN', doc_kind: 'CASH_STATEMENT', document_no: 'CS-SAN-2026-000001', state: 'ISSUED', statement_account_id: 'ACC-CASH-SAN-YER', statement_from: '2026-12-20T00:00:00Z', statement_to: '2026-12-25T23:59:59Z', currency_code: 'YER-OLD', total_amount: 2290000, issued_at: '2026-12-26T08:00:00Z', row_version: 1 }
     ];
     const existingDocs = Array.isArray(db.documents) ? db.documents.slice() : [];
     seedDocs.forEach(sd => { if (!existingDocs.some(x => x.id === sd.id)) existingDocs.push(sd); });
@@ -1294,14 +1294,14 @@
     const seedCloses = [
       {
         id: 'CC-SAN-2026-001', document_no: 'CS-SAN-2026-000001', unit_id: 'BR-SAN', account_id: 'ACC-CASH-SAN-YER',
-        currency_code: 'YER', period_from: '2026-12-20T00:00:00Z', period_to: '2026-12-25T23:59:59Z',
+        currency_code: 'YER-OLD', period_from: '2026-12-20T00:00:00Z', period_to: '2026-12-25T23:59:59Z',
         opening_balance: 2500000, period_inflows: 15000, period_outflows: 225000, expected_balance: 2290000,
         counted_amount: 2290000, variance: 0, state: 'CLOSED', blind_mode: true,
         maker_user_id: 'USR-FIN-01', reviewer_user_id: 'USR-REV-01', decided_at: '2026-12-26T08:00:00Z', reason: 'إقفال أسبوعي مطابق تماماً'
       },
       {
         id: 'CC-ADN-2026-002', approval_id: 'AP-501', unit_id: 'BR-ADN', account_id: 'ACC-CASH-ADN-YER',
-        currency_code: 'YER', period_from: '2026-12-26T00:00:00Z', period_to: '2026-12-27T23:59:59Z',
+        currency_code: 'YER-OLD', period_from: '2026-12-26T00:00:00Z', period_to: '2026-12-27T23:59:59Z',
         opening_balance: 1200000, period_inflows: 200000, period_outflows: 120000, expected_balance: 1280000,
         counted_amount: 1275000, variance: -5000, state: 'PENDING_APPROVAL', blind_mode: true,
         maker_user_id: 'USR-FIN-01', reviewer_user_id: null, created_at: '2026-12-28T09:00:00Z',
@@ -1315,7 +1315,7 @@
       {
         id: 'ADV-2026-501', voucher_no: 'AV-SAN-2026-000001', settlement_no: 'STV-SAN-2026-000001',
         unit_id: 'BR-SAN', custodian_user_id: 'USR-OPS-01', custodian_name: 'م. خالد المقطري',
-        fund_account_id: 'ACC-CASH-SAN-YER', currency_code: 'YER', channel: 'CASH',
+        fund_account_id: 'ACC-CASH-SAN-YER', currency_code: 'YER-OLD', channel: 'CASH',
         amount: 80000, settled_expense_amount: 65000, cash_return_amount: 15000, cash_topup_amount: 0, remaining_amount: 0,
         state: 'SETTLED', purpose: 'مشتريات ضيافة وتجهيزات طارئة لصالة صنعاء',
         issued_at: '2026-12-21T09:00:00Z', due_date: '2026-12-26', settled_at: '2026-12-24T14:00:00Z',
@@ -1324,7 +1324,7 @@
       {
         id: 'ADV-2026-502', voucher_no: 'AV-ADN-2026-000001', settlement_no: null,
         unit_id: 'BR-ADN', custodian_user_id: 'USR-INS-01', custodian_name: 'م. هيثم الشيباني',
-        fund_account_id: 'ACC-CASH-ADN-YER', currency_code: 'YER', channel: 'CASH',
+        fund_account_id: 'ACC-CASH-ADN-YER', currency_code: 'YER-OLD', channel: 'CASH',
         amount: 120000, settled_expense_amount: 0, cash_return_amount: 0, cash_topup_amount: 0, remaining_amount: 120000,
         state: 'ACTIVE', purpose: 'عهدة نقل ومستلزمات فحص الجاهزية - فرع عدن',
         issued_at: '2026-12-26T10:30:00Z', due_date: '2027-01-03', settled_at: null,
@@ -1335,38 +1335,38 @@
 
     // Seed Financial Operations (Receipts, Deposits, Accruals, Expenses, Pending 3-Party SoD Payout OP-PAY-501)
     const seedOps = [
-      { id: 'OP-PAY-301', unit_id: 'BR-SAN', booking_id: 'BKG-2026-301', invoice_id: 'DOC-INV-301', op_kind: 'CUSTOMER_PAY', state: 'POSTED', channel: 'BANK', channel_account_id: 'ACC-BANK-SAN-YER', fund_account_id: 'ACC-BANK-SAN-YER', settlement_amount: 600000, settlement_currency: 'YER', payment_purpose: 'INSTALLMENT', effect_bucket: 'RECEIVABLE', external_reference: 'KRM-301-881', voucher_no: 'RC-SAN-2026-000001', posted_at: '2026-12-19T11:00:00Z', created_actor: 'USR-FIN-01', verified_by: 'USR-REV-01', row_version: 1 },
-      { id: 'OP-PAY-304', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', invoice_id: 'DOC-INV-304', op_kind: 'CUSTOMER_PAY', state: 'POSTED', channel: 'BANK', channel_account_id: 'ACC-BANK-ADN-YER', fund_account_id: 'ACC-BANK-ADN-YER', settlement_amount: 1620000, settlement_currency: 'YER', payment_purpose: 'INSTALLMENT', effect_bucket: 'RECEIVABLE', external_reference: 'KRM-304-902', voucher_no: 'RC-ADN-2026-000001', posted_at: '2026-12-20T12:00:00Z', created_actor: 'USR-FIN-01', verified_by: 'USR-REV-01', row_version: 1 },
-      { id: 'OP-DEP-304', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', invoice_id: null, op_kind: 'DEPOSIT_IN', state: 'POSTED', channel: 'CASH', channel_account_id: 'ACC-CASH-ADN-YER', fund_account_id: 'ACC-CASH-ADN-YER', settlement_amount: 200000, settlement_currency: 'YER', payment_purpose: 'SECURITY', effect_bucket: 'DEPOSIT', external_reference: 'CSH-DEP-304', voucher_no: 'DR-ADN-2026-000001', posted_at: '2026-12-26T09:30:00Z', created_actor: 'USR-FIN-01', verified_by: 'USR-REV-01', row_version: 1 },
-      { id: 'OP-DDT-304', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', source_op_id: 'OP-DEP-304', op_kind: 'DEPOSIT_DEDUCT', state: 'POSTED', channel: 'INTERNAL', settlement_amount: 45000, settlement_currency: 'YER', effect_bucket: 'DEPOSIT', damage_line_id: 'WOL-408', damage_proof_ref: 'PRF-WOL-408-IMG', posted_at: '2026-12-27T15:00:00Z', created_actor: 'USR-FIN-01', decided_by_user_id: 'USR-REV-01', executed_by_user_id: 'USR-PAY-01', row_version: 1 },
+      { id: 'OP-PAY-301', unit_id: 'BR-SAN', booking_id: 'BKG-2026-301', invoice_id: 'DOC-INV-301', op_kind: 'CUSTOMER_PAY', state: 'POSTED', channel: 'BANK', channel_account_id: 'ACC-BANK-SAN-YER', fund_account_id: 'ACC-BANK-SAN-YER', settlement_amount: 600000, settlement_currency: 'YER-OLD', payment_purpose: 'INSTALLMENT', effect_bucket: 'RECEIVABLE', external_reference: 'KRM-301-881', voucher_no: 'RC-SAN-2026-000001', posted_at: '2026-12-19T11:00:00Z', created_actor: 'USR-FIN-01', verified_by: 'USR-REV-01', row_version: 1 },
+      { id: 'OP-PAY-304', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', invoice_id: 'DOC-INV-304', op_kind: 'CUSTOMER_PAY', state: 'POSTED', channel: 'BANK', channel_account_id: 'ACC-BANK-ADN-YER', fund_account_id: 'ACC-BANK-ADN-YER', settlement_amount: 1620000, settlement_currency: 'YER-OLD', payment_purpose: 'INSTALLMENT', effect_bucket: 'RECEIVABLE', external_reference: 'KRM-304-902', voucher_no: 'RC-ADN-2026-000001', posted_at: '2026-12-20T12:00:00Z', created_actor: 'USR-FIN-01', verified_by: 'USR-REV-01', row_version: 1 },
+      { id: 'OP-DEP-304', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', invoice_id: null, op_kind: 'DEPOSIT_IN', state: 'POSTED', channel: 'CASH', channel_account_id: 'ACC-CASH-ADN-YER', fund_account_id: 'ACC-CASH-ADN-YER', settlement_amount: 200000, settlement_currency: 'YER-OLD', payment_purpose: 'SECURITY', effect_bucket: 'DEPOSIT', external_reference: 'CSH-DEP-304', voucher_no: 'DR-ADN-2026-000001', posted_at: '2026-12-26T09:30:00Z', created_actor: 'USR-FIN-01', verified_by: 'USR-REV-01', row_version: 1 },
+      { id: 'OP-DDT-304', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', source_op_id: 'OP-DEP-304', op_kind: 'DEPOSIT_DEDUCT', state: 'POSTED', channel: 'INTERNAL', settlement_amount: 45000, settlement_currency: 'YER-OLD', effect_bucket: 'DEPOSIT', damage_line_id: 'WOL-408', damage_proof_ref: 'PRF-WOL-408-IMG', posted_at: '2026-12-27T15:00:00Z', created_actor: 'USR-FIN-01', decided_by_user_id: 'USR-REV-01', executed_by_user_id: 'USR-PAY-01', row_version: 1 },
       { id: 'OP-PAY-308', unit_id: 'BR-TAZ', booking_id: 'BKG-2026-308', invoice_id: 'DOC-INV-308', op_kind: 'CUSTOMER_PAY', state: 'POSTED', channel: 'BANK', channel_account_id: 'ACC-BANK-TAZ-SAR', fund_account_id: 'ACC-BANK-TAZ-SAR', settlement_amount: 12000, settlement_currency: 'SAR', payment_purpose: 'INSTALLMENT', effect_bucket: 'RECEIVABLE', external_reference: 'KRM-308-774', voucher_no: 'RC-TAZ-2026-000001', posted_at: '2026-12-16T10:00:00Z', created_actor: 'USR-FIN-01', verified_by: 'USR-REV-01', row_version: 1 },
       { id: 'OP-REV-308', unit_id: 'BR-TAZ', booking_id: 'BKG-2026-308', invoice_id: 'DOC-INV-308', op_kind: 'REVENUE_RECOGNIZE', state: 'POSTED', channel: 'INTERNAL', settlement_amount: 12000, settlement_currency: 'SAR', effect_bucket: 'REVENUE', posted_at: '2026-12-22T18:00:00Z', created_actor: 'USR-OPS-01', row_version: 1 },
       { id: 'OP-PAY-305', unit_id: 'BR-TAZ', booking_id: 'BKG-2026-305', invoice_id: 'DOC-INV-305', op_kind: 'CUSTOMER_PAY', state: 'POSTED', channel: 'BANK', channel_account_id: 'ACC-BANK-TAZ-SAR', fund_account_id: 'ACC-BANK-TAZ-SAR', settlement_amount: 8000, settlement_currency: 'SAR', payment_purpose: 'INSTALLMENT', effect_bucket: 'RECEIVABLE', external_reference: 'KRM-305-441', voucher_no: 'RC-TAZ-2026-000002', posted_at: '2026-12-21T13:00:00Z', created_actor: 'USR-FIN-01', verified_by: 'USR-REV-01', row_version: 1 },
       { id: 'OP-PAY-302', unit_id: 'BR-SAN', booking_id: 'BKG-2026-302', invoice_id: null, op_kind: 'CUSTOMER_PAY', state: 'POSTED', channel: 'BANK', channel_account_id: 'ACC-BANK-SAN-USD', fund_account_id: 'ACC-BANK-SAN-USD', settlement_amount: 1500, settlement_currency: 'USD', payment_purpose: 'BOOKING_ADVANCE', effect_bucket: 'UNAPPLIED', external_reference: 'YKB-302-119', voucher_no: 'RC-SAN-2026-000002', posted_at: '2026-12-23T11:30:00Z', created_actor: 'USR-FIN-01', verified_by: 'USR-REV-01', row_version: 1 },
-      { id: 'OP-ACC-403', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', supplier_id: 'SUP-02', work_order_id: 'WO-SUP-403', op_kind: 'SUPPLIER_ACCRUAL', state: 'POSTED', channel: 'INTERNAL', settlement_amount: 225000, settlement_currency: 'YER', effect_bucket: 'SUPPLIER_PAYABLE', posted_at: '2026-12-26T16:00:00Z', created_actor: 'USR-INS-01', row_version: 1 },
-      { id: 'OP-PAY-501', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', supplier_id: 'SUP-02', work_order_id: 'WO-SUP-403', source_op_id: 'OP-ACC-403', beneficiary_id: 'BEN-003', beneficiary_mask: '••••••0202', op_kind: 'SUPPLIER_PAYOUT', state: 'APPROVED', channel: 'BANK', channel_account_id: 'ACC-BANK-ADN-YER', fund_account_id: 'ACC-BANK-ADN-YER', settlement_amount: 225000, settlement_currency: 'YER', effect_bucket: 'SUPPLIER_PAYABLE', requested_by_user_id: 'USR-FIN-01', decided_by_user_id: 'USR-REV-01', approval_id: 'AP-502', created_actor: 'USR-FIN-01', posted_at: null, row_version: 2 },
+      { id: 'OP-ACC-403', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', supplier_id: 'SUP-02', work_order_id: 'WO-SUP-403', op_kind: 'SUPPLIER_ACCRUAL', state: 'POSTED', channel: 'INTERNAL', settlement_amount: 225000, settlement_currency: 'YER-OLD', effect_bucket: 'SUPPLIER_PAYABLE', posted_at: '2026-12-26T16:00:00Z', created_actor: 'USR-INS-01', row_version: 1 },
+      { id: 'OP-PAY-501', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', supplier_id: 'SUP-02', work_order_id: 'WO-SUP-403', source_op_id: 'OP-ACC-403', beneficiary_id: 'BEN-003', beneficiary_mask: '••••••0202', op_kind: 'SUPPLIER_PAYOUT', state: 'APPROVED', channel: 'BANK', channel_account_id: 'ACC-BANK-ADN-YER', fund_account_id: 'ACC-BANK-ADN-YER', settlement_amount: 225000, settlement_currency: 'YER-OLD', effect_bucket: 'SUPPLIER_PAYABLE', requested_by_user_id: 'USR-FIN-01', decided_by_user_id: 'USR-REV-01', approval_id: 'AP-502', created_actor: 'USR-FIN-01', posted_at: null, row_version: 2 },
       { id: 'OP-ACC-407', unit_id: 'BR-TAZ', booking_id: 'BKG-2026-305', supplier_id: 'SUP-05', work_order_id: 'WO-SUP-407', op_kind: 'SUPPLIER_ACCRUAL', state: 'POSTED', channel: 'INTERNAL', settlement_amount: 1800, settlement_currency: 'SAR', effect_bucket: 'SUPPLIER_PAYABLE', posted_at: '2026-12-23T15:00:00Z', created_actor: 'USR-INS-01', row_version: 1 },
       { id: 'OP-PAY-407', unit_id: 'BR-TAZ', booking_id: 'BKG-2026-305', supplier_id: 'SUP-05', work_order_id: 'WO-SUP-407', source_op_id: 'OP-ACC-407', beneficiary_id: 'BEN-006', beneficiary_mask: 'نقدي - تعز', op_kind: 'SUPPLIER_PAYOUT', state: 'POSTED', channel: 'CASH', channel_account_id: 'ACC-CASH-TAZ-SAR', fund_account_id: 'ACC-CASH-TAZ-SAR', settlement_amount: 1800, settlement_currency: 'SAR', effect_bucket: 'SUPPLIER_PAYABLE', voucher_no: 'SV-TAZ-2026-000001', external_reference: 'SV-407-CASH', requested_by_user_id: 'USR-FIN-01', decided_by_user_id: 'USR-REV-01', executed_by_user_id: 'USR-PAY-01', posted_at: '2026-12-24T11:00:00Z', created_actor: 'USR-FIN-01', row_version: 3 },
       { id: 'OP-SADV-404', unit_id: 'BR-ADN', booking_id: 'BKG-2026-304', supplier_id: 'SUP-04', work_order_id: 'WO-SUP-404', beneficiary_id: 'BEN-005', beneficiary_mask: 'YKB-••••-5501', op_kind: 'SUPPLIER_ADVANCE', state: 'POSTED', channel: 'BANK', channel_account_id: 'ACC-BANK-ADN-USD', fund_account_id: 'ACC-BANK-ADN-USD', settlement_amount: 150, settlement_currency: 'USD', effect_bucket: 'SUPPLIER_ADVANCE', voucher_no: 'SV-ADN-2026-000001', external_reference: 'YKB-ADV-404', requested_by_user_id: 'USR-FIN-01', decided_by_user_id: 'USR-REV-01', executed_by_user_id: 'USR-PAY-01', posted_at: '2026-12-25T10:00:00Z', created_actor: 'USR-FIN-01', row_version: 3 },
-      { id: 'OP-EXP-501', unit_id: 'BR-SAN', booking_id: null, op_kind: 'DIRECT_EXPENSE', state: 'POSTED', channel: 'CASH', channel_account_id: 'ACC-CASH-SAN-YER', fund_account_id: 'ACC-CASH-SAN-YER', settlement_amount: 145000, settlement_currency: 'YER', expense_category: 'FUEL', effect_bucket: 'EXPENSE', voucher_no: 'PV-SAN-2026-000001', external_reference: 'PV-FUEL-501', description: 'ديزل مولدات الكهرباء - فرع صنعاء (فترة مقفلة)', requested_by_user_id: 'USR-FIN-01', decided_by_user_id: 'USR-REV-01', executed_by_user_id: 'USR-PAY-01', posted_at: '2026-12-22T12:00:00Z', created_actor: 'USR-FIN-01', row_version: 3 }
+      { id: 'OP-EXP-501', unit_id: 'BR-SAN', booking_id: null, op_kind: 'DIRECT_EXPENSE', state: 'POSTED', channel: 'CASH', channel_account_id: 'ACC-CASH-SAN-YER', fund_account_id: 'ACC-CASH-SAN-YER', settlement_amount: 145000, settlement_currency: 'YER-OLD', expense_category: 'FUEL', effect_bucket: 'EXPENSE', voucher_no: 'PV-SAN-2026-000001', external_reference: 'PV-FUEL-501', description: 'ديزل مولدات الكهرباء - فرع صنعاء (فترة مقفلة)', requested_by_user_id: 'USR-FIN-01', decided_by_user_id: 'USR-REV-01', executed_by_user_id: 'USR-PAY-01', posted_at: '2026-12-22T12:00:00Z', created_actor: 'USR-FIN-01', row_version: 3 }
     ];
     API.db.set('financial_operations', seedOps);
 
     // Seed 23 Mathematically Balanced Journals (54 rows: YER=18,585,000 | SAR=114,400 | USD=29,650)
     API.db.set('ledger_entries', []);
     const seedJournals = [
-      { id: 'JRN-OPN-YER', op: 'OPENING_BALANCE', unit: 'BR-SAN', curr: 'YER', at: '2026-12-01T00:00:00Z', lines: [['ACC-CASH-SAN-YER','DEBIT',2500000,'رصيد افتتاحي صندوق صنعاء'],['ACC-BANK-SAN-YER','DEBIT',5000000,'رصيد افتتاحي بنك صنعاء'],['ACC-CASH-ADN-YER','DEBIT',1200000,'رصيد افتتاحي صندوق عدن'],['ACC-BANK-ADN-YER','DEBIT',3000000,'رصيد افتتاحي بنك عدن'],['ACC-EQUITY-SAN-YER','CREDIT',7500000,'أرصدة افتتاحية صنعاء'],['ACC-EQUITY-ADN-YER','CREDIT',4200000,'أرصدة افتتاحية عدن']] },
-      { id: 'JRN-INV-301', op: 'INVOICE_ISSUE', unit: 'BR-SAN', bkg: 'BKG-2026-301', curr: 'YER', at: '2026-12-18T10:00:00Z', lines: [['ACC-RECV-SAN-YER','DEBIT',2150000,'فاتورة BKG-2026-301'],['ACC-PREV-SAN-YER','CREDIT',2150000,'إيراد مؤجل BKG-2026-301']] },
-      { id: 'JRN-PAY-301', op: 'CUSTOMER_PAY', unit: 'BR-SAN', bkg: 'BKG-2026-301', curr: 'YER', at: '2026-12-19T11:00:00Z', lines: [['ACC-BANK-SAN-YER','DEBIT',600000,'قبض RC-SAN-2026-000001'],['ACC-RECV-SAN-YER','CREDIT',600000,'سداد ذمم BKG-2026-301']] },
-      { id: 'JRN-INV-304', op: 'INVOICE_ISSUE', unit: 'BR-ADN', bkg: 'BKG-2026-304', curr: 'YER', at: '2026-12-19T10:00:00Z', lines: [['ACC-RECV-ADN-YER','DEBIT',1620000,'فاتورة BKG-2026-304'],['ACC-PREV-ADN-YER','CREDIT',1620000,'إيراد مؤجل BKG-2026-304']] },
-      { id: 'JRN-PAY-304', op: 'CUSTOMER_PAY', unit: 'BR-ADN', bkg: 'BKG-2026-304', curr: 'YER', at: '2026-12-20T12:00:00Z', lines: [['ACC-BANK-ADN-YER','DEBIT',1620000,'قبض RC-ADN-2026-000001'],['ACC-RECV-ADN-YER','CREDIT',1620000,'سداد ذمم BKG-2026-304']] },
-      { id: 'JRN-DEP-304', op: 'DEPOSIT_IN', unit: 'BR-ADN', bkg: 'BKG-2026-304', curr: 'YER', at: '2026-12-26T09:30:00Z', lines: [['ACC-CASH-ADN-YER','DEBIT',200000,'تأمين تلفيات DR-ADN-2026-000001'],['ACC-DEPL-ADN-YER','CREDIT',200000,'التزام تأمين BKG-2026-304']] },
-      { id: 'JRN-DDT-304', op: 'DEPOSIT_DEDUCT', unit: 'BR-ADN', bkg: 'BKG-2026-304', curr: 'YER', at: '2026-12-27T15:00:00Z', lines: [['ACC-DEPL-ADN-YER','DEBIT',45000,'استقطاع ضرر WOL-408'],['ACC-DMGR-ADN-YER','CREDIT',45000,'تعويض أضرار BKG-2026-304']] },
-      { id: 'JRN-ACC-403', op: 'SUPPLIER_ACCRUAL', unit: 'BR-ADN', bkg: 'BKG-2026-304', curr: 'YER', at: '2026-12-26T16:00:00Z', lines: [['ACC-SUPC-ADN-YER','DEBIT',225000,'استحقاق WO-SUP-403'],['ACC-SUPP-ADN-YER','CREDIT',225000,'ذمة المورد SUP-02']] },
-      { id: 'JRN-ADV-501', op: 'STAFF_ADVANCE', unit: 'BR-SAN', curr: 'YER', at: '2026-12-21T09:00:00Z', lines: [['ACC-SADV-SAN-YER','DEBIT',80000,'صرف عهدة ADV-2026-501'],['ACC-CASH-SAN-YER','CREDIT',80000,'خروج نقدي صندوق صنعاء']] },
-      { id: 'JRN-SET-501', op: 'STAFF_SETTLEMENT', unit: 'BR-SAN', curr: 'YER', at: '2026-12-24T14:00:00Z', lines: [['ACC-OPEX-SAN-YER','DEBIT',65000,'مصروف تسوية ADV-2026-501'],['ACC-CASH-SAN-YER','DEBIT',15000,'رد فائض عهدة للصندوق'],['ACC-SADV-SAN-YER','CREDIT',80000,'إقفال عهدة ADV-2026-501']] },
-      { id: 'JRN-ADV-502', op: 'STAFF_ADVANCE', unit: 'BR-ADN', curr: 'YER', at: '2026-12-26T10:30:00Z', lines: [['ACC-SADV-ADN-YER','DEBIT',120000,'صرف عهدة ADV-2026-502'],['ACC-CASH-ADN-YER','CREDIT',120000,'خروج نقدي صندوق عدن']] },
-      { id: 'JRN-EXP-501', op: 'DIRECT_EXPENSE', unit: 'BR-SAN', curr: 'YER', at: '2026-12-22T12:00:00Z', lines: [['ACC-OPEX-SAN-YER','DEBIT',145000,'مصروف ديزل مولدات PV-SAN-2026-000001'],['ACC-CASH-SAN-YER','CREDIT',145000,'صرف نقدي صندوق صنعاء']] },
+      { id: 'JRN-OPN-YER', op: 'OPENING_BALANCE', unit: 'BR-SAN', curr: 'YER-OLD', at: '2026-12-01T00:00:00Z', lines: [['ACC-CASH-SAN-YER','DEBIT',2500000,'رصيد افتتاحي صندوق صنعاء'],['ACC-BANK-SAN-YER','DEBIT',5000000,'رصيد افتتاحي بنك صنعاء'],['ACC-CASH-ADN-YER','DEBIT',1200000,'رصيد افتتاحي صندوق عدن'],['ACC-BANK-ADN-YER','DEBIT',3000000,'رصيد افتتاحي بنك عدن'],['ACC-EQUITY-SAN-YER','CREDIT',7500000,'أرصدة افتتاحية صنعاء'],['ACC-EQUITY-ADN-YER','CREDIT',4200000,'أرصدة افتتاحية عدن']] },
+      { id: 'JRN-INV-301', op: 'INVOICE_ISSUE', unit: 'BR-SAN', bkg: 'BKG-2026-301', curr: 'YER-OLD', at: '2026-12-18T10:00:00Z', lines: [['ACC-RECV-SAN-YER','DEBIT',2150000,'فاتورة BKG-2026-301'],['ACC-PREV-SAN-YER','CREDIT',2150000,'إيراد مؤجل BKG-2026-301']] },
+      { id: 'JRN-PAY-301', op: 'CUSTOMER_PAY', unit: 'BR-SAN', bkg: 'BKG-2026-301', curr: 'YER-OLD', at: '2026-12-19T11:00:00Z', lines: [['ACC-BANK-SAN-YER','DEBIT',600000,'قبض RC-SAN-2026-000001'],['ACC-RECV-SAN-YER','CREDIT',600000,'سداد ذمم BKG-2026-301']] },
+      { id: 'JRN-INV-304', op: 'INVOICE_ISSUE', unit: 'BR-ADN', bkg: 'BKG-2026-304', curr: 'YER-OLD', at: '2026-12-19T10:00:00Z', lines: [['ACC-RECV-ADN-YER','DEBIT',1620000,'فاتورة BKG-2026-304'],['ACC-PREV-ADN-YER','CREDIT',1620000,'إيراد مؤجل BKG-2026-304']] },
+      { id: 'JRN-PAY-304', op: 'CUSTOMER_PAY', unit: 'BR-ADN', bkg: 'BKG-2026-304', curr: 'YER-OLD', at: '2026-12-20T12:00:00Z', lines: [['ACC-BANK-ADN-YER','DEBIT',1620000,'قبض RC-ADN-2026-000001'],['ACC-RECV-ADN-YER','CREDIT',1620000,'سداد ذمم BKG-2026-304']] },
+      { id: 'JRN-DEP-304', op: 'DEPOSIT_IN', unit: 'BR-ADN', bkg: 'BKG-2026-304', curr: 'YER-OLD', at: '2026-12-26T09:30:00Z', lines: [['ACC-CASH-ADN-YER','DEBIT',200000,'تأمين تلفيات DR-ADN-2026-000001'],['ACC-DEPL-ADN-YER','CREDIT',200000,'التزام تأمين BKG-2026-304']] },
+      { id: 'JRN-DDT-304', op: 'DEPOSIT_DEDUCT', unit: 'BR-ADN', bkg: 'BKG-2026-304', curr: 'YER-OLD', at: '2026-12-27T15:00:00Z', lines: [['ACC-DEPL-ADN-YER','DEBIT',45000,'استقطاع ضرر WOL-408'],['ACC-DMGR-ADN-YER','CREDIT',45000,'تعويض أضرار BKG-2026-304']] },
+      { id: 'JRN-ACC-403', op: 'SUPPLIER_ACCRUAL', unit: 'BR-ADN', bkg: 'BKG-2026-304', curr: 'YER-OLD', at: '2026-12-26T16:00:00Z', lines: [['ACC-SUPC-ADN-YER','DEBIT',225000,'استحقاق WO-SUP-403'],['ACC-SUPP-ADN-YER','CREDIT',225000,'ذمة المورد SUP-02']] },
+      { id: 'JRN-ADV-501', op: 'STAFF_ADVANCE', unit: 'BR-SAN', curr: 'YER-OLD', at: '2026-12-21T09:00:00Z', lines: [['ACC-SADV-SAN-YER','DEBIT',80000,'صرف عهدة ADV-2026-501'],['ACC-CASH-SAN-YER','CREDIT',80000,'خروج نقدي صندوق صنعاء']] },
+      { id: 'JRN-SET-501', op: 'STAFF_SETTLEMENT', unit: 'BR-SAN', curr: 'YER-OLD', at: '2026-12-24T14:00:00Z', lines: [['ACC-OPEX-SAN-YER','DEBIT',65000,'مصروف تسوية ADV-2026-501'],['ACC-CASH-SAN-YER','DEBIT',15000,'رد فائض عهدة للصندوق'],['ACC-SADV-SAN-YER','CREDIT',80000,'إقفال عهدة ADV-2026-501']] },
+      { id: 'JRN-ADV-502', op: 'STAFF_ADVANCE', unit: 'BR-ADN', curr: 'YER-OLD', at: '2026-12-26T10:30:00Z', lines: [['ACC-SADV-ADN-YER','DEBIT',120000,'صرف عهدة ADV-2026-502'],['ACC-CASH-ADN-YER','CREDIT',120000,'خروج نقدي صندوق عدن']] },
+      { id: 'JRN-EXP-501', op: 'DIRECT_EXPENSE', unit: 'BR-SAN', curr: 'YER-OLD', at: '2026-12-22T12:00:00Z', lines: [['ACC-OPEX-SAN-YER','DEBIT',145000,'مصروف ديزل مولدات PV-SAN-2026-000001'],['ACC-CASH-SAN-YER','CREDIT',145000,'صرف نقدي صندوق صنعاء']] },
       // SAR
       { id: 'JRN-OPN-SAR', op: 'OPENING_BALANCE', unit: 'BR-TAZ', curr: 'SAR', at: '2026-12-01T00:00:00Z', lines: [['ACC-CASH-TAZ-SAR','DEBIT',15000,'رصيد افتتاحي صندوق تعز'],['ACC-BANK-TAZ-SAR','DEBIT',35000,'رصيد افتتاحي بنك تعز'],['ACC-EQUITY-TAZ-SAR','CREDIT',50000,'أرصدة افتتاحية تعز']] },
       { id: 'JRN-INV-308', op: 'INVOICE_ISSUE', unit: 'BR-TAZ', bkg: 'BKG-2026-308', curr: 'SAR', at: '2026-12-15T10:00:00Z', lines: [['ACC-RECV-TAZ-SAR','DEBIT',12000,'فاتورة BKG-2026-308'],['ACC-PREV-TAZ-SAR','CREDIT',12000,'إيراد مؤجل BKG-2026-308']] },

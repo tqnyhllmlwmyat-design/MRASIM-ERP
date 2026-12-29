@@ -323,12 +323,12 @@
   ];
 
   const CURRENCIES = [
-    { value: 'YER', label: 'ريال يمني (YER)', sub: 'العملة المحلية الافتراضية' },
+    { value: 'YER-OLD', label: 'ريال يمني قديم (YER-OLD)' }, { value: 'YER-NEW', label: 'ريال يمني جديد (YER-NEW)' },
     { value: 'SAR', label: 'ريال سعودي (SAR)', sub: 'المملكة العربية السعودية' },
     { value: 'USD', label: 'دولار أمريكي (USD)', sub: 'عملة مرجعية دولية' },
-    { value: 'AED', label: 'درهم إماراتي (AED)', sub: 'الإمارات العربية المتحدة' },
-    { value: 'OMR', label: 'ريال عماني (OMR)', sub: 'سلطنة عُمان' },
-    { value: 'KWD', label: 'دينار كويتي (KWD)', sub: 'دولة الكويت' }
+
+
+
   ];
 
   const STATE_META = {
@@ -432,7 +432,7 @@
         legal_name: 'شركة مراسيم لإدارة القاعات وتنظيم المناسبات المحدودة',
         public_slug: 'mrasim-halls',
         timezone_name: 'Asia/Aden',
-        default_currency: (db.meta && db.meta.currencyDefault) || 'YER',
+        default_currency: (db.meta && db.meta.currencyDefault) || 'YER-OLD',
         hold_minutes: 120,
         public_listing: 1,
         state: 'ACTIVE',
@@ -854,7 +854,7 @@
       legal_name: org.legal_name || '',
       public_slug: org.public_slug || '',
       timezone_name: org.timezone_name || 'Asia/Aden',
-      default_currency: org.default_currency || 'YER',
+      default_currency: org.default_currency || 'YER-OLD',
       hold_minutes: org.hold_minutes != null ? org.hold_minutes : 120,
       deposit_percent: bp.deposit_percent != null ? bp.deposit_percent : 30,
       max_days: bp.max_days != null ? bp.max_days : 365,

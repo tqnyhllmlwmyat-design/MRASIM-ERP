@@ -190,7 +190,7 @@
     const cnMap = {};
 
     const addMap = (m, curr, amt) => {
-      const c = String(curr || 'YER').toUpperCase();
+      const c = String(curr || 'YER-OLD').toUpperCase();
       m[c] = P5.money.add(m[c] || 0, amt || 0);
     };
 
@@ -261,7 +261,7 @@
     const branches = P5.util.getBranches();
     const effBranch = P5.util.resolveEffectiveBranch(ctx, st.branch);
     const defaultBranch = isEdit ? getBranchIdOfDoc(existingInv) : (effBranch !== 'ALL' ? effBranch : ((branches[0] && branches[0].id) || 'BR-SAN'));
-    const defaultCurr = isEdit ? existingInv.currency_code : 'YER';
+    const defaultCurr = isEdit ? existingInv.currency_code : 'YER-OLD';
     const bookings = getBookings();
 
     const branchOpts = branches.map(b => ({ value: b.id, label: b.name || b.label || b.id }));
@@ -772,7 +772,7 @@
     );
     const currOpts = [
       { value: 'ALL', label: 'جميع العملات' },
-      { value: 'YER', label: 'YER — ريال يمني' },
+      { value: 'YER-OLD', label: 'ريال يمني قديم (YER-OLD)' }, { value: 'YER-NEW', label: 'ريال يمني جديد (YER-NEW)' },
       { value: 'SAR', label: 'SAR — ريال سعودي' },
       { value: 'USD', label: 'USD — دولار أمريكي' }
     ];

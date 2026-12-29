@@ -317,6 +317,13 @@ function stateFor(Context $ctx): array
     $ownedSuppliers = array_values(array_filter($supplierLookup, fn ($r) => $ctx->can('portal', $r['managing_unit_id'], $r['id']) || $ctx->can('portal', null, $r['id'])));
     $suppliers = rowIndex([...$suppliers, ...$ownedSuppliers]);
     $accountRows = tableRows($ctx, 'financial_accounts', ['finance','approve','pay','audit']);
+    $paymentUnits=[];
+    foreach ($allBookings as $booking) if ($ctx->owns($booking)) $paymentUnits[$booking['unit_id']]=true;
+    $paymentAccounts=[];
+    foreach (tenantRows($ctx,'financial_accounts') as $account) {
+        if ($account['account_kind']!=='BANK'||$account['state']!=='ACTIVE'||!isset($paymentUnits[$account['unit_id']])||empty($account['display_reference'])) continue;
+        $paymentAccounts[]=['id'=>hex($account['id']),'unit_id'=>hex($account['unit_id']),'currency_code'=>$account['currency_code'],'account_name'=>$account['account_name'],'display_reference'=>$account['display_reference']];
+    }
     $authRecords = array_map(function ($row) use ($ctx) {
         $v = safeRow('auth_records', $row);
         $v['current'] = $row['id'] === ($ctx->sessionRecord['id'] ?? null);
@@ -328,7 +335,7 @@ function stateFor(Context $ctx): array
             tenantRows($ctx, 'document_lines', 'ORDER BY line_no ASC'), fn ($r) => isset($documents[$r['document_id']])
         ))),
         'workOrders'=>array_values($work), 'workLines'=>$workLines, 'suppliers'=>array_map(fn ($r) => safeRow('suppliers', $r), array_values($suppliers)),
-        'approvals'=>$approvalRows, 'operations'=>array_values($operations), 'accounts'=>array_map(fn ($r) => safeRow('financial_accounts', $r), $accountRows),
+        'approvals'=>$approvalRows, 'operations'=>array_values($operations), 'accounts'=>array_map(fn ($r) => safeRow('financial_accounts', $r), $accountRows), 'paymentAccounts'=>$paymentAccounts,
         'ledger'=>array_map(fn ($r) => safeRow('ledger_entries', $r), array_values(array_filter(
             tenantRows($ctx, 'ledger_entries', 'ORDER BY created_at DESC,line_no ASC'), fn ($r) => isset($operations[$r['operation_id']]) &&
                 (bool) array_filter(['finance','approve','pay','audit'], fn ($p) => $ctx->can($p, refId($operations[$r['operation_id']]['unit_id'])))

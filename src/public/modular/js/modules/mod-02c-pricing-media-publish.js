@@ -359,7 +359,7 @@
   function nowIso() { return new Date().toISOString(); }
   function uid(prefix) { return prefix + '-' + Math.random().toString(16).slice(2, 8).toUpperCase(); }
   function formatMoney(val, cur) {
-    return `${Number(val || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${cur || 'YER'}`;
+    return `${Number(val || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${cur || 'YER-OLD'}`;
   }
 
   function itemDisplayKind(item) {
@@ -432,7 +432,7 @@
     });
     const base = Number(item?.base_price || 0);
     const eff = winner ? Number(winner.unit_price) : base;
-    return { base, effective: eff, winner, matching, currency: item?.currency_code || 'YER' };
+    return { base, effective: eff, winner, matching, currency: item?.currency_code || 'YER-OLD' };
   }
 
   function getBranches() {
@@ -533,7 +533,7 @@
             effective_window: { from: rs.from, to: rs.to },
             unit_price: rs.unit_price,
             priority: rs.priority,
-            currency: it.currency_code || 'YER'
+            currency: it.currency_code || 'YER-OLD'
           });
           changed = true;
         }
@@ -791,7 +791,7 @@
 
         const syncItemMeta = () => {
           const it = items.find(x => x.id === form.item_id);
-          grid.querySelector('#m2c_r_cur').value = it ? (it.currency_code || 'YER') : 'YER';
+          grid.querySelector('#m2c_r_cur').value = it ? (it.currency_code || 'YER-OLD') : 'YER-OLD';
           grid.querySelector('#m2c_r_base_hint').textContent = it ? `السعر الأساسي: ${formatMoney(it.base_price, it.currency_code)}` : '';
         };
         const renderItemSel = () => {
@@ -832,7 +832,7 @@
           effective_window: { from: fromNorm, to: toNorm },
           unit_price: price,
           priority: prio,
-          currency: item.currency_code || 'YER'
+          currency: item.currency_code || 'YER-OLD'
         };
 
         if (isEdit) {

@@ -143,7 +143,7 @@
 
   function formatMoney(amount, currency) {
     var num = Number(amount || 0);
-    var cur = currency || 'YER';
+    var cur = currency || 'YER-OLD';
     return num.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ' + cur;
   }
 
@@ -254,9 +254,9 @@
     var item = typeof itemOrId === 'string'
       ? (getCatalogItems().find(function (x) { return x.id === itemOrId || x.item_code === itemOrId; }) || null)
       : itemOrId;
-    if (!item) return { base: 0, effective: 0, winner: null, matching: [], currency: 'YER' };
+    if (!item) return { base: 0, effective: 0, winner: null, matching: [], currency: 'YER-OLD' };
     var base = Number(item.base_price || 0);
-    var cur = item.currency_code || 'YER';
+    var cur = item.currency_code || 'YER-OLD';
     var dt = parseLocalDt(localDtStr) || new Date();
     var rules = (item.price_rules && Array.isArray(item.price_rules.rules)) ? item.price_rules.rules : [];
     var matching = [];
@@ -852,20 +852,20 @@
     var seedCustomers = [
       { id: 'CLI-101', unit_id: 'BR-SAN', name: 'مؤسسة النور للتجارة والاستثمار', segment: 'CORPORATE', company_name: 'مؤسسة النور', national_id_or_cr: 'CR-SAN-44210', phone_e164: '+967771234567', preferred_currency: 'USD', tags: ['مؤتمرات', 'دفع منتظم'], crm_notes: 'عميل مؤسسي دائم لفعاليات إطلاق المنتجات.', created_at: '2026-10-12T09:00:00Z', row_version: 1 },
       { id: 'CLI-102', unit_id: 'BR-TAZ', name: 'أ. عبدالرحمن سيف الشرعبي', segment: 'VIP', company_name: '', national_id_or_cr: 'ID-TAZ-99012', phone_e164: '+967735889102', preferred_currency: 'SAR', tags: ['VIP', 'زفاف ملكي'], crm_notes: 'يفضل باقات الضيافة الفاخرة وتنسيق الورود الطبيعية.', created_at: '2026-11-02T11:30:00Z', row_version: 1 },
-      { id: 'CLI-103', unit_id: 'BR-ADN', name: 'د. سارة علي الحميري', segment: 'REGULAR', company_name: '', national_id_or_cr: 'ID-ADN-55180', phone_e164: '+967712456789', preferred_currency: 'YER', tags: ['حفل خطوبة'], crm_notes: 'التواصل عبر واتساب في الفترة المسائية.', created_at: '2026-11-18T14:15:00Z', row_version: 1 },
+      { id: 'CLI-103', unit_id: 'BR-ADN', name: 'د. سارة علي الحميري', segment: 'REGULAR', company_name: '', national_id_or_cr: 'ID-ADN-55180', phone_e164: '+967712456789', preferred_currency: 'YER-OLD', tags: ['حفل خطوبة'], crm_notes: 'التواصل عبر واتساب في الفترة المسائية.', created_at: '2026-11-18T14:15:00Z', row_version: 1 },
       { id: 'CLI-104', unit_id: 'BR-SAN', name: 'شركة سبأ للاتصالات (قسم الفعاليات)', segment: 'CORPORATE', company_name: 'سبأ للاتصالات', national_id_or_cr: 'CR-SAN-11092', phone_e164: '+967777600321', preferred_currency: 'USD', tags: ['شركات', 'سنوي'], crm_notes: 'تتطلب فواتير رسمية وختم عقد رقمي قبل 7 أيام.', created_at: '2026-11-25T08:40:00Z', row_version: 1 },
-      { id: 'CLI-105', unit_id: 'BR-SAN', name: 'آل المتوكل – صنعاء', segment: 'VIP', company_name: '', national_id_or_cr: 'ID-SAN-77310', phone_e164: '+967770112233', preferred_currency: 'YER', tags: ['VIP', 'أعراس'], crm_notes: 'حجز متكرر للقاعة الملكية الكبرى في المواسم.', created_at: '2026-12-01T10:00:00Z', row_version: 1 },
-      { id: 'CLI-106', unit_id: 'BR-ADN', name: 'مريم عبدالله باوزير', segment: 'REGULAR', company_name: '', national_id_or_cr: 'ID-ADN-66201', phone_e164: '+967733445566', preferred_currency: 'YER', tags: ['تخرج'], crm_notes: 'حفل تخرج عائلي - فرع عدن.', created_at: '2026-12-10T16:00:00Z', row_version: 1 }
+      { id: 'CLI-105', unit_id: 'BR-SAN', name: 'آل المتوكل – صنعاء', segment: 'VIP', company_name: '', national_id_or_cr: 'ID-SAN-77310', phone_e164: '+967770112233', preferred_currency: 'YER-OLD', tags: ['VIP', 'أعراس'], crm_notes: 'حجز متكرر للقاعة الملكية الكبرى في المواسم.', created_at: '2026-12-01T10:00:00Z', row_version: 1 },
+      { id: 'CLI-106', unit_id: 'BR-ADN', name: 'مريم عبدالله باوزير', segment: 'REGULAR', company_name: '', national_id_or_cr: 'ID-ADN-66201', phone_e164: '+967733445566', preferred_currency: 'YER-OLD', tags: ['تخرج'], crm_notes: 'حفل تخرج عائلي - فرع عدن.', created_at: '2026-12-10T16:00:00Z', row_version: 1 }
     ];
 
     var seedBookings = [
-      { id: 'BKG-2026-301', booking_no: 'BK-SAN-2601', unit_id: 'BR-SAN', item_id: 'HL-SAN-001', item_name: 'القاعة الملكية الكبرى – صنعاء', customer_id: 'CLI-105', customer_name: 'آل المتوكل – صنعاء', customer_phone: '+967770112233', event_title: 'حفل زفاف آل المتوكل', event_start_at: addDaysIso(0, 17, 0), event_end_at: addDaysIso(0, 23, 30), shift_id: 'EVENING', expected_guests: 480, state: 'CONFIRMED', source_channel: 'DESK', base_price: 1800000, effective_price: 1800000, total_amount: 2150000, deposit_required: 600000, deposit_paid: 600000, currency_code: 'YER', applied_rule_name: '', row_version: 2, created_at: '2026-12-20T09:00:00Z' },
+      { id: 'BKG-2026-301', booking_no: 'BK-SAN-2601', unit_id: 'BR-SAN', item_id: 'HL-SAN-001', item_name: 'القاعة الملكية الكبرى – صنعاء', customer_id: 'CLI-105', customer_name: 'آل المتوكل – صنعاء', customer_phone: '+967770112233', event_title: 'حفل زفاف آل المتوكل', event_start_at: addDaysIso(0, 17, 0), event_end_at: addDaysIso(0, 23, 30), shift_id: 'EVENING', expected_guests: 480, state: 'CONFIRMED', source_channel: 'DESK', base_price: 1800000, effective_price: 1800000, total_amount: 2150000, deposit_required: 600000, deposit_paid: 600000, currency_code: 'YER-OLD', applied_rule_name: '', row_version: 2, created_at: '2026-12-20T09:00:00Z' },
       { id: 'BKG-2026-302', booking_no: 'BK-SAN-2602', unit_id: 'BR-SAN', item_id: 'HL-SAN-001', item_name: 'القاعة الملكية الكبرى – صنعاء', customer_id: 'CLI-101', customer_name: 'مؤسسة النور للتجارة والاستثمار', customer_phone: '+967771234567', event_title: 'المؤتمر السنوي لمؤسسة النور', event_start_at: addDaysIso(2, 8, 0), event_end_at: addDaysIso(2, 13, 0), shift_id: 'MORNING', expected_guests: 320, state: 'ON_HOLD', hold_expires_at: addHoursIso(3), hold_renewals: 0, source_channel: 'WEB', base_price: 4500, effective_price: 4500, total_amount: 4500, deposit_required: 1500, deposit_paid: 0, currency_code: 'USD', applied_rule_name: '', row_version: 1, created_at: '2026-12-26T10:15:00Z' },
       { id: 'BKG-2026-303', booking_no: 'BK-SAN-2603', unit_id: 'BR-SAN', item_id: 'SEC-SAN-001', item_name: 'جناح كبار الشخصيات VIP', customer_id: 'CLI-104', customer_name: 'شركة سبأ للاتصالات (قسم الفعاليات)', customer_phone: '+967777600321', event_title: 'لقاء الشركاء التنفيذي', event_start_at: addDaysIso(3, 13, 0), event_end_at: addDaysIso(3, 17, 0), shift_id: 'AFTERNOON', expected_guests: 90, state: 'ON_HOLD', hold_expires_at: addHoursIso(28), hold_renewals: 1, source_channel: 'PHONE', base_price: 2200, effective_price: 2200, total_amount: 2200, deposit_required: 700, deposit_paid: 0, currency_code: 'USD', applied_rule_name: '', row_version: 1, created_at: '2026-12-26T14:00:00Z' },
-      { id: 'BKG-2026-304', booking_no: 'BK-ADN-2601', unit_id: 'BR-ADN', item_id: 'HL-ADN-001', item_name: 'قاعة الخليج الكبرى – عدن', customer_id: 'CLI-103', customer_name: 'د. سارة علي الحميري', customer_phone: '+967712456789', event_title: 'حفل خطوبة د. سارة الحميري', event_start_at: addDaysIso(0, 13, 0), event_end_at: addDaysIso(0, 17, 0), shift_id: 'AFTERNOON', expected_guests: 260, state: 'IN_PROGRESS', source_channel: 'DESK', base_price: 1450000, effective_price: 1450000, total_amount: 1620000, deposit_required: 500000, deposit_paid: 1620000, currency_code: 'YER', applied_rule_name: '', row_version: 3, created_at: '2026-12-15T12:00:00Z' },
+      { id: 'BKG-2026-304', booking_no: 'BK-ADN-2601', unit_id: 'BR-ADN', item_id: 'HL-ADN-001', item_name: 'قاعة الخليج الكبرى – عدن', customer_id: 'CLI-103', customer_name: 'د. سارة علي الحميري', customer_phone: '+967712456789', event_title: 'حفل خطوبة د. سارة الحميري', event_start_at: addDaysIso(0, 13, 0), event_end_at: addDaysIso(0, 17, 0), shift_id: 'AFTERNOON', expected_guests: 260, state: 'IN_PROGRESS', source_channel: 'DESK', base_price: 1450000, effective_price: 1450000, total_amount: 1620000, deposit_required: 500000, deposit_paid: 1620000, currency_code: 'YER-OLD', applied_rule_name: '', row_version: 3, created_at: '2026-12-15T12:00:00Z' },
       { id: 'BKG-2026-305', booking_no: 'BK-TAZ-2601', unit_id: 'BR-TAZ', item_id: 'HL-TAZ-001', item_name: 'قاعة اللؤلؤة – تعز الحوبان', customer_id: 'CLI-102', customer_name: 'أ. عبدالرحمن سيف الشرعبي', customer_phone: '+967735889102', event_title: 'حفل زفاف آل الشرعبي', event_start_at: addDaysIso(4, 17, 0), event_end_at: addDaysIso(4, 23, 30), shift_id: 'EVENING', expected_guests: 410, state: 'CONFIRMED', source_channel: 'DESK', base_price: 14500, effective_price: 14500, total_amount: 16800, deposit_required: 5000, deposit_paid: 8000, currency_code: 'SAR', applied_rule_name: '', row_version: 2, created_at: '2026-12-18T11:00:00Z' },
-      { id: 'BKG-2026-306', booking_no: 'BK-SAN-2604', unit_id: 'BR-SAN', item_id: 'HL-SAN-001', item_name: 'القاعة الملكية الكبرى – صنعاء', customer_id: 'CLI-105', customer_name: 'آل المتوكل – صنعاء', customer_phone: '+967770112233', event_title: 'أمسية عيد الفطر العائلية', event_start_at: '2027-03-14T17:00', event_end_at: '2027-03-14T23:30', shift_id: 'EVENING', expected_guests: 420, state: 'UNDER_REVIEW', source_channel: 'WEB', base_price: 1800000, effective_price: 2450000, total_amount: 2450000, deposit_required: 800000, deposit_paid: 0, currency_code: 'YER', applied_rule_name: 'موسم عيد الفطر', row_version: 1, created_at: '2026-12-27T09:30:00Z' },
-      { id: 'BKG-2026-307', booking_no: 'BK-ADN-2602', unit_id: 'BR-ADN', item_id: 'HL-ADN-001', item_name: 'قاعة الخليج الكبرى – عدن', customer_id: 'CLI-106', customer_name: 'مريم عبدالله باوزير', customer_phone: '+967733445566', event_title: 'حفل تخرج كلية الطب', event_start_at: addDaysIso(5, 17, 0), event_end_at: addDaysIso(5, 23, 0), shift_id: 'EVENING', expected_guests: 280, state: 'AWAITING_ALTERNATIVE', alt_offer: { item_id: 'HL-ADN-001', item_name: 'قاعة الخليج الكبرى – عدن', start_at: addDaysIso(6, 17, 0), end_at: addDaysIso(6, 23, 0), expires_at: addHoursIso(18), status: 'PENDING' }, source_channel: 'PHONE', base_price: 1450000, effective_price: 1450000, total_amount: 1450000, deposit_required: 400000, deposit_paid: 0, currency_code: 'YER', row_version: 2, created_at: '2026-12-25T15:00:00Z' },
+      { id: 'BKG-2026-306', booking_no: 'BK-SAN-2604', unit_id: 'BR-SAN', item_id: 'HL-SAN-001', item_name: 'القاعة الملكية الكبرى – صنعاء', customer_id: 'CLI-105', customer_name: 'آل المتوكل – صنعاء', customer_phone: '+967770112233', event_title: 'أمسية عيد الفطر العائلية', event_start_at: '2027-03-14T17:00', event_end_at: '2027-03-14T23:30', shift_id: 'EVENING', expected_guests: 420, state: 'UNDER_REVIEW', source_channel: 'WEB', base_price: 1800000, effective_price: 2450000, total_amount: 2450000, deposit_required: 800000, deposit_paid: 0, currency_code: 'YER-OLD', applied_rule_name: 'موسم عيد الفطر', row_version: 1, created_at: '2026-12-27T09:30:00Z' },
+      { id: 'BKG-2026-307', booking_no: 'BK-ADN-2602', unit_id: 'BR-ADN', item_id: 'HL-ADN-001', item_name: 'قاعة الخليج الكبرى – عدن', customer_id: 'CLI-106', customer_name: 'مريم عبدالله باوزير', customer_phone: '+967733445566', event_title: 'حفل تخرج كلية الطب', event_start_at: addDaysIso(5, 17, 0), event_end_at: addDaysIso(5, 23, 0), shift_id: 'EVENING', expected_guests: 280, state: 'AWAITING_ALTERNATIVE', alt_offer: { item_id: 'HL-ADN-001', item_name: 'قاعة الخليج الكبرى – عدن', start_at: addDaysIso(6, 17, 0), end_at: addDaysIso(6, 23, 0), expires_at: addHoursIso(18), status: 'PENDING' }, source_channel: 'PHONE', base_price: 1450000, effective_price: 1450000, total_amount: 1450000, deposit_required: 400000, deposit_paid: 0, currency_code: 'YER-OLD', row_version: 2, created_at: '2026-12-25T15:00:00Z' },
       { id: 'BKG-2026-308', booking_no: 'BK-TAZ-2602', unit_id: 'BR-TAZ', item_id: 'HL-TAZ-001', item_name: 'قاعة اللؤلؤة – تعز الحوبان', customer_id: 'CLI-102', customer_name: 'أ. عبدالرحمن سيف الشرعبي', customer_phone: '+967735889102', event_title: 'مأدبة عشاء تجارية', event_start_at: addDaysIso(-4, 17, 0), event_end_at: addDaysIso(-4, 23, 0), shift_id: 'EVENING', expected_guests: 200, state: 'CLOSED', source_channel: 'DESK', base_price: 12000, effective_price: 12000, total_amount: 12000, deposit_required: 4000, deposit_paid: 12000, currency_code: 'SAR', row_version: 4, created_at: '2026-12-05T08:00:00Z' }
     ];
 
@@ -877,10 +877,10 @@
     ];
 
     var seedApprovals = [
-      { id: 'AP-301', unit_id: 'BR-SAN', decision_kind: 'BOOKING_DECISION', entity_ref: 'BK-SAN-2604', title: 'اعتماد تأكيد حجز موسم عيد الفطر (آل المتوكل)', amount: 2450000, currency_code: 'YER', maker_role: 'RECEPTION', maker_name: 'سالم النجار (الاستقبال)', reviewer_role: 'OWNER', step_no: 1, total_steps: 1, separate_maker: true, state: 'PENDING', note: 'تم التحقق من التوفر والسعر الموسمي 2C (أولوية 10).', row_version: 1, created_at: '2026-12-27T10:00:00Z' },
+      { id: 'AP-301', unit_id: 'BR-SAN', decision_kind: 'BOOKING_DECISION', entity_ref: 'BK-SAN-2604', title: 'اعتماد تأكيد حجز موسم عيد الفطر (آل المتوكل)', amount: 2450000, currency_code: 'YER-OLD', maker_role: 'RECEPTION', maker_name: 'سالم النجار (الاستقبال)', reviewer_role: 'OWNER', step_no: 1, total_steps: 1, separate_maker: true, state: 'PENDING', note: 'تم التحقق من التوفر والسعر الموسمي 2C (أولوية 10).', row_version: 1, created_at: '2026-12-27T10:00:00Z' },
       { id: 'AP-302', unit_id: 'BR-SAN', decision_kind: 'BOOKING_DECISION', entity_ref: 'BK-SAN-2602', title: 'تجاوز نسبة العربون لمؤتمر مؤسسة النور', amount: 4500, currency_code: 'USD', maker_role: 'OWNER', maker_name: 'المالك (أنت المنشئ)', reviewer_role: 'FINANCE', step_no: 1, total_steps: 2, separate_maker: true, state: 'PENDING', note: 'يتطلب مراجعاً مستقلاً عن المنشئ حسب قاعدة الرقابة الثنائية Build 46.', row_version: 1, created_at: '2026-12-27T12:20:00Z' },
       { id: 'AP-303', unit_id: 'BR-TAZ', decision_kind: 'QUOTE_ACCEPT', entity_ref: 'QT-2026-0112', title: 'اعتماد خصم VIP بنسبة 5% على عرض آل الشرعبي', amount: 16800, currency_code: 'SAR', maker_role: 'RECEPTION', maker_name: 'نادية الحمادي (مبيعات تعز)', reviewer_role: 'OWNER', step_no: 1, total_steps: 1, separate_maker: true, state: 'PENDING', note: 'عميل VIP متكرر بـ 3 حجوزات خلال العام.', row_version: 1, created_at: '2026-12-27T14:45:00Z' },
-      { id: 'AP-304', unit_id: 'BR-ADN', decision_kind: 'FINANCIAL_APPROVAL', entity_ref: 'BK-ADN-2601', title: 'رد جزء من تأمين الأضرار بعد الحفل', amount: 150000, currency_code: 'YER', maker_role: 'FINANCE', maker_name: 'خالد باذيب (المالية)', reviewer_role: 'OWNER', step_no: 1, total_steps: 1, separate_maker: true, state: 'RETURNED', decision_reason: 'يرجى إرفاق محضر تسليم القاعة أولاً.', row_version: 2, created_at: '2026-12-25T16:10:00Z' }
+      { id: 'AP-304', unit_id: 'BR-ADN', decision_kind: 'FINANCIAL_APPROVAL', entity_ref: 'BK-ADN-2601', title: 'رد جزء من تأمين الأضرار بعد الحفل', amount: 150000, currency_code: 'YER-OLD', maker_role: 'FINANCE', maker_name: 'خالد باذيب (المالية)', reviewer_role: 'OWNER', step_no: 1, total_steps: 1, separate_maker: true, state: 'RETURNED', decision_reason: 'يرجى إرفاق محضر تسليم القاعة أولاً.', row_version: 2, created_at: '2026-12-25T16:10:00Z' }
     ];
 
     var seedNotifs = [
@@ -898,15 +898,15 @@
     ];
 
     var seal1 = computeSealHash({ doc_no: 'CT-2026-0088', rev: 1, booking_no: 'BK-TAZ-2601', amount: 16800, currency: 'SAR', signer: 'عبدالرحمن سيف الشرعبي' });
-    var seal2 = computeSealHash({ doc_no: 'CT-2026-0089', rev: 2, booking_no: 'BK-SAN-2601', amount: 2150000, currency: 'YER', signer: 'ممثل آل المتوكل' });
+    var seal2 = computeSealHash({ doc_no: 'CT-2026-0089', rev: 2, booking_no: 'BK-SAN-2601', amount: 2150000, currency: 'YER-OLD', signer: 'ممثل آل المتوكل' });
 
     var seedDocs = [
-      { id: 'DOC-QT-0112-V1', doc_kind: 'QUOTE', doc_no: 'QT-2026-0112', group_id: 'GRP-QT-0112', version: 1, unit_id: 'BR-SAN', booking_id: 'BKG-2026-306', booking_no: 'BK-SAN-2604', customer_id: 'CLI-105', customer_name: 'آل المتوكل – صنعاء', currency_code: 'YER', subtotal: 2450000, discount_pct: 0, total_amount: 2450000, valid_until: addDaysIso(7, 23, 59).slice(0, 10), state: 'SUPERSEDED', seasonal_rule_name: 'موسم عيد الفطر', notes: 'الإصدار الأول قبل إضافة خدمات التصوير والضيافة.', row_version: 2, created_at: '2026-12-26T09:00:00Z' },
-      { id: 'DOC-QT-0112-V2', doc_kind: 'QUOTE', doc_no: 'QT-2026-0112', group_id: 'GRP-QT-0112', version: 2, parent_doc_id: 'DOC-QT-0112-V1', unit_id: 'BR-SAN', booking_id: 'BKG-2026-306', booking_no: 'BK-SAN-2604', customer_id: 'CLI-105', customer_name: 'آل المتوكل – صنعاء', currency_code: 'YER', subtotal: 2800000, discount_pct: 5, total_amount: 2660000, valid_until: addDaysIso(10, 23, 59).slice(0, 10), state: 'APPROVED', seasonal_rule_name: 'موسم عيد الفطر', notes: 'شامل باقة الضيافة الملكية مع خصم VIP 5%.', row_version: 1, created_at: '2026-12-27T11:00:00Z' },
+      { id: 'DOC-QT-0112-V1', doc_kind: 'QUOTE', doc_no: 'QT-2026-0112', group_id: 'GRP-QT-0112', version: 1, unit_id: 'BR-SAN', booking_id: 'BKG-2026-306', booking_no: 'BK-SAN-2604', customer_id: 'CLI-105', customer_name: 'آل المتوكل – صنعاء', currency_code: 'YER-OLD', subtotal: 2450000, discount_pct: 0, total_amount: 2450000, valid_until: addDaysIso(7, 23, 59).slice(0, 10), state: 'SUPERSEDED', seasonal_rule_name: 'موسم عيد الفطر', notes: 'الإصدار الأول قبل إضافة خدمات التصوير والضيافة.', row_version: 2, created_at: '2026-12-26T09:00:00Z' },
+      { id: 'DOC-QT-0112-V2', doc_kind: 'QUOTE', doc_no: 'QT-2026-0112', group_id: 'GRP-QT-0112', version: 2, parent_doc_id: 'DOC-QT-0112-V1', unit_id: 'BR-SAN', booking_id: 'BKG-2026-306', booking_no: 'BK-SAN-2604', customer_id: 'CLI-105', customer_name: 'آل المتوكل – صنعاء', currency_code: 'YER-OLD', subtotal: 2800000, discount_pct: 5, total_amount: 2660000, valid_until: addDaysIso(10, 23, 59).slice(0, 10), state: 'APPROVED', seasonal_rule_name: 'موسم عيد الفطر', notes: 'شامل باقة الضيافة الملكية مع خصم VIP 5%.', row_version: 1, created_at: '2026-12-27T11:00:00Z' },
       { id: 'DOC-QT-0113-V1', doc_kind: 'QUOTE', doc_no: 'QT-2026-0113', group_id: 'GRP-QT-0113', version: 1, unit_id: 'BR-SAN', booking_id: 'BKG-2026-302', booking_no: 'BK-SAN-2602', customer_id: 'CLI-101', customer_name: 'مؤسسة النور للتجارة والاستثمار', currency_code: 'USD', subtotal: 4500, discount_pct: 0, total_amount: 4500, valid_until: addDaysIso(5, 23, 59).slice(0, 10), state: 'SENT', seasonal_rule_name: '', notes: 'عرض سعر مؤتمر صباحي شامل أجهزة العرض والترجمة.', row_version: 1, created_at: '2026-12-27T13:00:00Z' },
       { id: 'DOC-CT-0088', doc_kind: 'CONTRACT', doc_no: 'CT-2026-0088', group_id: 'GRP-CT-0088', version: 1, unit_id: 'BR-TAZ', booking_id: 'BKG-2026-305', booking_no: 'BK-TAZ-2601', customer_id: 'CLI-102', customer_name: 'أ. عبدالرحمن سيف الشرعبي', currency_code: 'SAR', subtotal: 16800, discount_pct: 0, total_amount: 16800, deposit_amount: 5000, state: 'SIGNED', signer_name: 'عبدالرحمن سيف الشرعبي', signer_id_no: 'ID-TAZ-99012', signed_at: '2026-12-19T15:30:00Z', seal_hash: seal1, seal_short: seal1.slice(0, 12), terms_text: 'يلتزم الطرف الأول بتجهيز القاعة قبل الموعد بساعتين، ويلتزم الطرف الثاني بسداد المتبقي قبل المناسبة بـ 48 ساعة. لا يُرد العربون عند الإلغاء خلال أقل من 7 أيام.', row_version: 2, created_at: '2026-12-19T14:00:00Z' },
-      { id: 'DOC-CT-0089-R1', doc_kind: 'CONTRACT', doc_no: 'CT-2026-0089', group_id: 'GRP-CT-0089', version: 1, unit_id: 'BR-SAN', booking_id: 'BKG-2026-301', booking_no: 'BK-SAN-2601', customer_id: 'CLI-105', customer_name: 'آل المتوكل – صنعاء', currency_code: 'YER', subtotal: 1800000, discount_pct: 0, total_amount: 1800000, deposit_amount: 500000, state: 'SUPERSEDED', signer_name: 'ممثل آل المتوكل', signer_id_no: 'ID-SAN-77310', signed_at: '2026-12-20T12:00:00Z', seal_hash: computeSealHash('CT-2026-0089-R1'), seal_short: 'A4B8C1D2E3F4', terms_text: 'عقد القاعة الملكية الأساسي قبل ملحق إضافة الضيافة.', row_version: 2, created_at: '2026-12-20T10:00:00Z' },
-      { id: 'DOC-CT-0089-R2', doc_kind: 'CONTRACT', doc_no: 'CT-2026-0089', group_id: 'GRP-CT-0089', version: 2, supersedes_id: 'DOC-CT-0089-R1', unit_id: 'BR-SAN', booking_id: 'BKG-2026-301', booking_no: 'BK-SAN-2601', customer_id: 'CLI-105', customer_name: 'آل المتوكل – صنعاء', currency_code: 'YER', subtotal: 2150000, discount_pct: 0, total_amount: 2150000, deposit_amount: 600000, state: 'SIGNED', signer_name: 'ممثل آل المتوكل', signer_id_no: 'ID-SAN-77310', signed_at: '2026-12-21T16:00:00Z', seal_hash: seal2, seal_short: seal2.slice(0, 12), terms_text: 'ملحق عقد محدث يشمل القاعة الملكية الكبرى + 200 مقعد إضافي وباقة الضيافة. يُلغي الإصدار 1 تلقائياً.', row_version: 2, created_at: '2026-12-21T15:00:00Z' }
+      { id: 'DOC-CT-0089-R1', doc_kind: 'CONTRACT', doc_no: 'CT-2026-0089', group_id: 'GRP-CT-0089', version: 1, unit_id: 'BR-SAN', booking_id: 'BKG-2026-301', booking_no: 'BK-SAN-2601', customer_id: 'CLI-105', customer_name: 'آل المتوكل – صنعاء', currency_code: 'YER-OLD', subtotal: 1800000, discount_pct: 0, total_amount: 1800000, deposit_amount: 500000, state: 'SUPERSEDED', signer_name: 'ممثل آل المتوكل', signer_id_no: 'ID-SAN-77310', signed_at: '2026-12-20T12:00:00Z', seal_hash: computeSealHash('CT-2026-0089-R1'), seal_short: 'A4B8C1D2E3F4', terms_text: 'عقد القاعة الملكية الأساسي قبل ملحق إضافة الضيافة.', row_version: 2, created_at: '2026-12-20T10:00:00Z' },
+      { id: 'DOC-CT-0089-R2', doc_kind: 'CONTRACT', doc_no: 'CT-2026-0089', group_id: 'GRP-CT-0089', version: 2, supersedes_id: 'DOC-CT-0089-R1', unit_id: 'BR-SAN', booking_id: 'BKG-2026-301', booking_no: 'BK-SAN-2601', customer_id: 'CLI-105', customer_name: 'آل المتوكل – صنعاء', currency_code: 'YER-OLD', subtotal: 2150000, discount_pct: 0, total_amount: 2150000, deposit_amount: 600000, state: 'SIGNED', signer_name: 'ممثل آل المتوكل', signer_id_no: 'ID-SAN-77310', signed_at: '2026-12-21T16:00:00Z', seal_hash: seal2, seal_short: seal2.slice(0, 12), terms_text: 'ملحق عقد محدث يشمل القاعة الملكية الكبرى + 200 مقعد إضافي وباقة الضيافة. يُلغي الإصدار 1 تلقائياً.', row_version: 2, created_at: '2026-12-21T15:00:00Z' }
     ];
 
     var seedLines = [
@@ -1162,13 +1162,13 @@
 
     // Strict multi-currency isolation (NEVER sum mixed currencies!)
     var curMap = {
-      YER: { label: 'الريال اليمني', confirmed: 0, deposits: 0, count: 0 },
+      'YER-OLD': { label: 'الريال اليمني القديم', confirmed: 0, deposits: 0, count: 0 }, 'YER-NEW': { label: 'الريال اليمني الجديد', confirmed: 0, deposits: 0, count: 0 },
       SAR: { label: 'الريال السعودي', confirmed: 0, deposits: 0, count: 0 },
       USD: { label: 'الدولار الأمريكي', confirmed: 0, deposits: 0, count: 0 }
     };
     bookings.forEach(function (b) {
       if (b.state === 'CANCELLED' || b.state === 'UNAVAILABLE') return;
-      var c = curMap[b.currency_code] ? b.currency_code : 'YER';
+      var c = curMap[b.currency_code] ? b.currency_code : 'YER-OLD';
       curMap[c].confirmed += Number(b.total_amount || 0);
       curMap[c].deposits += Number(b.deposit_paid || 0);
       curMap[c].count += 1;
@@ -1187,7 +1187,7 @@
     ctx.mount.innerHTML =
       '<div class="m3a-wrap">' +
         '<div class="m3a-cur-grid">' +
-          ['YER', 'SAR', 'USD'].map(function (code) {
+          ['YER-OLD','YER-NEW','SAR','USD'].map(function (code) {
             var info = curMap[code];
             return '<div class="m3a-cur-card">' +
               '<div class="m3a-cur-head"><span>' + esc(info.label) + ' (عزل عملة مستقل)</span><span>' + code + '</span></div>' +
@@ -1384,7 +1384,7 @@
 
     var newBtn = ctx.actionsSlot.querySelector('#m3aNewApprBtn');
     if (newBtn) newBtn.addEventListener('click', function () {
-      var selKind = 'BOOKING_DECISION', selCur = 'YER';
+      var selKind = 'BOOKING_DECISION', selCur = 'YER-OLD';
       openSmartModal({
         title: 'إنشاء طلب اعتماد جديد',
         subtitle: 'يخضع تلقائياً لقاعدة الرقابة الثنائية (maker ≠ reviewer)',
@@ -1400,7 +1400,7 @@
             '<div class="m3a-field"><label>المرجع (رقم حجز/وثيقة)</label><input type="text" class="m3a-input" id="m3aApRef" placeholder="BK-SAN-2601"></div>' +
             '<div class="m3a-field"><label>المبلغ</label><input type="number" min="0" class="m3a-input" id="m3aApAmt" value="100000"></div>' +
             '<div class="m3a-field"><label>العملة</label>' + renderDropdownHtml('ap_cur', [
-              { value: 'YER', label: 'ريال يمني (YER)' },
+              { value: 'YER-OLD', label: 'ريال يمني قديم (YER-OLD)' }, { value: 'YER-NEW', label: 'ريال يمني جديد (YER-NEW)' },
               { value: 'SAR', label: 'ريال سعودي (SAR)' },
               { value: 'USD', label: 'دولار أمريكي (USD)' }
             ], selCur) + '</div>' +

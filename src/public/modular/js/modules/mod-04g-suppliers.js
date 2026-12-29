@@ -189,7 +189,7 @@
   function getSupCode(s) { return (s && (s.supplier_code || s.code || s.id)) || '—'; }
   function getSupName(s) { return (s && (s.supplier_name || s.name || s.id)) || '—'; }
   function getSupState(s) { return (s && s.state) || 'ACTIVE'; }
-  function getSupCurr(s) { return (s && (s.currency_code || s.currency)) || 'YER'; }
+  function getSupCurr(s) { return (s && (s.currency_code || s.currency)) || 'YER-OLD'; }
 
   function getSupplierWorkOrders(supplierId, allWos) {
     return allWos.filter(w => w && w.work_kind === 'SUPPLIER_ORDER' && w.supplier_id === supplierId);
@@ -279,7 +279,7 @@
     const autoIds = nextSupplierCode(allSuppliers);
     const branches = P4.util.getBranches();
     const categories = P4.constants.SUPPLIER_CATEGORIES || [];
-    const currencies = P4.constants.CURRENCIES || ['YER', 'SAR', 'USD'];
+    const currencies = P4.constants.CURRENCIES || ['YER-OLD','YER-NEW','SAR','USD'];
 
     const init = isEdit ? {
       id: existing.id,
@@ -306,7 +306,7 @@
       city: '',
       phone_e164: '+9677',
       contact_person: '',
-      currency_code: 'YER',
+      currency_code: 'YER-OLD',
       payment_terms_days: 7,
       portal_enabled: false,
       state: 'ACTIVE',
@@ -558,7 +558,7 @@
       const exposureByCurrency = P4.util.groupByCurrency(
         openSupWos,
         w => computeWoBalance(w),
-        w => w.currency_code || w.currency || 'YER'
+        w => w.currency_code || w.currency || 'YER-OLD'
       );
 
       // Enrich rows
@@ -607,7 +607,7 @@
       ];
       const currOptions = [
         { value: 'ALL', label: 'كل العملات' },
-        { value: 'YER', label: 'YER' },
+        { value: 'YER-OLD', label: 'ريال يمني قديم (YER-OLD)' }, { value: 'YER-NEW', label: 'ريال يمني جديد (YER-NEW)' },
         { value: 'SAR', label: 'SAR' },
         { value: 'USD', label: 'USD' }
       ];

@@ -15,7 +15,7 @@
   const SCREEN_ID = 'work-orders';
   const STYLE_ID = 'mrasim-mod-04d-style';
   const MAX_LINES = (P4.constants && P4.constants.MAX_WO_LINES) || 120;
-  const CURRENCIES = (P4.constants && P4.constants.CURRENCIES) || ['YER', 'SAR', 'USD'];
+  const CURRENCIES = (P4.constants && P4.constants.CURRENCIES) || ['YER-OLD','YER-NEW','SAR','USD'];
   const WO_STATES = (P4.constants && P4.constants.WO_STATES) || {};
 
   const ACTIVE_EXCLUDED_STATES = new Set(['CLOSED', 'CANCELLED', 'DECLINED', 'DELIVERED']);
@@ -241,7 +241,7 @@
       if (state.bookingId !== 'ALL' && w.booking_id !== state.bookingId) return false;
       if (state.supplierId !== 'ALL' && w.supplier_id !== state.supplierId) return false;
       if (state.woState !== 'ALL' && w.state !== state.woState) return false;
-      if (state.currency !== 'ALL' && (w.currency_code || 'YER') !== state.currency) return false;
+      if (state.currency !== 'ALL' && (w.currency_code || 'YER-OLD') !== state.currency) return false;
       if (q) {
         const supName = P4.util.getSupplierName(w.supplier_id);
         const hay = normAr([w.id, w.title, w.booking_no, supName, w.delivery_proof, w.advance_condition].join(' '));
@@ -272,7 +272,7 @@
     const lines = getLinesForWo(woId);
     const bk = P4.util.getBooking(wo.booking_id);
     const sup = P4.util.getSuppliers().find(s => s && s.id === wo.supplier_id);
-    const curr = wo.currency_code || 'YER';
+    const curr = wo.currency_code || 'YER-OLD';
     const stInfo = WO_STATES[wo.state] || { label: wo.state };
     const orderedTotal = round2(lines.reduce((s, l) => s + Number(l.line_total || (Number(l.quantity_ordered || 0) * Number(l.agreed_unit_cost || 0))), 0));
     const submittedTotal = round2(lines.reduce((s, l) => s + Number(l.submitted_total || (Number(l.submitted_quantity || 0) * Number(l.agreed_unit_cost || 0))), 0));
@@ -395,7 +395,7 @@
     const formState = {
       supplier_id: isEdit ? (existingWo.supplier_id || '') : '',
       booking_id: isEdit ? (existingWo.booking_id || '') : '',
-      currency_code: isEdit ? (existingWo.currency_code || 'YER') : 'YER',
+      currency_code: isEdit ? (existingWo.currency_code || 'YER-OLD') : 'YER-OLD',
       currencyLocked: isEdit && existingWo.state !== 'DRAFT',
       lines: existingLines.length
         ? existingLines.map(l => ({
@@ -413,12 +413,12 @@
     const suppliers = getBranchScopedSuppliers(formState.supplier_id);
     const bookings = getBranchScopedBookings(formState.booking_id);
     const supOpts = [{ value: '', label: 'اختر مورداً نشطاً...' }].concat(
-      suppliers.map(s => ({ value: s.id, label: `${s.supplier_name || s.name} (${s.currency_code || 'YER'})` }))
+      suppliers.map(s => ({ value: s.id, label: `${s.supplier_name || s.name} (${s.currency_code || 'YER-OLD'})` }))
     );
     const bkOpts = [{ value: '', label: 'اختر الحجز المرتبط...' }].concat(
       bookings.map(b => ({ value: b.id, label: `${b.booking_no} — ${b.event_title}` }))
     );
-    const currOpts = CURRENCIES.map(c => ({ value: c, label: c === 'YER' ? 'YER — ريال يمني' : (c === 'SAR' ? 'SAR — ريال سعودي' : 'USD — دولار أمريكي') }));
+    const currOpts = CURRENCIES.map(c => ({ value: c, label: c === 'YER-OLD' ? 'YER — ريال يمني' : (c === 'SAR' ? 'SAR — ريال سعودي' : 'USD — دولار أمريكي') }));
 
     const bodyHtml = `
       <div class="m4a-form-grid">
@@ -438,7 +438,7 @@
           <label>العملة المقفلة (عملة واحدة للأمر) *</label>
           ${formState.currencyLocked
             ? `<div class="m4a-input" style="background:#f1f5f9;font-weight:800;display:flex;align-items:center;justify-content:space-between"><span dir="ltr">${esc(formState.currency_code)}</span><span style="font-size:11px;color:#64748b">مقفلة بعد الإصدار</span></div>`
-            : P4.ui.dropdownHtml('m4d-f-currency', currOpts, formState.currency_code, 'YER')
+            : P4.ui.dropdownHtml('m4d-f-currency', currOpts, formState.currency_code, 'YER-OLD')
           }
           <div class="m4d-lock-note">جميع بنود أمر العمل وحد المقدّم تُحتسب بعملة واحدة فقط دون خلط.</div>
         </div>
@@ -521,7 +521,7 @@
             const bk = P4.util.getBooking(formState.booking_id);
             const sup = P4.util.getSuppliers().find(s => s && s.id === formState.supplier_id);
             const woId = isEdit ? existingWo.id : ('WO-SUP-' + Date.now().toString(36).toUpperCase().slice(-5));
-            const curr = formState.currency_code || 'YER';
+            const curr = formState.currency_code || 'YER-OLD';
             const dueIso = dueRaw ? new Date(dueRaw).toISOString() : P4.util.addDaysIso(2, 16, 0);
 
             await API.db.command(isEdit?'work.edit':'work.create',{
@@ -548,7 +548,7 @@
     const addBtn = root.querySelector('[data-m4d-add-line]');
 
     function updateTotalsUI() {
-      const curr = formState.currency_code || 'YER';
+      const curr = formState.currency_code || 'YER-OLD';
       if (currLbl) currLbl.textContent = curr;
       const sum = round2(formState.lines.reduce((acc, ln) => acc + ((Number(ln.quantity_ordered) || 0) * (Number(ln.agreed_unit_cost) || 0)), 0));
       if (totalEl) totalEl.textContent = formatMoney(sum, curr);
@@ -573,7 +573,7 @@
     }
 
     function renderLinesEditor() {
-      const curr = formState.currency_code || 'YER';
+      const curr = formState.currency_code || 'YER-OLD';
       const kindOpts = [
         { value: 'SERVICE', label: 'خدمة' },
         { value: 'MATERIAL', label: 'مواد' }
@@ -610,7 +610,7 @@
           ln.quantity_ordered = qtyIn.value === '' ? 0 : Number(qtyIn.value);
           ln.agreed_unit_cost = costIn.value === '' ? 0 : Number(costIn.value);
           const sub = round2((Number(ln.quantity_ordered) || 0) * (Number(ln.agreed_unit_cost) || 0));
-          subEl.textContent = formatMoney(sub, formState.currency_code || 'YER');
+          subEl.textContent = formatMoney(sub, formState.currency_code || 'YER-OLD');
           updateTotalsUI();
         };
         descIn.addEventListener('input', () => { ln.description = descIn.value; });
@@ -650,7 +650,7 @@
       },
       'm4d-f-booking': val => { formState.booking_id = val; },
       'm4d-f-currency': val => {
-        formState.currency_code = val || 'YER';
+        formState.currency_code = val || 'YER-OLD';
         renderLinesEditor();
         updateTotalsUI();
       }
@@ -690,7 +690,7 @@
       });
       return;
     }
-    const curr = wo.currency_code || 'YER';
+    const curr = wo.currency_code || 'YER-OLD';
     const bodyHtml = `
       <div class="m4a-banner" style="margin-bottom:12px">
         <span>عند تسجيل إثبات التسليم، تتحول حالة الأمر إلى <strong>بانتظار الاستلام (SUBMITTED)</strong> ويُنشأ تلقائياً طلب اعتماد <strong>DELIVERY_ACCEPT</strong> بنظام الرقابة المزدوجة.</span>
@@ -788,7 +788,7 @@
 
     const actor = P4.util.currentActor();
     const lines = getLinesForWo(wo.id).filter(l=>!appr.target_line_id||l.id===appr.target_line_id);
-    const curr = wo.currency_code || 'YER';
+    const curr = wo.currency_code || 'YER-OLD';
     const isSameMaker = (appr.maker_user_id && appr.maker_user_id === actor.userId) ||
       (appr.maker_role && appr.maker_role === actor.roleId && actor.roleId !== 'OWNER');
     let selectedDecision = 'APPROVED';
@@ -901,7 +901,7 @@
     const wo = API.db.get('work_orders').find(w => w && w.id === woId);
     if (!wo) return;
     const lines = getLinesForWo(woId);
-    const curr = wo.currency_code || 'YER';
+    const curr = wo.currency_code || 'YER-OLD';
     const bk = P4.util.getBooking(wo.booking_id);
     const supName = P4.util.getSupplierName(wo.supplier_id);
     const sla = P4.yemen.getSlaStatus(wo.due_at);
@@ -1203,7 +1203,7 @@
     const agreedByCurrency = P4.util.groupByCurrency(
       filteredOrders.filter(w => w.state !== 'CANCELLED'),
       w => Number(w.agreed_amount != null ? w.agreed_amount : (w.total_amount || 0)),
-      w => w.currency_code || 'YER'
+      w => w.currency_code || 'YER-OLD'
     );
 
     const bookings = getBranchScopedBookings();
@@ -1290,7 +1290,7 @@
               </thead>
               <tbody>
                 ${filteredOrders.length ? filteredOrders.map(w => {
-                  const curr = w.currency_code || 'YER';
+                  const curr = w.currency_code || 'YER-OLD';
                   const agreed = Number(w.agreed_amount != null ? w.agreed_amount : (w.total_amount || 0));
                   const submitted = Number(w.submitted_amount || 0);
                   const accepted = Number(w.accepted_amount || 0);

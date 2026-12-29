@@ -555,3 +555,174 @@ a.p-row-main:hover strong { text-decoration:underline; text-underline-offset:3px
 .branch-external-ui [data-external-access-proof]{padding:12px;margin-block-start:12px;border:1px solid #b9935b;border-radius:12px}
 
 .remote-intent-request-details{margin:.75rem 0;padding:.65rem .8rem;border:1px solid var(--p-line,#ddd);border-radius:10px;min-width:0;overflow-wrap:anywhere}.remote-intent-request-details summary{font-weight:700;cursor:pointer}.remote-intent-request-details dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.65rem;margin:.7rem 0 0}.remote-intent-request-details dl div{min-width:0}.remote-intent-request-details dt{font-weight:700;font-size:.88rem;color:var(--p-muted,#566)}.remote-intent-request-details dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* === MRASIM_V5_UNIFIED_MODALS_AND_SELECTS === */
+dialog:not([open]) {
+  display: none !important;
+}
+
+dialog.app-dialog[open],
+dialog.p-sheet[open]:not(.p-drawer) {
+  position: fixed !important;
+  inset: 0 !important;
+  margin: auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  width: min(560px, calc(100vw - 24px)) !important;
+  max-width: calc(100vw - 24px) !important;
+  max-height: calc(100dvh - 36px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+  padding: 0 !important;
+  border: 1px solid #d5e0d8 !important;
+  border-radius: 18px !important;
+  background: #ffffff !important;
+  color: #10211b !important;
+  box-shadow: 0 24px 64px rgba(12, 36, 29, 0.28) !important;
+  overflow: hidden !important;
+  overscroll-behavior: contain;
+  z-index: 10010 !important;
+}
+
+dialog.app-dialog::backdrop,
+dialog.p-sheet::backdrop {
+  background: rgba(10, 28, 22, 0.56) !important;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+dialog.p-sheet.p-drawer[open] {
+  position: fixed !important;
+  inset-block: 0 !important;
+  inset-inline-start: 0 !important;
+  inset-inline-end: auto !important;
+  margin: 0 !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  width: min(360px, 88vw) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  z-index: 10005 !important;
+}
+
+.p-sheet-inner {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
+  overflow: hidden !important;
+}
+
+.p-sheet-handle {
+  display: none !important;
+}
+
+.p-sheet-head,
+.dialog-header {
+  flex: 0 0 auto !important;
+  background: #f8fbf9 !important;
+  border-bottom: 1px solid #e2ebe5 !important;
+}
+
+.p-sheet-body,
+.dialog-content {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.dialog-footer {
+  flex: 0 0 auto !important;
+  background: #f8fbf9 !important;
+  border-top: 1px solid #e2ebe5 !important;
+}
+
+.app-toast,
+#toast {
+  z-index: 10050 !important;
+}
+
+/* Unified MRASIM Emerald/Gold RTL <select> Dropdowns */
+select {
+  font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif !important;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #10211b;
+  min-height: 40px;
+  padding-inline-start: 12px !important;
+  padding-inline-end: 36px !important;
+  border: 1px solid #c9d5cf;
+  border-radius: 10px;
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%231b4d3e' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: left 10px center !important;
+  background-size: 16px 16px !important;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  cursor: pointer;
+  line-height: 1.45;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+select:hover:not(:disabled) {
+  border-color: #21634f;
+  background-color: #f3f9f6;
+}
+
+select:focus,
+select:focus-visible {
+  outline: none !important;
+  border-color: #1b4d3e !important;
+  box-shadow: 0 0 0 3px rgba(207, 165, 58, 0.28) !important;
+  background-color: #ffffff;
+}
+
+select:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+  background-color: #f5f7f5;
+}
+
+.p-search-field select {
+  border: 0 !important;
+  background-color: transparent !important;
+  min-height: 30px !important;
+  padding-inline-start: 4px !important;
+  padding-inline-end: 26px !important;
+  background-position: left 2px center !important;
+  box-shadow: none !important;
+}
+
+.p-sort select,
+.erp-scope select {
+  min-height: 36px !important;
+  font-size: 12.5px !important;
+}
+
+@media (max-width: 680px) {
+  dialog.app-dialog[open],
+  dialog.p-sheet[open]:not(.p-drawer) {
+    width: calc(100vw - 20px) !important;
+    max-width: calc(100vw - 20px) !important;
+    margin: auto !important;
+    border-radius: 16px !important;
+    max-height: calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+    padding-block-end: 0 !important;
+  }
+}
+/* === /MRASIM_V5_UNIFIED_MODALS_AND_SELECTS === */
+
+/* Adopted client workspace: preserve supplier navigation and public routing. */
+.p-client-shell{display:grid;grid-template-columns:245px minmax(0,1fr);min-height:65vh}
+.p-client-shell .p-private-sidebar{position:sticky;inset-block-start:0;max-height:100dvh;overflow:auto;background:linear-gradient(180deg,#0f2a22,#0b201a);color:#f7f5ee;border-inline-end:1px solid #d4af5538;padding:16px 12px;display:flex;flex-direction:column;gap:14px}
+.p-client-shell .p-side-nav,.p-client-shell .p-side-footer{display:grid;gap:6px}
+.p-client-shell .p-side-nav a,.p-client-shell .p-side-footer a,.p-client-shell .p-side-logout{display:flex;align-items:center;gap:9px;color:inherit;padding:11px;border-radius:9px;background:transparent;border:0;text-align:start}
+.p-client-shell .p-side-nav a[aria-current]{background:#d4af5523;border-inline-start:3px solid #d4af55}
+.p-client-shell .p-side-head{display:flex;gap:8px;align-items:center}
+.p-client-shell .p-side-head small{display:block}.p-private-start{display:flex;gap:10px;align-items:center}
+.p-portal:has(.p-client-shell) .p-private-menu-btn,.p-client-bottom{display:none}
+@media(max-width:960px){.p-client-shell{display:block}.p-client-shell .p-private-sidebar{display:none}.p-portal:has(.p-client-shell) .p-private-menu-btn{display:inline-flex}.p-mobile-nav.p-client-bottom{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));position:fixed;inset:auto 0 0;z-index:100;background:white;padding:8px 16px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #e4ddce}.p-portal:has(.p-client-shell){padding-bottom:82px}}

@@ -322,7 +322,7 @@
   function openExpenseVoucher(op) {
     if (!op) return;
     const acc = P5.accounts.get(op.fund_account_id);
-    const curr = op.settlement_currency || 'YER';
+    const curr = op.settlement_currency || 'YER-OLD';
     const amt = op.settlement_amount != null ? op.settlement_amount : op.amount;
     const jrn = getJournalByOp(op.id);
     const rows = jrn
@@ -368,7 +368,7 @@
   function openAdvanceVoucher(adv) {
     if (!adv) return;
     const acc = P5.accounts.get(adv.fund_account_id);
-    const curr = adv.currency_code || 'YER';
+    const curr = adv.currency_code || 'YER-OLD';
     const html = P5.print.renderVoucherHtml({
       title: 'سند صرف سلفة / عهدة موظف (AV · 1320)',
       branch: P5.util.getBranchName(adv.unit_id),
@@ -401,7 +401,7 @@
 
   function openSettlementVoucher(op, adv) {
     const linkedAdv = adv || (op && op.advance_id ? getAdvances().find(a => a.id === op.advance_id) : null);
-    const curr = (op && op.settlement_currency) || (linkedAdv && linkedAdv.currency_code) || 'YER';
+    const curr = (op && op.settlement_currency) || (linkedAdv && linkedAdv.currency_code) || 'YER-OLD';
     const docNo = (op && op.voucher_no) || (linkedAdv && linkedAdv.settlement_no) || 'STV';
     const advAmt = linkedAdv ? linkedAdv.amount : ((op && op.advance_amount) || 0);
     const expAmt = (op && op.expense_amount != null) ? op.expense_amount : (linkedAdv ? linkedAdv.settled_expense_amount : 0);
@@ -530,7 +530,7 @@
     const branches = P5.util.getBranches().map(b => ({ value: b.id, label: b.name || b.label || b.id }));
     const effB = effectiveBranch();
     let unitId = (effB !== 'ALL' && branches.some(b => b.value === effB)) ? effB : (branches[0] ? branches[0].value : 'BR-SAN');
-    let curr = 'YER';
+    let curr = 'YER-OLD';
     let channel = 'CASH';
     let category = 'FUEL';
     let fundAccountId = '';
@@ -685,7 +685,7 @@
     const staffOpts = getStaffCandidates();
     const effB = effectiveBranch();
     let unitId = (effB !== 'ALL' && branches.some(b => b.value === effB)) ? effB : (branches[0] ? branches[0].value : 'BR-SAN');
-    let curr = 'YER';
+    let curr = 'YER-OLD';
     let channel = 'CASH';
     let custodianId = staffOpts[0] ? staffOpts[0].value : 'USR-OPS-01';
     let fundAccountId = '';
@@ -864,7 +864,7 @@
   // =========================================================================
   function openSettlementDrawer(adv) {
     if (!adv || adv.state !== 'ACTIVE') return;
-    const curr = adv.currency_code || 'YER';
+    const curr = adv.currency_code || 'YER-OLD';
     const A = Number(adv.remaining_amount != null ? adv.remaining_amount : adv.amount);
     const treasuryOpts = getTreasuryAccounts(adv.unit_id, curr, 'ALL').map(a => ({
       value: a.id,
@@ -1043,7 +1043,7 @@
   function openOpDetailDrawer(op) {
     if (!op) return;
     const jrn = getJournalByOp(op.id);
-    const curr = op.settlement_currency || 'YER';
+    const curr = op.settlement_currency || 'YER-OLD';
     const reversed = isReversedOp(op.id);
     P5.ui.openDrawer({
       title: `تفاصيل ${OP_KIND_LABELS[op.op_kind] || op.op_kind} · ${op.voucher_no || op.id}`,
@@ -1105,7 +1105,7 @@
           </thead>
           <tbody>
             ${rows.map(op => {
-              const curr = op.settlement_currency || 'YER';
+              const curr = op.settlement_currency || 'YER-OLD';
               const acc = P5.accounts.get(op.fund_account_id);
               const rev = isReversedOp(op.id);
               return `
@@ -1261,7 +1261,7 @@
           </thead>
           <tbody>
             ${rows.map(op => {
-              const curr = op.settlement_currency || 'YER';
+              const curr = op.settlement_currency || 'YER-OLD';
               const rev = isReversedOp(op.id);
               return `
                 <tr>
@@ -1310,7 +1310,7 @@
           </thead>
           <tbody>
             ${rows.map(op => {
-              const curr = op.settlement_currency || 'YER';
+              const curr = op.settlement_currency || 'YER-OLD';
               const canReview = op.state === 'AWAITING_APPROVAL' && P5.sod.assertReviewer(op, actor).ok;
               const canExec = (op.state === 'APPROVED' || op.state === 'EXECUTION_PENDING') && P5.sod.assertExecutor(op, actor).ok;
               const acc = P5.accounts.get(op.fund_account_id);
@@ -1362,10 +1362,10 @@
     const actor = P5.util.currentActor();
     const data = getFilteredData();
 
-    const pvByCurr = P5.currency.groupByCurrency(data.kpiPv, o => o.settlement_amount != null ? o.settlement_amount : o.amount, o => o.settlement_currency || 'YER');
-    const advByCurr = P5.currency.groupByCurrency(data.kpiAdvOpen, a => a.remaining_amount != null ? a.remaining_amount : a.amount, a => a.currency_code || 'YER');
-    const sodByCurr = P5.currency.groupByCurrency(data.kpiSod, o => o.settlement_amount != null ? o.settlement_amount : o.amount, o => o.settlement_currency || 'YER');
-    const overByCurr = P5.currency.groupByCurrency(data.kpiOverdue, a => a.remaining_amount != null ? a.remaining_amount : a.amount, a => a.currency_code || 'YER');
+    const pvByCurr = P5.currency.groupByCurrency(data.kpiPv, o => o.settlement_amount != null ? o.settlement_amount : o.amount, o => o.settlement_currency || 'YER-OLD');
+    const advByCurr = P5.currency.groupByCurrency(data.kpiAdvOpen, a => a.remaining_amount != null ? a.remaining_amount : a.amount, a => a.currency_code || 'YER-OLD');
+    const sodByCurr = P5.currency.groupByCurrency(data.kpiSod, o => o.settlement_amount != null ? o.settlement_amount : o.amount, o => o.settlement_currency || 'YER-OLD');
+    const overByCurr = P5.currency.groupByCurrency(data.kpiOverdue, a => a.remaining_amount != null ? a.remaining_amount : a.amount, a => a.currency_code || 'YER-OLD');
 
     const tabs = [
       { id: 'pv', label: 'المصروفات المباشرة (PV)', count: data.counts.pv },

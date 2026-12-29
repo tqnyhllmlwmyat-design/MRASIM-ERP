@@ -1,7 +1,7 @@
 import {publicRoutes, identityRoutes, clientRoutes, supplierRoutes, currentUser, esc, icon, state, notify, orgName, showSheet, closeSheet, setMessage, isOnline} from './portal-common.js';
 import {renderPublic, publicHeader, publicFooter, mobileNav, drawerBody, afterPublic, publicActions, publicForms, publicAction, publicSubmit, publicChange} from './portal-public.js';
 import {renderIdentity, identityAfter, identityActions, identityForms, identityAction, identitySubmit} from './portal-identity.js';
-import {renderPrivate, privateMasthead, privateAfter, privateActions, privateForms, privateAction, privateSubmit, privateChange} from './portal-private.js';
+import {renderPrivate, privateMasthead, clientMasthead, privateSidebar, privateDrawerBody, privateAfter, privateActions, privateForms, privateAction, privateSubmit, privateChange} from './portal-private.js';
 
 export const portalRoutes = [...publicRoutes, ...identityRoutes, ...clientRoutes, ...supplierRoutes];
 
@@ -23,12 +23,13 @@ export function renderPortal(route) {
     const internalShell=identity && (route.query.get('mode')!=='customer' && !clientRoutes.includes(route.query.get('next')) || !state.session.modules?.customers) || (supplier && !privateHeader);
     const view = supplier || client ? renderPrivate(route,supplier) : identity ? renderIdentity(route) : renderPublic(route);
     const current = activePublicPage(route);
-    const header = internalShell ? `<header class="p-site-header"><div class="p-wrap p-header-inner"><a href="#/login?mode=staff" class="p-brand">${esc(orgName())} · مراسيم ERP</a>${state.session.modules?.customers?'<a href="#/home">بوابة عملاء المنشأة</a>':''}</div></header>` : privateHeader ? privateMasthead(route.name,supplier || Boolean(state.session.supplier && !state.session.staff)) : publicHeader(current);
+    const clientShell=privateHeader && !supplier && client;
+    const header = internalShell ? `<header class="p-site-header"><div class="p-wrap p-header-inner"><a href="#/login?mode=staff" class="p-brand">${esc(orgName())} · مراسيم ERP</a>${state.session.modules?.customers?'<a href="#/home">بوابة عملاء المنشأة</a>':''}</div></header>` : clientShell ? clientMasthead(route.name,false) : privateHeader ? privateMasthead(route.name,supplier || Boolean(state.session.supplier && !state.session.staff)) : publicHeader(current);
     const footer = internalShell ? `<footer class="p-private-footer"><div class="p-wrap">${esc(orgName())} · نظام إدارة القاعات والفروع</div></footer>` : privateHeader
         ? `<footer class="p-private-footer"><div class="p-wrap"><span>مراسيم · ${esc(orgName())}</span>${state.session.modules?.customers?`<a href="#/home">${icon('arrow-up-right',15)} موقع القاعات</a>`:''}</div></footer>`
         : publicFooter();
     const offline = `<div class="p-offline" role="status" data-server-offline${isOnline() ? ' hidden' : ''}>${icon('wifi',16)} تعذر الاتصال بالخادم <a href="#/offline-unlock">المسودات المحلية</a></div>`;
-    return `<div class="p-portal${privateHeader ? ' p-portal-private' : ' p-portal-public'}${identity ? ' p-portal-account' : ''}">${header}${offline}<div class="p-content">${view}</div>${footer}${privateHeader || internalShell ? '' : mobileNav(current)}<dialog id="portal-sheet" class="app-dialog p-sheet" aria-labelledby="portal-sheet-title"></dialog></div>`;
+    return `<div class="p-portal${privateHeader ? ' p-portal-private' : ' p-portal-public'}${identity ? ' p-portal-account' : ''}">${header}${offline}${clientShell?`<div class="p-client-shell">${privateSidebar(route.name,false)}<div class="p-content">${view}</div></div>`:`<div class="p-content">${view}</div>`}${footer}${clientShell?`<nav class="p-mobile-nav p-client-bottom" aria-label="التنقل السفلي"><a href="#/home">${icon('home',20)}<small>الرئيسية</small></a><a href="#/client" aria-current="page">${icon('menu',20)}<small>القائمة</small></a></nav>`:privateHeader || internalShell ? '' : mobileNav(current)}<dialog id="portal-sheet" class="app-dialog p-sheet" aria-labelledby="portal-sheet-title"></dialog></div>`;
 }
 
 export function afterPortal(route) {
@@ -55,7 +56,7 @@ document.addEventListener('click',async event=>{
     }
     const key = button.dataset.pAction;
     if (key==='sheet-close') { closeSheet(); return; }
-    if (key==='drawer') { showSheet('القائمة',drawerBody(),{drawer:true}); return; }
+    if (key==='drawer') { showSheet('القائمة',clientRoutes.includes(state.route.name)&&currentUser()?privateDrawerBody(state.route.name,false):drawerBody(),{drawer:true}); return; }
     const handler = actionHandlers.find(([actions])=>actions.has(key))?.[1];
     if (!handler || outstanding.has(button)) return;
     outstanding.add(button);

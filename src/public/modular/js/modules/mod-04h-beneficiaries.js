@@ -147,7 +147,7 @@
   }
 
   function currChipClass(c) {
-    if (c === 'YER') return 'is-yer';
+    if (c === 'YER-OLD') return 'is-yer';
     if (c === 'SAR') return 'is-sar';
     if (c === 'USD') return 'is-usd';
     return '';
@@ -235,7 +235,7 @@
           </div>
           <div class="m4h-cert-cell">
             <div class="m4h-cert-cell-lbl">العملة المعتمدة (معزولة)</div>
-            <div class="m4h-cert-cell-val">${esc(ben.currency_code || 'YER')} ${ben.is_default ? '— حساب افتراضي ✓' : ''}</div>
+            <div class="m4h-cert-cell-val">${esc(ben.currency_code || 'YER-OLD')} ${ben.is_default ? '— حساب افتراضي ✓' : ''}</div>
           </div>
           <div class="m4h-cert-cell">
             <div class="m4h-cert-cell-lbl">الحساب / المحفظة (مُقنّع — دون أرقام خام)</div>
@@ -281,7 +281,7 @@
     const draft = {
       ownerKind: isEdit ? existingBen.owner_kind : 'SUPPLIER',
       ownerId: isEdit ? existingBen.owner_id : '',
-      currency: isEdit ? existingBen.currency_code : 'YER',
+      currency: isEdit ? existingBen.currency_code : 'YER-OLD',
       channelId: isEdit ? existingBen.channel_id : 'KURAIMI',
       holderName: isEdit ? (existingBen.holder_name || '') : '',
       rawAccount: '',
@@ -530,7 +530,7 @@
     const pendingAprCount = approvals.filter(a => a.state === 'PENDING').length;
 
     const byOwner = { SUPPLIER: 0, OWNER: 0, STAFF: 0 };
-    const byCurr = { YER: 0, SAR: 0, USD: 0 };
+    const byCurr = { 'YER-OLD': 0, 'YER-NEW': 0, SAR: 0, USD: 0 };
     bens.forEach(b => {
       if (byOwner[b.owner_kind] != null) byOwner[b.owner_kind]++;
       if (byCurr[b.currency_code] != null) byCurr[b.currency_code]++;
@@ -560,7 +560,7 @@
         <div class="m4h-kpi is-purple">
           <div class="m4h-kpi-label">توزيع الحسابات حسب العملة</div>
           <div class="m4h-curr-chips" style="margin-top:4px">
-            <span class="m4h-chip is-yer">YER: ${byCurr.YER}</span>
+            <span class="m4h-chip is-yer">YER: ${byCurr['YER-OLD']}</span>
             <span class="m4h-chip is-sar">SAR: ${byCurr.SAR}</span>
             <span class="m4h-chip is-usd">USD: ${byCurr.USD}</span>
           </div>
@@ -642,7 +642,7 @@
                   </td>
                   <td>
                     <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start">
-                      <span class="m4h-chip ${currChipClass(b.currency_code)}">${esc(b.currency_code || 'YER')}</span>
+                      <span class="m4h-chip ${currChipClass(b.currency_code)}">${esc(b.currency_code || 'YER-OLD')}</span>
                       ${b.is_default ? '<span class="m4h-default-tag">افتراضي ✓</span>' : ''}
                     </div>
                   </td>
@@ -679,7 +679,7 @@
 
     const afterChannel = P4.yemen.getChannelLabel(pl.channel_id) || (ben && ben.channel_name) || '—';
     const afterMask = pl.account_mask || (ben && ben.account_mask) || '—';
-    const afterCurr = pl.currency_code || a.currency_code || 'YER';
+    const afterCurr = pl.currency_code || a.currency_code || 'YER-OLD';
     const afterHash = pl.account_hash || (ben && ben.account_hash) || '';
 
     const actor = P4.util.currentActor();

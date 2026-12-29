@@ -191,7 +191,7 @@
   }
 
   function computeSettlementByCurrency(b) {
-    const bCurr = b.currency_code || b.currency || 'YER';
+    const bCurr = b.currency_code || b.currency || 'YER-OLD';
     const wos = (API.db.get('work_orders') || []).filter(w => w && w.booking_id === b.id);
     const handoverWoIds = new Set(wos.filter(w => w.work_kind === 'HANDOVER_CHECK' && w.state !== 'CANCELLED').map(w => w.id));
     const dmgLines = (API.db.get('work_order_lines') || []).filter(l =>
@@ -225,7 +225,7 @@
     });
 
     // Stable order: booking currency first, then YER/SAR/USD
-    const order = { YER: 1, SAR: 2, USD: 3 };
+    const order = { 'YER-OLD': 1, 'YER-NEW': 2, SAR: 3, USD: 4 };
     rows.sort((a, bRow) => {
       if (a.isBookingCurrency && !bRow.isBookingCurrency) return -1;
       if (!a.isBookingCurrency && bRow.isBookingCurrency) return 1;
@@ -410,7 +410,7 @@
                 scope: 'CLOSE',
                 booking_id: booking.id,
                 title: `استثناء إقفال المناسبة ${booking.booking_no} (${booking.event_title})`,
-                currency_code: booking.currency_code || booking.currency || 'YER',
+                currency_code: booking.currency_code || booking.currency || 'YER-OLD',
                 note: reason
               }
             );
@@ -542,7 +542,7 @@
     const recognizedRevMap = P4.util.groupByCurrency(
       closed,
       b => Number(b.total_amount || 0),
-      b => b.currency_code || b.currency || 'YER'
+      b => b.currency_code || b.currency || 'YER-OLD'
     );
 
     const byTab = { IN_PROGRESS: inProgress, CONFIRMED: confirmed, CLOSED: closed };
@@ -606,7 +606,7 @@
 
     const listItemsHtml = filteredList.length ? filteredList.map(b => {
       const isSel = selectedBooking && selectedBooking.id === b.id;
-      const bCurr = b.currency_code || b.currency || 'YER';
+      const bCurr = b.currency_code || b.currency || 'YER-OLD';
       let badge = '';
       if (b.state === 'IN_PROGRESS') {
         const gr = gateCache.get(b.id) || P4.ops.evaluateBookingGates(b.id, 'CLOSE');
@@ -755,7 +755,7 @@
               </div>
               <div class="m4f-badges">
                 ${stateBadgeHtml(b.state)}
-                <span class="m4a-badge is-muted m4a-ltr">${esc(b.currency_code || b.currency || 'YER')}</span>
+                <span class="m4a-badge is-muted m4a-ltr">${esc(b.currency_code || b.currency || 'YER-OLD')}</span>
               </div>
             </div>
             <div>

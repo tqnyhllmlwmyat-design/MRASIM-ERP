@@ -7,7 +7,7 @@
 
   const STYLE_ID = 'mrasim-mod-05g-style';
   const PAGE_ID = 'cash-accounts';
-  const CURRENCIES = ['YER', 'SAR', 'USD'];
+  const CURRENCIES = ['YER-OLD','YER-NEW','SAR','USD'];
   const TREASURY_KINDS = ['CASH', 'BANK'];
   const KIND_META = {
     CASH: { label: 'صندوق نقدي', short: 'نقدي', icon: '💵', code: '1010', tone: 'ok' },
@@ -15,7 +15,7 @@
     WALLET: { label: 'محفظة إلكترونية', short: 'محفظة', icon: '📱', code: '1030', tone: 'warn' }
   };
   const CURR_META = {
-    YER: { label: 'ريال يمني', cls: 'm5g-curr-yer' },
+    'YER-OLD': { label: 'ريال يمني قديم', cls: 'm5g-curr-yer' }, 'YER-NEW': { label: 'ريال يمني جديد', cls: 'm5g-curr-yer' },
     SAR: { label: 'ريال سعودي', cls: 'm5g-curr-sar' },
     USD: { label: 'دولار أمريكي', cls: 'm5g-curr-usd' }
   };
@@ -368,7 +368,7 @@
     const branches = getBranches();
     const curBranch = isEdit ? existingAcc.unit_id : (defaultBranch && defaultBranch !== 'ALL' ? defaultBranch : (branches[0] ? branches[0].id : 'BR-SAN'));
     const curKind = isEdit ? existingAcc.account_kind : 'CASH';
-    const curCurr = isEdit ? existingAcc.currency_code : 'YER';
+    const curCurr = isEdit ? existingAcc.currency_code : 'YER-OLD';
 
     const branchOpts = branches.map(b => ({ value: b.id, label: b.name || b.label || b.id, meta: b.code || b.id }));
     const kindOpts = TREASURY_KINDS.map(k => ({ value: k, label: `${KIND_META[k].icon} ${KIND_META[k].label}`, meta: KIND_META[k].code }));
@@ -719,7 +719,7 @@
               <div class="m5g-summary-row">
                 <div><strong>${esc(km.icon)} ${esc(acc.account_name)}</strong><div class="m5g-acc-code m5g-ltr">${esc(acc.account_code)}</div></div>
                 <div class="m5g-badges">
-                  ${ui.badge(acc.currency_code, acc.currency_code === 'YER' ? 'info' : (acc.currency_code === 'SAR' ? 'ok' : 'warn'))}
+                  ${ui.badge(acc.currency_code, acc.currency_code === 'YER-OLD' ? 'info' : (acc.currency_code === 'SAR' ? 'ok' : 'warn'))}
                   ${ui.badge(acc.state === 'ACTIVE' ? 'نشط' : 'مجمد', acc.state === 'ACTIVE' ? 'ok' : 'muted')}
                 </div>
               </div>
@@ -950,7 +950,7 @@
                   const reserved = accounts.getReservedOutflow(acc.id);
                   const avail = accounts.getAvailableBalance(acc.id);
                   const lastClose = getLastClosedInfo(acc.id);
-                  const currTone = acc.currency_code === 'YER' ? 'info' : (acc.currency_code === 'SAR' ? 'ok' : 'warn');
+                  const currTone = acc.currency_code === 'YER-OLD' ? 'info' : (acc.currency_code === 'SAR' ? 'ok' : 'warn');
                   return `
                     <div class="m5g-acc-card ${acc.state !== 'ACTIVE' ? 'm5g-frozen' : ''}">
                       <div class="m5g-acc-top">

@@ -1,6 +1,6 @@
 const base = new URL(self.registration.scope);
 const cachePrefix = `mrasim-shell:${base.pathname}:`;
-const cacheName = `${cachePrefix}16`;
+const cacheName = `${cachePrefix}48`;
 const shell = new URL('index.php', base);
 
 const assets = new Set([

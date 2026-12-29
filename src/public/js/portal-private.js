@@ -77,6 +77,34 @@ export function privateMasthead(route,supplier) {
     const user=accountLabel();
     return `<header class="p-private-header"><div class="p-wrap p-private-inner"><a class="p-private-brand" href="${htmlLink(supplier?'supplier':'client')}"><span class="p-brand-mark" aria-hidden="true"><i></i></span><span><strong>مراسيم</strong><small>${workspace}</small></span></a><div class="p-private-tools">${state.session.modules?.customers?`<a class="p-private-site" href="${htmlLink('home')}">${icon('arrow-up-right',17)}موقع ${esc(orgName())}</a>`:''}<a class="p-icon-btn" href="${htmlLink('notifications')}" aria-label="الإشعارات">${icon('bell',20)}${unread ? `<span class="p-count">${num(unread)}</span>` : ''}</a><a class="p-user-link" href="${htmlLink('profile')}" aria-label="الملف الشخصي"><i>${icon('user',20)}</i><span>${esc(user)}</span></a></div></div><div class="p-wrap"><nav class="p-private-tabs" aria-label="${workspace}">${all.map(([key,label,glyph])=>`<a href="${htmlLink(key)}"${key===tab ? ' aria-current="page"' : ''}>${icon(glyph,17)}${label}</a>`).join('')}<a href="${htmlLink('context')}">${icon('grid',17)}مساحة العمل</a></nav></div></header>`;
 }
+export function privateNavItems(supplier) {
+    const remoteContext = state.session.remote_booking_context;
+    return supplier
+        ? [...supplierTabs, ['context', 'مساحة العمل', 'grid']]
+        : [...clientTabs, ...(remoteContext?.mode === 'CENTER' && remoteContext.can_create ? [['client-intents', 'طلبات الفروع', 'clipboard']] : []), ['context', 'مساحة العمل', 'grid']];
+}
+export function clientMasthead(route, supplier) {
+    const unread = rows('notifications').filter(row => row.channel === 'APP' && !row.read_at && (!row.recipient_user_id || row.recipient_user_id === currentUser()?.id)).length;
+    const workspace = supplier ? 'بوابة المورد' : 'حساب العميل';
+    const user = accountLabel();
+    const notifRoute = supplier ? 'supplier-notifications' : 'notifications';
+    return `<header class="p-private-header"><div class="p-wrap p-private-inner"><div class="p-private-start"><button type="button" class="p-icon-btn p-private-menu-btn" data-p-action="drawer" aria-label="فتح القائمة الجانبية">${icon('menu', 21)}</button><a class="p-private-brand" href="${htmlLink(supplier ? 'supplier' : 'client')}"><span class="p-brand-mark" aria-hidden="true"><i></i></span><span><strong>مراسيم</strong><small>${workspace}</small></span></a></div><div class="p-private-tools">${state.session.modules?.customers ? `<a class="p-private-site" href="${htmlLink('home')}">${icon('arrow-up-right', 17)}موقع ${esc(orgName())}</a>` : ''}<a class="p-icon-btn" href="${htmlLink(notifRoute)}" aria-label="الإشعارات">${icon('bell', 20)}${unread ? `<span class="p-count">${num(unread)}</span>` : ''}</a><a class="p-user-link" href="${htmlLink('profile')}" aria-label="الملف الشخصي"><i>${icon('user', 20)}</i><span>${esc(user)}</span></a></div></div></header>`;
+}
+export function privateSidebar(route, supplier) {
+    const all = privateNavItems(supplier);
+    const tab = activeTab(route, supplier);
+    const workspace = supplier ? 'بوابة المورد' : 'حساب العميل';
+    const user = currentUser();
+    return `<aside class="p-private-sidebar" aria-label="${workspace}"><div class="p-side-head"><span class="p-side-badge">${icon(supplier ? 'briefcase' : 'user', 20)}</span><div><strong>${esc(user?.display_name || user?.name || workspace)}</strong><small>${workspace}</small></div></div><nav class="p-side-nav">${all.map(([key, label, glyph]) => `<a href="${htmlLink(key)}"${key === tab ? ' aria-current="page"' : ''}>${icon(glyph, 18)}<span>${label}</span></a>`).join('')}</nav><div class="p-side-footer"><a href="${htmlLink('profile')}">${icon('user', 17)}<span>الملف الشخصي</span></a><a href="${htmlLink('security')}">${icon('shield', 17)}<span>الأمان</span></a>${state.session.modules?.customers ? `<a href="${htmlLink('home')}">${icon('arrow-up-right', 17)}<span>موقع القاعات</span></a>` : ''}<button type="button" class="p-side-logout" data-p-action="logout">${icon('log-out', 17)}<span>تسجيل الخروج</span></button></div></aside>`;
+}
+export function privateDrawerBody(route, supplier) {
+    const all = privateNavItems(supplier);
+    const tab = activeTab(route, supplier);
+    const user = currentUser();
+    const workspace = supplier ? 'بوابة المورد' : 'حساب العميل';
+    return `<div class="p-drawer-profile"><i>${icon(supplier ? 'briefcase' : 'user', 22)}</i><span><strong>${esc(user?.display_name || user?.name || workspace)}</strong><small>${esc(user?.email_normalized || user?.email || workspace)}</small></span><a href="${htmlLink('profile')}" class="btn secondary">الملف الشخصي</a></div><nav class="p-drawer-nav" aria-label="${workspace}">${all.map(([key, label, glyph]) => `<a href="${htmlLink(key)}"${key === tab ? ' aria-current="page"' : ''}>${icon(glyph, 20)}${label}${icon('chevron-left', 16)}</a>`).join('')}</nav><div class="p-drawer-footer">${state.session.modules?.customers ? `<a class="btn secondary" href="${htmlLink('home')}">${icon('arrow-up-right', 16)}موقع القاعات</a>` : ''}${state.session.staff ? `<a class="btn secondary" href="./modular.php">${icon('layout', 16)}لوحة الإدارة</a>` : ''}<button type="button" class="btn secondary" data-p-action="logout">${icon('log-out', 16)}تسجيل الخروج</button></div>`;
+}
+
 function page(title,{back='',backId='',backLabel='',sub='',side=''}={},body='') {
     return `<div class="p-wrap p-page p-private-page">${pageHead(title,{back,backId,backLabel,sub,side})}${body}</div>`;
 }
@@ -281,6 +309,9 @@ function clientPayments(route) {
 function invoiceOptions(bookingId) {
     return [['','بدون ربط بفاتورة'],...clientDocs().filter(doc=>doc.booking_id===bookingId && doc.doc_kind==='INVOICE' && doc.state==='ISSUED').map(doc=>[doc.id,`${documentRef(doc)} · ${asMoney(doc.total_amount,doc.currency_code)}`])];
 }
+function paymentChannels(unit,curr) {
+    return [['','الحساب البنكي الافتراضي للفرع'],...rows('paymentAccounts').filter(a=>a.unit_id===unit&&a.currency_code===curr).map(a=>[a.id,a.account_name+' · '+a.display_reference])];
+}
 function clientPay(route) {
     const bookable=clientBookings().filter(canPayBooking);
     const row=route.id ? lookup(bookable,route.id) : bookable[0];
@@ -291,7 +322,7 @@ function clientPay(route) {
     const unit=rows('branches').find(branch=>branch.id===row.unit_id) || unitOf(publicItem(row.resource_id));
     const endCurrency=selectedDoc?.currency_code || row.currency_code || currency();
     const due=Math.max(0,Number(row.invoice_amount)-Number(row.paid_amount));
-    const fields=field('الحجز','booking_id',{options:bookable.map(item=>[item.id,`${bookingRef(item)} · ${toBookingName(item)}`]),value:row.id,required:true,full:true})+`<div class="p-full" data-p-pay-invoice>${field('الفاتورة','invoice_id',{options:invoices,value:invoice})}</div>`+field('الغرض','purpose',{options:[['RENT','سداد حجز أو قسط'],['ADVANCE','دفعة مقدّمة للحجز'],['DEPOSIT','تأمين مسترد']],value:invoice?'RENT':'ADVANCE',required:true})+field('المبلغ المحوّل','amount',{type:'number',min:'0.0001',step:'0.0001',required:true,placeholder:due ? String(due) : ''})+field('مرجع الحوالة البنكية','reference',{required:true,max:160,full:true})+field('صورة التحويل أو الإيصال','proof',{type:'file',accept:fileAccept,full:true,hint:'PDF أو صورة، حتى ٥ ميغابايت.'})+hidden('currency',endCurrency);
+    const fields=field('الحجز','booking_id',{options:bookable.map(item=>[item.id,`${bookingRef(item)} · ${toBookingName(item)}`]),value:row.id,required:true,full:true})+`<div class="p-full" data-p-pay-invoice>${field('الفاتورة','invoice_id',{options:invoices,value:invoice})}</div>`+field('الغرض','purpose',{options:[['RENT','سداد حجز أو قسط'],['ADVANCE','دفعة مقدّمة للحجز'],['DEPOSIT','تأمين مسترد']],value:invoice?'RENT':'ADVANCE',required:true})+field('المبلغ المحوّل','amount',{type:'number',min:'0.0001',step:'0.0001',required:true,placeholder:due ? String(due) : ''})+`<div class="p-full" data-p-pay-channel>${field('الحساب البنكي','channel_account_id',{options:paymentChannels(row.unit_id,endCurrency),full:true})}</div>`+field('مرجع الحوالة البنكية','reference',{required:true,max:160,full:true})+field('صورة التحويل أو الإيصال','proof',{type:'file',accept:fileAccept,full:true,hint:'PDF أو صورة، حتى ٥ ميغابايت.'})+hidden('currency',endCurrency);
     const contact=phoneLink(contactPhone(unit || org()));
     return page('تسجيل تحويل بنكي',{back:'client-payments',backLabel:'المدفوعات'},`<div class="p-panel-grid">${panel('بيانات التحويل',form('payment-attempt',fields,'إرسال التحويل للمطابقة'),`<span class="p-badge" data-p-pay-currency>${esc(endCurrency)}</span>`)}${panel('متابعة المطابقة',`<div class="p-sheet-copy"><p>أرسل رقم التحويل بعد تنفيذ الحوالة إلى الحساب المعتمد لدى الفرع. تُحدّث حالة الدفعة ويصدر سند القبض بعد المطابقة.</p>${contact}</div>`)}</div>`);
 }
@@ -608,7 +639,7 @@ export async function privateSubmit(key,data,element,submitter) {
         if (data.purpose==='RENT' && !data.invoice_id) throw new Error('اختر الفاتورة المطلوب سدادها.');
         const invoice=data.purpose==='DEPOSIT' ? '' : data.invoice_id || '';
         const selected=lookup(clientDocs(),invoice);
-        const result=await act('finance.paymentAttempt',{booking_id:row.id,invoice_id:invoice,channel:'BANK',reference:data.reference,amount:data.amount,currency:selected?.currency_code || row.currency_code || currency(),purpose:data.purpose});
+        const result=await act('finance.paymentAttempt',{booking_id:row.id,invoice_id:invoice,channel:'BANK',channel_account_id:data.channel_account_id||undefined,reference:data.reference,amount:data.amount,currency:selected?.currency_code || row.currency_code || currency(),purpose:data.purpose});
         let message='سُجّل التحويل للمطابقة.';
         let kind='success';
         try { await upload(data.proof,'operation',result.id,'PAYMENT_PROOF'); }
@@ -703,7 +734,11 @@ export function privateChange(target) {
         payment.elements.invoice_id.required=payment.elements.purpose.value==='RENT';
         const invoice=lookup(clientDocs(),payment.elements.invoice_id.value);
         const label=document.querySelector('[data-p-pay-currency]');
-        if (label) label.textContent=invoice?.currency_code || ownBooking(payment.elements.booking_id.value)?.currency_code || currency();
+        const booking=ownBooking(payment.elements.booking_id.value);
+        const curr=invoice?.currency_code || booking?.currency_code || currency();
+        if (label) label.textContent=curr;
+        const channel=payment.querySelector('[data-p-pay-channel]');
+        if(channel&&booking)channel.innerHTML=field('الحساب البنكي','channel_account_id',{options:paymentChannels(booking.unit_id,curr),full:true});
     }
 }
 

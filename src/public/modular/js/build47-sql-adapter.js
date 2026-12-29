@@ -27,5 +27,5 @@
     const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), v=>v.toString(16).padStart(2,'0')).join('');
     return request('modular-sync',{command,data,id,version,requestId});
   }
-  window.MRASIM_SQL_ADAPTER = {fetchDb,command,checkHealth:()=>request('modular-health'),syncNow:org=>request('branch-sync-now',{org})};
+  window.MRASIM_SQL_ADAPTER = {fetchDb,command,authAction:(action,data={})=>request('action',{action,data}),checkHealth:()=>request('modular-health'),syncNow:org=>request('branch-sync-now',{org})};
 })();

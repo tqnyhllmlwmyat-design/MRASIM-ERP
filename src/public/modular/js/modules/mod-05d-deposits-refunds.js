@@ -140,7 +140,7 @@
       const wo = woMap.get(l.work_order_id) || {};
       const bkgId = wo.booking_id || l.booking_id || bookingId || null;
       const bkg = bkgId ? getBookingById(bkgId) : null;
-      const curr = String(l.currency_code || wo.currency_code || (bkg && bkg.currency_code) || 'YER').toUpperCase();
+      const curr = String(l.currency_code || wo.currency_code || (bkg && bkg.currency_code) || 'YER-OLD').toUpperCase();
       const amount = Number(l.line_total != null ? l.line_total : (l.agreed_unit_cost || 0));
       const linkedDeduct = allOps.find(o => o.op_kind === 'DEPOSIT_DEDUCT' && o.damage_line_id === l.id && o.state !== 'REJECTED' && o.state !== 'CANCELLED') || null;
       const postedDeduct = allOps.find(o => o.op_kind === 'DEPOSIT_DEDUCT' && o.damage_line_id === l.id && o.state === 'POSTED') || null;
@@ -167,7 +167,7 @@
   }
 
   function calcBookingDepositRow(bookingId, curr, unitIdHint) {
-    const c = String(curr || 'YER').toUpperCase();
+    const c = String(curr || 'YER-OLD').toUpperCase();
     const allOps = getOps();
     const bkg = getBookingById(bookingId);
     const docs = getDocs();
@@ -305,7 +305,7 @@
     // Held Security Deposits (DEPOSIT_LIABILITY): DEPOSIT_IN - DEPOSIT_DEDUCT(POSTED) - DEPOSIT_REFUND(POSTED)
     const heldMap = {};
     const addMap = (map, curr, units) => {
-      const c = String(curr || 'YER').toUpperCase();
+      const c = String(curr || 'YER-OLD').toUpperCase();
       map[c] = (map[c] || 0) + units;
     };
     const dmgMap = {};
@@ -317,7 +317,7 @@
     let deductCount = 0;
 
     allOps.forEach(o => {
-      const curr = String(o.settlement_currency || o.currency_code || 'YER').toUpperCase();
+      const curr = String(o.settlement_currency || o.currency_code || 'YER-OLD').toUpperCase();
       const u = M.toUnits(o.settlement_amount != null ? o.settlement_amount : o.amount);
       if (o.op_kind === 'DEPOSIT_IN' && o.state === 'POSTED') {
         addMap(heldMap, curr, u);
@@ -424,7 +424,7 @@
     const bookings = getBookings();
     const defaultBkg = presetBookingId ? getBookingById(presetBookingId) : (bookings[0] || null);
     let selBkgId = defaultBkg ? defaultBkg.id : '';
-    let selCurr = String(presetCurr || (defaultBkg && defaultBkg.currency_code) || 'YER').toUpperCase();
+    let selCurr = String(presetCurr || (defaultBkg && defaultBkg.currency_code) || 'YER-OLD').toUpperCase();
     let selUnit = (defaultBkg && defaultBkg.unit_id) || (state.branch && state.branch !== 'ALL' ? state.branch : 'BR-ADN');
     let accOpts = getTreasuryOptions(selUnit, selCurr);
     let selAccId = accOpts[0] ? accOpts[0].value : '';
@@ -432,7 +432,7 @@
     const bkgOpts = bookings.map(b => ({
       value: b.id,
       label: `${b.id} — ${b.customer_name || ''}`,
-      meta: `${b.unit_id || ''} · ${b.currency_code || 'YER'}`
+      meta: `${b.unit_id || ''} · ${b.currency_code || 'YER-OLD'}`
     }));
 
     const currOpts = C.SUPPORTED.map(c => ({ value: c, label: `${c} — ${C.LABELS[c] || c}` }));
@@ -722,7 +722,7 @@
     const op = getOps().find(o => o.id === opId);
     if (!op) return;
     const isDeduct = op.op_kind === 'DEPOSIT_DEDUCT';
-    const curr = String(op.settlement_currency || op.currency_code || 'YER').toUpperCase();
+    const curr = String(op.settlement_currency || op.currency_code || 'YER-OLD').toUpperCase();
     const row = calcBookingDepositRow(op.booking_id, curr, op.unit_id);
     const acc = op.fund_account_id ? P5.accounts.get(op.fund_account_id) : null;
     const actor = U.currentActor();
@@ -1012,7 +1012,7 @@
                   <div><strong class="m5a-ltr">${esc(r.booking_id)}</strong> · ${esc(r.customer_name)}</div>
                   <div class="m5d-sub-line">${esc(U.getBranchName(r.unit_id))} · ${esc(r.event_title)}</div>
                 </td>
-                <td>${UI.badge(r.currency_code, r.currency_code === 'YER' ? 'info' : (r.currency_code === 'SAR' ? 'ok' : 'warn'))}</td>
+                <td>${UI.badge(r.currency_code, r.currency_code === 'YER-OLD' ? 'info' : (r.currency_code === 'SAR' ? 'ok' : 'warn'))}</td>
                 <td>
                   <div class="m5d-num-strong m5a-ltr">${esc(M.fmt(r.deposit_held, r.currency_code))}</div>
                   <div class="m5d-sub-line">أصل: <span class="m5a-ltr">${esc(M.fmt(r.deposit_in_total, r.currency_code))}</span></div>
@@ -1067,7 +1067,7 @@
           </thead>
           <tbody>
             ${list.map(o => {
-              const curr = String(o.settlement_currency || o.currency_code || 'YER').toUpperCase();
+              const curr = String(o.settlement_currency || o.currency_code || 'YER-OLD').toUpperCase();
               const isDeduct = o.op_kind === 'DEPOSIT_DEDUCT';
               return `
                 <tr>
@@ -1198,7 +1198,7 @@
           </thead>
           <tbody>
             ${list.map(o => {
-              const curr = String(o.settlement_currency || o.currency_code || 'YER').toUpperCase();
+              const curr = String(o.settlement_currency || o.currency_code || 'YER-OLD').toUpperCase();
               return `
                 <tr>
                   <td>
@@ -1471,7 +1471,7 @@
       btn.addEventListener('click', async () => {
         const op = getOps().find(o => o.id === btn.getAttribute('data-m5d-print-op'));
         if (!op || !op.booking_id) return;
-        const curr = String(op.settlement_currency || op.currency_code || 'YER').toUpperCase();
+        const curr = String(op.settlement_currency || op.currency_code || 'YER-OLD').toUpperCase();
         const r = calcBookingDepositRow(op.booking_id, curr, op.unit_id);
         openSettlementVoucher(r, op);
       });

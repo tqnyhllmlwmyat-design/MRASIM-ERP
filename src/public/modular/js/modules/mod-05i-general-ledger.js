@@ -128,7 +128,7 @@
   // =========================================================================
   const state = {
     activeTab: 'coa',
-    currency: 'YER',
+    currency: 'YER-OLD',
     journalFilter: {
       branch: '',
       currency: 'ALL',
@@ -157,7 +157,7 @@
 
   function fmtNum(val, curr) {
     const n = money.fromUnits(money.toUnits(val));
-    const decimals = curr === 'YER' && Math.abs(n - Math.round(n)) < 0.001 ? 0 : 2;
+    const decimals = curr === 'YER-OLD' && Math.abs(n - Math.round(n)) < 0.001 ? 0 : 2;
     return n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   }
 
@@ -370,7 +370,7 @@
   // =========================================================================
   function openManualJournalModal(onDone) {
     const draft = {
-      currency: state.currency || 'YER',
+      currency: state.currency || 'YER-OLD',
       unit_id: (resolveEffectiveBranch(null, '') !== 'ALL' ? resolveEffectiveBranch(null, '') : (getBranches()[0] && getBranches()[0].id)) || 'BR-SAN',
       posted_date: todayIso(),
       reason: '',
@@ -874,7 +874,7 @@
             <div class="m5i-subtitle">الفرع: ${esc(getBranchName(branchId))} · إجمالي الحسابات: ${accList.length}</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            ${ui.badge(`${curr} — ${currency.LABELS[curr] || ''}`, curr === 'YER' ? 'info' : (curr === 'SAR' ? 'ok' : 'warn'))}
+            ${ui.badge(`${curr} — ${currency.LABELS[curr] || ''}`, curr === 'YER-OLD' ? 'info' : (curr === 'SAR' ? 'ok' : 'warn'))}
           </div>
         </div>
         ${groupsHtml || `<div class="m5a-empty">لا توجد حسابات بعملة ${esc(curr)} في هذا النطاق.</div>`}
