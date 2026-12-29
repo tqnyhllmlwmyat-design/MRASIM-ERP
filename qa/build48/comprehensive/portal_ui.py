@@ -1,5 +1,5 @@
 """Visible recovery and role portal acceptance on real PHP server. No recordings."""
-import os,base64
+import os,re,base64
 from datetime import datetime,timedelta
 from http_client import Client
 from pathlib import Path
@@ -7,18 +7,25 @@ from playwright.sync_api import sync_playwright, expect
 BASE=f"http://127.0.0.1:{os.environ['QA_HTTP']}/"
 PW=os.environ["QA_OWNER_PASSWORD"]
 OUT=Path("reports");OUT.mkdir(exist_ok=True)
-def login(page,name,mode,pw=PW,remember=False):
-    page.goto(BASE+"index.php#/login?mode="+mode)
+def login(page,name,mode,pw=PW,remember=False,modular=False):
+    page.goto(BASE+"index.php#/login?mode="+mode+("&next=modular" if modular else ""))
     form=page.locator('form[data-p-form=login]')
     expect(form).to_be_visible(timeout=15000)
     form.locator('[name=email]').fill(name);form.locator('[name=password]').fill(pw)
     if remember: form.locator('[name=remember]').check()
     form.locator('[type=submit]').click()
-    page.wait_for_function("""async()=>Boolean((await import('/js/shared.js')).state.session.user)""",timeout=20000)
+    if modular:
+        page.wait_for_url(BASE+"modular.php",timeout=30000)
+        expect(page.locator("#appShell[data-sql-ready=true]")).to_be_visible(timeout=30000)
+    else:
+        route={"staff":"overview","customer":"client","supplier":"supplier"}[mode]
+        page.wait_for_url(BASE+"index.php#/"+route,timeout=30000)
+        expect(page.locator("[data-erp-shell]" if mode=="staff" else ".p-private-header")).to_be_visible(timeout=20000)
 def logout(page):
     page.goto(BASE+"index.php#/profile")
     page.locator('[data-p-action=logout]').first.click()
-    page.wait_for_function("""async()=>!(await import('/js/shared.js')).state.session.user""",timeout=15000)
+    page.wait_for_url(re.compile(r"/index\.php#/login(?:\?.*)?$"),timeout=20000)
+    expect(page.locator('form[data-p-form=login]')).to_be_visible(timeout=20000)
 def apply_recovery(page,admin,name,mode):
     page.goto(BASE+"index.php#/login?mode="+mode)
     page.get_by_role("link",name="نسيت اسم المستخدم أو كلمة المرور؟").click()
@@ -51,9 +58,11 @@ def apply_recovery(page,admin,name,mode):
     print("PASS visible recovery",mode)
 with sync_playwright() as p:
     browser=p.chromium.launch()
+    def log_failure(response):
+        if response.status>=400 and "/api.php" in response.url: print("API status", response.status, response.url.split("?",1)[-1].split("&",1)[0],flush=True)
     admin=browser.new_page(viewport={"width":1440,"height":1000})
-    login(admin,"qaowner","staff")
-    admin.goto(BASE+"modular.php")
+    admin.on("response",log_failure)
+    login(admin,"qaowner","staff",modular=True)
     expect(admin.locator("#payment48Launch")).to_be_visible(timeout=20000)
     admin.locator("#payment48Launch").click()
     dlg=admin.locator("#mrasim-pay-modal")
@@ -69,6 +78,7 @@ with sync_playwright() as p:
     form.locator('[name=account_name]').fill("QA Visible Bank Edited");form.locator('[type=submit]').click()
     expect(dlg.locator('[data-accounts]').get_by_text("QA Visible Bank Edited",exact=True)).to_be_visible(timeout=18000)
     dlg.locator('[data-close]').click()
+    print("PASS visible bank account creation and editing",flush=True)
     # Prerequisite catalog record is a synthetic fixture, not a claimed UI test.
     setup=Client();setup.login("qaowner")
     branch=next(u["id"] for u in setup.db()["org_units"] if u["unit_kind"]=="BRANCH")
@@ -76,18 +86,19 @@ with sync_playwright() as p:
     bank=next(a["id"] for a in setup.db()["financial_accounts"] if a["account_name"]=="QA Visible Bank Edited")
     # Customer signup and mobile navigation through actual rendered controls.
     customer=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
+    customer.on("response",log_failure)
     customer.goto(BASE+"index.php#/signup?mode=customer")
     form=customer.locator('form[data-p-form=signup]')
     expect(form).to_be_visible(timeout=15000)
     for name,value in {"display_name":"QA Portal Customer","email":"qawebcustomer","phone":"+967777000097","password":PW}.items():form.locator(f'[name={name}]').fill(value)
     form.locator('[type=submit]').click()
-    customer.wait_for_function("""async()=>Boolean((await import('/js/shared.js')).state.session.user)""",timeout=20000)
-    customer.goto(BASE+"index.php#/client")
+    customer.wait_for_url(BASE+"index.php#/client",timeout=30000)
     bottom=customer.locator(".p-client-bottom")
     expect(bottom).to_be_visible();assert bottom.locator("a").count()==2
     assert bottom.locator("a").evaluate_all("(a)=>a.map(x=>x.getAttribute('href'))")==["#/home","#/client"]
     customer.locator('[data-p-action=drawer]').first.click();expect(customer.locator("#portal-sheet")).to_be_visible()
     customer.locator("#portal-sheet [data-p-action=sheet-close]").click()
+    print("PASS customer signup and visible mobile navigation",flush=True)
     customer.goto(BASE+"index.php#/client-request")
     request=customer.locator('form[data-p-form=booking-request]')
     expect(request).to_be_visible(timeout=15000)
@@ -97,7 +108,7 @@ with sync_playwright() as p:
     request.locator('[name=start]').fill(start.strftime("%Y-%m-%dT%H:%M"))
     request.locator('[name=end]').fill((start+timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M"))
     request.locator('[data-mode=send]').click()
-    customer.wait_for_url("**/#/client-booking/*",timeout=20000)
+    customer.wait_for_url(re.compile(r"/index\.php#/client-booking/[a-f0-9]{32}$"),timeout=20000)
     booking=customer.url.split("#/client-booking/",1)[1].split("?",1)[0]
     customer.goto(BASE+"index.php#/client-pay/"+booking)
     payment=customer.locator('form[data-p-form=payment-attempt]')
@@ -106,14 +117,13 @@ with sync_playwright() as p:
     payment.locator('[name=amount]').fill("125")
     payment.locator('[name=channel_account_id]').select_option(bank)
     payment.locator('[name=reference]').fill("QA48-UI-PAYMENT")
-    proof=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=")
+    proof=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4//8/AxBAKAAy2wX7iosRtAAAAABJRU5ErkJggg==")
     payment.locator('[name=proof]').set_input_files({"name":"qa-proof.png","mimeType":"image/png","buffer":proof})
     payment.locator('[type=submit]').click()
-    customer.wait_for_url("**/#/client-attempt/*",timeout=20000)
+    customer.wait_for_url(re.compile(r"/index\.php#/client-attempt/[a-f0-9]{32}$"),timeout=20000)
     op=customer.url.split("#/client-attempt/",1)[1].split("?",1)[0]
     reviewer=browser.new_page(viewport={"width":1440,"height":1000})
-    login(reviewer,"qaverifier","staff")
-    reviewer.goto(BASE+"modular.php")
+    login(reviewer,"qaverifier","staff",modular=True)
     reviewer.locator("#payment48Launch").click(timeout=15000)
     pending=reviewer.locator("#mrasim-pay-modal [data-operations] article").filter(has_text="QA48-UI-PAYMENT")
     expect(pending).to_be_visible(timeout=20000)

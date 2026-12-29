@@ -18,6 +18,11 @@ with sync_playwright() as p:
     # Navigating on the first concurrent session response cancels the login sequence.
     page.wait_for_url("**/modular.php",timeout=30000)
     page.locator("#appShell[data-sql-ready=true]").wait_for(state="visible",timeout=30000)
+    # Reopen the regular shortcut while already authenticated. Both fresh and retained
+    # sessions must reach the same modular UI without racing a second navigation.
+    page.goto(base+"/index.php#/login?mode=staff&next=modular",wait_until="domcontentloaded")
+    page.wait_for_url("**/modular.php",timeout=30000)
+    page.locator("#appShell[data-sql-ready=true]").wait_for(state="visible",timeout=30000)
     pages=page.evaluate("MRASIM_REGISTRY.WORKSPACES.flatMap(w=>w.sections.flatMap(s=>s.pages.map(p=>p.id)))")
     assert len(pages)==49, len(pages)
     handlers=page.evaluate("MRASIM_REGISTRY.listMountedScreens()")

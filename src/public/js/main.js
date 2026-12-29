@@ -46,7 +46,6 @@ function render() {
     go(state.session.staff?'overview':'login','',{mode:'staff'});return;
   }
   if (state.session.mustChangePassword && route.name!=='security') {go('security','',route.query.get('next')==='modular'?{next:'modular'}:{});return;}
-  if (route.name==='login' && route.query.get('next')==='modular' && state.session.staff && !state.session.mustChangePassword) {location.replace('./modular.php');return;}
   if (route.name === 'modular' && state.session.staff) {
     location.replace('./modular.php');
     return;
@@ -81,6 +80,13 @@ async function boot() {
   main.setAttribute('aria-busy','true');
   try {
     await updateData(true);
+    // An already authenticated staff member may enter from the Windows shortcut.
+    // During a new login, continueLogin owns the redirect; redirecting from
+    // act()'s intermediate render races the hash transition in Chromium.
+    const initial=routeFromLocation();
+    if(initial.name==='login' && initial.query.get('next')==='modular' && state.session.staff && !state.session.mustChangePassword){
+      location.replace('./modular.php');return;
+    }
     render();
     if (globalThis.MrasimNative || navigator.onLine) void sendDrafts();
   } catch (error) {
