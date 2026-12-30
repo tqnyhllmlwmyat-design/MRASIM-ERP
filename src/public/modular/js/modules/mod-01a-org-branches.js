@@ -658,7 +658,15 @@
   }
 
   document.addEventListener('click', closeM1aPopovers);
-  window.addEventListener('scroll', closeM1aPopovers, true);
+  // The custom selector is positioned relative to its field, so a late
+  // mobile scroll must not close it. Fixed action menus still close on scroll.
+  window.addEventListener('scroll', () => {
+    if (activeKebabBtn) {
+      kebabEl.classList.remove('is-open');
+      activeKebabBtn.classList.remove('is-open');
+      activeKebabBtn = null;
+    }
+  }, true);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeM1aPopovers();
   });
@@ -843,6 +851,7 @@
   let orgDraft = null;
   let orgDirty = false;
   let orgErrMsg = '';
+  let orgSaving = false;
   let orgSimulatedStaleVersion = false;
 
   function buildOrgDraftFromDb() {
@@ -877,7 +886,7 @@
     if (!orgDraft || !orgDirty) {
       orgDraft = buildOrgDraftFromDb();
     }
-    const canEdit = API.can('org') || API.can('settings');
+    const canEdit = !orgSaving && (API.can('org') || API.can('settings'));
 
     container.innerHTML = `
       <div class="m1a-wrap">
@@ -1007,7 +1016,7 @@
                     <span class="m1a-switch-title">اشتراط عقد معتمد قبل التأكيد</span>
                     <span class="m1a-switch-desc">يمنع تحويل أي حجز من حالة احتفاظ إلى «مؤكد» ما لم يوجد عقد معتمد مرتبط به.</span>
                   </div>
-                  <button type="button" class="m1a-toggle ${orgDraft.contract_required ? 'is-on' : ''}" id="org_contract_toggle" aria-pressed="${orgDraft.contract_required}" ${!canEdit ? 'disabled' : ''}></button>
+                  <button type="button" class="m1a-toggle ${orgDraft.contract_required ? 'is-on' : ''}" id="org_contract_toggle" aria-pressed="${orgDraft.contract_required}" ${!canEdit?'disabled':''} ${!canEdit ? 'disabled' : ''}></button>
                 </div>
               </div>
             </div>
@@ -1023,7 +1032,7 @@
             
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
-            <button type="button" class="btn btn-outline" id="org_reset_btn" ${!orgDirty ? 'disabled style="opacity:0.55;cursor:not-allowed;"' : ''}>تراجع</button>
+            <button type="button" class="btn btn-outline" id="org_reset_btn" ${!orgDirty || orgSaving ? 'disabled style="opacity:0.55;cursor:not-allowed;"' : ''}>تراجع</button>
             <button type="button" class="btn btn-primary" id="org_save_btn" ${!canEdit ? 'disabled' : ''}>حفظ إعدادات المنشأة</button>
           </div>
         </div>
@@ -1098,8 +1107,13 @@
     });
 
     container.querySelector('#org_save_btn').addEventListener('click', async (event) => {
-      const button=event.currentTarget;if(button.disabled)return;button.disabled=true;
+      const button=event.currentTarget;if(button.disabled||orgSaving)return;
+      // Prevent a second edit during the command's committed snapshot and
+      // readback. Store notifications can remount this screen before await
+      // resolves, so a per-button flag alone is insufficient.
+      orgSaving=true;
       orgErrMsg = '';
+      container.querySelectorAll('input,textarea,button,select').forEach(el=>{el.disabled=true;});
       try {
         const db = API.db.getAll();
         const curOrg = db.org_units.find(u => u.unit_kind === 'ORG');
@@ -1135,13 +1149,15 @@
           ...depositPatch,...(orgDraft.finance_closed_through!==previous.finance_closed_through?{finance_closed_through:orgDraft.finance_closed_through}:{}),contract_required:Boolean(orgDraft.contract_required),max_days:maxDays},
           curOrg.id,Number(expectedVer));
         orgDirty=false; orgSimulatedStaleVersion=false; orgDraft=buildOrgDraftFromDb();
-        renderOrgSettings(container);
         API.toast('تم حفظ إعدادات المنشأة.');
       } catch (err) {
         orgErrMsg = err.message || 'تعذّر حفظ الإعدادات.';
         API.toast(orgErrMsg);
-        renderOrgSettings(container);
-      } finally { button.disabled=false; }
+      } finally {
+        orgSaving=false;
+        // Do not overwrite another screen if the user navigated during save.
+        if(API.getState().pageId==='org-settings')renderOrgSettings(container);
+      }
     });
   }
 

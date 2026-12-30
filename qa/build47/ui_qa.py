@@ -191,15 +191,33 @@ with sync_playwright() as p:
     page.locator("#org_deposit_mode_mount .m1a-select-trigger").click()
     page.locator("#org_deposit_mode_mount .m1a-select-opt").filter(has_text="مبلغ ثابت").click()
     page.locator("#org_deposit_percent").fill("1200")
-    page.locator("#org_save_btn").click()
+    with page.expect_response(lambda response: "r=modular-sync" in response.url and response.request.method=="POST") as fixed_save:
+        page.locator("#org_save_btn").click()
+    fixed_data=fixed_save.value.json()
+    assert fixed_save.value.ok and fixed_data["ok"], fixed_data
+    policy=fixed_data["data"]["organization"]["booking_policy"]
+    assert policy["deposit_mode"]=="FIXED" and float(policy["deposit_value"])==1200, policy
     page.wait_for_function("()=>MRASIM.db.get('org_units').some(x=>x.unit_kind==='ORG'&&x.booking_policy.deposit_mode==='FIXED'&&Number(x.booking_policy.deposit_value)===1200)")
+    # Wait for the actual form transaction, not just the optimistic committed
+    # snapshot, before typing into the next edit.
+    page.wait_for_function("()=>!document.querySelector('#org_save_btn')?.disabled && document.querySelector('#org_reset_btn')?.disabled")
     # An unrelated identity edit must not convert FIXED back to PERCENT.
     page.locator("#org_display_name").fill("QA Updated Organization")
     page.locator("#org_phone").fill("+967777000009")
     page.locator("#org_email").fill("updated@example.invalid")
     page.locator("#org_address").fill("QA Updated Address")
-    page.locator("#org_save_btn").click()
+    with page.expect_response(lambda response: "r=modular-sync" in response.url and response.request.method=="POST") as identity_save:
+        page.locator("#org_save_btn").click()
+    identity_data=identity_save.value.json()
+    assert identity_save.value.ok and identity_data["ok"], identity_data
+    committed=identity_data["data"]["organization"]
+    assert committed["display_name"]=="QA Updated Organization", committed["display_name"]
+    assert committed["booking_policy"]["deposit_mode"]=="FIXED" and float(committed["booking_policy"]["deposit_value"])==1200, committed["booking_policy"]
+    assert committed["public_contact"]["phone"]=="+967777000009"
+    assert committed["public_contact"]["email"]=="updated@example.invalid"
+    assert committed["public_contact"]["address"]=="QA Updated Address"
     page.wait_for_function("()=>MRASIM.db.get('org_units').some(x=>x.unit_kind==='ORG'&&x.display_name==='QA Updated Organization'&&x.booking_policy.deposit_mode==='FIXED'&&Number(x.booking_policy.deposit_value)===1200)")
+    page.wait_for_function("()=>!document.querySelector('#org_save_btn')?.disabled && document.querySelector('#org_reset_btn')?.disabled")
     mirror.bring_to_front()
     mirror.wait_for_function("()=>document.querySelector('#org_display_name')?.value==='QA Updated Organization'&&Number(document.querySelector('#org_deposit_percent')?.value)===1200",timeout=40000)
     assert mirror.locator("#org_phone").input_value()=="+967777000009"

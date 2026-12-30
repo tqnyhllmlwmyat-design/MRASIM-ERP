@@ -121,3 +121,25 @@ test('catalog action menu stays attached when a queued scroll arrives and closes
   top=-100;scroll({target:document});
   assert.equal(menu.classList.contains('is-open'),false);
 });
+
+test('organization selection stays open through a late mobile scroll',()=>{
+  const source=fs.readFileSync(root+'modules/mod-01a-org-branches.js','utf8');
+  const start=source.indexOf("  let kebabEl = document.getElementById('m1aKebabFloat');");
+  const end=source.indexOf('  /* Singleton Smart Dirty-Tracked Modal */',start);
+  assert.ok(start>=0&&end>start);
+  function classes(){const set=new Set();return {add:x=>set.add(x),remove:x=>set.delete(x),contains:x=>set.has(x)};}
+  function node(){return {classList:classes(),style:{},children:[],appendChild(x){this.children.push(x);},addEventListener(n,f){this[n]=f;}};}
+  const menu=node();let scroll,wrap,selected;
+  const document={getElementById:()=>menu,querySelectorAll:()=>wrap?.classList.contains('is-open')?[wrap]:[],addEventListener(){},createElement:node};
+  const window={addEventListener(n,f){if(n==='scroll')scroll=f;}};
+  const context=vm.createContext({document,window,esc:x=>x,choose:v=>selected=v});
+  wrap=vm.runInContext(source.slice(start,end)+";createCustomSelect({options:[{value:'PERCENT',label:'Percent'}],value:'NONE',onChange:choose})",context);
+  const event={stopPropagation(){}};
+  wrap.children[0].click(event);
+  assert.equal(wrap.classList.contains('is-open'),true);
+  scroll({target:document});
+  assert.equal(wrap.classList.contains('is-open'),true);
+  wrap.children[1].children[0].click(event);
+  assert.equal(selected,'PERCENT');
+  assert.equal(wrap.classList.contains('is-open'),false);
+});

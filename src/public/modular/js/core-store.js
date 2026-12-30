@@ -51,7 +51,7 @@
     return changed;
   }
   function editing() {
-    const selectors='[aria-modal="true"],dialog[open],[role="menu"].is-open,.cf-popover.is-open,.m2a-select.is-open,[class*="modal-backdrop"],[class*="drawer-backdrop"],[class*="modal-bd"],[class*="drawer-bd"]';
+    const selectors='[aria-modal="true"],dialog[open],[role="menu"].is-open,.cf-popover.is-open,.m1a-select.is-open,.m2a-select.is-open,[class*="modal-backdrop"],[class*="drawer-backdrop"],[class*="modal-bd"],[class*="drawer-bd"]';
     return Boolean(document.activeElement?.matches('input,textarea,[contenteditable=true]') ||
       [...document.querySelectorAll(selectors)].some(el=>el.getClientRects().length && getComputedStyle(el).visibility!=='hidden'));
   }
