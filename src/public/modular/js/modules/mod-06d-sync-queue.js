@@ -811,10 +811,8 @@
     const res = await P6.sync.runSyncBatch({ unit_id: state.branch });
     if (!res || !res.ok) {
       setBanner('err', (res && res.error) || 'تعذر تشغيل دفعة المزامنة.');
-    } else if (res.synced > 0) {
-      setBanner('ok', `تم تشغيل دفعة المزامنة بنجاح: تمت مزامنة ${res.synced} عنصر(عناصر) وتوثيق العملية في سجل التدقيق (SYNC_BATCH_RUN).`);
     } else {
-      setBanner('info', 'لا توجد دفعة أكد الخادم تسليمها في هذه المحاولة.');
+      setBanner(res.retry?'err':res.synced>0?'ok':'info', 'تسليم مؤكد: '+res.synced+'؛ المتبقي: '+(res.pending??'غير معروف')+'؛ السياسة: '+(res.policy?.status||'غير متاحة')+'؛ طلبات الحجز: '+(res.intent?.status||'غير متاحة'));
     }
     rerender();
   }
@@ -1099,6 +1097,7 @@
           </div>
         </div>
 
+        ${stats.truncated?`<div class="m6d-banner m6d-banner-info">يعرض الجدول ${esc(stats.displayed)} من ${esc(stats.total)} دفعة؛ الدفعات المعلقة أولًا، والإحصاءات تشمل كامل سجل الطابور.</div>`:''}
         ${state.banner ? `
           <div class="m6d-banner m6d-banner-${esc(state.banner.tone)}">
             <span>${esc(state.banner.text)}</span>

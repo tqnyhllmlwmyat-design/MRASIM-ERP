@@ -2,7 +2,9 @@
 declare(strict_types=1);
 header('Content-Type: text/html; charset=UTF-8');
 header('X-Mrasim-Build: 48.0.0-modular-sql');
-header('Cache-Control: no-cache');
+header('Cache-Control: private, no-store');
+header('X-Frame-Options: DENY');
+header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
 header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
@@ -11,7 +13,7 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-sr
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>مراسيم ERP — الإصدار 47 (SQL الموديولار)</title>
+  <title>مراسيم ERP — الإصدار 48 (SQL الموديولار)</title>
 <link rel="preload" href="./assets/cairo-ar.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="./modular/css/core-tokens.css" />
   <link rel="stylesheet" href="./modular/css/core-shell.css" />

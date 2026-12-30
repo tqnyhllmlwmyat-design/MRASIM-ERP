@@ -189,27 +189,49 @@ function stateFor(Context $ctx): array
         $row['email'] = $party['email'];
         $currency = $b['deposit_currency'] ?? $ctx->org['default_currency'];
         $row['currency_code'] = $currency;
-        $row['invoice_amount'] = 0.0;
-        foreach ($docByBooking[$b['id']] ?? [] as $doc) {
-            if ($doc['state'] !== 'ISSUED' || $doc['currency_code'] !== $currency) continue;
-            if ($doc['doc_kind'] === 'INVOICE') $row['invoice_amount'] += (float) $doc['total_amount'];
-            if ($doc['doc_kind'] === 'CREDIT_NOTE') $row['invoice_amount'] -= (float) $doc['total_amount'];
-        }
-        $row['paid_amount'] = 0.0;
-        $row['deposit_balance'] = 0.0;
-        foreach ($opByBooking[$b['id']] ?? [] as $op) {
-            if ($op['state'] !== 'POSTED' || $op['settlement_currency'] !== $currency) continue;
-            $amount = (float) $op['settlement_amount'];
-            if ($op['op_kind'] === 'CUSTOMER_PAY' && $op['effect_bucket'] === 'RECEIVABLE' || $op['op_kind'] === 'APPLY_UNAPPLIED') $row['paid_amount'] += $amount;
-            if ($op['op_kind'] === 'CUSTOMER_REFUND' && $op['effect_bucket'] === 'RECEIVABLE') $row['paid_amount'] -= $amount;
-            if ($op['op_kind'] === 'DEPOSIT_IN') $row['deposit_balance'] += $amount;
-            if (in_array($op['op_kind'], ['DEPOSIT_REFUND','DEPOSIT_DEDUCT'], true)) $row['deposit_balance'] -= $amount;
-            if ($op['op_kind'] === 'REVERSAL') {
-                $source = $ctx->db->get('financial_operations', $op['source_op_id'] ?? '');
-                if ($source && ($source['effect_bucket'] ?? '') === 'RECEIVABLE') {
-                    if (in_array($source['op_kind'], ['CUSTOMER_PAY','APPLY_UNAPPLIED'], true)) $row['paid_amount'] -= $amount;
-                    if ($source['op_kind'] === 'CUSTOMER_REFUND') $row['paid_amount'] += $amount;
+        $row['financial_by_currency']=[];
+        foreach(['YER-OLD','YER-NEW','SAR','USD'] as $code){
+            $financial=[];
+            $financial['invoice_amount'] = 0.0;
+            foreach ($docByBooking[$b['id']] ?? [] as $doc) {
+                if ($doc['state'] !== 'ISSUED' || $doc['currency_code'] !== $code) continue;
+                if ($doc['doc_kind'] === 'INVOICE') $financial['invoice_amount'] += (float) $doc['total_amount'];
+                if ($doc['doc_kind'] === 'CREDIT_NOTE') $financial['invoice_amount'] -= (float) $doc['total_amount'];
+            }
+            $financial['paid_amount'] = 0.0;
+            $financial['deposit_balance'] = 0.0;
+            $financial['unapplied_amount'] = 0.0;
+            foreach ($opByBooking[$b['id']] ?? [] as $op) {
+                if ($op['state'] !== 'POSTED' || $op['settlement_currency'] !== $code) continue;
+                $amount = (float) $op['settlement_amount'];
+                if ($op['op_kind'] === 'CUSTOMER_PAY' && $op['effect_bucket'] === 'RECEIVABLE' || $op['op_kind'] === 'APPLY_UNAPPLIED') $financial['paid_amount'] += $amount;
+                if ($op['op_kind'] === 'CUSTOMER_REFUND' && $op['effect_bucket'] === 'RECEIVABLE') $financial['paid_amount'] -= $amount;
+                if ($op['op_kind'] === 'CUSTOMER_PAY' && $op['effect_bucket'] === 'UNAPPLIED') $financial['unapplied_amount'] += $amount;
+                if ($op['op_kind'] === 'APPLY_UNAPPLIED' || ($op['op_kind'] === 'CUSTOMER_REFUND' && $op['effect_bucket'] === 'UNAPPLIED')) $financial['unapplied_amount'] -= $amount;
+                if ($op['op_kind'] === 'DEPOSIT_IN') $financial['deposit_balance'] += $amount;
+                if (in_array($op['op_kind'], ['DEPOSIT_REFUND','DEPOSIT_DEDUCT'], true)) $financial['deposit_balance'] -= $amount;
+                if ($op['op_kind'] === 'REVERSAL') {
+                    $source = empty($op['source_op_id'])?null:$ctx->db->get('financial_operations', $op['source_op_id']);
+                    if($source){
+                        if($source['op_kind']==='DEPOSIT_IN')$financial['deposit_balance']-=$amount;
+                        if(in_array($source['op_kind'],['DEPOSIT_REFUND','DEPOSIT_DEDUCT'],true))$financial['deposit_balance']+=$amount;
+                        if($source['op_kind']==='APPLY_UNAPPLIED'||($source['op_kind']==='CUSTOMER_REFUND'&&$source['effect_bucket']==='UNAPPLIED'))$financial['unapplied_amount']+=$amount;
+                        if($source['op_kind']==='CUSTOMER_PAY'&&$source['effect_bucket']==='UNAPPLIED')$financial['unapplied_amount']-=$amount;
+                    }
+                    if ($source && ($source['effect_bucket'] ?? '') === 'RECEIVABLE') {
+                        if (in_array($source['op_kind'], ['CUSTOMER_PAY','APPLY_UNAPPLIED'], true)) $financial['paid_amount'] -= $amount;
+                        if ($source['op_kind'] === 'CUSTOMER_REFUND') $financial['paid_amount'] += $amount;
+                    }
                 }
+            }
+    
+            $row['financial_by_currency'][$code]=$financial;
+        }
+        $row+=$row['financial_by_currency'][$currency]??['invoice_amount'=>0,'paid_amount'=>0,'deposit_balance'=>0,'unapplied_amount'=>0];
+        $row['quote_amount']=null;$row['quote_currency']=null;
+        foreach($docByBooking[$b['id']]??[] as $doc){
+            if($doc['state']==='ISSUED'&&$doc['doc_kind']==='QUOTE'&&($doc['due_at']??'')>$now){
+                $row['quote_amount']=(float)$doc['total_amount'];$row['quote_currency']=$doc['currency_code'];break;
             }
         }
         $bookings[] = $row;

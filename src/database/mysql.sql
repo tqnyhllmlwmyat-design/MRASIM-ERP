@@ -1028,7 +1028,7 @@ CREATE TABLE `complaints` (
   CONSTRAINT `ck_t22_severity` CHECK (`severity` IN ('LOW','MEDIUM','HIGH','CRITICAL')),
   CONSTRAINT `ck_t22_state` CHECK (`state` IN ('OPEN','IN_PROGRESS','ESCALATED','RESOLVED','CLOSED')),
   CONSTRAINT `ck_t22_ver` CHECK (`row_version` >= 1)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `sync_conflicts` (
   `id` BINARY(16) NOT NULL,
@@ -1057,7 +1057,7 @@ CREATE TABLE `sync_conflicts` (
   KEY `ix_t23_02` (`org_id`, `entity_code`, `entity_id`),
   CONSTRAINT `ck_t23_state` CHECK (`state` IN ('OPEN','RESOLVED_LOCAL','RESOLVED_REMOTE','MERGED','DISMISSED')),
   CONSTRAINT `ck_t23_ver` CHECK (`row_version` >= 1)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 ALTER TABLE `financial_operations` ADD KEY `ix_t17_fk14` (`staff_user_id`);
 ALTER TABLE `financial_operations` ADD CONSTRAINT `fk_t17_14` FOREIGN KEY (`staff_user_id`) REFERENCES `users` (`id`) ON UPDATE RESTRICT ON DELETE RESTRICT;

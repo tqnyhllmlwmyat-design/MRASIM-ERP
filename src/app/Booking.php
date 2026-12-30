@@ -811,18 +811,29 @@ function bookingDeposit(Context $ctx, array $booking, array $policy, ?array $app
             }
         }
         $basis = 0;
+        if (finMoney($policy['deposit_value']??0,true)===0) return [finFormat(0),$currency];
         if ($approvedDoc) {
             $currency = $approvedDoc['currency_code'];
             $basis = finMoney($approvedDoc['total_amount'], true);
         } else {
-            try {
-                foreach (bookingSuggestedLines($ctx, $booking, $currency, $items) as $line) {
-                    $basis += bookingRoundCurrency($ctx, finProduct(finQuantity($line['quantity']), finMoney($line['unit_price'], true)), $currency);
-                }
-            } catch (Fault $fault) {
-                if ($fault->status !== 422 || $fault->getMessage() !== 'أدخل بنودًا بعملة الوثيقة عند وجود أسعار كتالوج بعملة أخرى.') {
-                    throw $fault;
-                }
+            // A percentage follows the priced resources' single currency.
+            // Mixed-currency requests need an approved commercial document.
+            $priced=$items;
+            if(!$priced)foreach(bookingGroup(bookingBlocks($ctx,$booking,['CONFIRMED','HOLD','REQUEST'])) as $block){
+                if($resource=$ctx->db->get('catalog_items',$block['resource_id']))$priced[]=$resource;
+            }
+            $currencies=[];
+            foreach($priced as $item){
+                [$price,$code]=bookingPrice($item,$booking['event_start_at'],$booking['display_timezone']);
+                if($price!==null)$currencies[$code]=true;
+            }
+            $meta=bookingMeta($booking);$extras=$meta['selected_extras']??[];
+            if(!empty($meta['selected_package']))$extras[]=$meta['selected_package'];
+            foreach($extras as $extra)if($extra['unit_price']!==null)$currencies[$extra['currency_code']]=true;
+            if(count($currencies)>1)throw new Fault(422,'يتطلب العربون النسبي عرضًا معتمدًا بعملة واحدة للموارد متعددة العملات.');
+            if($currencies)$currency=array_key_first($currencies);
+            foreach (bookingSuggestedLines($ctx, $booking, $currency, $items) as $line) {
+                $basis += bookingRoundCurrency($ctx, finProduct(finQuantity($line['quantity']), finMoney($line['unit_price'], true)), $currency);
             }
         }
         $rate = min(1000000, finMoney($policy['deposit_value'] ?? 0, true));

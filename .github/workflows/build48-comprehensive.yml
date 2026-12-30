@@ -1,8 +1,8 @@
-name: Build 48 Comprehensive Acceptance (no video)
+name: Build 48 Unified Defect Repair — Comprehensive Acceptance
 
 on:
   push:
-    branches: [qa/build48-comprehensive-acceptance]
+    branches: [qa/build48-comprehensive-acceptance, qa/build48-unified-defect-repair]
   workflow_dispatch:
 
 permissions:
@@ -123,6 +123,9 @@ jobs:
             node --check "$f"
           done
           echo "PASS: All modular & setup JS files syntax clean."
+
+      - name: Consistency regression tests (persist, refresh, retry, asset revision)
+        run: node --test qa/build48/comprehensive/consistency-regression.cjs
 
       - name: 4. Strict CSP & Zero-Forbidden-Controls Audit
         run: |
@@ -794,7 +797,7 @@ jobs:
       - name: Upload verified independent QA installer
         uses: actions/upload-artifact@v4
         with:
-          name: mrasim-build48-comprehensive-offline-qa
+          name: mrasim-build48-unified-repair-offline-qa
           path: verified-package/
           if-no-files-found: error
           retention-days: 7
@@ -869,7 +872,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: mrasim-build48-comprehensive-offline-qa
+          name: mrasim-build48-unified-repair-offline-qa
           path: verified-package
       - name: Verify delivered EXE and exact build metadata
         run: |

@@ -634,7 +634,7 @@ CREATE TABLE `financial_operations` (
   `beneficiary_mask` TEXT CHECK (`beneficiary_mask` IS NULL OR (typeof(`beneficiary_mask`) = 'text' AND length(`beneficiary_mask`) <= 80)),
   `beneficiary_snapshot_ref` TEXT CHECK (`beneficiary_snapshot_ref` IS NULL OR (typeof(`beneficiary_snapshot_ref`) = 'text' AND length(`beneficiary_snapshot_ref`) <= 128 AND length(`beneficiary_snapshot_ref`) = length(CAST(`beneficiary_snapshot_ref` AS BLOB)))),
   `executed_by_user_id` BLOB CHECK (`executed_by_user_id` IS NULL OR (typeof(`executed_by_user_id`) = 'blob' AND length(`executed_by_user_id`) = 16)),
-  `staff_user_id` BLOB REFERENCES `users` (`id`) ON UPDATE RESTRICT ON DELETE RESTRICT,
+  `staff_user_id` BLOB CHECK (`staff_user_id` IS NULL OR (typeof(`staff_user_id`) = 'blob' AND length(`staff_user_id`) = 16)) REFERENCES `users` (`id`) ON UPDATE RESTRICT ON DELETE RESTRICT,
   `verified_at` TEXT CHECK (`verified_at` IS NULL OR (typeof(`verified_at`) = 'text')),
   `executed_at` TEXT CHECK (`executed_at` IS NULL OR (typeof(`executed_at`) = 'text')),
   `posted_at` TEXT CHECK (`posted_at` IS NULL OR (typeof(`posted_at`) = 'text')),

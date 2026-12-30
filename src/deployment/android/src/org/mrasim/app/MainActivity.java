@@ -530,6 +530,25 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public String installation(){return config.toString();}
         @JavascriptInterface public synchronized String get(String k){try(Cursor c=db.rawQuery("SELECT v FROM kv WHERE k=?",new String[]{k})){return c.moveToFirst()?unprotect(k,c.getString(0)):"";}catch(Exception e){return "";}}
         @JavascriptInterface public synchronized boolean put(String k,String v){if(k.length()>256||v.length()>8_000_000)return false;try{ContentValues c=new ContentValues();c.put("k",k);c.put("v",protect(k,v));return db.insertWithOnConflict("kv",null,c,SQLiteDatabase.CONFLICT_REPLACE)!=-1;}catch(Exception e){return false;}}
+        // Atomic compare-and-swap across native WebView bridge instances.
+        // Return 1=stored, 0=concurrent edit, -1=storage failure.
+        @JavascriptInterface public int compareAndPutDrafts(String expected,String replacement){
+            if(expected==null||replacement==null||replacement.length()>8_000_000)return -1;
+            try{
+                db.beginTransaction();
+                try{
+                    String current="";
+                    try(Cursor cursor=db.rawQuery("SELECT v FROM kv WHERE k=?",new String[]{"drafts"})){
+                        if(cursor.moveToFirst())current=unprotect("drafts",cursor.getString(0));
+                    }
+                    if(!current.equals(expected))return 0;
+                    ContentValues values=new ContentValues();
+                    values.put("k","drafts");values.put("v",protect("drafts",replacement));
+                    if(db.insertWithOnConflict("kv",null,values,SQLiteDatabase.CONFLICT_REPLACE)==-1)return -1;
+                    db.setTransactionSuccessful();return 1;
+                } finally {db.endTransaction();}
+            }catch(Exception e){return -1;}
+        }
         @JavascriptInterface public synchronized String request(String query,String payload,String csrf){
             JSONObject result=new JSONObject(); HttpsURLConnection c=null;
             try{if(query.length()>8192||!query.startsWith("?")||query.contains("#")||payload.length()>12_000_000)throw new Exception();

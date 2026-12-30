@@ -654,7 +654,7 @@
       <div class="m2a-dur-inputs">
         <input type="number" class="m2a-dh" min="0" max="24" value="${Math.floor(mins / 60)}" />
         <span class="m2a-hint">ساعة</span>
-        <input type="number" class="m2a-dm" min="0" max="59" step="5" value="${mins % 60}" />
+        <input type="number" class="m2a-dm" min="0" max="59" step="1" value="${mins % 60}" />
         <span class="m2a-hint">دقيقة</span>
         <span class="m2a-hint m2a-dpreview" style="margin-right:auto;color:var(--emerald-800);">${formatDurationAr(mins)} (${mins} د)</span>
       </div>

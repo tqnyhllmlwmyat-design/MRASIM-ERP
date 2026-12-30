@@ -282,7 +282,7 @@
       due_at: isEdit ? String(existingInv.due_at || P5.util.todayIso()).slice(0,10) : P5.util.todayIso(),
       notes: isEdit ? (existingInv.notes || '') : '',
       lines: isEdit && Array.isArray(existingInv.lines) && existingInv.lines.length
-        ? existingInv.lines.map(l => ({ desc: l.desc || '', qty: l.qty || 1, unit_price: l.unit_price != null ? l.unit_price : (l.amount || 0) }))
+        ? existingInv.lines.map(l => ({ desc: l.desc || '', qty: l.qty ?? 1, unit_price: l.unit_price != null ? l.unit_price : (l.amount || 0) }))
         : [{ desc: 'إيجار القاعة وباقة المناسبة', qty: 1, unit_price: isEdit ? (existingInv.total_amount || 0) : 0 }]
     };
 
@@ -414,7 +414,8 @@
         renderLines();
 
         partialBtn.addEventListener('click',async()=>{
-          if(!form.booking_id)return P5.ui.toast('اختر الحجز أولاً.','err');
+          if(!el.querySelector('#m47UseSource').checked&&normalizedLines.some(l=>!Number.isFinite(l.qty)||l.qty<=0||!Number.isFinite(l.unit_price)||l.unit_price<0))return P5.ui.toast('تحقق من الكميات والأسعار.','err');
+           if(!form.booking_id)return P5.ui.toast('اختر الحجز أولاً.','err');
           try{
             partial=await API.db.command('document.invoiceSources',{booking_id:form.booking_id});
             if(!partial.source_id||!partial.lines.length){partial=null;partialWrap.textContent='لا توجد بنود مصدر متبقية.';return;}
@@ -437,9 +438,9 @@
             .filter(l => (l.desc || '').trim() || (l.unit_price > 0))
             .map(l => ({
               desc: (l.desc || 'بند فاتورة').trim(),
-              qty: Number(l.qty) || 1,
+              qty: Number(l.qty),
               unit_price: Number(l.unit_price) || 0,
-              amount: P5.money.mul(l.qty || 1, l.unit_price || 0)
+              amount: P5.money.mul(l.qty, l.unit_price ?? 0)
             }));
 
           if(!form.booking_id)return P5.ui.toast('اختر حجزًا مرتبطًا بالفاتورة.','err');
@@ -604,7 +605,7 @@
                 ${lines.map(l => `
                   <tr>
                     <td>${P5.util.esc(l.desc || '—')}</td>
-                    <td class="m5a-ltr">${P5.util.esc(l.qty || 1)}</td>
+                    <td class="m5a-ltr">${P5.util.esc(l.qty ?? 1)}</td>
                     <td class="m5a-ltr">${P5.util.esc(P5.money.fmt(l.unit_price != null ? l.unit_price : l.amount, doc.currency_code))}</td>
                     <td class="m5a-ltr"><strong>${P5.util.esc(P5.money.fmt(l.amount, doc.currency_code))}</strong></td>
                   </tr>

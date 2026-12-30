@@ -296,9 +296,11 @@
       const ua = this.toUnits(a);
       const ub = this.toUnits(b);
       const sign = (ua < 0 ? -1 : 1) * (ub < 0 ? -1 : 1);
-      const prod = Math.abs(ua) * Math.abs(ub);
-      const rounded = Math.floor((prod + SCALE / 2) / SCALE);
-      return this.fromUnits(sign * rounded);
+      if(!Number.isSafeInteger(ua)||!Number.isSafeInteger(ub))return NaN;
+      const scale=BigInt(SCALE),prod=BigInt(Math.abs(ua))*BigInt(Math.abs(ub));
+      const rounded=(prod+scale/2n)/scale;
+      if(rounded>BigInt(Number.MAX_SAFE_INTEGER))return NaN;
+      return this.fromUnits(sign*Number(rounded));
     },
     divHalfUp(a, b) {
       const ub = this.toUnits(b);
@@ -422,10 +424,11 @@
     },
     isLocked(accountId, isoDateOrTs) {
       if (!accountId || !isoDateOrTs) return null;
-      const t = String(isoDateOrTs).length === 10 ? (isoDateOrTs + 'T12:00:00Z') : String(isoDateOrTs);
+      const ts=(value,end=false)=>Date.parse(String(value).length===10?value+(end?'T23:59:59.999Z':'T00:00:00Z'):String(value).replace(' ','T')+(String(value).endsWith('Z')||/[+-]\d\d:\d\d$/.test(String(value))?'':'Z'));
+      const t=ts(isoDateOrTs);
       const ranges = this.getClosedRanges(accountId);
       for (const r of ranges) {
-        if (r.from && r.to && t >= r.from && t <= r.to) return r;
+        if (r.from && r.to && t >= ts(r.from) && t <= ts(r.to,true)) return r;
       }
       return null;
     },

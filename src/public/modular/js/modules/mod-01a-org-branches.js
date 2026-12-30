@@ -856,12 +856,12 @@
       timezone_name: org.timezone_name || 'Asia/Aden',
       default_currency: org.default_currency || 'YER-OLD',
       hold_minutes: org.hold_minutes != null ? org.hold_minutes : 120,
-      deposit_percent: bp.deposit_percent != null ? bp.deposit_percent : 30,
-      max_days: bp.max_days != null ? bp.max_days : 365,
-      contract_required: Boolean(bp.contract_required),
-      phone: pc.phone || '',
-      email: pc.email || '',
-      address: pc.address || '',
+      deposit_percent: bp.deposit_percent ?? (['PERCENT','PERCENTAGE'].includes(bp.deposit_mode) ? bp.deposit_value : 0) ?? 0,
+      max_days: bp.max_days ?? bp.max_future_days ?? 730,
+      contract_required: Boolean(bp.contract_required ?? bp.confirm_with_contract),
+      phone: pc.phone ?? pc.display_phone ?? '',
+      email: pc.email ?? pc.display_email ?? '',
+      address: pc.address ?? pc.address_text ?? '',
       map_url: pc.map_url || '',
       row_version: org.row_version || 1
     };
@@ -890,8 +890,8 @@
           </div>
           <div class="m1a-kpi is-ok">
             <span class="m1a-kpi-label">سياسة العربون والعقد</span>
-            <span class="m1a-kpi-val">${esc((org.booking_policy && org.booking_policy.deposit_percent) || 0)}%</span>
-            <span class="m1a-kpi-meta">${org.booking_policy && org.booking_policy.contract_required ? 'يشترط عقد معتمد قبل التأكيد' : 'التأكيد متاح بدون عقد مسبق'}</span>
+            <span class="m1a-kpi-val">${org.booking_policy?.deposit_mode==='FIXED'&&org.booking_policy?.deposit_percent==null?esc(org.booking_policy.deposit_value)+' '+esc(org.booking_policy.deposit_currency||org.default_currency):esc(buildOrgDraftFromDb().deposit_percent)+'%'}</span>
+            <span class="m1a-kpi-meta">${buildOrgDraftFromDb().contract_required ? 'يشترط عقد معتمد قبل التأكيد' : 'التأكيد متاح بدون عقد مسبق'}</span>
           </div>
           <div class="m1a-kpi is-info">
             <span class="m1a-kpi-label">قفل النسخة والتحديث</span>
@@ -1104,7 +1104,7 @@
         await API.db.command('org.update',{display_name:displayName,legal_name:legalName,
           timezone_name:orgDraft.timezone_name,default_currency:orgDraft.default_currency,
           address,phone,email,map_url:mapUrl,hold_minutes:holdMinutes,
-          deposit_percent:depositPercent,contract_required:Boolean(orgDraft.contract_required),max_days:maxDays},
+          ...((curOrg.booking_policy?.deposit_mode==='FIXED'&&curOrg.booking_policy?.deposit_percent==null&&depositPercent===0)?{}:{deposit_percent:depositPercent}),contract_required:Boolean(orgDraft.contract_required),max_days:maxDays},
           curOrg.id,Number(expectedVer));
         orgDirty=false; orgSimulatedStaleVersion=false; orgDraft=buildOrgDraftFromDb();
         renderOrgSettings(container);

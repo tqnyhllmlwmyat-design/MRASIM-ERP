@@ -669,7 +669,7 @@
               await API.db.command('finance.receive',{booking_id:formState.booking_id,invoice_id:formState.purpose==='DEPOSIT'?null:formState.invoice_id,
                 purpose:formState.purpose==='DEPOSIT'?'DEPOSIT':formState.purpose==='UNAPPLIED'||formState.purpose==='ADVANCE'?'ADVANCE':'RENT',
                 currency:formState.currency,channel:formState.channel,account_id:formState.channel_account_id,
-                amount:formState.amount,reference:formState.external_reference});
+                amount:formState.amount,reference:formState.external_reference,transaction_date:formState.posted_date,proof_reference:formState.proof_reference,notes:formState.notes});
             }catch(error){paintForm({code:409,error:error.message});return;}
             P5.ui.toast('تم تسجيل السند وإرساله للمطابقة المستقلة.', 'success');
             close();
@@ -717,8 +717,8 @@
               <input class="m5a-input" id="m5cVerProof" value="${esc(op.proof_reference || '')}" placeholder="مثال: KRM-STMT-2026-881" />
             </div>
             <div class="m5a-field">
-              <label class="m5a-label">تاريخ الترحيل (يخضع لقفل الفترة 409) *</label>
-              <input type="date" class="m5a-input m5c-ltr" id="m5cVerDate" value="${esc(op.requested_date || P5.util.todayIso())}" />
+              <label class="m5a-label">تاريخ الترحيل الفعلي (يسجله الخادم عند المطابقة)</label>
+              <input type="date" class="m5a-input m5c-ltr" id="m5cVerDate" readonly value="${esc(P5.util.todayIso())}" />
             </div>
           </div>
         </div>
@@ -1129,7 +1129,8 @@
           <div><div class="m5c-kv-lbl">المُسجّل (Maker)</div><div class="m5c-kv-val">${esc(P5.util.getUserName(op.maker_user_id || op.requested_by_user_id || op.created_actor))}</div></div>
           <div><div class="m5c-kv-lbl">المراجع / المطابق</div><div class="m5c-kv-val">${esc(P5.util.getUserName(op.verified_by || op.decided_by_user_id || op.reviewer_user_id))}</div></div>
           ${op.executed_by_user_id ? `<div><div class="m5c-kv-lbl">المنفّذ (Executor)</div><div class="m5c-kv-val">${esc(P5.util.getUserName(op.executed_by_user_id))}</div></div>` : ''}
-          <div><div class="m5c-kv-lbl">تاريخ الترحيل</div><div class="m5c-kv-val m5c-ltr">${esc(String(op.posted_at || op.created_at || '—').slice(0, 19).replace('T', ' '))}</div></div>
+          <div><div class="m5c-kv-lbl">تاريخ العملية المصرح به</div><div class="m5c-kv-val">${esc(op.transaction_date||'—')}</div></div>
+           <div><div class="m5c-kv-lbl">تاريخ الترحيل</div><div class="m5c-kv-val m5c-ltr">${esc(String(op.posted_at || op.created_at || '—').slice(0, 19).replace('T', ' '))}</div></div>
         </div>
         ${op.reason || op.notes ? `<div class="m5a-banner m5a-banner-info">${esc(op.reason || op.notes)}</div>` : ''}
         <div class="m5a-card">

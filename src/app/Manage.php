@@ -41,19 +41,26 @@ function orgSave(Context $ctx, array $data, ?int $version=null): array
     $org = $ctx->org;
     if($version!==null) expectVersion($org,$version);
     $policy = unpackJson($org['booking_policy']);
-    if (array_key_exists('deposit_percent', $data)) $policy['deposit_percent'] = boundedInt($data['deposit_percent'], 0, 100);
-    if (array_key_exists('contract_required', $data)) $policy['contract_required'] = (bool) $data['contract_required'];
-    if (!empty($data['max_days'])) $policy['max_days'] = boundedInt($data['max_days'], 1, 1800);
+    if (array_key_exists('deposit_percent', $data)) {
+        $percent=boundedInt($data['deposit_percent'],0,100);
+        $policy['deposit_percent']=$percent;
+        $policy['deposit_mode']='PERCENT'; $policy['deposit_value']=$percent;
+    }
+    if (array_key_exists('contract_required', $data)) $policy['confirm_with_contract']=$policy['contract_required']=(bool)$data['contract_required'];
+    if (!empty($data['max_days'])) $policy['max_future_days']=$policy['max_days']=boundedInt($data['max_days'],1,1800);
     $flags=moduleFlags($org);
     $next=moduleChoices($data,$flags);
     if ($flags['suppliers'] && !$next['suppliers'] && $ctx->db->one("SELECT id FROM work_orders WHERE org_id=? AND work_kind='SUPPLIER_ORDER' AND state NOT IN ('CLOSED','CANCELLED') LIMIT 1",[bytes($org['id'])])) {
         throw new Fault(409,'أغلق أو ألغِ تكليفات الموردين القائمة قبل تعطيل الوحدة؛ لن تُحذف الالتزامات السابقة.');
     }
     $policy['modules']=$next;
+    if(isset($data['default_currency'])&&($policy['deposit_currency']??$org['default_currency'])===$org['default_currency']&&($policy['deposit_mode']??'NONE')!=='FIXED')$policy['deposit_currency']=choiceValue($data['default_currency'],['YER-OLD','YER-NEW','SAR','USD']);
     $contact = unpackJson($org['public_contact']);
     foreach (['address'=>250,'phone'=>40,'email'=>254,'map_url'=>250] as $field=>$length) {
         if (!array_key_exists($field, $data)) continue;
         $contact[$field] = label($data[$field], $length, false);
+        $alias=['phone'=>'display_phone','email'=>'display_email','address'=>'address_text'][$field]??null;
+        if($alias!==null)$contact[$alias]=$contact[$field];
         if ($field === 'email' && $contact[$field] !== '' && !filter_var($contact[$field], FILTER_VALIDATE_EMAIL)) throw new Fault(422, 'البريد العام غير صالح.');
         if ($field === 'map_url' && $contact[$field] !== '' && !str_starts_with($contact[$field], 'https://')) throw new Fault(422, 'أدخل رابط موقع يبدأ بـ HTTPS.');
     }

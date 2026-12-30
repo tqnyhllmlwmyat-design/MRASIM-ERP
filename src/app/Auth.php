@@ -25,7 +25,8 @@ function startAppSession(array $config): void
     }
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
-    ini_set('session.gc_maxlifetime', '2592000');
+    // Server-side session records expire after 12 hours; do not retain PHP session files longer by default.
+    ini_set('session.gc_maxlifetime', '43200');
     session_name('mrasim_session');
     session_set_cookie_params([
         'lifetime' => 0, 'path' => '/', 'secure' => $secure, 'httponly' => true, 'samesite' => 'Lax',
@@ -698,6 +699,7 @@ function authProfile(Context $ctx, array $data): array
     if (array_key_exists('phone', $data) || array_key_exists('phone_e164', $data)) {
         $phone = authPhone($data['phone'] ?? $data['phone_e164'] ?? null);
         if ($phone !== $user['phone_e164']) {
+            if (!authPasswordMatches($ctx->db,$user,$data['current_password']??null)) throw new Fault(403,'أدخل كلمة المرور الحالية لتغيير رقم الهاتف.');
             $changes += ['phone_e164' => $phone, 'phone_verified_at' => null];
         }
     }

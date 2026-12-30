@@ -518,7 +518,10 @@ function finReceive(Context $ctx, array $data, bool $customer): array
     );
     $event = audit($ctx->db, 'DOMAIN_ACTION', $op['org_id'], $op['unit_id'], $ctx->actor, [
         'action' => 'receive.captured', 'operation_id' => hex($op['id']), 'booking_id' => hex($booking['id']),
-    ]);
+        'transaction_date'=>finTransactionDate($data['transaction_date']??null),
+        'proof_reference'=>label($data['proof_reference']??'',160,false),
+        'notes'=>label($data['notes']??'',700,false),
+    ], ['entity_id'=>$op['id'],'result_code'=>'RECEIPT_CAPTURE_V1']);
     if ($customer && $booking['owner_user_id']) {
         workflowNotify($ctx, $event, $op['unit_id'], $booking['owner_user_id'], 'STAFF', 'PAYMENT_REVIEW_REQUIRED', [
             'id' => hex($op['id']), 'booking_ref' => $booking['booking_ref'], 'message' => 'إثبات دفعة جديد بانتظار المطابقة',
@@ -600,7 +603,7 @@ function finVerify(Context $ctx, array $op, array $data): array
     $event = audit($ctx->db, 'DOMAIN_ACTION', $op['org_id'], $op['unit_id'], $ctx->actor, [
         'action' => 'receive.posted', 'operation_id' => hex($op['id']), 'effect_bucket' => $bucket,
         'proof_id' => hex($proof['id'] ?? null), 'proof_digest' => hex($proof['sha256_digest'] ?? null), 'match_note' => $note,
-    ]);
+    ],['entity_id'=>$op['id'],'result_code'=>'RECEIPT_MATCH_V1']);
     if ($booking['customer_user_id']) {
         workflowNotify($ctx, $event, $op['unit_id'], $booking['customer_user_id'], 'CUSTOMER', 'PAYMENT_RECEIPT_ISSUED', [
             'id' => hex($doc['id']), 'document_no' => $doc['document_no'], 'message' => 'صدر سند قبض الدفعة',
@@ -809,9 +812,17 @@ function finBeneficiary(Context $ctx, string $supplierId, string $channel): arra
     ];
 }
 
+function finTransactionDate(mixed $value): ?string
+{
+    if($value===null||$value==='')return null;
+    if(!is_string($value)||!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$value)||!checkdate((int)substr($value,5,2),(int)substr($value,8,2),(int)substr($value,0,4)))throw new Fault(422,'تاريخ المعاملة غير صالح.');
+    return $value;
+}
+
 function finMovementSummary(array $data): array
 {
     $summary = ['version' => 1, 'reason' => label($data['reason'] ?? $data['note'] ?? null, 700)];
+    if(($date=finTransactionDate($data['transaction_date']??null))!==null)$summary['transaction_date']=$date;
     if (!empty($data['reference'])) {
         $summary['proposed_reference'] = finReference($data['reference']);
     }

@@ -77,7 +77,7 @@
         return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
       }
     } catch (_) { /* fallback below */ }
-    return checksumSync(str);
+    throw new Error('SHA-256 غير متاح في هذه البيئة؛ لا يمكن تأكيد البصمة.');
   }
 
   function formatBytes(bytes) {
@@ -405,14 +405,14 @@
         valid,
         broken,
         legacyUnchained,
-        status: broken > 0 ? 'WARN' : 'VERIFIED'
+        status: broken > 0 ? 'WARN' : 'UNVERIFIED'
       };
     },
 
     exportCsv(rows) {
       const list = Array.isArray(rows) ? rows : this.list({});
       const header = ['ID', 'Timestamp', 'Actor', 'Role', 'Branch', 'Action', 'EntityType', 'EntityID', 'Summary', 'Digest'];
-      const escCsv = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+      const escCsv = v => { let s=String(v==null?'':v);if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;return `"${s.replace(/"/g,'""')}"`; };
       const lines = [header.join(',')].concat(list.map(r => [
         r.id, r.timestamp, r.actor_name, r.actor_role, r.branch_id, r.action, r.entity_type, r.entity_id, r.summary, r.event_digest || ''
       ].map(escCsv).join(',')));
@@ -593,6 +593,8 @@
       const rows = ensureTable('sync_queue');
       const stats = { total: rows.length, PENDING: 0, RETRYING: 0, SYNCED: 0, FAILED: 0, CONFLICT: 0 };
       rows.forEach(r => { if (stats[r.status] !== undefined) stats[r.status]++; });
+      const out=API.db.getAll().branch_sync?.outbox;
+      if(out){stats.total=Number(out.queued);stats.PENDING=Number(out.pending);stats.SYNCED=Number(out.acknowledged);stats.displayed=rows.length;stats.truncated=stats.total>rows.length;}
       return stats;
     },
 
@@ -605,7 +607,7 @@
       try{
         const r=await global.MRASIM_SQL_ADAPTER.syncNow(db.meta.orgId);
         await API.db.load();
-        return {ok:!r.retry||r.delivered>0,synced:r.delivered||0,pending:r.pending,error:r.retry?'لم تؤكد الجهة المركزية التسليم؛ بقيت الدفعة في الطابور.':null};
+        return {ok:true,retry:Boolean(r.retry),synced:r.delivered||0,pending:r.pending,policy:r.policy,intent:r.intent,error:r.retry?'لم تؤكد الجهة المركزية التسليم؛ بقيت الدفعة في الطابور.':null};
       }catch(e){return {ok:false,error:e.message};}
     },
     async retryItem(id) {

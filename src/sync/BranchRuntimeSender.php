@@ -89,7 +89,7 @@ final class BranchRuntimeSender
             !$this->fence->isBranchSender($this->identity->authority(),$this->identity->node(),$this->identity->partition(),$this->profile->epoch()))
             throw new InvalidArgumentException('Branch policy runtime unavailable.');
         $ca=$this->verifiedCa();$this->fence->assertRequestWindow(9);
-        $request=BranchGlobalPolicy::request($this->identity,$this->fence);
+        $request=BranchGlobalPolicy::request($this->identity,$this->fence,2);
         $ssl=['verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false,'peer_fingerprint'=>['sha256'=>$this->profile->certificatePin()],'cafile'=>$ca];
         $ctx=stream_context_create(['ssl'=>$ssl,'http'=>['method'=>'POST',
             'header'=>"Content-Type: application/json\r\nAccept: application/json\r\nConnection: close\r\n",'content'=>$request,

@@ -118,7 +118,7 @@ function modularBookings(Context $ctx,array $rows): array
         $b['booking_no']=$b['booking_ref'];$b['item_id']=$b['resource_id'];
         $b['item_name']=$b['hall_name'];$b['customer_id']=$b['customer_user_id'];$b['customer_phone']=$b['phone'];
         $b['event_title']=$p['event_title']??$b['event_type'];$b['total_amount']=$b['invoice_amount'];
-        $b['deposit_paid']=$b['paid_amount'];$b['deposit_required']=$b['deposit_required']??0;
+        $b['deposit_paid']=$b['paid_amount'];$b['received_amount']=$b['paid_amount']+($b['unapplied_amount']??0);$b['deposit_required']=$b['deposit_required']??0;
         $b['alt_offer']=null;
         if(isset($b['alternative'])){
             $a=$b['alternative'];$meta=$p['alternative']??[];
@@ -135,7 +135,8 @@ function modularCustomers(Context $ctx,array $state):array
     $bookings=[];
     foreach($state['bookings'] as $b)if(!empty($b['customer_user_id'])&&$ctx->can('bookings',requireId($b['unit_id'])))$bookings[$b['customer_user_id']]=$b;
     // The CRM scope is held in the existing user policy. It is not an auth grant.
-    $users=$ctx->db->all("SELECT * FROM users WHERE JSON_EXTRACT(notification_preferences,'$.crm.unit_id') IS NOT NULL");
+    $jsonOrg=$ctx->db->mysql?"JSON_UNQUOTE(JSON_EXTRACT(notification_preferences,'$.crm.org_id'))":"JSON_EXTRACT(notification_preferences,'$.crm.org_id')";
+    $users=$ctx->db->all("SELECT * FROM users WHERE $jsonOrg = ?",[hex($ctx->org['id'])]);
     $byId=[];
     foreach($state['users'] as $u)if(isset($bookings[$u['id']]))$byId[$u['id']]=$u;
     foreach($users as $u){

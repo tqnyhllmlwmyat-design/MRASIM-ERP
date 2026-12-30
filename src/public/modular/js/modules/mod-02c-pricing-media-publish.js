@@ -490,7 +490,7 @@
   function resolveItemCoverMedia(item) {
     const mediaList = API.db.get('catalog_media').filter(m => m.item_id === item.id);
     const cover = mediaList.find(m => m.is_cover) || mediaList[0] || null;
-    if (cover && (cover.source_type === 'DATA_URI' || cover.source_type === 'HTTPS') && cover.asset_url) {
+    if (cover && (cover.source_type === 'DATA_URI' || cover.source_type === 'HTTPS' || (cover.source_type === 'UPLOAD' && /^\.\/api\.php\?r=file&id=[a-f0-9]{32}&org=[\w%.-]+$/i.test(cover.asset_url))) && cover.asset_url) {
       return { type: 'IMG', url: cover.asset_url, theme: cover.theme_key || item.price_rules?.photo || 'hall' };
     }
     return { type: 'THEME', theme: (cover && cover.theme_key) || item.price_rules?.photo || 'hall' };
@@ -843,9 +843,7 @@
           item.price_rules.rules.push(ruleObj);
           logAudit('catalog.price.save', item.item_code, `إضافة قاعدة تسعير «${lbl}» (${formatMoney(price, item.currency_code)})`);
         }
-        item.row_version = (item.row_version || 1) + 1;
-        item.updated_at = nowIso();
-        await API.db.command('catalog.save',{price_rules:{rules:item.price_rules.rules}},item.id,Number(item.row_version)-1);
+        await API.db.command('catalog.save',{price_rules:{rules:item.price_rules.rules}},item.id,Number(item.row_version));
         close();
         API.toast('تم حفظ قاعدة التسعير الموسمية وتحديث الكتالوج.');
         if (onDone) onDone();
@@ -858,10 +856,8 @@
     const item = db.catalog_items.find(i => i.id === entry.item.id);
     if (!item || !Array.isArray(item.price_rules?.rules)) return;
     const removed = item.price_rules.rules.splice(entry.idx, 1)[0];
-    item.row_version = (item.row_version || 1) + 1;
-    item.updated_at = nowIso();
     logAudit('catalog.price.delete', item.item_code, `حذف قاعدة التسعير «${removed?.label || removed?.name || ''}»`);
-    try {await API.db.command('catalog.save',{price_rules:{rules:item.price_rules.rules}},item.id,Number(item.row_version)-1);}
+    try {await API.db.command('catalog.save',{price_rules:{rules:item.price_rules.rules}},item.id,Number(item.row_version));}
     catch(err){API.toast(err.message);return;}
     API.toast('تم حذف قاعدة التسعير بنجاح.');
     if (onDone) onDone();
@@ -1701,12 +1697,8 @@
             const target = d.catalog_items.find(x => x.id === id);
             if (!target || target.state !== 'ACTIVE') return;
             const nextVal = Number(target.is_public) === 1 ? 0 : 1;
-            target.is_public = nextVal;
-            if (nextVal === 1 && !target.published_at) target.published_at = nowIso();
-            target.row_version = (target.row_version || 1) + 1;
-            target.updated_at = nowIso();
-            logAudit('catalog.publish', target.item_code, `${nextVal ? 'نشر' : 'إخفاء'} العنصر «${target.name}» في البوابة`);
-            await API.db.command('catalog.save',{is_public:Boolean(nextVal)},target.id,Number(target.row_version)-1);
+            try{await API.db.command('catalog.save',{is_public:Boolean(nextVal)},target.id,Number(target.row_version));}
+            catch(error){API.toast(error.message);return;}
             API.toast(nextVal ? 'تم نشر العنصر في البوابة العامة.' : 'تم تحويل العنصر إلى داخلي.');
             renderDigitalPortal(container, ctx);
           });

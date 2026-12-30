@@ -184,19 +184,22 @@ export function formCommandId(form,action,data,row=null) {
   const id=commandId();formCommands.set(form,{signature,id});return id;
 }
 
-let pendingUpdate=null;
+let pendingUpdate=null, updateGeneration=0;
 export function updateData(force=false) {
   if (pendingUpdate && !force) return pendingUpdate;
+  const generation=++updateGeneration;
   const job=(async()=>{
     const session=await api('session');
     if(globalThis.MrasimNative && session.org?.id!==JSON.parse(MrasimNative.installation()).orgId) throw new ApiError('هذا الخادم لا يطابق المنشأة المرتبطة بالتطبيق.',403);
-    state.session=session;
-    if (state.branch && !(session.units || []).some(unit=>unit===state.branch || unit.id===state.branch)) state.branch='';
+    if(generation!==updateGeneration)return state.data;
     const [pub,privateData]=await Promise.all([api('public'),session.user && !session.mustChangePassword?api('state'):Promise.resolve(null)]);
+    if(generation!==updateGeneration)return state.data;
+    if (state.branch && !(session.units || []).some(unit=>unit===state.branch || unit.id===state.branch)) state.branch='';
+    state.session=session;
     state.public=pub;
     if(globalThis.MrasimNative)MrasimNative.put('public',JSON.stringify(pub));
     state.data={...Object.fromEntries(keys.map(key=>[key,[]])),...(privateData || {})};
-    state.ready=true; state.loadError='';
+    state.ready=true; state.loadError='';state.refreshPending=false;
     setServerOnline(true);
     return state.data;
   })();
@@ -212,7 +215,7 @@ export async function act(action,data={},row=null,requestId=null) {
     data, requestId:requestId || commandId(),
   }});
   if (response?.csrf) state.session.csrf=response.csrf;
-  try {await updateData(true);}catch(error){if(response?.ok !== false) notify(error.message,'error');}
+  try {await updateData(true);}catch(error){state.refreshPending=true;if(response?.ok !== false) notify('تم الحفظ؛ تعذر تحديث العرض: '+error.message,'error');}
   rerender();
   return response;
 }
@@ -222,7 +225,7 @@ export function notify(text,type='success') {
   const toast=document.getElementById('toast');
   if (!toast) return;
   clearTimeout(toastTimer);
-  toast.textContent=String(text || '');
+  toast.textContent=String(text || '')+(state.refreshPending?' — العرض لم يتحدث بعد؛ ستعاد القراءة.':'');
   toast.dataset.type=type;
   toast.hidden=false;
   toastTimer=setTimeout(()=>{toast.hidden=true;},type==='error'?6500:3700);

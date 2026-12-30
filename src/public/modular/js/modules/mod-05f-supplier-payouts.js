@@ -262,7 +262,7 @@
   // =========================================================================
   async function supplierCommand(name,data,id,version){
     try {const result=await API.db.command(name,data,id,version);return {ok:true,op:getOps().find(o=>o.id===result.id)||result};}
-    catch(error){return {ok:false,code:409,error:error.message};}
+    catch(error){return {ok:false,code:error.status||500,error:error.message};}
   }
   async function createSupplierAccrual(woId,amount,desc){
     // Source is accepted quantities, and accrual is posted atomically with inspection.
@@ -272,19 +272,21 @@
     const src=getOps().find(o=>o.id===payload.accrual_id),acc=ACC.get(payload.fund_account_id);
     if(!src||!acc)return {ok:false,code:422,error:'اختر استحقاقًا مثبتًا وحساب صرف.'};
     return supplierCommand('finance.payout',{amount:payload.amount,account_id:acc.id,channel:acc.account_kind,
-      currency:payload.currency_code,reason:payload.note||'طلب صرف مستحق المورد'},src.id,Number(src.row_version));
+      currency:payload.currency_code,transaction_date:payload.posting_date?.slice(0,10),reason:payload.note||'طلب صرف مستحق المورد'},src.id,Number(src.row_version));
   }
   async function submitSupplierAdvanceRequest(payload){
     const wo=getWorkOrderById(payload.work_order_id),acc=ACC.get(payload.fund_account_id);
     if(!wo||!acc)return {ok:false,code:422,error:'اختر أمر التوريد وحساب الصرف.'};
-    return supplierCommand('finance.advance',{amount:payload.amount,account_id:acc.id,channel:acc.account_kind,reason:payload.note||'طلب مقدم المورد'},wo.id,Number(wo.row_version));
+    return supplierCommand('finance.advance',{amount:payload.amount,account_id:acc.id,channel:acc.account_kind,transaction_date:payload.posting_date?.slice(0,10),reason:payload.note||'طلب مقدم المورد'},wo.id,Number(wo.row_version));
   }
   async function reviewOp(opId,approve,reason){
     const op=getOps().find(o=>o.id===opId);
+    if(!op)return {ok:false,code:404,error:'لم تعد العملية موجودة، حدّث الشاشة.'};
     return supplierCommand('finance.approve',{decision:approve?'APPROVED':'REJECTED',reason:reason||'قرار مراجعة'},opId,Number(op.row_version));
   }
   async function executeOp(opId,extRef){
     const op=getOps().find(o=>o.id===opId);
+    if(!op)return {ok:false,code:404,error:'لم تعد العملية موجودة، حدّث الشاشة.'};
     return supplierCommand('finance.execute',{reference:extRef},opId,Number(op.row_version));
   }
   async function postAdvanceOffset(payload){
@@ -386,40 +388,12 @@
 
     let selSupId = initialSupId;
     let selCurr = initialCurr;
-    let selBenId = '';
     let selFundId = '';
 
     function computeBenHtml() {
-      const bens = (getDb().beneficiaries || []).filter(b => b.owner_kind === 'SUPPLIER' && b.owner_id === selSupId);
-      const exactMatch = bens.filter(b => !selCurr || b.currency_code === selCurr);
-      const list = exactMatch.length ? exactMatch : bens;
-      if (!list.length) {
-        selBenId = '';
-        return `<div class="m5a-banner m5a-banner-err">⚠ لا يوجد مستفيد بنكي مسجّل لهذا المورد (${U.esc(selSupId)}). يمكنك إضافته من شاشة #18 المستفيدون.</div>`;
-      }
-      if (!selBenId || !list.some(b => b.id === selBenId)) {
-        const active = list.find(b => b.state === 'ACTIVE' && b.beneficiary_verified_at);
-        selBenId = (active || list[0]).id;
-      }
-      const chosen = list.find(b => b.id === selBenId);
-      const isBlocked = !chosen || chosen.state !== 'ACTIVE' || !chosen.beneficiary_verified_at;
-      const optsHtml = UI.ddHtml('ben', list.map(b => ({
-        value: b.id,
-        label: `${b.id} · ${b.channel_name || b.channel_id} (${b.account_mask || '••••'})`,
-        meta: `${b.currency_code} · ${b.state === 'ACTIVE' ? 'معتمد' : 'بانتظار الاعتماد'}`
-      })), selBenId, 'اختر المستفيد...');
-      return `
-        <div class="m5f-benef-card ${isBlocked ? 'm5f-benef-blocked' : 'm5f-benef-ok'}">
-          <div class="m5a-field">
-            <label class="m5a-label">المستفيد البنكي / المحفظة (مقنّع أمنياً فقط)</label>
-            ${optsHtml}
-          </div>
-          ${isBlocked
-            ? `<div style="font-size:12px;font-weight:700;color:#991b1b;">⛔ بوابة التحقق (HTTP 422): هذا المستفيد (${U.esc(chosen ? chosen.id : '—')}) غير معتمد (${U.esc(chosen ? chosen.state : '')}) — يجب اعتماد بيانات المستفيد البنكي للمورد أولًا.</div>`
-            : `<div style="font-size:12px;font-weight:700;color:#166534;">✓ مستفيد معتمد وموثّق: <span class="m5f-mask">${U.esc(chosen.account_mask || '••••')}</span> · ${U.esc(chosen.channel_name || chosen.channel_id)} (${U.esc(chosen.currency_code)})</div>`
-          }
-        </div>
-      `;
+      const supplier=getSupplierById(selSupId);
+      const mask=supplier?.beneficiary_mask;
+      return '<div class="m5a-banner m5a-banner-info">'+(mask?'المستفيد البنكي المسجّل: '+U.esc(mask)+' — ':'')+'يختار الخادم المستفيد المسجّل والموثّق عند التحويل البنكي. لا يتطلب الصرف النقدي اختيار مستفيد بنكي.</div>';
     }
 
     function computeFundOptions() {
@@ -470,7 +444,7 @@
           <input type="text" class="m5a-input m5a-ltr" id="m5fWo" value="${U.esc(initialWo)}" placeholder="WO-SUP-...">
         </div>
         <div class="m5a-field">
-          <label class="m5a-label">تاريخ القيد المقترح</label>
+          <label class="m5a-label">تاريخ المعاملة (الترحيل وقت التنفيذ)</label>
           <input type="date" class="m5a-input m5a-ltr" id="m5fDate" value="${U.todayIso()}">
         </div>
       </div>
@@ -505,19 +479,13 @@
                   if (lbl) lbl.textContent = `${selCurr} — ${C.LABELS[selCurr]}`;
                 }
               }
-              selBenId = '';
               el.querySelector('#m5fBenBox').innerHTML = computeBenHtml();
               el.querySelector('#m5fFundBox').innerHTML = UI.ddHtml('fund', computeFundOptions(), selFundId, 'اختر حساب الصرف...');
               bindInner();
             } else if (id === 'curr') {
               selCurr = val;
-              selBenId = '';
               el.querySelector('#m5fBenBox').innerHTML = computeBenHtml();
               el.querySelector('#m5fFundBox').innerHTML = UI.ddHtml('fund', computeFundOptions(), selFundId, 'اختر حساب الصرف...');
-              bindInner();
-            } else if (id === 'ben') {
-              selBenId = val;
-              el.querySelector('#m5fBenBox').innerHTML = computeBenHtml();
               bindInner();
             } else if (id === 'fund') {
               selFundId = val;
@@ -533,11 +501,12 @@
           const woVal = el.querySelector('#m5fWo').value.trim();
           const dtVal = el.querySelector('#m5fDate').value;
           const noteVal = el.querySelector('#m5fNote').value.trim();
-          const res = isAdvance
+          btn.disabled=true;
+           let res;
+           try { res = await (isAdvance
             ? submitSupplierAdvanceRequest({
               supplier_id: selSupId,
               work_order_id: woVal || null,
-              beneficiary_id: selBenId,
               fund_account_id: selFundId,
               amount: amt,
               currency_code: selCurr,
@@ -548,13 +517,12 @@
               accrual_id: preAcc ? preAcc.id : null,
               supplier_id: selSupId,
               work_order_id: woVal || null,
-              beneficiary_id: selBenId,
               fund_account_id: selFundId,
               amount: amt,
               currency_code: selCurr,
               note: noteVal,
               posting_date: dtVal ? (dtVal + 'T12:00:00Z') : U.nowIso()
-            });
+            })); }catch(error){res={ok:false,code:error.status||500,error:error.message};} finally{btn.disabled=false;}
 
           if (!res.ok) {
             errBox.innerHTML = `<div class="m5a-banner m5a-banner-err">⛔ خطأ (${res.code || 400}): ${U.esc(res.error)}</div>`;

@@ -110,7 +110,7 @@ function profile(route) {
     const user=currentUser();
     if(state.session.branchExternalLocal)return accountPage(route,'الملف الشخصي',panel('بيانات وصول محلي موقّع',`<p>${esc(user.display_name)}</p><p dir="ltr">${esc(user.email_normalized)}</p><p>تُدار هوية الحساب وصلاحياته لدى المنشأة المانحة للإذن.</p>`),{side:actionBtn('logout','تسجيل الخروج','log-out','secondary')});
     const verified='<span class="p-badge">حساب محلي</span>';
-    const fields=field('الاسم الكامل','display_name',{required:true,max:160,value:user.display_name,autocomplete:'name'})+field('اسم المستخدم','email',{type:'text',required:true,max:254,value:user.email_normalized,autocomplete:'username'})+field('رقم الهاتف الدولي','phone',{type:'tel',value:user.phone_e164,placeholder:'+967…',max:16,autocomplete:'tel'})+field('كلمة المرور الحالية','current_password',{type:'password',autocomplete:'current-password',max:500,hint:'مطلوبة عند تغيير اسم المستخدم.'});
+    const fields=field('الاسم الكامل','display_name',{required:true,max:160,value:user.display_name,autocomplete:'name'})+field('اسم المستخدم','email',{type:'text',required:true,max:254,value:user.email_normalized,autocomplete:'username'})+field('رقم الهاتف الدولي','phone',{type:'tel',value:user.phone_e164,placeholder:'+967…',max:16,autocomplete:'tel'})+field('كلمة المرور الحالية','current_password',{type:'password',autocomplete:'current-password',max:500,hint:'مطلوبة عند تغيير اسم المستخدم أو رقم الهاتف.'});
     return accountPage(route,'الملف الشخصي',panel('بيانات الحساب',form('profile',fields,'حفظ البيانات'),verified),{side:actionBtn('logout','تسجيل الخروج','log-out','secondary')});
 }
 function security(route) {

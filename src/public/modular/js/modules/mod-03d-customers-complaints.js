@@ -41,7 +41,7 @@
     if (clean.indexOf('00967') === 0) clean = '+967' + clean.slice(5);
     else if (clean.indexOf('967') === 0) clean = '+967' + clean.slice(3);
     else if (clean.indexOf('+967') !== 0) clean = '+967' + clean.replace(/^0+/, '');
-    return clean;
+    return clean.replace(/^\+9670+/,'+967');
   }
 
   function computeCustomerLtv(customerId) {
@@ -315,8 +315,11 @@
   }
 
   function openResolveComplaintModal(cmp) {
-    var selState = cmp.state === 'OPEN' ? 'INVESTIGATING' : 'RESOLVED';
-    var selComp = cmp.compensation || 'NONE';
+    var selState = cmp.state === 'OPEN' ? 'INVESTIGATING' : cmp.state;
+    var saved=String(cmp.resolution_summary||'').split('\n');
+    var savedComp=saved.at(-1)?.match(/^التعويض المقترح: (NONE|DISCOUNT|VOUCHER|REFUND)$/);
+    var selComp = cmp.compensation || savedComp?.[1] || 'NONE';
+    if(savedComp)saved.pop();
 
     UI.modal({
       title: 'معالجة الشكوى — ' + cmp.ticket_no,
@@ -339,8 +342,8 @@
               { value: 'REFUND', label: 'طلب استرداد جزئي (يربط بالمالية)' }
             ], selComp) +
           '</div>' +
-          '<div class="m3a-field is-full"><label>السبب الجذري (Root Cause)</label><input type="text" class="m3a-input" id="m3dRoot" value="' + U.esc(cmp.root_cause || '') + '"></div>' +
-          '<div class="m3a-field is-full"><label>ملخص الحل والإجراء التصحيحي</label><textarea class="m3a-textarea" id="m3dSum">' + U.esc(cmp.resolution_summary || '') + '</textarea></div>' +
+          '<div class="m3a-field is-full"><label>السبب الجذري (Root Cause)</label><input type="text" class="m3a-input" id="m3dRoot" value="' + U.esc(cmp.root_cause || (savedComp?saved.shift():'') || '') + '"></div>' +
+          '<div class="m3a-field is-full"><label>ملخص الحل والإجراء التصحيحي</label><textarea class="m3a-textarea" id="m3dSum">' + U.esc(saved.join('\n')) + '</textarea></div>' +
         '</div>',
       onMount: function (el) {
         UI.bindDropdowns(el, { res_st: function (v) { selState = v; }, res_comp: function (v) { selComp = v; } });

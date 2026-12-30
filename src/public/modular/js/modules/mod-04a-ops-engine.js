@@ -755,7 +755,7 @@
     const wo=API.db.get('work_orders').find(w=>w.id===woId);
     if(!wo)return {ok:false,code:404,error:'المحضر غير متاح.'};
     try{const r=await API.db.command('work.check',{line_id:lineId,result,note},wo.id,Number(wo.row_version));return {ok:true,code:200,result:r};}
-    catch(error){return {ok:false,code:409,error:error.message};}
+    catch(error){return {ok:false,code:error.status||500,error:error.message};}
   }
 
   function evaluateBookingGates(bookingId, stage) {
@@ -928,7 +928,7 @@
     const b=API.db.get('bookings').find(x=>x.id===bookingId);
     if(!b)return {ok:false,code:404,error:'الحجز غير موجود.'};
     try{const result=await API.db.command(action,{note:opts?.notes||''},b.id,Number(opts?.expectedRowVersion??b.row_version));return {ok:true,code:200,booking:result};}
-    catch(error){return {ok:false,code:409,error:error.message,gateReport:evaluateBookingGates(bookingId,action==='booking.start'?'START':'CLOSE')};}
+    catch(error){return {ok:false,code:error.status||500,error:error.message,gateReport:evaluateBookingGates(bookingId,action==='booking.start'?'START':'CLOSE')};}
   }
 
   async function requestApproval(kind,target,payload){
@@ -936,7 +936,7 @@
     const wo=API.db.get('work_orders').find(w=>w.id===payload.work_order_id);
     if(!wo)return {ok:false,code:404,error:'محضر الفحص غير متاح.'};
     try{const r=await API.db.command('work.exception',{line_id:payload.line_id,reason:payload.note},wo.id,Number(wo.row_version));return {ok:true,code:200,approval:{id:r.approval_id||r.id}};}
-    catch(error){return {ok:false,code:409,error:error.message};}
+    catch(error){return {ok:false,code:error.status||500,error:error.message};}
   }
 
   async function decideApproval(approvalId, decision, opts) {
@@ -947,22 +947,11 @@
       if(rec.target_line_id&&o.acceptedByLine&&Object.hasOwn(o.acceptedByLine,rec.target_line_id)) data.accepted_quantity=o.acceptedByLine[rec.target_line_id];
       const r=await API.db.command('approval.decide',data,rec.id,Number(o.expectedRowVersion??rec.row_version));
       return {ok:true,code:200,approval:r};
-    }catch(error){return {ok:false,code:409,error:error.message};}
+    }catch(error){return {ok:false,code:error.status||500,error:error.message};}
   }
 
-  function setDefaultBeneficiary(benId) {
-    const bens = API.db.get('beneficiaries').slice();
-    const target = bens.find(b => b && b.id === benId);
-    if (!target) return { ok: false, code: 404, error: 'حساب المستفيد غير موجود.' };
-    if (target.state !== 'ACTIVE') return { ok: false, code: 409, error: 'لا يمكن تعيين حساب غير معتمد كافتراضي.' };
-    bens.forEach(b => {
-      if (b && b.owner_kind === target.owner_kind && b.owner_id === target.owner_id && b.currency_code === target.currency_code) {
-        b.is_default = (b.id === benId);
-      }
-    });
-    API.db.set('beneficiaries', bens);
-    logAudit('BENEFICIARY_DEFAULT_SET', benId, `تعيين ${benId} كحساب صرف افتراضي بعملة ${target.currency_code}`);
-    return { ok: true, code: 200, beneficiary: target };
+  function setDefaultBeneficiary() {
+    return {ok:false,code:422,error:'الحساب الافتراضي هو المستفيد الموثق في سجل المورد؛ لا يمكن تغييره محليًا.'};
   }
 
   /* =========================================================================

@@ -133,7 +133,7 @@ final class ModularBridge
         if(is_array($state['branch_sync'])&&$state['branch_sync']['runtime_active']){
             $rows=$ctx->db->all("SELECT q.id,q.unit_id,q.entity_id,q.reason_code,q.occurred_at,
                 EXISTS(SELECT 1 FROM audit_events d WHERE d.org_id=q.org_id AND d.unit_id=q.unit_id AND d.created_actor=q.created_actor AND d.entity_id=q.entity_id AND d.reason_code=q.reason_code AND d.event_kind='MIGRATION_EVENT' AND d.result_code='BRANCH_BATCH_OUT_DELIVERED_V1') AS acked
-                FROM audit_events q WHERE q.org_id=? AND q.event_kind='MIGRATION_EVENT' AND q.result_code='BRANCH_BATCH_OUT_PENDING_V1' AND q.created_actor LIKE 'sync-outbox:%' ORDER BY q.occurred_at DESC LIMIT 500",[bytes($ctx->org['id'])]);
+                FROM audit_events q WHERE q.org_id=? AND q.event_kind='MIGRATION_EVENT' AND q.result_code='BRANCH_BATCH_OUT_PENDING_V1' AND q.created_actor LIKE 'sync-outbox:%' ORDER BY acked ASC,q.occurred_at DESC LIMIT 500",[bytes($ctx->org['id'])]);
             foreach($rows as $q){
                 if(!$ctx->can('settings',$q['unit_id'])&&!$ctx->can('bookings',$q['unit_id']))continue;
                 $queue[]=['id'=>hex($q['id']),'unit_id'=>hex($q['unit_id']),'entity_id'=>hex($q['entity_id']),
@@ -240,8 +240,17 @@ final class ModularBridge
         $docLines=$state['documentLines'];
         foreach($docLines as &$line){$line['description']=$line['description_snapshot'];$line['qty']=$line['quantity'];$line['total']=$line['net_amount'];}unset($line);
         $cashCloses=[];$operations=$state['operations'];$ledger=$state['ledger'];
+        // Receipt metadata is an immutable domain event, not a posting date or proof of payment.
+        $receiptMeta=[];
+        foreach($ctx->db->all("SELECT entity_id,result_code,event_details FROM audit_events WHERE org_id=? AND result_code IN ('RECEIPT_CAPTURE_V1','RECEIPT_MATCH_V1') ORDER BY occurred_at,id",[bytes($ctx->org['id'])]) as $event){
+            if(!$event['entity_id'])continue;
+            $receiptMeta[hex($event['entity_id'])][$event['result_code']]=unpackJson($event['event_details']);
+        }
         foreach($operations as &$op){
             $op['maker_user_id']=$op['requested_by_user_id']??null;
+            $capture=$receiptMeta[$op['id']]['RECEIPT_CAPTURE_V1']??[];
+            foreach(['transaction_date','proof_reference','notes'] as $f)if(isset($capture[$f]))$op[$f]=$capture[$f];
+            if(isset($receiptMeta[$op['id']]['RECEIPT_MATCH_V1']['match_note']))$op['match_note']=$receiptMeta[$op['id']]['RECEIPT_MATCH_V1']['match_note'];
             $op['target_account_id']=$op['counter_fund_account_id']??null;
             $op['journal_id']=$op['state']==='POSTED'?$op['id']:null;$op['booking_no']=$op['booking_ref'];
             foreach($documents as $d)if(($d['operation_id']??null)===$op['id']){$op['voucher_no']=$d['document_no'];break;}
@@ -251,7 +260,7 @@ final class ModularBridge
             }
             foreach($approvals as $ap)if(($ap['target_operation_id']??null)===$op['id']){
                 $summary=$ap['request_summary'];
-                foreach(['due_date','advance_amount','expense_amount','lines'] as $key)if(isset($summary[$key]))$op[$key]=$summary[$key];
+                foreach(['due_date','advance_amount','expense_amount','lines','transaction_date'] as $key)if(isset($summary[$key]))$op[$key]=$summary[$key];
                 if(isset($op['expense_amount'])){$op['cash_return_amount']=max(0,(float)$op['advance_amount']-(float)$op['expense_amount']);$op['cash_topup_amount']=max(0,(float)$op['expense_amount']-(float)$op['advance_amount']);$op['settlement_case']=$op['cash_return_amount']>0?'RETURN':($op['cash_topup_amount']>0?'TOPUP':'EXACT');}
                 $op['purpose']=$summary['reason']??'';$op['notes']=$ap['request_summary']['reason']??'';$op['reason']=$op['notes'];
                 $op['maker_user_id']=$ap['requested_by_user_id'];$op['requested_by_user_id']=$ap['requested_by_user_id'];$op['decided_by_user_id']=$ap['decided_by_user_id'];$op['subject_digest']=$ap['subject_digest'];

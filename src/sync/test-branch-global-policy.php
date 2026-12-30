@@ -175,4 +175,18 @@ ck($apply($lastReq,$respond($lastReq))['status']==='UNCHANGED','restored authent
 ck((int)$b->one("SELECT COUNT(*) n FROM audit_events WHERE result_code='BRANCH_BATCH_OUT_PENDING_V1'")['n']===1,'central policy changes never re-enter outgoing journal');
 deny(fn()=>$b->tx($org,fn()=>$b->update('org_units',$b->get('org_units',$org),['public_listing'=>0],'fixture:ordinary')),'ordinary local update of global root still fenced');
 deny(fn()=>$b->tx($org,fn()=>$b->update('org_units',$b->get('org_units',$branch),['public_listing'=>0],'fixture:ordinary')),'ordinary local branch listing modification still fenced');
+// A v1 marker can be upgraded even at the same source versions; v2 remains
+// nonce-bound and must not transmit unknown or private contact properties.
+$v2request=fn()=>BranchGlobalPolicy::request($localId,$localFence,2);
+$upgrade=$v2request();ck($apply($upgrade,$respond($upgrade))['status']==='APPLIED','v1 to v2 marker upgrade without source row change');
+$centerDb->tx($org,fn()=>$centerDb->update('org_units',$centerDb->get('org_units',$org),[
+    'display_name'=>'Updated central organization','timezone_name'=>'Asia/Aden','default_currency'=>'SAR',
+    'public_contact'=>['phone'=>'+967700000000','email'=>'qa@example.invalid','private'=>'never copied']
+],'fixture'));
+$new=$v2request();$newWire=$respond($new);ck(!str_contains(packJson(unpackJson(base64_decode(unpackJson($newWire)['body']))),'never copied'),'private contact excluded from v2');
+ck($apply($new,$newWire)['status']==='APPLIED','v2 root identity applied');
+$newRoot=$b->get('org_units',$org);
+ck($newRoot['display_name']==='Updated central organization'&&$newRoot['timezone_name']==='Asia/Aden'&&$newRoot['default_currency']==='SAR'&&unpackJson($newRoot['public_contact'])['email']==='qa@example.invalid','identity, timezone, currency and public contact match center');
+$old=$request();deny(fn()=>$apply($old,$respond($old)),'v2 policy cannot downgrade to v1');
+$new=$v2request();ck($apply($new,$respond($new))['status']==='UNCHANGED','v2 replay is idempotent with new nonce');
 echo "Global policy signed projection dual MySQL contract passed.\n";

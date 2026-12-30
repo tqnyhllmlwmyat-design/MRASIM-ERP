@@ -327,7 +327,7 @@
       <div class="m4g-form-grid">
         <div class="m4g-field">
           <label>رمز المورد *</label>
-          <input type="text" class="m4g-input is-ltr" data-m4g-f="code" value="${esc(formState.code)}" placeholder="SUP-CAT-06">
+          <input type="text" class="m4g-input is-ltr" data-m4g-f="code" ${existing ? "readonly" : ""} value="${esc(formState.code)}" placeholder="SUP-CAT-06">
         </div>
         <div class="m4g-field">
           <label>اسم المورد / المنشأة *</label>
@@ -368,8 +368,8 @@
         </div>
         <div class="m4g-field is-full">
           <label class="m4g-check-row">
-            <input type="checkbox" data-m4g-f="portal" ${formState.portal_enabled ? 'checked' : ''}>
-            <span>تفعيل بوابة المورد الإلكترونية لاستلام أوامر العمل وتحديث التسليم</span>
+            <input type="checkbox" disabled data-m4g-f="portal" ${formState.portal_enabled ? 'checked' : ''}>
+            <span>حالة بوابة المورد — تُدار من صلاحيات الحساب</span>
           </label>
         </div>
       </div>

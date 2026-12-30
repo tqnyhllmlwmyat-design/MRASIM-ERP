@@ -124,7 +124,7 @@ $activation=new BranchLocalRuntimeActivation($b,$localId,$seed);
 $activation->activate($result['wire']);
 $localFence=$activation->boundFence();$sender=BranchRuntimeSender::bind($b,$localId,$localFence);
 unlink(dirname($lc['storage']).'/branch-seed.pending');unlink(dirname($lc['storage']).'/recovery.pending');
-$request=fn()=>BranchGlobalPolicy::request($localId,$localFence);
+$request=fn()=>BranchGlobalPolicy::request($localId,$localFence,2);
 $apply=fn(string $req,string $snapshot)=>BranchGlobalPolicy::apply($b,$localId,$req,$snapshot);
 $read=fn()=>new Context($b);
 authClearSession();

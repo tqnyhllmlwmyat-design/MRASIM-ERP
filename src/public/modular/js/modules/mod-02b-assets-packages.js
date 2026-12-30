@@ -763,7 +763,7 @@
         <div class="m2b-dur-row">
           <input type="number" class="m2b-dur-inp" data-dh min="0" max="24" value="${h}" />
           <span class="m2b-dur-unit">ساعة</span>
-          <input type="number" class="m2b-dur-inp" data-dm min="0" max="59" step="5" value="${m}" />
+          <input type="number" class="m2b-dur-inp" data-dm min="0" max="59" step="1" value="${m}" />
           <span class="m2b-dur-unit">دقيقة</span>
           <span class="m2b-hint" style="margin-right:auto;">(${current} د)</span>
         </div>

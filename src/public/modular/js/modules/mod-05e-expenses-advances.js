@@ -670,7 +670,7 @@
             return;
           }
 
-          try{await API.db.command('finance.expense',{unit_id:unitId,amount:amt,currency:curr,channel,account_id:fundAccountId,
+          try{await API.db.command('finance.expense',{unit_id:unitId,amount:amt,currency:curr,channel,account_id:fundAccountId,transaction_date:el.querySelector('#m5eExpDate').value,
               reason:category+' — '+desc+(payee?' / '+payee:''),reference:extRef});
             close();state.activeTab='sod';P5.ui.toast('تم تسجيل طلب المصروف للاعتماد.','success');rerender();
           }catch(error){errEl.textContent=error.message;errEl.classList.add('m5e-show');}

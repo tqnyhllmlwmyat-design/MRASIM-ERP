@@ -5,8 +5,9 @@ require_once __DIR__.'/BranchWriteFence.php';
 require_once __DIR__.'/../app/Auth.php';
 
 /** Central-only signed, nonce-bound global settings projection. Only the
- * exact enrolled recipient's own unit listing is included; no credentials,
- * contacts, identities, role definitions, local settings or arbitrary rows.
+ * exact enrolled recipient's own unit listing is included. Version 2 adds
+ * allowlisted public organization identity only; no credentials, private
+ * contact fields, user identities, role definitions or arbitrary rows.
  */
 final class BranchGlobalPolicy
 {
@@ -70,13 +71,14 @@ final class BranchGlobalPolicy
     private static function fresh(mixed $t):void{
         if(!is_int($t)||$t<time()-self::TTL||$t>time()+self::TTL)self::fail('Stale policy exchange.');
     }
-    public static function request(BranchRuntimeIdentity $branch,BranchWriteFence $boundFence):string{
+    public static function request(BranchRuntimeIdentity $branch,BranchWriteFence $boundFence,int $version=1):string{
         $scope=self::scope($branch,$branch->node());
         if($branch->partition()===$branch->organization()||
             !$boundFence->isBranchSender($branch->authority(),$scope['node'],$scope['partition'],$scope['epoch']))
             self::fail('Active local branch fence required.');
         $boundFence->assertRequestWindow(9);
-        return self::sign(['v'=>1,'purpose'=>self::REQUEST]+$scope+['nonce'=>hex(newId()),'issued_at'=>time()],$branch->nodeSecret());
+        if(!in_array($version,[1,2],true))self::fail('Unsupported policy version.');
+        return self::sign(['v'=>$version,'purpose'=>self::REQUEST]+$scope+['nonce'=>hex(newId()),'issued_at'=>time()],$branch->nodeSecret());
     }
     private static function requestBody(string $wire,BranchRuntimeIdentity $identity,bool $center):array{
         $hint=self::frame($wire)['body'];$node=self::id($hint['node']??null);$scope=self::scope($identity,$node);
@@ -84,7 +86,7 @@ final class BranchGlobalPolicy
             self::fail('Global policy direction invalid.');
         $v=self::verified($wire,$center?self::peer($identity,$node)->peerKey():$identity->nodePublic());
         self::fields($v,array_merge(['v','purpose','nonce','issued_at'],array_keys($scope)));self::assertScope($v,$scope);
-        if($v['v']!==1||$v['purpose']!==self::REQUEST)self::fail('Unexpected policy request.');
+        if(!in_array($v['v'],[1,2],true)||$v['purpose']!==self::REQUEST)self::fail('Unexpected policy request.');
         self::id($v['nonce']);self::fresh($v['issued_at']);return $v;
     }
     public static function respond(Database $db,BranchRuntimeIdentity $center,BranchAuthorityManifest $boundManifest,
@@ -97,8 +99,8 @@ final class BranchGlobalPolicy
         return $db->tx(requireId($req['org']),function()use($db,$center,$gate,$req,$peer,$requestWire){
             $gate->assertPeer($peer,true);self::fresh($req['issued_at']);
             [$root,$branch]=self::rows($db,$req['org'],$req['partition']);
-            $policy=self::project($root,$branch);
-            $body=['v'=>1,'purpose'=>self::SNAPSHOT]+self::scope($center,$req['node'])+[
+            $policy=self::project($root,$branch,$req['v']);
+            $body=['v'=>$req['v'],'purpose'=>self::SNAPSHOT]+self::scope($center,$req['node'])+[
                 'nonce'=>$req['nonce'],'request_sha256'=>hash('sha256',$requestWire),'issued_at'=>time(),
                 'root_version'=>self::rowVersion($root),'branch_version'=>self::rowVersion($branch),
                 'policy_sha256'=>hash('sha256',packJson($policy)),'policy'=>$policy];
@@ -175,21 +177,44 @@ final class BranchGlobalPolicy
             $r[$k]=$k==='version'?self::version($v):self::boolean($v);
         }ksort($r);return $r;
     }
-    public static function project(array $root,array $branch):array{
+    private const PUBLIC_CONTACT=['address','address_text','display_email','display_phone','email','map_url','phone'];
+    private static function organization(array $src):array{
+        self::fields($src,['display_name','legal_name','timezone_name','default_currency','public_contact']);
+        foreach(['display_name'=>180,'legal_name'=>200,'timezone_name'=>64] as $field=>$max){
+            $v=$src[$field];
+            if(($field==='legal_name'&&$v===null))continue;
+            if(!is_string($v)||mb_strlen($v,'UTF-8')>$max||trim($v)==='')self::fail('Invalid organization identity.');
+        }
+        if(!in_array($src['timezone_name'],DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC),true))self::fail('Invalid organization timezone.');
+        if(!in_array($src['default_currency'],['YER-OLD','YER-NEW','SAR','USD'],true))self::fail('Invalid organization currency.');
+        $contact=self::object($src['public_contact']);
+        foreach($contact as $key=>$value){
+            if(!in_array($key,self::PUBLIC_CONTACT,true)||!is_string($value)||mb_strlen($value,'UTF-8')>254)self::fail('Invalid public contact.');
+            if($key==='map_url'&&$value!==''&&!str_starts_with($value,'https://'))self::fail('Invalid public map URL.');
+        }
+        ksort($contact);
+        return ['display_name'=>$src['display_name'],'legal_name'=>$src['legal_name'],'timezone_name'=>$src['timezone_name'],'default_currency'=>$src['default_currency'],'public_contact'=>$contact];
+    }
+    public static function project(array $root,array $branch,int $version=1):array{
         $booking=self::object($root['booking_policy']??null);
         // Legacy stored flags may be absent. Use exactly application's
         // existing moduleFlags defaults, then send explicit booleans.
         $booking['modules']=moduleFlags($root);
-        return ['booking_policy'=>self::booking($booking,false),'approval_policy'=>self::approval(self::object($root['approval_policy']??null),false),
+        $p=['booking_policy'=>self::booking($booking,false),'approval_policy'=>self::approval(self::object($root['approval_policy']??null),false),
             'hold_minutes'=>self::dbInt($root['hold_minutes']??null,1,2880),
             'root_public_listing'=>self::dbInt($root['public_listing']??null,0,1),'branch_public_listing'=>self::dbInt($branch['public_listing']??null,0,1)];
+        if($version===2)$p['organization']=self::organization([
+            'display_name'=>$root['display_name'],'legal_name'=>$root['legal_name']??null,'timezone_name'=>$root['timezone_name'],'default_currency'=>$root['default_currency'],
+            'public_contact'=>array_intersect_key(self::object($root['public_contact']??null),array_flip(self::PUBLIC_CONTACT))]);
+        return $p;
     }
-    private static function policy(mixed $v):array{
+    private static function policy(mixed $v,int $version=1):array{
         if(!is_array($v))self::fail('Invalid policy projection.');
-        self::fields($v,['booking_policy','approval_policy','hold_minutes','root_public_listing','branch_public_listing']);
+        self::fields($v,array_merge(['booking_policy','approval_policy','hold_minutes','root_public_listing','branch_public_listing'],$version===2?['organization']:[]));
         $p=['booking_policy'=>self::booking(self::object($v['booking_policy']),true),'approval_policy'=>self::approval(self::object($v['approval_policy']),true),
             'hold_minutes'=>self::integer($v['hold_minutes'],1,2880),'root_public_listing'=>self::integer($v['root_public_listing'],0,1),
             'branch_public_listing'=>self::integer($v['branch_public_listing'],0,1)];
+        if($version===2)$p['organization']=self::organization(self::object($v['organization']));
         if($v!==$p)self::fail('Noncanonical policy projection.');return $p;
     }
     /** Historical signed verification is used exclusively for previously
@@ -200,24 +225,31 @@ final class BranchGlobalPolicy
         $v=self::verified($wire,self::peer($branch,$branch->node())->peerKey());
         self::fields($v,array_merge(['v','purpose','nonce','request_sha256','issued_at','root_version','branch_version','policy_sha256','policy'],array_keys($scope)));
         self::assertScope($v,$scope);
-        if($v['v']!==1||$v['purpose']!==self::SNAPSHOT||!is_int($v['issued_at'])||$v['issued_at']<1)self::fail('Invalid global policy snapshot.');
+        if(!in_array($v['v'],[1,2],true)||$v['purpose']!==self::SNAPSHOT||!is_int($v['issued_at'])||$v['issued_at']<1)self::fail('Invalid global policy snapshot.');
         self::id($v['nonce']);self::digest($v['request_sha256']);self::integer($v['root_version'],1,4294967295);self::integer($v['branch_version'],1,4294967295);
-        $p=self::policy($v['policy']);if(!hash_equals(self::digest($v['policy_sha256']),hash('sha256',packJson($p))))self::fail('Policy projection digest mismatch.');
+        $p=self::policy($v['policy'],$v['v']);if(!hash_equals(self::digest($v['policy_sha256']),hash('sha256',packJson($p))))self::fail('Policy projection digest mismatch.');
         return $v;
     }
     public static function verifyResponse(BranchRuntimeIdentity $branch,string $request,string $wire):array{
         $r=self::requestBody($request,$branch,false);$v=self::verifyHistorical($branch,$wire);self::fresh($v['issued_at']);
-        if($v['nonce']!==$r['nonce']||!hash_equals($v['request_sha256'],hash('sha256',$request))||$v['issued_at']<$r['issued_at']-self::TTL)
+        if($v['v']!==$r['v']||$v['nonce']!==$r['nonce']||!hash_equals($v['request_sha256'],hash('sha256',$request))||$v['issued_at']<$r['issued_at']-self::TTL)
             self::fail('Global policy response not bound to exact request.');
         return $v;
     }
     public static function values(array $policy,array $root):array{
-        $p=self::policy($policy);$booking=self::object($root['booking_policy']??null);$approval=self::object($root['approval_policy']??null);
+        $p=self::policy($policy,isset($policy['organization'])?2:1);$booking=self::object($root['booking_policy']??null);$approval=self::object($root['approval_policy']??null);
         foreach(self::BOOKING as $k)unset($booking[$k]);foreach(self::APPROVAL as $k)unset($approval[$k]);
         // Unknown/local settings, including deployment and notification
         // channels, are not copied or removed. Replace only known keys.
-        return ['booking_policy'=>array_replace($booking,$p['booking_policy']),'approval_policy'=>array_replace($approval,$p['approval_policy']),
+        $v=['booking_policy'=>array_replace($booking,$p['booking_policy']),'approval_policy'=>array_replace($approval,$p['approval_policy']),
             'hold_minutes'=>$p['hold_minutes'],'public_listing'=>$p['root_public_listing']];
+        if(isset($p['organization'])){
+            $identity=$p['organization'];$contact=self::object($root['public_contact']??null);
+            foreach(self::PUBLIC_CONTACT as $key)unset($contact[$key]);
+            $identity['public_contact']=array_replace($contact,$identity['public_contact']);
+            $v+=$identity;
+        }
+        return $v;
     }
     public static function apply(Database $db,BranchRuntimeIdentity $branch,string $requestWire,string $snapshotWire):array{
         return $db->importBranchGlobalPolicy(BranchGlobalPolicySnapshot::verify($branch,$requestWire,$snapshotWire));
@@ -243,12 +275,13 @@ final class BranchGlobalPolicySnapshot
     public function rawOrg():string{return requireId($this->body['org']);}
     public function rawBranch():string{return requireId($this->body['partition']);}
     public function policy():array{return $this->body['policy'];}
+    public function version():int{return $this->body['v'];}
     public function rootVersion():int{return $this->body['root_version'];}
     public function branchVersion():int{return $this->body['branch_version'];}
     public function policyHash():string{return $this->body['policy_sha256'];}
-    private static function reason(array $b):string{return sprintf('%010d:%010d',$b['root_version'],$b['branch_version']);}
+    private static function reason(array $b):string{return sprintf('%010d:%010d',$b['root_version'],$b['branch_version']).($b['v']===2?':2':'');}
     private static function dedupe(array $b):string{return hash('sha256',packJson(['MRASIM:branch-global-policy:v1',$b['org'],$b['partition'],$b['node'],
-        $b['epoch'],$b['manifest_sha256'],$b['profile_sha256'],$b['root_version'],$b['branch_version']]),true);}
+        $b['epoch'],$b['manifest_sha256'],$b['profile_sha256'],$b['root_version'],$b['branch_version'],...($b['v']===2?[2]:[])]),true);}
     private static function details(array $b,string $wire):array{return ['root_version'=>$b['root_version'],'branch_version'=>$b['branch_version'],
         'policy_sha256'=>$b['policy_sha256'],'snapshot_sha256'=>hash('sha256',$wire),'snapshot_wire'=>$wire];}
     public static function latestFor(Database $db,BranchRuntimeIdentity $identity):?array{
@@ -278,14 +311,14 @@ final class BranchGlobalPolicySnapshot
             $last=self::latestFor($db,$identity);
             if($last===null)return ['status'=>'WAITING','root_version'=>null,'branch_version'=>null,'applied_at'=>null];
             $v=$last['body'];[$r,$b]=BranchGlobalPolicy::rows($db,$identity->organization(),$identity->partition());
-            if(BranchGlobalPolicy::project($r,$b)!==$v['policy'])throw new InvalidArgumentException('Local policy does not match saved signed snapshot.');
+            if(BranchGlobalPolicy::project($r,$b,$v['v'])!==$v['policy'])throw new InvalidArgumentException('Local policy does not match saved signed snapshot.');
             return ['status'=>'APPLIED','root_version'=>$v['root_version'],'branch_version'=>$v['branch_version'],'applied_at'=>$last['applied_at']];
         }catch(Throwable){return ['status'=>'UNVERIFIED','root_version'=>null,'branch_version'=>null,'applied_at'=>null];}
     }
     public function record(Database $db):void{
         if(!$db->inManagedTransaction())throw new InvalidArgumentException('Policy marker requires managed transaction.');
         [$r,$b]=BranchGlobalPolicy::rows($db,hex($this->rawOrg()),hex($this->rawBranch()));
-        if(BranchGlobalPolicy::project($r,$b)!==$this->policy())throw new InvalidArgumentException('Cannot record unapplied policy.');
+        if(BranchGlobalPolicy::project($r,$b,$this->version())!==$this->policy())throw new InvalidArgumentException('Cannot record unapplied policy.');
         audit($db,'MIGRATION_EVENT',$this->rawOrg(),$this->rawBranch(),self::ACTOR,self::details($this->body,$this->wire),[
             'entity_id'=>requireId($this->body['node']),'result_code'=>self::RESULT,'reason_code'=>self::reason($this->body),'dedupe_key'=>self::dedupe($this->body)]);
     }

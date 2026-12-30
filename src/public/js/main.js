@@ -8,7 +8,7 @@ const main=document.getElementById('app');
 const contains=(routes,name)=>Array.isArray(routes)?routes.includes(name):Object.hasOwn(routes || {},name);
 const installation=globalThis.MrasimNative ? JSON.parse(MrasimNative.installation()) : null;
 if(installation){document.title=installation.name;const mark=main.querySelector('.brand-mark');if(mark){mark.textContent='';const image=document.createElement('img');image.src='./icons/organization.png';image.alt=installation.name;image.style.cssText='width:100%;height:100%;object-fit:contain';mark.append(image);}const h=main.querySelector('h1');if(h)h.textContent=installation.name;}
-const editingBooking=()=>main.querySelector('form[data-erp-submit="booking-save"],form[data-p-form="booking-request"]') || document.querySelector('dialog[open]');
+const editingBooking=()=>main.querySelector('form[data-erp-submit="booking-save"],form[data-p-form="booking-request"]') || document.querySelector('dialog[open]') || document.activeElement?.matches('input,textarea,select,[contenteditable=true]');
 let previousRoute='';
 let renderError=false;
 
@@ -110,7 +110,7 @@ async function sendDrafts() {
     console.info('Pending drafts retained',error.message);
   } finally {state.syncRunning=false;}
 }
-let checkingConnection=false;
+let checkingConnection=false,portalRenderPending=false;
 async function retryConnection() {
   if ((!installation && !navigator.onLine) || checkingConnection) return;
   checkingConnection=true;
@@ -119,14 +119,16 @@ async function retryConnection() {
       await boot();
       return;
     }
-    if (!state.online || installation) {
+    if (!state.online || installation || !editingBooking()) {
       const previous=state.session;
+      const previousData=JSON.stringify([state.data,state.public]);
       await updateData();
       const current=state.session;
       const accountChanged=previous.user?.id!==current.user?.id || previous.org?.id!==current.org?.id ||
         previous.mustChangePassword!==current.mustChangePassword || previous.staff!==current.staff ||
         previous.modules?.customers!==current.modules?.customers || previous.modules?.suppliers!==current.modules?.suppliers;
-      if (accountChanged || !editingBooking()) render();
+      portalRenderPending=portalRenderPending||previousData!==JSON.stringify([state.data,state.public]);
+      if (accountChanged || (!editingBooking() && portalRenderPending)) {portalRenderPending=false;render();}
     }
     await sendDrafts();
   } catch (error) {

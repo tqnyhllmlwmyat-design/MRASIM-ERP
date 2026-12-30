@@ -280,14 +280,12 @@
               bk.event_end_at = a.endDt;
               bk.effective_price = a.price;
               bk.total_amount = a.price;
-              bk.state = 'ON_HOLD';
-              bk.hold_expires_at = U.addHoursIso(24);
-              bk.alt_offer = null;
+              bk.state = 'AWAITING_ALTERNATIVE';
+              bk.alt_offer = {item_id:a.itemId,start_at:a.startDt,end_at:a.endDt};
               return bk;
             });
             if (!r.ok) return helpers.setError(r.error);
-            P3.logAudit('ALTERNATIVE_ACCEPTED', booking.booking_no, 'تطبيق البديل وتحويل الحجز لاحتفاظ مؤقت');
-            API.toast('تم نقل الحجز إلى البديل المحدد بنجاح.');
+            API.toast('تم عرض الموعد البديل؛ ينتظر موافقة العميل.');
             helpers.close();
           });
         });
@@ -483,20 +481,12 @@
         var id = btn.getAttribute('data-h-renew');
         var b = (API.db.get('bookings') || []).find(function (x) { return x.id === id; });
         if (!b) return;
-        if (Number(b.hold_renewals || 0) >= 2 && !API.can('approve')) {
-          API.toast('تم بلوغ الحد الأقصى للتمديد (2). يلزم صلاحية اعتماد.');
-          return;
-        }
-        var r = await updateBookingById(b.id, b.row_version, function (bk) {
-          var baseMs = Math.max(Date.now(), new Date(bk.hold_expires_at || Date.now()).getTime());
-          bk.hold_expires_at = new Date(baseMs + 24 * 3600000).toISOString();
-          bk.hold_renewals = Number(bk.hold_renewals || 0) + 1;
-          return bk;
-        });
-        if (r.ok) {
-          P3.logAudit('HOLD_RENEWED', b.booking_no, 'تمديد مهلة الاحتفاظ +24 ساعة (تمديد #' + r.booking.hold_renewals + ')');
-          API.toast('تم تمديد مهلة الاحتفاظ للحجز ' + b.booking_no + ' لمدة 24 ساعة.');
-        }
+        btn.disabled=true;
+        try {
+          const result=await API.db.command('booking.hold',{},b.id,Number(b.row_version));
+          API.toast('تم تجديد الاحتفاظ وفق سياسة الخادم'+(result.expires_at?' حتى '+result.expires_at:'')+'.');
+        }catch(error){API.toast(error.message||'تعذر تجديد الاحتفاظ.');}
+        finally{btn.disabled=false;}
       });
     });
     ctx.mount.querySelectorAll('[data-h-rel]').forEach(function (btn) {

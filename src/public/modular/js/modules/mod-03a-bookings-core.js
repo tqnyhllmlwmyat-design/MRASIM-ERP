@@ -277,7 +277,7 @@
         }
       }
     }
-    var effective = winner ? Number(winner.unit_price || base) : base;
+    var effective = winner ? Number(winner.unit_price ?? base) : base;
     return { base: base, effective: effective, winner: winner, matching: matching, currency: cur };
   }
 
@@ -975,11 +975,11 @@
         '<div class="m3a-field"><label>حالة الحفظ الأولية</label>' +
           renderDropdownHtml('qb_state', [
             { value: 'UNDER_REVIEW', label: 'طلب قيد المراجعة (UNDER_REVIEW)' },
-            { value: 'ON_HOLD', label: 'احتفاظ مؤقت 24 ساعة (ON_HOLD)' },
+            { value: 'ON_HOLD', label: 'احتفاظ مؤقت وفق سياسة الخادم (ON_HOLD)' },
             { value: 'DRAFT', label: 'مسودة حجز (DRAFT)' }
           ], initState) +
         '</div>' +
-        '<div class="m3a-field"><label>العربون المطلوب</label><input type="number" min="0" class="m3a-input" id="m3aQbDeposit" value="500000"></div>' +
+        '<div class="m3a-field"><label>تقدير العربون — القيمة النهائية من الخادم</label><input type="number" min="0" class="m3a-input" id="m3aQbDeposit" readonly value="0"></div>' +
       '</div>' +
       '<div id="m3aQbLiveBox" style="background:#f8f6ef;border:1px solid #e3decb;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;"></div>';
 
@@ -1015,12 +1015,19 @@
           var dVal = dateInp.value || initDate;
           var startDt = dVal + 'T' + sm.start;
           var endDt = dVal + 'T' + sm.end;
+          if(endDt<=startDt){const next=new Date(dVal+'T12:00:00Z');next.setUTCDate(next.getUTCDate()+1);endDt=next.toISOString().slice(0,10)+'T'+sm.end;}
           var ov = checkOverlap({ itemId: selItem, startDt: startDt, endDt: endDt });
           var pr = resolveEffectivePrice(selItem, startDt);
           var itemObj = getCatalogItems().find(function (x) { return x.id === selItem; });
-          if (pr.effective > 0 && !depInp.dataset.userEdited) {
-            depInp.value = Math.round(pr.effective * 0.3);
-          }
+          const rows=API.db.get('org_units');
+          const root=rows.find(x=>x.unit_kind==='ORG'); const branch=rows.find(x=>x.id===selBranch);
+          const normalizePolicy=(raw={})=>{const p={...raw};if(p.deposit_percent!=null){p.deposit_mode='PERCENT';p.deposit_value=p.deposit_percent;}delete p.deposit_percent;return p;};
+          const p={...normalizePolicy(root?.booking_policy||{}),...normalizePolicy(branch?.booking_policy||{})};
+          const percent=['PERCENT','PERCENTAGE'].includes(p.deposit_mode)?Number(p.deposit_value||0):0;
+          const hours=(Date.parse(endDt)-Date.parse(startDt))/3600000;
+          const basis=pr.effective*(itemObj?.price_unit==='HOUR'?hours:1);
+          depInp.value=p.deposit_mode==='FIXED'?Number(p.deposit_value||0):Math.round(basis*percent)/100;
+          depInp.title='معاينة تقديرية؛ القيمة والعملة النهائيتان حسب سياسة الخادم.';
           var statusHtml = ov.ok
             ? '<span class="m3a-badge m3a-b-ok">✓ الموعد متاح بالكامل (بما فيها مهلة التجهيز ' + ov.setupMinutes + 'د والتنظيف ' + ov.cleanupMinutes + 'د)</span>'
             : '<span class="m3a-badge m3a-b-danger">⚠ تعارض 409: ' + esc(ov.conflicts[0].title) + ' (' + esc(ov.conflicts[0].code) + ')</span>';
@@ -1064,6 +1071,7 @@
             var sm = getShiftMeta(selShift);
             var startDt = dVal + 'T' + sm.start;
             var endDt = dVal + 'T' + sm.end;
+            if(endDt<=startDt){const next=new Date(dVal+'T12:00:00Z');next.setUTCDate(next.getUTCDate()+1);endDt=next.toISOString().slice(0,10)+'T'+sm.end;}
             if (selState === 'ON_HOLD') {
               var ov = checkOverlap({ itemId: selItem, startDt: startDt, endDt: endDt });
               if (!ov.ok) return ctx.setError(ov.error + ' (' + ov.conflicts[0].code + ')');
@@ -1071,7 +1079,6 @@
             var cust = getCustomers().find(function (c) { return c.id === selCust; }) || { id: '', name: 'عميل مباشر', phone_e164: '' };
             var pr = resolveEffectivePrice(selItem, startDt);
             if(!selCust)return ctx.setError('اختر ملف العميل أولاً من سجل العملاء.');
-            if(endDt<=startDt){const next=new Date(dVal+'T12:00:00Z');next.setUTCDate(next.getUTCDate()+1);endDt=next.toISOString().slice(0,10)+'T'+sm.end;}
             const result=await API.db.command(selState==='ON_HOLD'?'booking.createHold':'booking.create',{
               resource_id:selItem,unit_id:selBranch,customer_user_id:cust.id,customer_name:cust.name,phone:cust.phone_e164||'',
               start:startDt,end:endDt,expected_guests:guests,event_title:title,event_type:'OTHER',source_channel:'DESK',draft:selState==='DRAFT'
@@ -1169,8 +1176,14 @@
     bookings.forEach(function (b) {
       if (b.state === 'CANCELLED' || b.state === 'UNAVAILABLE') return;
       var c = curMap[b.currency_code] ? b.currency_code : 'YER-OLD';
-      curMap[c].confirmed += Number(b.total_amount || 0);
-      curMap[c].deposits += Number(b.deposit_paid || 0);
+      if(b.financial_by_currency)for(const [code,amounts] of Object.entries(b.financial_by_currency)){
+        if(!curMap[code])continue;
+        curMap[code].confirmed+=Number(amounts.invoice_amount||0);
+        curMap[code].deposits+=Number(amounts.paid_amount||0)+Number(amounts.unapplied_amount||0);
+      }else{
+        curMap[c].confirmed += Number(b.total_amount || 0);
+        curMap[c].deposits += Number(b.received_amount ?? b.deposit_paid ?? 0);
+      }
       curMap[c].count += 1;
     });
 
@@ -1237,7 +1250,7 @@
                 '</div>' +
                 '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;">' +
                   '<span class="m3a-badge ' + stMeta.cls + '">' + esc(stMeta.label) + '</span>' +
-                  (cd ? '<span class="m3a-badge ' + (cd.urgent ? 'm3a-b-danger' : 'm3a-b-warn') + '">' + esc(cd.label) + '</span>' : '<span style="font-size:12px;font-weight:700;color:#153d34;">' + esc(formatMoney(b.total_amount, b.currency_code)) + '</span>') +
+                  (cd ? '<span class="m3a-badge ' + (cd.urgent ? 'm3a-b-danger' : 'm3a-b-warn') + '">' + esc(cd.label) + '</span>' : '<span style="font-size:12px;font-weight:700;color:#153d34;">' + esc(b.total_amount===0&&b.quote_amount!=null?'عرض: '+formatMoney(b.quote_amount,b.quote_currency):formatMoney(b.total_amount,b.currency_code)) + '</span>') +
                 '</div>' +
               '</div>';
             }).join('') : '<div class="m3a-empty">لا توجد حجوزات قادمة في هذا الفرع.</div>') +

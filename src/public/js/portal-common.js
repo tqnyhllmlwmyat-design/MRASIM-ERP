@@ -19,7 +19,7 @@ export const asMoney = (value,code) => fmtMoney(value,code || currency());
 export const currentUser = () => state.session?.user;
 export const accountRoute = () => !currentUser() ? 'login' : state.session.staff ? 'overview' : state.session.supplier ? 'supplier' : 'client';
 export const customerLogin = next => link(currentUser() ? next : 'login','',currentUser() ? {} : {next,mode:'customer'});
-export const itemPhoto = item => /^assets\/[\w.-]+\.(webp|avif|jpe?g|png)$/i.test(item?.photo || '') ? item.photo : 'assets/hall.webp';
+export const itemPhoto = item => { const photo=String(item?.photo||''); return /^assets\/[\w.-]+\.(webp|avif|jpe?g|png)$/i.test(photo)||/^\.\/api\.php\?r=file&id=[a-f0-9]{32}&org=[\w%.-]+$/i.test(photo) ? photo : 'assets/hall.webp'; };
 export const isHall = item => item.item_kind === 'HALL' || item.item_kind === 'HALL_SECTION';
 // Keep public selection classification identical to Booking.php, including legacy EXTRA/blank.
 export function catalogItemKind(item) {
@@ -33,8 +33,8 @@ export function catalogItemKind(item) {
 export const unitOf = item => pub('branches').find(branch => branch.id === item?.unit_id);
 export const documentRef = row => row?.document_ref || row?.doc_ref || row?.document_no || row?.doc_number || '—';
 export const orderRef = row => row?.order_no || row?.work_ref || row?.order_ref || row?.work_code || '—';
-export const contactAddress = row => row?.public_contact?.address_text || row?.address || '';
-export const contactPhone = row => row?.public_contact?.display_phone || row?.phone || '';
+export const contactAddress = row => row?.public_contact?.address ?? row?.public_contact?.address_text ?? row?.address ?? '';
+export const contactPhone = row => row?.public_contact?.phone ?? row?.public_contact?.display_phone ?? row?.phone ?? '';
 export const htmlLink = (route,id='',query={}) => esc(link(route,id,query));
 export const attr = value => esc(value ?? '');
 

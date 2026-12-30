@@ -128,7 +128,22 @@ async function storeTransaction(mode, operation) {
 }
 
 function changeDraft(id, apply) {
-    if(globalThis.MrasimNative) { const rows=JSON.parse(MrasimNative.get('drafts')||'{}'); const {value,result}=apply(rows[id]); if(value===null)delete rows[id]; else if(value)rows[id]=value; if(!MrasimNative.put('drafts',JSON.stringify(rows)))return Promise.reject(new Error('تعذر الحفظ المحلي')); return Promise.resolve(result); }
+    if(globalThis.MrasimNative) {
+        try {
+            if(typeof MrasimNative.compareAndPutDrafts !== 'function') throw storageError('حدّث تطبيق الهاتف لإتمام الحفظ الذري.','NATIVE_UPGRADE_REQUIRED');
+            for(let retry=0;retry<8;retry++){
+                const previous=MrasimNative.get('drafts')||'';
+                const rows=JSON.parse(previous||'{}');
+                const {value,result}=apply(rows[id]);
+                if(value===undefined)return Promise.resolve(result);
+                if(value===null)delete rows[id];else rows[id]=value;
+                const status=MrasimNative.compareAndPutDrafts(previous,JSON.stringify(rows));
+                if(status===1)return Promise.resolve(result);
+                if(status!==0)break;
+            }
+            throw storageError('تعذر الحفظ المحلي؛ أعد المحاولة.','NATIVE_WRITE_FAILED');
+        }catch(error){return Promise.reject(error);}
+    }
     return storeTransaction('readwrite', (store, settle, abort) => {
         const request = store.get(id);
         request.onsuccess = () => {

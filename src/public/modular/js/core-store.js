@@ -14,13 +14,16 @@
   let unifiedDb = {};
   const unsupported = () => { throw new Error('هذه العملية لم يكتمل ربطها بقاعدة SQL؛ استخدم واجهة الإدارة الأصلية.'); };
   function notify() { listeners.forEach(fn => fn(state)); }
-  let generation=0, activeWrites=0, pollBusy=false, alive=false;
+  let generation=0, activeWrites=0, pollBusy=false, alive=false, pendingRender=false;
   async function load() {
     const seq=++generation;
     const next=await global.MRASIM_SQL_ADAPTER.fetchDb();
     if(seq!==generation)return false;
     const changed=JSON.stringify(next)!==JSON.stringify(unifiedDb);
     unifiedDb=next;
+    const wasStale=Boolean(state.refreshPending);
+    state.refreshPending=false;
+    pendingRender=pendingRender||changed||wasStale;
     const m=unifiedDb.meta;
     const registry=global.MRASIM_REGISTRY;
     // Role/branch selector is derived exclusively from the authenticated session.
@@ -45,7 +48,7 @@
     pollBusy=true;
     try{
       const changed=await load();
-      if(changed&&!editing()&&!activeWrites)notify();
+      if(pendingRender&&!editing()&&!activeWrites){pendingRender=false;notify();}
     }catch(e){console.warn('MRASIM refresh failed',e.message);}
     finally{pollBusy=false;}
   }
@@ -53,7 +56,9 @@
     activeWrites++;
     try{
       const result=await global.MRASIM_SQL_ADAPTER.command(name,data,id,version);
-      await load();notify();return result;
+      try { await load(); if(pendingRender){pendingRender=false;notify();} }
+      catch(error){pendingRender=true;state.refreshPending=true;console.warn('MRASIM saved; refresh failed',error.message);toast('تم الحفظ؛ تعذر تحديث العرض. ستتم إعادة المحاولة.');}
+      return result;
     }finally{activeWrites--;}
   }
   async function saveCatalog(row,existing) {
@@ -69,7 +74,7 @@
   function toast(msg) {
     const el = document.getElementById('toast');
     if (!el) return;
-    el.textContent = msg;
+    el.textContent = msg+(state.refreshPending?' — العرض لم يتحدث بعد؛ ستعاد القراءة.':'');
     el.classList.add('is-show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove('is-show'), 2600);

@@ -248,16 +248,16 @@
       const result=await API.db.command(command,data,id,version);
       const record=API.db.get(table).find(x=>x.id===result.id);
       return {ok:true,opening_request_id:result.opening_request_id,[key]:record||result,voucher_no:record?.voucher_no||'',journal_id:record?.id||result.id};
-    }catch(error){return {ok:false,code:409,error:error.message};}
+    }catch(error){return {ok:false,code:error.status||500,error:error.message};}
   }
   async function createAccountAction(payload){
     return runCommand('finance.account',payload,undefined,undefined,'financial_accounts','account');
   }
   async function updateAccountAction(accountId,payload){
-    const a=accounts.get(accountId);return runCommand('finance.account',payload,accountId,Number(a.row_version),'financial_accounts','account');
+    const a=accounts.get(accountId);if(!a)return {ok:false,code:404,error:'لم يعد الحساب موجوداً.'};return runCommand('finance.account',payload,accountId,Number(a.row_version),'financial_accounts','account');
   }
   async function toggleAccountStateAction(accountId){
-    const a=accounts.get(accountId);return runCommand('finance.account',{state:a.state==='ACTIVE'?'RECONCILIATION_ONLY':'ACTIVE'},accountId,Number(a.row_version),'financial_accounts','account');
+    const a=accounts.get(accountId);if(!a)return {ok:false,code:404,error:'لم يعد الحساب موجوداً.'};return runCommand('finance.account',{state:a.state==='ACTIVE'?'RECONCILIATION_ONLY':'ACTIVE'},accountId,Number(a.row_version),'financial_accounts','account');
   }
   async function submitTransferAction(payload){
     const a=accounts.get(payload.source_account_id);

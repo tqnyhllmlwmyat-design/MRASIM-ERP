@@ -1,6 +1,6 @@
 const base = new URL(self.registration.scope);
 const cachePrefix = `mrasim-shell:${base.pathname}:`;
-const cacheName = `${cachePrefix}48`;
+const cacheName = `${cachePrefix}48-repair-1`;
 const shell = new URL('index.php', base);
 
 const assets = new Set([
@@ -78,15 +78,13 @@ async function networkPage(request) {
 
 async function staticAsset(request, path) {
     const cache = await caches.open(cacheName);
-    const key = new URL(path, base);
-    const hit = await cache.match(key);
-    if (hit) return hit;
+    const key = new URL(request.url);
     try {
-        const response = await loadAsset(path);
-        if (canCacheAsset(path, response)) await cache.put(key, response.clone());
-        return response;
+        const response = await anonymousFetch(key);
+        if (canCacheAsset(path, response)) { await cache.put(key, response.clone()); return response; }
+        return (await cache.match(key)) || (await cache.match(new URL(path,base))) || response;
     } catch {
-        return fetch(request);
+        return (await cache.match(key)) || (await cache.match(new URL(path,base))) || fetch(request);
     }
 }
 

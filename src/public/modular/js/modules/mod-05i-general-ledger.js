@@ -588,7 +588,7 @@
           }
 
           try{
-            await API.db.command('finance.manual',{unit_id:draft.unit_id,currency:draft.currency,reason,lines:normalizedLines});
+            await API.db.command('finance.manual',{unit_id:draft.unit_id,currency:draft.currency,reason,transaction_date:draft.posted_date,lines:normalizedLines});
             close();ui.toast('تم رفع القيد للاعتماد.','success');if(typeof onDone==='function')onDone();
           }catch(e){renderForm(e.message);}
         });
@@ -705,7 +705,7 @@
           <div><div class="m5i-kv-label">الحالة</div><div class="m5i-kv-val">${ui.badge(['AWAITING_APPROVAL','PENDING_APPROVAL'].includes(op.state) ? 'بانتظار المراجعة' : (op.state === 'POSTED' ? 'مرحّل' : 'مرفوض'), op.state === 'POSTED' ? 'ok' : (op.state === 'REJECTED' ? 'err' : 'warn'))}</div></div>
           <div><div class="m5i-kv-label">المبلغ / العملة</div><div class="m5i-kv-val m5i-num">${esc(money.fmt(op.settlement_amount, op.settlement_currency))}</div></div>
           <div><div class="m5i-kv-label">الفرع</div><div class="m5i-kv-val">${esc(getBranchName(op.unit_id))}</div></div>
-          <div><div class="m5i-kv-label">تاريخ القيد</div><div class="m5i-kv-val m5i-num">${esc(op.posted_date || shortDate(op.created_at))}</div></div>
+          <div><div class="m5i-kv-label">تاريخ القيد</div><div class="m5i-kv-val m5i-num">${esc(op.transaction_date || shortDate(op.posted_at || op.created_at))}</div></div>
           <div><div class="m5i-kv-label">مقدم الطلب (Maker)</div><div class="m5i-kv-val">${esc(op.requested_by_name || getUserName(op.requested_by_user_id))}</div></div>
           <div><div class="m5i-kv-label">بصمة التدقيق (Digest)</div><div class="m5i-kv-val m5i-num">${esc(op.subject_digest || '—')}</div></div>
         </div>
@@ -1277,7 +1277,7 @@
                       ${ui.badge(opLabel(op.op_kind), op.op_kind === 'MANUAL_ADJUST' ? 'info' : 'err')}
                       ${op.source_op_id ? `<div class="m5i-num" style="font-size:10.5px;color:#64748b;">عكس: ${esc(op.source_op_id)}</div>` : ''}
                     </td>
-                    <td class="m5i-num">${esc(op.posted_date || shortDate(op.created_at))}</td>
+                    <td class="m5i-num">${esc(op.transaction_date || shortDate(op.posted_at || op.created_at))}</td>
                     <td><strong class="m5i-num">${esc(money.fmt(op.settlement_amount, op.settlement_currency))}</strong></td>
                     <td style="max-width:240px;">${esc(op.reason || op.description || '—')}</td>
                     <td>${esc(op.requested_by_name || getUserName(op.requested_by_user_id))}</td>

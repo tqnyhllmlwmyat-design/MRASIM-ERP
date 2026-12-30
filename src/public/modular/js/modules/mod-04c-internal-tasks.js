@@ -198,10 +198,6 @@
     return (API.db.get('internal_tasks') || []).filter(Boolean);
   }
 
-  function saveTasks(list) {
-    API.db.set('internal_tasks', list);
-  }
-
   function getTaskStateMeta(state) {
     return (P4.constants.TASK_STATES && P4.constants.TASK_STATES[state]) || { label: state || '—', cls: 'is-muted' };
   }

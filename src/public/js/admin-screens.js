@@ -343,12 +343,12 @@ function orgFields(row) {
   const policy = row.booking_policy || {};
   return field('display_name','الاسم الظاهر',row.display_name,'text',{required:true,maxlength:180})+
     field('legal_name','الاسم في العقود',row.legal_name,'text',{maxlength:200})+
-    field('phone','هاتف المنشأة',contact.display_phone || contact.phone || '','tel',{dir:'ltr',maxlength:32})+
-    field('email','بريد التواصل',contact.display_email || '','email',{dir:'ltr',maxlength:254})+
-    field('address','العنوان',contact.address_text || contact.address || '','text',{maxlength:255,wide:true})+
+    field('phone','هاتف المنشأة',contact.phone ?? contact.display_phone ?? '','tel',{dir:'ltr',maxlength:32})+
+    field('email','بريد التواصل',contact.email ?? contact.display_email ?? '','email',{dir:'ltr',maxlength:254})+
+    field('address','العنوان',contact.address ?? contact.address_text ?? '','text',{maxlength:255,wide:true})+
     field('hold_minutes','مدة الاحتفاظ بالدقائق',row.hold_minutes || 120,'number',{required:true,min:1,max:43200,step:1})+
-    field('deposit_percent','نسبة العربون المئوية',policy.deposit_mode==='PERCENT' ? policy.deposit_value : policy.deposit_percent ?? 0,'number',{required:true,min:0,max:100,step:'0.01'})+
-    check('contract_required','اشتراط عقد معتمد قبل التأكيد',Boolean(policy.confirm_with_contract || policy.contract_required))+
+    field('deposit_percent','نسبة العربون المئوية',policy.deposit_percent ?? (['PERCENT','PERCENTAGE'].includes(policy.deposit_mode)?policy.deposit_value:0) ?? 0,'number',{required:true,min:0,max:100,step:'0.01'})+
+    check('contract_required','اشتراط عقد معتمد قبل التأكيد',Boolean(policy.contract_required ?? policy.confirm_with_contract))+
     check('customers','تفعيل بوابة العملاء وحساباتهم',!!session().modules?.customers)+
     check('suppliers','تفعيل إدارة الموردين وحساباتهم',!!session().modules?.suppliers)+
     '<p class="erp-form-note erp-field-wide">تعطيل العملاء لا يحذف سجلات الحجوزات؛ تعطيل الموردين يحول التنفيذ إلى مهام داخلية بعد إغلاق التكليفات المفتوحة.</p>';
@@ -371,12 +371,12 @@ function policies() {
   const contact = row.public_contact || {};
   const policy = row.booking_policy || {};
   return pageHead('سياسة الحجز وهوية المنشأة',{actions:action('org-policy','تعديل الإعدادات',row.id,'pencil','erp-primary')})+
-    `<div class="erp-two">${panel('بيانات المنشأة',details([['الاسم الرسمي',esc(row.legal_name || row.display_name)],['هاتف التواصل',ident(contact.display_phone || contact.phone)],
-      ['عنوان المنشأة',esc(contact.address_text || contact.address || '—')],['بريد التواصل',ident(contact.display_email)],['المنطقة الزمنية',ident(row.timezone_name)],
+    `<div class="erp-two">${panel('بيانات المنشأة',details([['الاسم الرسمي',esc(row.legal_name || row.display_name)],['هاتف التواصل',ident(contact.phone ?? contact.display_phone)],
+      ['عنوان المنشأة',esc(contact.address ?? contact.address_text ?? '—')],['بريد التواصل',ident(contact.email ?? contact.display_email)],['المنطقة الزمنية',ident(row.timezone_name)],
       ['بوابة العملاء',esc(session().modules?.customers?'مفعلة':'الحجز داخلي فقط')],['تنفيذ الخدمات',esc(session().modules?.suppliers?'داخلي أو موردون':'داخلي فقط')]]))}
       ${panel('ضوابط الحجز',details([['مدة الاحتفاظ',`${count(row.hold_minutes)} دقيقة`],['العربون',policy.deposit_mode==='FIXED' ?
-        esc(money(policy.deposit_value,policy.deposit_currency)) : `${count(policy.deposit_value ?? policy.deposit_percent ?? 0)}٪`],
-        ['اشتراط العقد',esc(policy.confirm_with_contract || policy.contract_required ? 'مطلوب' : 'اختياري')],['عملة العرض',ident(row.default_currency)],
+        esc(money(policy.deposit_value,policy.deposit_currency)) : `${count(policy.deposit_percent ?? policy.deposit_value ?? 0)}٪`],
+        ['اشتراط العقد',esc(policy.contract_required ?? policy.confirm_with_contract ? 'مطلوب' : 'اختياري')],['عملة العرض',ident(row.default_currency)],
         ['إصدار السياسة',ident(policy.version || '—')]]))}</div>`;
 }
 function branchesTree(route) {
@@ -408,8 +408,8 @@ function branchEdit(route) {
   const controls = action('branch-save',row ? 'تعديل الفرع' : 'إضافة فرع',row?.id || '','pencil','erp-primary')+
     (row? action('branch-move','نقل الفرع',row.id,'folder-tree'): '');
   return pageHead(row?.display_name || 'إضافة فرع',{back:['branches-tree','هيكل الفروع'],tag:row?badge(row.state):'',actions:controls})+
-    (row ? panel('بيانات الفرع',details([['رمز الفرع',ident(row.unit_code)],['يتبع',esc(branchName(row.parent_id))],['هاتف التواصل',ident(contact.display_phone || contact.phone)],
-      ['العنوان',esc(contact.address_text || contact.address || '—')],['النشر',badge(row.public_listing?'ACTIVE':'INACTIVE',row.public_listing?'منشور':'غير منشور')],
+    (row ? panel('بيانات الفرع',details([['رمز الفرع',ident(row.unit_code)],['يتبع',esc(branchName(row.parent_id))],['هاتف التواصل',ident(contact.phone ?? contact.display_phone)],
+      ['العنوان',esc(contact.address ?? contact.address_text ?? '—')],['النشر',badge(row.public_listing?'ACTIVE':'INACTIVE',row.public_listing?'منشور':'غير منشور')],
       ['القاعات المسجلة',count(linked.length)]]))+
       renderRemoteOwnerMode(row,session().remote_booking_context)+renderExternalOwnerLink(row,session())+
       panel('القاعات التابعة',table(['القاعة','السعة','الحالة'],linked.map(item=>[textLink('resource-edit',item.id,item.name),count(item.capacity),badge(item.state)]),{empty:'لا توجد قاعات في هذا الفرع'})) :
@@ -589,6 +589,7 @@ function saveOrg(button,setupMode) {
   const row = thisOrg();
   transaction(setupMode?'settings.setup':'org.update',row,setupMode?'حفظ إعدادات المنشأة':'حفظ سياسة المنشأة',orgFields(row),values=>({
     ...values,deposit_percent:Number(values.deposit_percent),hold_minutes:Number(values.hold_minutes),
+    ...((row.booking_policy?.deposit_mode==='FIXED'&&row.booking_policy?.deposit_percent==null&&Number(values.deposit_percent)===0)?{deposit_percent:undefined}:{}),
     contract_required:values.contract_required==='1',customers:values.customers==='1',suppliers:values.suppliers==='1'
   }));
 }
@@ -600,8 +601,8 @@ function saveBranch(button) {
     field('display_name','اسم الفرع',row?.display_name,'text',{required:true,maxlength:180})+
     codeField('unit_code','رمز الفرع',row?.unit_code,true)+
     (!row ? select('parent_id','الوحدة الأعلى',parents,org().id,{required:true,wide:true}) : '')+
-    field('phone','هاتف الفرع',contact.display_phone || contact.phone,'tel',{dir:'ltr',maxlength:32})+
-    field('address','العنوان',contact.address_text || contact.address,'text',{maxlength:255,wide:true})+
+    field('phone','هاتف الفرع',contact.phone ?? contact.display_phone,'tel',{dir:'ltr',maxlength:32})+
+    field('address','العنوان',contact.address ?? contact.address_text,'text',{maxlength:255,wide:true})+
     select('state','الحالة',pairOptions(['ACTIVE','RESTRICTED','ARCHIVED']),row?.state || 'ACTIVE',{required:true})+
     check('public_listing','نشر الفرع',Number(row?.public_listing)===1),values=>({
       ...values,parent_id:values.parent_id || row?.parent_id || org().id,public_listing:values.public_listing==='1'
