@@ -30,7 +30,7 @@ $CmdPath=(Resolve-Path -LiteralPath $CmdPath).Path
 $EvidenceDir=(Resolve-Path -LiteralPath $EvidenceDir).Path
 $checks=New-Object 'System.Collections.Generic.List[string]'
 $sha=(Get-FileHash -Algorithm SHA256 -LiteralPath $CmdPath).Hash.ToLowerInvariant()
-if($sha -ne '45f3398d5419174c81ca4aa0dbbe590d94755d1223d46c88470e3a3e8d5f280f'){throw "Delivered CMD hash mismatch: $sha"}
+if($sha -ne '23426c18e9a0418506c2efc7d8e45be44f3d87aa9f65cc144657cf8f26c31798'){throw "Delivered CMD hash mismatch: $sha"}
 $lines=[IO.File]::ReadAllLines($CmdPath,[Text.Encoding]::UTF8)
 $g=[Array]::IndexOf($lines,'#==GUI==#');$w=[Array]::IndexOf($lines,'#==WORKER==#')
 foreach($part in @(@{Name='GUI';Text=$lines[($g+1)..($w-1)] -join "`n"},@{Name='Worker';Text=$lines[($w+1)..($lines.Length-1)] -join "`n"})){

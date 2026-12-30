@@ -138,6 +138,7 @@ try{
     $enc=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($loader))
     $progress.Value=0;$pct.Text='0%';$stage.Text='جاري بدء الفحص...'
     $script:process=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoLogo','-NoProfile','-WindowStyle','Hidden','-EncodedCommand',$enc) -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $script:errorPath -PassThru
+    try{[void]$script:process.Handle}catch{}
 }
 function Finish([string]$status,[bool]$success){
     $timer.Stop();$script:closing=$true;$script:done=$true
@@ -163,10 +164,21 @@ $timer.Add_Tick({
     $timer.Stop()
     try{
         $first=$script:phaseNumber -eq 1
-        if($script:process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $script:reportPart -PathType Leaf)){
-            $detail=if(Test-Path -LiteralPath $script:errorPath){[IO.File]::ReadAllText($script:errorPath)}else{'No report produced'}
-            if($detail.Length -gt 400){$detail=$detail.Substring(0,400)}
-            Finish ('لم يكتمل الفحص. '+$detail+$(if(Test-Path -LiteralPath $final){"`r`nالتقرير الأول محفوظ: "+$final}else{''})) $false;return
+        # DONE is written only after closing the complete UTF-8 report.
+        # A missing Process.ExitCode must not discard a verified completed report.
+        try{$script:process.WaitForExit()}catch{}
+        $exitCode=$null
+        try{$exitCode=$script:process.ExitCode}catch{}
+        $doneMarker=if(Test-Path -LiteralPath $script:progressPath -PathType Leaf){[IO.File]::ReadAllText($script:progressPath).Trim()}else{''}
+        $verified=$false
+        if($doneMarker -eq 'DONE' -and (Test-Path -LiteralPath $script:reportPart -PathType Leaf)){
+            $reportBytes=[IO.File]::ReadAllBytes($script:reportPart)
+            $reportText=[IO.File]::ReadAllText($script:reportPart)
+            $verified=($reportBytes.Length -gt 500 -and $reportBytes[0] -eq 239 -and $reportBytes[1] -eq 187 -and $reportBytes[2] -eq 191 -and $reportText.Contains('Person: '+$script:person) -and $reportText.Contains('===== 09 Summary ====='))
+        }
+        if(!$verified){
+            $codeText=if($null -eq $exitCode){'unknown'}else{[string]$exitCode}
+            Finish ('لم يكتمل التقرير أو تعذر التحقق منه. رمز خروج الفحص: '+$codeText+$(if(Test-Path -LiteralPath $final){' | التقرير الأول محفوظ: '+$final}else{''})) $false;return
         }
         if($first){[IO.File]::Copy($script:reportPart,$final,$false)}
         else{[IO.File]::AppendAllText($final,("`r`n`r`n===== COMPARISON SNAPSHOT =====`r`n"+[IO.File]::ReadAllText($script:reportPart)),[Text.UTF8Encoding]::new($false))}
@@ -183,6 +195,7 @@ try{[void]$form.ShowDialog()}finally{$timer.Stop();$timer.Dispose();$form.Dispos
 #==WORKER==#
 param([string]$Context64='', [string]$ReportFile='', [string]$ProgressFile='', [string]$PersonName='', [string]$Phase='INITIAL')
 $ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
 function IsAdmin {
     $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
     ([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
