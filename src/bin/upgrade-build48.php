@@ -39,9 +39,15 @@ try {
     if($db->mysql){
         // Set the contract for new data and migrate existing text columns.
         foreach(['complaints','sync_conflicts'] as $table){
-            $meta=$db->one('SELECT table_collation FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?',[$table]);
-            if(($meta['table_collation']??null)!=='utf8mb4_0900_ai_ci')
+            // INFORMATION_SCHEMA reports its column labels in server-defined
+            // case. Use a scalar fetch, and verify the actual DDL postcondition.
+            $collation=$db->execute('SELECT TABLE_COLLATION FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?',[$table])->fetchColumn();
+            if($collation===false)throw new RuntimeException("Missing migration table: $table");
+            $wrongColumns=fn()=>(int)$db->execute("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND CHARACTER_SET_NAME='utf8mb4' AND DATA_TYPE<>'json' AND COLLATION_NAME<>'utf8mb4_0900_ai_ci'",[$table])->fetchColumn();
+            if($collation!=='utf8mb4_0900_ai_ci'||$wrongColumns()!==0)
                 $db->pdo->exec("ALTER TABLE `$table` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");
+            $actual=$db->execute('SELECT TABLE_COLLATION FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?',[$table])->fetchColumn();
+            if($actual!=='utf8mb4_0900_ai_ci'||$wrongColumns()!==0)throw new RuntimeException("Unable to normalize table collation: $table ($actual)");
         }
     }else{
         $bad=$db->one("SELECT COUNT(*) AS n FROM financial_operations WHERE staff_user_id IS NOT NULL AND (typeof(staff_user_id)<>'blob' OR length(staff_user_id)<>16)");

@@ -96,3 +96,28 @@ test('CSV sheet cells neutralize leading formulas and control characters',()=>{
   assert.equal(convert('a,b'),'"a,b"');
   assert.equal(convert('a"b'),'"a""b"');
 });
+
+test('catalog action menu stays attached when a queued scroll arrives and closes offscreen',()=>{
+  const src=fs.readFileSync(root+'modules/mod-02a-catalog-core.js','utf8');
+  const start=src.indexOf("  let kebabEl = document.getElementById('m2aKebabFloat');");
+  const end=src.indexOf('  function createSelect(',start);
+  assert.ok(start>=0&&end>start);
+  function classes(){const set=new Set();return {add:x=>set.add(x),remove:x=>set.delete(x),contains:x=>set.has(x)};}
+  let top=480, called=0, scroll, click, key;
+  const menu={classList:classes(),style:{},children:[],offsetWidth:185,offsetHeight:80,appendChild(x){this.children.push(x);}};
+  const anchor={classList:classes(),isConnected:true,getBoundingClientRect:()=>({left:320,right:348,top,bottom:top+28,height:28,width:28})};
+  const document={getElementById:()=>menu,querySelectorAll:()=>[],addEventListener(n,f){if(n==='click')click=f;if(n==='keydown')key=f;},createElement(){return {addEventListener(n,f){this.click=f;}};}};
+  const window={innerWidth:390,innerHeight:844,addEventListener(n,f){if(n==='scroll')scroll=f;}};
+  const context=vm.createContext({document,window,esc:x=>x,anchor,run:()=>called++});
+  vm.runInContext(src.slice(start,end)+";openKebab(anchor,[{label:'Edit',onClick:run}]);",context);
+  assert.equal(menu.classList.contains('is-open'),true);
+  top=450;scroll({target:document});
+  assert.equal(menu.classList.contains('is-open'),true);
+  assert.equal(menu.style.top,'424px');
+  menu.children[0].click({stopPropagation(){}});
+  assert.equal(called,1);
+  assert.equal(menu.classList.contains('is-open'),false);
+  vm.runInContext("openKebab(anchor,[{label:'Edit',onClick:run}])",context);
+  top=-100;scroll({target:document});
+  assert.equal(menu.classList.contains('is-open'),false);
+});

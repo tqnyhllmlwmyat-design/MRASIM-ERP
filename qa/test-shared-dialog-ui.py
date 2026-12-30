@@ -2,6 +2,7 @@
 import mimetypes
 import os
 import json
+import hashlib
 from pathlib import Path
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
@@ -52,9 +53,16 @@ with sync_playwright() as pw:
     def api(route):
         endpoint=urlparse(route.request.url).query
         if 'r=action' in endpoint:
-            requests.append(route.request.post_data_json)
-            if failures.pop(0):route.abort('failed');return
-            data={'id':'saved','message':'Saved'}
+            payload=route.request.post_data_json
+            if payload.get('action')=='retry.key':
+                # Match the current server contract: issue an opaque, stable key
+                # for the canonical command without treating this read as a write.
+                key=hashlib.sha256(json.dumps(payload['data'],sort_keys=True,separators=(',',':')).encode()).hexdigest()
+                data={'key':key}
+            else:
+                requests.append(payload)
+                if failures.pop(0):route.abort('failed');return
+                data={'id':'saved','message':'Saved'}
         elif 'r=session' in endpoint:
             data={'user':{'id':'qa'},'csrf':'qa','org':{'id':'org'},'units':[]}
         elif 'r=public' in endpoint:data={'org':{},'branches':[],'items':[]}
@@ -70,6 +78,7 @@ with sync_playwright() as pw:
         page.locator('#dialog [type=submit]').click();page.locator('.form-error').wait_for(state='visible')
         if changed:page.locator('#dialog input').fill('Corrected')
         page.locator('#dialog [type=submit]').click();page.locator('#dialog').wait_for(state='hidden')
+    assert not failures and len(requests)==4
     assert requests[0]['requestId']==requests[1]['requestId']
     assert requests[0]['data']==requests[1]['data']
     assert requests[2]['requestId']!=requests[3]['requestId']

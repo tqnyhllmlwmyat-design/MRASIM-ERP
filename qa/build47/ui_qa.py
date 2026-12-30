@@ -2,7 +2,8 @@ import os
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     browser=p.chromium.launch(headless=True)
-    page=browser.new_page(viewport={"width":1440,"height":900})
+    context=browser.new_context(viewport={"width":1440,"height":900})
+    page=context.new_page()
     base=f"http://127.0.0.1:{os.environ['QA_HTTP']}"
     errors=[]
     def capture_error(error):
@@ -179,7 +180,7 @@ with sync_playwright() as p:
         page.locator("#appShell[data-sql-ready=true]").wait_for()
         page.evaluate("()=>MRASIM_SHELL.navigate('org-settings')")
         assert float(page.locator("#org_deposit_percent").input_value())==percent
-    mirror=page.context.new_page()
+    mirror=context.new_page()
     mirror.set_viewport_size({"width":390,"height":844})
     mirror.goto(base+"/modular.php")
     mirror.locator("#appShell[data-sql-ready=true]").wait_for()

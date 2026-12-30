@@ -570,7 +570,29 @@
     if (activeKebabBtn) { activeKebabBtn.classList.remove('is-open'); activeKebabBtn = null; }
   }
   document.addEventListener('click', closePopovers);
-  window.addEventListener('scroll', closePopovers, true);
+  // A mobile table or browser may deliver its scroll event after the
+  // action-button click. Keep a visible menu anchored instead of hiding it.
+  function positionKebab() {
+    if (!activeKebabBtn || !activeKebabBtn.isConnected) { closePopovers(); return; }
+    const r = activeKebabBtn.getBoundingClientRect();
+    if (r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) {
+      closePopovers(); return;
+    }
+    const mw = kebabEl.offsetWidth || 185;
+    const mh = kebabEl.offsetHeight || 120;
+    let left = r.right + 6;
+    if (left + mw > window.innerWidth - 10) left = r.left - mw - 6;
+    left = Math.max(10, Math.min(left, window.innerWidth - mw - 10));
+    const top = Math.max(10, Math.min(window.innerHeight - mh - 10, r.top + (r.height - mh) / 2));
+    kebabEl.style.left = left + 'px';
+    kebabEl.style.top = top + 'px';
+  }
+  function repositionPopovers() {
+    if (activeKebabBtn && kebabEl.classList.contains('is-open')) positionKebab();
+    else closePopovers();
+  }
+  window.addEventListener('scroll', repositionPopovers, true);
+  window.addEventListener('resize', repositionPopovers);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePopovers(); });
 
   function openKebab(anchorBtn, actions) {
@@ -589,15 +611,7 @@
     anchorBtn.classList.add('is-open');
     activeKebabBtn = anchorBtn;
 
-    const r = anchorBtn.getBoundingClientRect();
-    const mw = kebabEl.offsetWidth || 185;
-    const mh = kebabEl.offsetHeight || 120;
-    let left = r.right + 6;
-    if (left + mw > window.innerWidth - 10) left = r.left - mw - 6;
-    if (left < 10) left = 10;
-    let top = Math.max(10, Math.min(window.innerHeight - mh - 10, r.top + (r.height - mh) / 2));
-    kebabEl.style.left = left + 'px';
-    kebabEl.style.top = top + 'px';
+    positionKebab();
   }
 
   function createSelect({ options, value, placeholder, disabled, onChange }) {

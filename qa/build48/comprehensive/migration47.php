@@ -66,8 +66,12 @@ if($phase==='before'){
     // T59/T60: specifically verify the installed store, not just clean DDL.
     if($db->mysql){
         foreach(['complaints','sync_conflicts'] as $table){
-            $meta=$db->one('SELECT table_collation FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?',[$table]);
-            if(($meta['table_collation']??null)!=='utf8mb4_0900_ai_ci')throw new RuntimeException('Installed table collation not migrated: '.$table);
+            $actual=$db->execute('SELECT TABLE_COLLATION FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?',[$table])->fetchColumn();
+            if($actual!=='utf8mb4_0900_ai_ci')throw new RuntimeException('Installed table collation not migrated: '.$table.' ('.var_export($actual,true).')');
+            // Validate actual text columns as well as the table default. Do not
+            // assume that changing the default converted legacy text fields.
+            $bad=$db->execute("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND CHARACTER_SET_NAME='utf8mb4' AND DATA_TYPE<>'json' AND COLLATION_NAME<>'utf8mb4_0900_ai_ci'",[$table])->fetchColumn();
+            if((int)$bad!==0)throw new RuntimeException('Installed text column collation not migrated: '.$table);
         }
     }else{
         foreach(['b48_financial_staff_id_insert','b48_financial_staff_id_update'] as $trigger){

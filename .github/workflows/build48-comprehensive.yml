@@ -2,7 +2,7 @@ name: Build 48 Final Consolidated Repair — Comprehensive Acceptance
 
 on:
   push:
-    branches: [qa/build48-comprehensive-acceptance, qa/build48-unified-defect-repair, qa/build48-final-consolidated-repair]
+    branches: [qa/build48-comprehensive-acceptance, qa/build48-unified-defect-repair, qa/build48-final-consolidated-repair, qa/build48-full-no-skip-repair]
   workflow_dispatch:
 
 permissions:
@@ -10,8 +10,8 @@ permissions:
   actions: read
 
 jobs:
-  # A narrowly scoped repair may reuse independent successful jobs from the
-  # preceding run. Every other push and manual dispatch runs the entire suite.
+  # Final acceptance always executes every group for this exact commit.
+  # Passing evidence from an older run never substitutes for current tests.
   qa-scope:
     runs-on: ubuntu-latest
     outputs:
@@ -19,59 +19,22 @@ jobs:
       live_matrix: ${{ steps.scope.outputs.live_matrix }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 5
-      - name: Select affected suites without weakening full QA
+      - name: Require full QA on the current commit
         id: scope
-        env:
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
-          QA_EVIDENCE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python3 - <<'PY'
-          import json, os, subprocess
-          mode = "full"
-          # One specific QA-only retry. Product source and every other test file
-          # must be unchanged, and GitHub must confirm all unaffected jobs passed.
-          prior = "8f778bc9fd95a19c909a2e71bff509d3520a564a"
-          permitted = {".github/workflows/build48-comprehensive.yml", "qa/build48/comprehensive/native-shortcut.ps1", "qa/native-desktop.ps1"}
-          before = os.environ.get("BEFORE_SHA", "")
-          retry_parent = "fef8683f0c86455c3a7e74970921e4de29847791"
-          # A retry of the same failing Windows check must never silently fall back to full QA.
-          if before == retry_parent:
-              parent = subprocess.check_output(["git","rev-parse","HEAD^"],text=True).strip()
-              changed = set(subprocess.check_output(["git","diff","--name-only",prior,"HEAD"],text=True).splitlines())
-              assert parent == retry_parent and subprocess.check_output(["git","rev-parse","HEAD^^^^"],text=True).strip()==prior
-              assert changed == permitted, f"Unexpected changed files: {changed}"
-              if parent == retry_parent:
-                  import urllib.request
-                  assert subprocess.check_output(["git","rev-parse",prior+":src"],text=True)==subprocess.check_output(["git","rev-parse","HEAD:src"],text=True)
-                  root = "https://api.github.com/repos/" + os.environ["GITHUB_REPOSITORY"] + "/actions/"
-                  def evidence(path):
-                      request=urllib.request.Request(root+path,headers={"Authorization":"Bearer "+os.environ["QA_EVIDENCE_TOKEN"],"Accept":"application/vnd.github+json","User-Agent":"MRASIM-QA"})
-                      with urllib.request.urlopen(request,timeout=30) as response: return json.load(response)
-                  run=evidence("runs/52617746277")
-                  assert run["head_sha"]==prior and run["head_branch"]=="qa/build48-comprehensive-acceptance"
-                  assert run["status"]=="completed" and run["path"].split("@")[0]==".github/workflows/build48-comprehensive.yml"
-                  jobs=evidence("runs/52617746277/jobs?per_page=100&filter=latest")["jobs"]
-                  assert len(jobs)==52 and sum(j["conclusion"]=="success" for j in jobs)==50
-                  assert {j["name"]:j["conclusion"] for j in jobs if j["conclusion"]!="success"}=={
-                      "Windows native source and Android signing pre-EXE":"failure",
-                      "package-delivery-verification":"skipped"}
-                  mode="windows-repair"
-                  print("PASS 50 unaffected jobs from Run 52617746277, exact same product tree")
-                  print("Only Windows installer acceptance and package verification will run")
-          groups = ["desktop", "mobile"] if mode == "ui" else ["api", "crm", "booking", "operations", "finance", "maintenance", "desktop", "mobile", "schema", "recovery", "recovery-extended", "portal-ui", "finance-mixed", "load"]
+          python3 - <<'PYTHON'
+          import json, os
+          groups = ["api", "crm", "booking", "operations", "finance", "maintenance", "desktop", "mobile", "schema", "recovery", "recovery-extended", "portal-ui", "finance-mixed", "load"]
           matrix = [{"driver": driver, "group": group, "currency": "YER-OLD"}
                     for driver in ("sqlite", "mysql") for group in groups]
-          if mode == "full":
-              matrix.extend({"driver": driver, "group": "finance", "currency": currency}
-                            for driver in ("sqlite", "mysql") for currency in ("YER-NEW", "SAR", "USD"))
-          print(f"QA scope: {mode}; {len(matrix)} live matrix jobs")
+          matrix.extend({"driver": driver, "group": "finance", "currency": currency}
+                        for driver in ("sqlite", "mysql") for currency in ("YER-NEW", "SAR", "USD"))
+          assert len(matrix)==34
+          print(f"QA scope: full; {len(matrix)} live matrix jobs")
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write(f"mode={mode}\n")
+              f.write("mode=full\n")
               f.write("live_matrix=" + json.dumps({"include": matrix}, separators=(",", ":")) + "\n")
-          PY
+          PYTHON
 
   php-lint:
     needs: qa-scope
@@ -541,7 +504,7 @@ jobs:
 
   windows-pre-exe:
     needs: [qa-scope, php-lint, sqlite-schema, js-csp, original-api-security, original-cloud-setup, original-branch-transport, live-sql-and-ui, wizard-ui, migration, migration47, recovery-production-keys, three-node-sync, android-emulator]
-    if: always() && !cancelled() && needs.qa-scope.result == 'success' && (needs.qa-scope.outputs.mode == 'windows-repair' || (needs.qa-scope.outputs.mode == 'full' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped') && !contains(needs.*.result, 'cancelled')))
+    if: always() && !cancelled() && needs.qa-scope.result == 'success' && needs.qa-scope.outputs.mode == 'full' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped') && !contains(needs.*.result, 'cancelled')
     name: Windows native source and Android signing pre-EXE
     runs-on: windows-2025
     timeout-minutes: 75

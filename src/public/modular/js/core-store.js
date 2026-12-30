@@ -18,7 +18,9 @@
   let committedOrg=null;
   async function load() {
     const seq=++generation;
-    const next=await global.MRASIM_SQL_ADAPTER.fetchDb();
+    // Own the snapshot independently of the adapter/cache. A committed local
+    // patch must never mutate an older read still retained by the adapter.
+    const next=clone(await global.MRASIM_SQL_ADAPTER.fetchDb());
     if(seq!==generation)return false;
     // Never replace an acknowledged org mutation with an older read.
     if(committedOrg&&next.meta?.orgId===committedOrg.id){
@@ -49,7 +51,7 @@
     return changed;
   }
   function editing() {
-    const selectors='[aria-modal="true"],[class*="modal-backdrop"],[class*="drawer-backdrop"],[class*="modal-bd"],[class*="drawer-bd"]';
+    const selectors='[aria-modal="true"],dialog[open],[role="menu"].is-open,.cf-popover.is-open,.m2a-select.is-open,[class*="modal-backdrop"],[class*="drawer-backdrop"],[class*="modal-bd"],[class*="drawer-bd"]';
     return Boolean(document.activeElement?.matches('input,textarea,[contenteditable=true]') ||
       [...document.querySelectorAll(selectors)].some(el=>el.getClientRects().length && getComputedStyle(el).visibility!=='hidden'));
   }
