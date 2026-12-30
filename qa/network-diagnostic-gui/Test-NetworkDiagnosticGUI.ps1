@@ -8,6 +8,21 @@ public static class CaptureNative {
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd,int cmd);
  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd,IntPtr hdc,uint flags);
+ [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
+ public delegate bool EnumProc(IntPtr hwnd,IntPtr lParam);
+ [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr hwnd,EnumProc cb,IntPtr lParam);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr hwnd,System.Text.StringBuilder text,int length);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hwnd,uint msg,IntPtr wParam,string lParam);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hwnd,uint msg,IntPtr wParam,System.Text.StringBuilder lParam);
+ public static IntPtr FindEdit(IntPtr hwnd){
+  IntPtr found=IntPtr.Zero;
+  EnumChildWindows(hwnd,delegate(IntPtr h,IntPtr lp){var b=new System.Text.StringBuilder(256);GetClassName(h,b,256);if(b.ToString().IndexOf(".EDIT.",StringComparison.OrdinalIgnoreCase)>=0 || b.ToString().Equals("Edit",StringComparison.OrdinalIgnoreCase)){found=h;return false;}return true;},IntPtr.Zero);
+  return found;
+ }
+ public static string ReadEdit(IntPtr hwnd){var b=new System.Text.StringBuilder(512);SendMessage(hwnd,0xD,(IntPtr)512,b);return b.ToString();}
+ public static void WriteEdit(IntPtr hwnd,string name){SendMessage(hwnd,0xC,IntPtr.Zero,name);}
+
 }
 '@
 [void](New-Item -ItemType Directory -Force -Path $EvidenceDir)
@@ -64,6 +79,14 @@ function Capture($window,[string]$name){
    Write-Host "Captured $file"
  }finally{$gfx.Dispose();$bmp.Dispose()}
 }
+function ClickAt($window,[double]$rx,[double]$ry){
+ $bounds=$window.Current.BoundingRectangle
+ $hwnd=[IntPtr]$window.Current.NativeWindowHandle
+ [void][CaptureNative]::SetForegroundWindow($hwnd)
+ [void][CaptureNative]::SetCursorPos([int]($bounds.Left+$bounds.Width*$rx),[int]($bounds.Top+$bounds.Height*$ry))
+ [CaptureNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero);[CaptureNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+ Start-Sleep -Milliseconds 250
+}
 function ElementByType($window,$type){
  $cond=New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,$type)
  $el=$window.FindFirst([Windows.Automation.TreeScope]::Descendants,$cond)
@@ -80,13 +103,16 @@ try{
  if($LASTEXITCODE -ne 0){throw "CMD launcher error $LASTEXITCODE"}
  $f=FindWindow 'مراسيم | تشخيص الشبكة والمنافذ' 40
  Capture $f '01-name-entry'
- $edit=ElementByType $f ([Windows.Automation.ControlType]::Edit)
- $value=$edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
- $value.SetValue($person)
- if($value.Current.Value -ne $person){throw 'Person name was not entered exactly'}
+ $editHandle=[CaptureNative]::FindEdit([IntPtr]$f.Current.NativeWindowHandle)
+ if($editHandle -eq [IntPtr]::Zero){throw 'Native WinForms edit control not found'}
+ ClickAt $f 0.5 0.58
+ [Windows.Forms.Clipboard]::SetText($person)
+ [Windows.Forms.SendKeys]::SendWait("^v")
+ Start-Sleep -Milliseconds 250
+ if([CaptureNative]::ReadEdit($editHandle) -ne $person){[CaptureNative]::WriteEdit($editHandle,$person)}
+ if([CaptureNative]::ReadEdit($editHandle) -ne $person){throw 'Person name was not entered exactly'}
  Capture $f '02-name-entered'
- $button=NamedButton $f 'متابعة الفحص'
- $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+ ClickAt $f 0.80 0.86
  $checks.Add('Actual CMD entry point, Arabic name input and Start button PASS')
  $progress=FindWindow 'مراسيم | جاري فحص الجهاز' 30
  Capture $progress '03-scan-progress'
@@ -102,8 +128,8 @@ try{
  foreach($expected in @(('Person: '+$person),'PORT 43306','PORT 43900','PORT 43789','PORT 43790','PORT 43791','Network available (.NET)','COMMAND ipconfig.exe /all','===== 09 Summary =====')){
    if(!$report.Contains($expected)){throw "Missing evidence: $expected"}
  }
- $ok=ElementByType $complete ([Windows.Automation.ControlType]::Button)
- $ok.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+ [void][CaptureNative]::SetForegroundWindow([IntPtr]$complete.Current.NativeWindowHandle)
+ [Windows.Forms.SendKeys]::SendWait("{ENTER}")
  Start-Sleep -Seconds 2
  $remaining=@($root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)|Where-Object {$_.Current.Name -like 'مراسيم | *'})
  if($remaining.Count){throw 'Diagnostic windows still open after OK'}
