@@ -134,9 +134,12 @@ try{
        $errSize=if(Test-Path -LiteralPath $errPath){(Get-Item -LiteralPath $errPath).Length}else{-1}
        Write-Host ("Worker stage: "+$currentStage+" | Report part exists: "+$partExists+" | Error bytes: "+$errSize)
        if($errSize -gt 0){
-         $err=[IO.File]::ReadAllText($errPath)
-         $err=($err -replace '(?i)(password|secret|token|authorization)[^\r\n]*','[REDACTED]')
-         Write-Host ('Worker error: '+$err.Substring(0,[Math]::Min(350,$err.Length)))
+         try {
+           $stream=[IO.File]::Open($errPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite)
+           try {$reader=New-Object IO.StreamReader($stream);try{$err=$reader.ReadToEnd()}finally{$reader.Dispose()}}finally{$stream.Dispose()}
+           $err=($err -replace '(?i)(password|secret|token|authorization)[^\r\n]*','[REDACTED]')
+           if($err){Write-Host ('Worker error: '+$err.Substring(0,[Math]::Min(350,$err.Length)))}
+         } catch {Write-Host 'Worker stderr temporarily locked; continuing observation'}
        }
      }
      if($partExists -and $currentStage -eq 'DONE'){
