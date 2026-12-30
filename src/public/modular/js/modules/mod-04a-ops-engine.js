@@ -574,7 +574,7 @@
       h2 = Math.imul(h2 ^ (c + i), 2654435761) >>> 0;
     }
     const hex = (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')).repeat(4);
-    return 'SHA256-' + hex.slice(0, 32).toUpperCase();
+    return 'LOCAL-PREVIEW-' + hex.slice(0, 32).toUpperCase();
   }
 
   function getSlaStatus(dueAtIso, opts) {

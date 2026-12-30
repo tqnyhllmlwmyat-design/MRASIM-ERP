@@ -23,6 +23,7 @@ try {
         if((int)$row['n']!==0)throw new RuntimeException("Ambiguous legacy currency: $table.$column. Explicit accounting reconciliation is required before migration.");
     }
     if(!$db->mysql)$db->pdo->beginTransaction();
+    ensureReceiptSchema($db);
     foreach($map as $table=>$columns)foreach($columns as $column){
         $name='b48_'.$table.'_'.$column;
         if($db->mysql){
@@ -35,7 +36,22 @@ try {
             }
         }
     }
-    if(!$db->mysql)$db->pdo->commit();
+    if($db->mysql){
+        // Set the contract for new data and migrate existing text columns.
+        foreach(['complaints','sync_conflicts'] as $table){
+            $meta=$db->one('SELECT table_collation FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?',[$table]);
+            if(($meta['table_collation']??null)!=='utf8mb4_0900_ai_ci')
+                $db->pdo->exec("ALTER TABLE `$table` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");
+        }
+    }else{
+        $bad=$db->one("SELECT COUNT(*) AS n FROM financial_operations WHERE staff_user_id IS NOT NULL AND (typeof(staff_user_id)<>'blob' OR length(staff_user_id)<>16)");
+        if((int)$bad['n']!==0)throw new RuntimeException('Invalid staff user IDs; reconcile before migration.');
+        foreach(['INSERT','UPDATE'] as $op){
+            $trigger='b48_financial_staff_id_'.strtolower($op);
+            $db->pdo->exec("CREATE TRIGGER IF NOT EXISTS `$trigger` BEFORE $op ON financial_operations WHEN NEW.staff_user_id IS NOT NULL AND (typeof(NEW.staff_user_id)<>'blob' OR length(NEW.staff_user_id)<>16) BEGIN SELECT RAISE(ABORT,'Invalid staff user ID'); END");
+        }
+        $db->pdo->commit();
+    }
     echo "Build 48 four-currency schema guards installed; no business table created.\n";
 }catch(Throwable $error){
     if($db&&!$db->mysql&&$db->pdo->inTransaction())$db->pdo->rollBack();

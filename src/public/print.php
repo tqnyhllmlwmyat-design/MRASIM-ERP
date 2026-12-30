@@ -27,10 +27,8 @@ try {
         header('Content-Disposition: attachment; filename="MRASIM-Report.csv"');
         $file=fopen('php://output','wb');
         fwrite($file,"\xEF\xBB\xBF");
-        fputcsv($file,$doc['columns'],',','"','');
-        foreach ($doc['rows'] as $cells) fputcsv($file,array_map(function($v){
-            $t=(string)$v; return preg_match('/^\s*[+=@\-\x00-\x1f]/D',$t) ? "'".$t : $t;
-        },$cells),',','"','');
+        fputcsv($file,array_map('printCsvCell',$doc['columns']),',','"','');
+        foreach ($doc['rows'] as $cells) fputcsv($file,array_map('printCsvCell',$cells),',','"','');
         fclose($file);
         exit;
     }

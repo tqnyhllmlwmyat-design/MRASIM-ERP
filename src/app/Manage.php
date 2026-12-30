@@ -41,8 +41,29 @@ function orgSave(Context $ctx, array $data, ?int $version=null): array
     $org = $ctx->org;
     if($version!==null) expectVersion($org,$version);
     $policy = unpackJson($org['booking_policy']);
-    if (array_key_exists('deposit_percent', $data)) {
+    $approval=unpackJson($org['approval_policy']);
+    if(array_key_exists('finance_closed_through',$data)){
+        require_once __DIR__.'/Finance.php';
+        $ctx->must('finance',$org['id']);
+        if($version===null)throw new Fault(409,'حدّث إعدادات المنشأة قبل إقفال فترة مالية.');
+        $date=finTransactionDate($data['finance_closed_through']);
+        $old=finTransactionDate($approval['finance_closed_through']??null);
+        $today=(new DateTimeImmutable('now',new DateTimeZone($org['timezone_name'])))->format('Y-m-d');
+        if($date===null||$date>=$today||($old!==null&&$date<$old))
+            throw new Fault(422,'الإقفال يشمل الأيام المنتهية فقط ولا يمكن إرجاع حد فترة مقفلة.');
+        $approval['finance_closed_through']=$date;
+    }
+
+    if (array_key_exists('deposit_mode', $data)) {
+        $mode=choiceValue($data['deposit_mode'],['NONE','PERCENT','FIXED']);
+        unset($policy['deposit_percent']);
+        $policy['deposit_mode']=$mode;
+        $policy['deposit_value']=$mode==='NONE'?0:decimalValue($data['deposit_value']??0,$mode==='PERCENT'?100:1000000000);
+        if($mode==='FIXED')$policy['deposit_currency']=choiceValue($data['deposit_currency']??$org['default_currency'],['YER-OLD','YER-NEW','SAR','USD']);
+        else unset($policy['deposit_currency']);
+    } elseif (array_key_exists('deposit_percent', $data)) {
         $percent=boundedInt($data['deposit_percent'],0,100);
+        // Legacy clients receive a matching compatibility alias; canonical writes remove it.
         $policy['deposit_percent']=$percent;
         $policy['deposit_mode']='PERCENT'; $policy['deposit_value']=$percent;
     }
@@ -68,13 +89,15 @@ function orgSave(Context $ctx, array $data, ?int $version=null): array
         'display_name'=>label($data['display_name'] ?? $org['display_name']),
         'legal_name'=>label($data['legal_name'] ?? $org['legal_name'] ?? $org['display_name']),
         'public_contact'=>$contact, 'booking_policy'=>$policy,
+        ...(array_key_exists('finance_closed_through',$data)?['approval_policy'=>$approval]:[]),
         'public_listing'=>(int)($next['customers'] && (array_key_exists('public_listing',$data)?(bool)$data['public_listing']:(array_key_exists('customers',$data)?$next['customers']:(bool)$org['public_listing']))),
         'timezone_name'=>isset($data['timezone_name'])?choiceValue($data['timezone_name'],DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC)):$org['timezone_name'],
         'default_currency'=>isset($data['default_currency'])?choiceValue($data['default_currency'],['YER-OLD','YER-NEW','SAR','USD']):$org['default_currency'],
         'hold_minutes'=>boundedInt($data['hold_minutes'] ?? $org['hold_minutes'], 5, 2880),
     ], $ctx->actor);
     authRevokeDisabledPortalSessions($ctx,$flags,$next);
-    return ['id'=>hex($updated['id']), 'message'=>'تم حفظ إعدادات المنشأة.'];
+    return ['id'=>hex($updated['id']), 'row_version'=>(int)$updated['row_version'],
+        'organization'=>safeRow('org_units',$updated), 'message'=>'تم حفظ إعدادات المنشأة.'];
 }
 
 function saveBranch(Context $ctx, ?string $id, ?int $version, array $data, bool $move): array

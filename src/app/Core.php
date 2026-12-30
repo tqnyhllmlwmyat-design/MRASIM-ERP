@@ -91,6 +91,45 @@ function label(mixed $value, int $max = 180, bool $required = true): string
     return $value;
 }
 
+/** Fixed nullable additive migration. Call only within an authorized maintenance path. */
+function receiptSchemaCurrent(Database $db):bool
+{
+    if($db->mysql){
+        $col=$db->one("SELECT DATA_TYPE AS kind,IS_NULLABLE AS nullable FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='financial_operations' AND column_name='receipt_metadata'");
+        if(!$col)return false;
+        if($col['kind']!=='json'||$col['nullable']!=='YES')throw new RuntimeException('Invalid receipt metadata schema.');
+        return true;
+    }
+    foreach($db->all('PRAGMA table_info(financial_operations)') as $col)if($col['name']==='receipt_metadata'){
+        if(strtoupper($col['type'])!=='TEXT'||(int)$col['notnull']!==0)throw new RuntimeException('Invalid receipt metadata schema.');
+        return true;
+    }
+    return false;
+}
+function ensureReceiptSchema(Database $db):void
+{
+    if(receiptSchemaCurrent($db))return;
+    if($db->mysql){
+        if($db->inManagedTransaction()||$db->pdo->inTransaction())throw new RuntimeException('Receipt schema needs independent maintenance.');
+        $db->pdo->exec('ALTER TABLE financial_operations ADD COLUMN receipt_metadata JSON NULL');
+    }else $db->pdo->exec("ALTER TABLE financial_operations ADD COLUMN receipt_metadata TEXT CHECK (receipt_metadata IS NULL OR (typeof(receipt_metadata)='text' AND json_valid(receipt_metadata)))");
+    if(!receiptSchemaCurrent($db))throw new RuntimeException('Receipt schema upgrade incomplete.');
+}
+
+/** Internal receipt annotations are not evidence or authorization. */
+function receiptMetadata(mixed $input): ?array
+{
+    if($input===null)return null;
+    if(is_string($input))$input=json_decode($input,true,16,JSON_THROW_ON_ERROR);
+    if(!is_array($input)||array_is_list($input))throw new Fault(422,'بيانات سند القبض غير صالحة.');
+    if(array_diff(array_keys($input),['transaction_date','proof_reference','notes','match_note']))throw new Fault(422,'حقول سند القبض غير صالحة.');
+    $date=$input['transaction_date']??null;
+    if($date!==null&&(!is_string($date)||!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date)||!checkdate((int)substr($date,5,2),(int)substr($date,8,2),(int)substr($date,0,4))))
+        throw new Fault(422,'تاريخ المعاملة غير صالح.');
+    return ['transaction_date'=>$date,'proof_reference'=>label($input['proof_reference']??'',160,false),
+        'notes'=>label($input['notes']??'',700,false),'match_note'=>label($input['match_note']??'',700,false)];
+}
+
 const MRASIM_ENTITIES = [
     'org_units' => 'T01', 'users' => 'T02', 'auth_records' => 'T03',
     'roles' => 'T04', 'role_permissions' => 'T05', 'role_grants' => 'T06',
@@ -110,7 +149,7 @@ const MRASIM_PERMISSIONS = [
 const MRASIM_JSON_FIELDS = [
     'runtime_policy', 'public_contact', 'booking_policy', 'approval_policy', 'currency_policy', 'notification_preferences',
     'public_metadata', 'service_tags', 'business_contact', 'service_hours', 'price_rules', 'policy_snapshot',
-    'party_snapshot', 'terms_snapshot', 'request_summary', 'template_data', 'before_state',
+    'party_snapshot', 'terms_snapshot', 'receipt_metadata', 'request_summary', 'template_data', 'before_state',
     'after_state', 'changed_fields', 'effective_context', 'event_details',
 ];
 
@@ -145,6 +184,7 @@ function safeRow(string $table, array $row): array
             $row[$field] = hex($value);
         }
     }
+    if ($table === 'financial_operations') unset($row['receipt_metadata']);
     if ($table === 'users') {
         unset($row['auth_epoch'],$row['notification_preferences']['crm']['identifier_ciphertext']);
     }
@@ -679,6 +719,67 @@ class Database
     }
 }
 
+/** Canonical digest input independent of JSON object ordering and SQL driver. */
+function canonicalAuditValue(mixed $value): mixed
+{
+    if (is_object($value)) {
+        $fields=get_object_vars($value);ksort($fields,SORT_STRING);
+        foreach($fields as &$v)$v=canonicalAuditValue($v);
+        unset($v);return (object)$fields;
+    }
+    if(is_array($value)){
+        if(!array_is_list($value))return canonicalAuditValue((object)$value);
+        return array_map('canonicalAuditValue',$value);
+    }
+    return $value;
+}
+
+function auditDigestV2(array $row,bool $stored): string
+{
+    $input=[];
+    foreach(['id','org_id','unit_id','event_kind','entity_code','entity_id','record_version',
+        'snapshot_schema_version','before_state','after_state','changed_fields','previous_change_digest',
+        'effective_context','trace_id','request_id','dedupe_key','command_digest','result_code','reason_code',
+        'event_details','occurred_at','created_at','created_actor'] as $field){
+        $v=$row[$field]??null;
+        if($v!==null&&binaryField($field))$v=bin2hex($v);
+        elseif($v!==null&&in_array($field,MRASIM_JSON_FIELDS,true)){
+            $v=$stored?json_decode($v,false,512,JSON_THROW_ON_ERROR):json_decode(packJson($v),false,512,JSON_THROW_ON_ERROR);
+            $v=canonicalAuditValue($v);
+        }elseif($v!==null&&$field==='record_version')$v=(int)$v;
+        $input[$field]=$v;
+    }
+    return hash('sha256',packJson(['MRASIM_AUDIT_V2',canonicalAuditValue((object)$input)]),true);
+}
+
+/** Recover historical digest where the stored representation preserves the
+ * original inputs. Old SQL JSON normalization/omitted nulls can make an event
+ * unverifiable; do not label a non-match as a verified signature or tamper. */
+function auditLegacyMatches(array $row): bool
+{
+    $base=[]; $optional=[];
+    $required=['id','org_id','unit_id','event_kind','event_details','trace_id','occurred_at'];
+    foreach($row as $key=>$value){
+        if(in_array($key,['event_digest','created_at','created_actor'],true))continue;
+        if($value===null&&!in_array($key,$required,true)){$optional[]=$key;continue;}
+        if($value!==null&&binaryField($key))$value=bin2hex($value);
+        elseif($value!==null&&in_array($key,MRASIM_JSON_FIELDS,true))$value=json_decode($value,true,512,JSON_THROW_ON_ERROR);
+        elseif($key==='record_version'&&$value!==null)$value=(int)$value;
+        $base[$key]=$value;
+    }
+    $variants=[$base];
+    $changes=$base;
+    foreach(['before_state','after_state','changed_fields','previous_change_digest','effective_context'] as $field)
+        if(in_array($field,$optional,true))$changes[$field]=null;
+    $variants[]=$changes;
+    if((int)($row['record_version']??0)>1&&in_array('previous_change_digest',$optional,true))$variants[]=$base+['previous_change_digest'=>null];
+    foreach($variants as $input){
+        ksort($input);
+        if(hash_equals($row['event_digest'],hash('sha256',packJson([$row['created_actor'],$input]),true)))return true;
+    }
+    return false;
+}
+
 function audit(Database $db, string $kind, ?string $org, ?string $unit, string $actor, array $details, array $additional = []): array
 {
     $validKinds = [
@@ -709,7 +810,17 @@ function audit(Database $db, string $kind, ?string $org, ?string $unit, string $
         }
     }
     ksort($digestInput);
-    $row['event_digest'] = hash('sha256', packJson([$actor, $digestInput]), true);
+    // Existing signed branch protocol markers retain their established digest format.
+    if($kind==='MIGRATION_EVENT'){
+        $row['event_digest'] = hash('sha256', packJson([$actor, $digestInput]), true);
+    }else{
+        $context=$row['effective_context']??[];
+        if(is_string($context))$context=unpackJson($context);
+        $context['_mrasim_digest_v2']=2;
+        $row['effective_context']=$context;
+        $row['created_at']??=utc();$row['created_actor']=$actor;
+        $row['event_digest']=auditDigestV2($row,false);
+    }
     return $db->insert('audit_events', $row, $actor);
 }
 

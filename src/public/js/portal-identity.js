@@ -237,7 +237,12 @@ export async function identitySubmit(key,data,el) {
     }
     if(key==='reset') {
         checkNewPassword(data);
-        const result=await act('auth.recoveryComplete',data);
+        let result;
+        try{result=await act('auth.recoveryComplete',data);}
+        catch(error){
+            if(!error.status)throw new Error('تعذر تأكيد نتيجة الاستعادة. حاول الدخول ببياناتك الجديدة أولاً؛ إن لم تنجح، أعد المحاولة بنفس الرمز قبل انتهاء صلاحيته.');
+            throw error;
+        }
         notify('تم تحديث بيانات الدخول: '+result.username);
         go('login'); return;
     }

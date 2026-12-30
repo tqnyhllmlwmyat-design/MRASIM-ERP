@@ -37,5 +37,43 @@ if($phase==='before'){
 }else{
     $owner=$db->one('SELECT * FROM users WHERE email_normalized=?',[authNormalizedEmail('directupgradeowner')]);
     if(!authPasswordMatches($db,$owner,'Synthetic-migration-2026!'))throw new RuntimeException('Existing credentials lost');
+    if(!receiptSchemaCurrent($db))throw new RuntimeException('Installed receipt metadata schema missing');
+    require_once $source.'/src/app/Finance.php';
+    require_once $source.'/src/app/PrintData.php';
+    foreach(["=1+1"," +1","\tQA","\rQA","\nQA","\x7fQA","\u{FEFF}=1"] as $cell)
+        if(printCsvCell($cell)!=="'".$cell)throw new RuntimeException('CSV cell not neutralized');
+    if(printCsvCell('text, Arabic')!=='text, Arabic')throw new RuntimeException('Ordinary CSV text changed');
+
+    // T22–T24: real server decimal parser and arithmetic boundaries.
+    foreach([fn()=>finQuantity('0'),fn()=>finMoney('-1'),fn()=>finMoney('100000000000'),fn()=>finProduct(finQuantity('1000'),FIN_MONEY_MAX)] as $invalid){
+        try{$invalid();throw new LogicException('Invalid financial value accepted');}catch(Fault $e){if($e->status!==422)throw $e;}
+    }
+    if(finProduct(finQuantity('1.005'),finMoney('1000000000.0000'))!==10050000000000)
+        throw new RuntimeException('Large exact product changed');
+    if(finProduct(finQuantity('1.001'),finMoney('0.0500'))!==501)
+        throw new RuntimeException('Half-up rounding changed');
+    // T54: persisted lifetimes, using isolated migrated fixture after original row digest comparison.
+    $issued=time();
+    $db->pdo->beginTransaction();
+    try { foreach([false,true] as $remember){
+        $session=authCreateSession($db,$owner,$remember);
+        $record=$db->get('auth_records',requireId($session['id']));
+        $difference=strtotime($record['expires_at'].' UTC')-$issued;
+        $expected=$remember?2592000:43200;
+        if($difference<$expected-2||$difference>$expected+10)throw new RuntimeException('Unexpected persisted session lifetime');
+    }} finally { $db->pdo->rollBack(); }
+
+    // T59/T60: specifically verify the installed store, not just clean DDL.
+    if($db->mysql){
+        foreach(['complaints','sync_conflicts'] as $table){
+            $meta=$db->one('SELECT table_collation FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?',[$table]);
+            if(($meta['table_collation']??null)!=='utf8mb4_0900_ai_ci')throw new RuntimeException('Installed table collation not migrated: '.$table);
+        }
+    }else{
+        foreach(['b48_financial_staff_id_insert','b48_financial_staff_id_update'] as $trigger){
+            if(!$db->one("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?",[$trigger]))
+                throw new RuntimeException('Installed SQLite staff ID guard missing: '.$trigger);
+        }
+    }
 }
 if(!$db->mysql&&($db->pdo->query('PRAGMA integrity_check')->fetchColumn()!=='ok'||$db->all('PRAGMA foreign_key_check')))throw new RuntimeException('SQLite integrity failure');

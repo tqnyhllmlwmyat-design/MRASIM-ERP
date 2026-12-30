@@ -932,6 +932,36 @@
   // =========================================================================
   // 5. Render Helpers
   // =========================================================================
+  function openDeliveryHistory(container){
+    // Dedicated read-only history, independent of the short realtime projection.
+    const panel=document.createElement('section');panel.className='m6a-card';
+    panel.innerHTML=`<div class="m6a-head"><h3>سجل التسليم الموثق</h3><button class="m6a-btn" data-close>إغلاق</button></div>
+      <div class="m6d-filters"><label>معرف الدفعة <input class="m6a-input" data-batch></label>
+      <label>من (UTC) <input type="date" class="m6a-input" data-from></label>
+      <label>إلى (UTC) <input type="date" class="m6a-input" data-to></label>
+      <button class="m6a-btn" data-find>بحث</button></div>
+      <p data-result aria-live="polite"></p><div data-table></div>
+      <button class="m6a-btn" data-prev>السابق</button><button class="m6a-btn" data-next>التالي</button>`;
+    container.prepend(panel);let page=1,busy=false;
+    const get=k=>panel.querySelector('[data-'+k+']');
+    async function fetchPage(n){
+      if(busy)return;busy=true;get('result').textContent='جارٍ تحميل سجل الخادم…';
+      try{
+        const response=await global.MRASIM_SQL_ADAPTER.queuePage({page:n,unit_id:state.branch,
+          status:['PENDING','RETRYING','SYNCED'].includes(state.status)?state.status:'ALL',batch:get('batch').value.trim(),from:get('from').value,to:get('to').value});
+        page=response.page;
+        get('result').textContent='الصفحة '+page+'؛ العدد: '+response.total+'؛ عدد المحاولات منذ إضافة سجل المحاولات.';
+        get('table').innerHTML='<table class="m6a-table"><thead><tr><th>دفعة</th><th>الفرع</th><th>وقت التسجيل</th><th>الحالة</th><th>محاولات</th><th>آخر محاولة</th><th>مرحلة الخطأ</th><th>الإقرار</th><th>المحاولة التالية (أقرب وقت)</th></tr></thead><tbody>'+
+          response.rows.map(row=>'<tr><td>'+esc(row.entity_id)+'</td><td>'+esc(row.unit_id)+'</td><td>'+esc(row.created_at)+'</td><td>'+esc(row.status)+'</td><td>'+esc(row.attempts)+'</td><td>'+esc(row.last_attempt_at||'—')+'</td><td>'+esc(row.error_category||'—')+'</td><td>'+esc(row.acknowledged_at||'—')+'</td><td>'+esc(row.next_attempt_at||'تحددها دورة العامل')+'</td></tr>').join('')+'</tbody></table>';
+        get('prev').disabled=page<=1;get('next').disabled=page*response.page_size>=response.total;
+      }catch(e){get('table').textContent='';get('result').textContent=e.message||'تعذر تحميل السجل';}
+      finally{busy=false;}
+    }
+    get('close').onclick=()=>panel.remove();get('find').onclick=()=>fetchPage(1);
+    get('prev').onclick=()=>fetchPage(Math.max(1,page-1));get('next').onclick=()=>fetchPage(page+1);
+    fetchPage(1);
+  }
+
   function renderOutboxTable(rows) {
     if (!rows.length) {
       return P6.ui.emptyState('لا توجد عمليات في طابور الصادر مطابقة للمرشحات الحالية.');
@@ -1092,11 +1122,14 @@
           </div>
           <div class="m6a-actions">
             <button type="button" class="m6a-btn m6a-btn-primary" id="m6dRunBatchBtn">تشغيل دفعة المزامنة الآن</button>
-            <button type="button" class="m6a-btn" id="m6dEnqueueBtn">إضافة عملية اختبار للطابور</button>
+            <button type="button" class="m6a-btn" id="m6dHistoryBtn">سجل التسليم الكامل</button>
             <button type="button" class="m6a-btn" id="m6dPrintBtn">طباعة تقرير المزامنة A4</button>
           </div>
         </div>
 
+        ${(()=>{const sync=API.db.getAll().branch_sync;if(!sync)return '';
+          const p=sync.global_policy||{},h=sync.attempt_history||{};
+          return `<div class="m6d-banner m6d-banner-info">الاتصال الحالي: غير مؤكد باستمرار · آخر محاولة: ${esc(h.last_attempt_at||'—')} · آخر نجاح موثّق: ${esc(h.last_success_at||'—')} · إصدار سياسة المركز المطبق: ${esc(p.root_version??'—')} · الإصدار المركزي الحالي: غير معروف دون طلب حديث · المحاولات الفاشلة المسجلة: ${esc(sync.errors?.recorded_retries??'غير متاح')}</div>`;})()}
         ${stats.truncated?`<div class="m6d-banner m6d-banner-info">يعرض الجدول ${esc(stats.displayed)} من ${esc(stats.total)} دفعة؛ الدفعات المعلقة أولًا، والإحصاءات تشمل كامل سجل الطابور.</div>`:''}
         ${state.banner ? `
           <div class="m6d-banner m6d-banner-${esc(state.banner.tone)}">
@@ -1166,8 +1199,8 @@
     const runBtn = container.querySelector('#m6dRunBatchBtn');
     if (runBtn) runBtn.addEventListener('click', handleRunSyncBatch);
 
-    const enqBtn = container.querySelector('#m6dEnqueueBtn');
-    if (enqBtn) enqBtn.addEventListener('click', openEnqueueModal);
+    const historyBtn=container.querySelector('#m6dHistoryBtn');
+    if(historyBtn)historyBtn.addEventListener('click',()=>openDeliveryHistory(container));
 
     const printBtn = container.querySelector('#m6dPrintBtn');
     if (printBtn) printBtn.addEventListener('click', handlePrintReport);

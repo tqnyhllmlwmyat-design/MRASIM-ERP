@@ -32,17 +32,50 @@ test('saved command is not resubmitted after a failed read and deferred refresh 
   assert.equal(k.api.getState().refreshPending,true);
   fetch=async()=>mockDb('after');await k.poll();assert.equal(k.api.getState().refreshPending,false);assert.equal(writes,1);
 });
-test('adapter preserves operation id if transport loses response',async()=>{
-  const window={};let calls=[],fail=true;
-  vm.runInNewContext(fs.readFileSync(root+'build47-sql-adapter.js','utf8'),{window,crypto:webcrypto,fetch:async(url,options)=>{
-    calls.push(JSON.parse(options.body));if(fail){fail=false;throw Error('disconnected');}return {ok:true,json:async()=>({ok:true,data:{id:'one'}})};
-  }});
-  const adapter=window.MRASIM_SQL_ADAPTER;
-  await assert.rejects(adapter.command('catalog.save',{name:'new'},'id',1));
-  await adapter.command('catalog.save',{name:'new'},'id',1);
+// Minimal asynchronous IndexedDB contract double over the same durable map.
+function retryDbDouble(records){
+  const db={createObjectStore(){},transaction(){
+    const tx={objectStore(){return {
+      get(key){const req={};queueMicrotask(()=>{req.result=records.get(key);req.onsuccess?.();queueMicrotask(()=>tx.oncomplete?.());});return req;},
+      put(value,key){records.set(key,value);},delete(key){records.delete(key);}
+    };}};return tx;
+  }};
+  return {open(){const req={result:db};queueMicrotask(()=>req.onsuccess?.());return req;}};
+}
+test('adapter preserves operation id across page restart when response is lost',async()=>{
+  const records=new Map(),calls=[];let fail=true;
+  function boot(){
+    const window={};
+    vm.runInNewContext(fs.readFileSync(root+'build47-sql-adapter.js','utf8'),{window,crypto:webcrypto,indexedDB:retryDbDouble(records),console,
+      fetch:async(url,options)=>{
+        const data=JSON.parse(options.body);
+        if(url.endsWith('modular-command-key'))return {ok:true,json:async()=>({ok:true,data:{key:'a'.repeat(64)}})};
+        calls.push(data);if(fail){fail=false;throw Error('disconnected');}
+        return {ok:true,json:async()=>({ok:true,data:{id:'one'}})};
+      }});
+    return window.MRASIM_SQL_ADAPTER;
+  }
+  await assert.rejects(boot().command('catalog.save',{name:'new'},'id',1));
+  assert.equal(records.size,1);
+  await boot().command('catalog.save',{name:'new'},'id',1);
   assert.equal(calls[0].requestId,calls[1].requestId);
-  await adapter.command('catalog.save',{name:'new'},'id',1);
+  assert.equal(records.size,0);
+  await boot().command('catalog.save',{name:'new'},'id',1);
   assert.notEqual(calls[1].requestId,calls[2].requestId);
+});
+test('organization deposit uses committed row even if first read is stale',async()=>{
+  const k=kernel();
+  const snapshot=(version,value)=>({...mockDb('branch'),meta:{...mockDb('branch').meta,orgId:'org'},
+    org_units:[...mockDb('branch').org_units,{id:'org',unit_kind:'ORG',display_name:'Org',row_version:version,booking_policy:{deposit_mode:'PERCENT',deposit_value:value}}]});
+  let current=snapshot(1,30);
+  k.window.MRASIM_SQL_ADAPTER={fetchDb:async()=>current,command:async()=>({id:'org',organization:snapshot(2,0).org_units[1]})};
+  await k.api.db.load();
+  await k.api.db.command('org.update',{deposit_mode:'PERCENT',deposit_value:0},'org',1);
+  assert.equal(k.api.db.get('org_units').find(r=>r.id==='org').booking_policy.deposit_value,0);
+  assert.equal(k.api.getState().refreshPending,true);
+  current=snapshot(2,0);await k.poll();
+  assert.equal(k.api.getState().refreshPending,false);
+  assert.equal(k.api.db.get('org_units').find(r=>r.id==='org').booking_policy.deposit_value,0);
 });
 test('service worker uses full versioned asset cache key and network-first',async()=>{
   const cache=new Map(),seen=[];
@@ -52,4 +85,14 @@ test('service worker uses full versioned asset cache key and network-first',asyn
   await vm.runInContext("staticAsset({url:'https://example.invalid/js/main.js?v=1'},'js/main.js')",context);
   await vm.runInContext("staticAsset({url:'https://example.invalid/js/main.js?v=2'},'js/main.js')",context);
   assert.equal(seen.length,2);assert.ok(cache.has('https://example.invalid/js/main.js?v=1'));assert.ok(cache.has('https://example.invalid/js/main.js?v=2'));
+});
+
+test('CSV sheet cells neutralize leading formulas and control characters',()=>{
+  const src=fs.readFileSync(root+'modules/mod-05j-reports.js','utf8');
+  const start=src.indexOf('  function csvCell('),end=src.indexOf('  function downloadFile(',start);
+  assert.ok(start>=0&&end>start);
+  const convert=vm.runInNewContext(src.slice(start,end)+';csvCell');
+  for(const cell of ['=1+1',' +1','\tQA','\u007fQA','\ufeff=1'])assert.equal(convert(cell),"'"+cell);
+  assert.equal(convert('a,b'),'"a,b"');
+  assert.equal(convert('a"b'),'"a""b"');
 });

@@ -8,6 +8,10 @@ header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
 header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+function modularAssetRevision(string $path): string {
+    $digest=hash_file('sha256',__DIR__.'/'.$path);
+    return htmlspecialchars(substr($digest?:'missing',0,16),ENT_QUOTES,'UTF-8');
+}
 ?><!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -15,11 +19,11 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-sr
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>مراسيم ERP — الإصدار 48 (SQL الموديولار)</title>
 <link rel="preload" href="./assets/cairo-ar.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="./modular/css/core-tokens.css" />
-  <link rel="stylesheet" href="./modular/css/core-shell.css" />
-  <link rel="stylesheet" href="./modular/css/core-components.css" />
-  <link rel="stylesheet" href="./modular/css/mrasim-mobile-nav.css" />
-  <link rel="stylesheet" href="./modular/css/core-compact-filters.css" />
+  <link rel="stylesheet" href="./modular/css/core-tokens.css?v=<?= modularAssetRevision('modular/css/core-tokens.css') ?>" />
+  <link rel="stylesheet" href="./modular/css/core-shell.css?v=<?= modularAssetRevision('modular/css/core-shell.css') ?>" />
+  <link rel="stylesheet" href="./modular/css/core-components.css?v=<?= modularAssetRevision('modular/css/core-components.css') ?>" />
+  <link rel="stylesheet" href="./modular/css/mrasim-mobile-nav.css?v=<?= modularAssetRevision('modular/css/mrasim-mobile-nav.css') ?>" />
+  <link rel="stylesheet" href="./modular/css/core-compact-filters.css?v=<?= modularAssetRevision('modular/css/core-compact-filters.css') ?>" />
 </head>
 <body>
 
@@ -227,51 +231,51 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-sr
   <div class="floating-tooltip" id="floatingTooltip"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./modular/js/build47-sql-adapter.js"></script>
-  <script src="./modular/js/admin-recovery-overlay.js" defer></script>
-  <script src="./modular/js/admin-payments-overlay.js" defer></script>
-  <script src="./modular/js/core-icons.js"></script>
-  <script src="./modular/js/core-registry.js"></script>
-  <script src="./modular/js/core-store.js"></script>
-  <script src="./modular/js/modules-manifest.js"></script>
-  <script src="./modular/js/modules/mod-01a-org-branches.js"></script>
-  <script src="./modular/js/modules/mod-01b-identity-rbac.js"></script>
-  <script src="./modular/js/modules/mod-02a-catalog-core.js"></script>
-  <script src="./modular/js/modules/mod-02b-assets-packages.js"></script>
-  <script src="./modular/js/modules/mod-02c-pricing-media-publish.js"></script>
-  <script src="./modular/js/modules/mod-03a-bookings-core.js"></script>
-  <script src="./modular/js/modules/mod-03b-calendar-blocks.js"></script>
-  <script src="./modular/js/modules/mod-03c-bookings-holds.js"></script>
-  <script src="./modular/js/modules/mod-03d-customers-complaints.js"></script>
-  <script src="./modular/js/modules/mod-03e-quotes-contracts.js"></script>
-  <script src="./modular/js/modules/mod-04a-ops-engine.js"></script>
-  <script src="./modular/js/modules/mod-04b-events-schedule.js"></script>
-  <script src="./modular/js/modules/mod-04c-internal-tasks.js"></script>
-  <script src="./modular/js/modules/mod-04d-work-orders.js"></script>
-  <script src="./modular/js/modules/mod-04e-readiness-handover.js"></script>
-  <script src="./modular/js/modules/mod-04f-event-closure.js"></script>
-  <script src="./modular/js/modules/mod-04g-suppliers.js"></script>
-  <script src="./modular/js/modules/mod-04h-beneficiaries.js"></script>
-  <script src="./modular/js/modules/mod-05a-finance-engine.js"></script>
-  <script src="./modular/js/modules/mod-05b-invoices.js"></script>
-  <script src="./modular/js/modules/mod-05c-receipts.js"></script>
-  <script src="./modular/js/modules/mod-05d-deposits-refunds.js"></script>
-  <script src="./modular/js/modules/mod-05e-expenses-advances.js"></script>
-  <script src="./modular/js/modules/mod-05f-supplier-payouts.js"></script>
-  <script src="./modular/js/modules/mod-05g-cash-accounts.js"></script>
-  <script src="./modular/js/modules/mod-05h-cash-close.js"></script>
-  <script src="./modular/js/modules/mod-05i-general-ledger.js"></script>
-  <script src="./modular/js/modules/mod-05j-reports.js"></script>
-  <script src="./modular/js/modules/mod-06a-maint-engine.js"></script>
-  <script src="./modular/js/modules/mod-06b-runtime-mode.js"></script>
-  <script src="./modular/js/modules/mod-06c-app-builder-export.js"></script>
-  <script src="./modular/js/modules/mod-06d-sync-queue.js"></script>
-  <script src="./modular/js/modules/mod-06e-backup-restore.js"></script>
-  <script src="./modular/js/modules/mod-06f-audit-log.js"></script>
-  <script src="./modular/js/modules/mod-06g-system-health.js"></script>
-  <script src="./modular/js/core-shell.js"></script>
-  <script src="./modular/js/mrasim-mobile-nav.js"></script>
-  <script src="./modular/js/core-compact-filters.js"></script>
-  <script src="./modular/js/native-management.js"></script>
+  <script src="./modular/js/build47-sql-adapter.js?v=<?= modularAssetRevision('modular/js/build47-sql-adapter.js') ?>"></script>
+  <script src="./modular/js/admin-recovery-overlay.js?v=<?= modularAssetRevision('modular/js/admin-recovery-overlay.js') ?>" defer></script>
+  <script src="./modular/js/admin-payments-overlay.js?v=<?= modularAssetRevision('modular/js/admin-payments-overlay.js') ?>" defer></script>
+  <script src="./modular/js/core-icons.js?v=<?= modularAssetRevision('modular/js/core-icons.js') ?>"></script>
+  <script src="./modular/js/core-registry.js?v=<?= modularAssetRevision('modular/js/core-registry.js') ?>"></script>
+  <script src="./modular/js/core-store.js?v=<?= modularAssetRevision('modular/js/core-store.js') ?>"></script>
+  <script src="./modular/js/modules-manifest.js?v=<?= modularAssetRevision('modular/js/modules-manifest.js') ?>"></script>
+  <script src="./modular/js/modules/mod-01a-org-branches.js?v=<?= modularAssetRevision('modular/js/modules/mod-01a-org-branches.js') ?>"></script>
+  <script src="./modular/js/modules/mod-01b-identity-rbac.js?v=<?= modularAssetRevision('modular/js/modules/mod-01b-identity-rbac.js') ?>"></script>
+  <script src="./modular/js/modules/mod-02a-catalog-core.js?v=<?= modularAssetRevision('modular/js/modules/mod-02a-catalog-core.js') ?>"></script>
+  <script src="./modular/js/modules/mod-02b-assets-packages.js?v=<?= modularAssetRevision('modular/js/modules/mod-02b-assets-packages.js') ?>"></script>
+  <script src="./modular/js/modules/mod-02c-pricing-media-publish.js?v=<?= modularAssetRevision('modular/js/modules/mod-02c-pricing-media-publish.js') ?>"></script>
+  <script src="./modular/js/modules/mod-03a-bookings-core.js?v=<?= modularAssetRevision('modular/js/modules/mod-03a-bookings-core.js') ?>"></script>
+  <script src="./modular/js/modules/mod-03b-calendar-blocks.js?v=<?= modularAssetRevision('modular/js/modules/mod-03b-calendar-blocks.js') ?>"></script>
+  <script src="./modular/js/modules/mod-03c-bookings-holds.js?v=<?= modularAssetRevision('modular/js/modules/mod-03c-bookings-holds.js') ?>"></script>
+  <script src="./modular/js/modules/mod-03d-customers-complaints.js?v=<?= modularAssetRevision('modular/js/modules/mod-03d-customers-complaints.js') ?>"></script>
+  <script src="./modular/js/modules/mod-03e-quotes-contracts.js?v=<?= modularAssetRevision('modular/js/modules/mod-03e-quotes-contracts.js') ?>"></script>
+  <script src="./modular/js/modules/mod-04a-ops-engine.js?v=<?= modularAssetRevision('modular/js/modules/mod-04a-ops-engine.js') ?>"></script>
+  <script src="./modular/js/modules/mod-04b-events-schedule.js?v=<?= modularAssetRevision('modular/js/modules/mod-04b-events-schedule.js') ?>"></script>
+  <script src="./modular/js/modules/mod-04c-internal-tasks.js?v=<?= modularAssetRevision('modular/js/modules/mod-04c-internal-tasks.js') ?>"></script>
+  <script src="./modular/js/modules/mod-04d-work-orders.js?v=<?= modularAssetRevision('modular/js/modules/mod-04d-work-orders.js') ?>"></script>
+  <script src="./modular/js/modules/mod-04e-readiness-handover.js?v=<?= modularAssetRevision('modular/js/modules/mod-04e-readiness-handover.js') ?>"></script>
+  <script src="./modular/js/modules/mod-04f-event-closure.js?v=<?= modularAssetRevision('modular/js/modules/mod-04f-event-closure.js') ?>"></script>
+  <script src="./modular/js/modules/mod-04g-suppliers.js?v=<?= modularAssetRevision('modular/js/modules/mod-04g-suppliers.js') ?>"></script>
+  <script src="./modular/js/modules/mod-04h-beneficiaries.js?v=<?= modularAssetRevision('modular/js/modules/mod-04h-beneficiaries.js') ?>"></script>
+  <script src="./modular/js/modules/mod-05a-finance-engine.js?v=<?= modularAssetRevision('modular/js/modules/mod-05a-finance-engine.js') ?>"></script>
+  <script src="./modular/js/modules/mod-05b-invoices.js?v=<?= modularAssetRevision('modular/js/modules/mod-05b-invoices.js') ?>"></script>
+  <script src="./modular/js/modules/mod-05c-receipts.js?v=<?= modularAssetRevision('modular/js/modules/mod-05c-receipts.js') ?>"></script>
+  <script src="./modular/js/modules/mod-05d-deposits-refunds.js?v=<?= modularAssetRevision('modular/js/modules/mod-05d-deposits-refunds.js') ?>"></script>
+  <script src="./modular/js/modules/mod-05e-expenses-advances.js?v=<?= modularAssetRevision('modular/js/modules/mod-05e-expenses-advances.js') ?>"></script>
+  <script src="./modular/js/modules/mod-05f-supplier-payouts.js?v=<?= modularAssetRevision('modular/js/modules/mod-05f-supplier-payouts.js') ?>"></script>
+  <script src="./modular/js/modules/mod-05g-cash-accounts.js?v=<?= modularAssetRevision('modular/js/modules/mod-05g-cash-accounts.js') ?>"></script>
+  <script src="./modular/js/modules/mod-05h-cash-close.js?v=<?= modularAssetRevision('modular/js/modules/mod-05h-cash-close.js') ?>"></script>
+  <script src="./modular/js/modules/mod-05i-general-ledger.js?v=<?= modularAssetRevision('modular/js/modules/mod-05i-general-ledger.js') ?>"></script>
+  <script src="./modular/js/modules/mod-05j-reports.js?v=<?= modularAssetRevision('modular/js/modules/mod-05j-reports.js') ?>"></script>
+  <script src="./modular/js/modules/mod-06a-maint-engine.js?v=<?= modularAssetRevision('modular/js/modules/mod-06a-maint-engine.js') ?>"></script>
+  <script src="./modular/js/modules/mod-06b-runtime-mode.js?v=<?= modularAssetRevision('modular/js/modules/mod-06b-runtime-mode.js') ?>"></script>
+  <script src="./modular/js/modules/mod-06c-app-builder-export.js?v=<?= modularAssetRevision('modular/js/modules/mod-06c-app-builder-export.js') ?>"></script>
+  <script src="./modular/js/modules/mod-06d-sync-queue.js?v=<?= modularAssetRevision('modular/js/modules/mod-06d-sync-queue.js') ?>"></script>
+  <script src="./modular/js/modules/mod-06e-backup-restore.js?v=<?= modularAssetRevision('modular/js/modules/mod-06e-backup-restore.js') ?>"></script>
+  <script src="./modular/js/modules/mod-06f-audit-log.js?v=<?= modularAssetRevision('modular/js/modules/mod-06f-audit-log.js') ?>"></script>
+  <script src="./modular/js/modules/mod-06g-system-health.js?v=<?= modularAssetRevision('modular/js/modules/mod-06g-system-health.js') ?>"></script>
+  <script src="./modular/js/core-shell.js?v=<?= modularAssetRevision('modular/js/core-shell.js') ?>"></script>
+  <script src="./modular/js/mrasim-mobile-nav.js?v=<?= modularAssetRevision('modular/js/mrasim-mobile-nav.js') ?>"></script>
+  <script src="./modular/js/core-compact-filters.js?v=<?= modularAssetRevision('modular/js/core-compact-filters.js') ?>"></script>
+  <script src="./modular/js/native-management.js?v=<?= modularAssetRevision('modular/js/native-management.js') ?>"></script>
 </body>
 </html>

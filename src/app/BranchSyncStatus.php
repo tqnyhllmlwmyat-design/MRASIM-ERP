@@ -67,14 +67,20 @@ function branchSyncStatus(Context $ctx):?array
     // The latest authenticated applied projection is local evidence, not a
     // claim of continuous center connectivity or unchanged remote settings.
     $policy=$localBranch===null?null:$runtime->sender()->policyStatus();
-    return ['runtime_active'=>$runtime!==null,'manual_sync_allowed'=>$manual,'mode'=>$runtime?->mode()??'STAGING_ONLY',
+    $journal=$db->one("SELECT COUNT(*) AS attempts,MAX(occurred_at) AS last_attempt_at,
+        COALESCE(SUM(CASE WHEN result_code IN ('BRANCH_SYNC_ATTEMPT_RETRY','BRANCH_SYNC_RUNTIME_RETRY') THEN 1 ELSE 0 END),0) AS retries,
+        MAX(CASE WHEN result_code IN ('BRANCH_SYNC_ATTEMPT_ACKNOWLEDGED','BRANCH_SYNC_RUNTIME_SUCCESS') THEN occurred_at ELSE NULL END) AS last_success_at
+        FROM audit_events WHERE org_id=? AND (result_code LIKE 'BRANCH_SYNC_ATTEMPT_%' OR result_code LIKE 'BRANCH_SYNC_RUNTIME_%')",
+        [bytes($org)]);
+    return ['connection'=>'UNKNOWN','attempt_history'=>['records'=>(int)($journal['attempts']??0),'last_attempt_at'=>$journal['last_attempt_at']??null,
+        'last_success_at'=>$journal['last_success_at']??null],
+        'runtime_active' =>$runtime!==null,'manual_sync_allowed'=>$manual,'mode'=>$runtime?->mode()??'STAGING_ONLY',
         'local_partition'=>$localBranch===null?null:hex($localBranch),'local_node'=>$runtime?->identity()->node(),
         'lease_expires_at'=>$runtime?->leaseExpiry()===null?null:utc($runtime->leaseExpiry()),
         'global_policy'=>$policy,'nodes'=>array_values($nodes),'authority'=>array_values($authority),
         'outbox'=>['queued'=>$queued,'pending'=>$queued-$acked,'acknowledged'=>$acked,'last_receipt_at'=>$receipt['last_receipt_at']??null],
         'inbox'=>['applied'=>(int)($in['applied']??0),'last_applied_at'=>$in['last_applied_at']??null],
-        // No durable delivery-error journal exists yet. Null explicitly means unavailable, not zero.
-        'errors'=>null];
+        'errors'=>['recorded_retries'=>(int)($journal['retries']??0),'historical_coverage'=>'SINCE_JOURNAL_INTRODUCED']];
 }
 
 /** Keep private transport/authentication wire out of the ordinary audit screen too.

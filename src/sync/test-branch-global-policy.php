@@ -189,4 +189,21 @@ $newRoot=$b->get('org_units',$org);
 ck($newRoot['display_name']==='Updated central organization'&&$newRoot['timezone_name']==='Asia/Aden'&&$newRoot['default_currency']==='SAR'&&unpackJson($newRoot['public_contact'])['email']==='qa@example.invalid','identity, timezone, currency and public contact match center');
 $old=$request();deny(fn()=>$apply($old,$respond($old)),'v2 policy cannot downgrade to v1');
 $new=$v2request();ck($apply($new,$respond($new))['status']==='UNCHANGED','v2 replay is idempotent with new nonce');
+// A central policy changes type; omission of the legacy percentage must not
+// leave the branch displaying the previous percentage after verified import.
+authActivateSession($ownerSession);$centerCtx=new Context($centerDb);
+$centerDb->tx($org,fn()=>orgSave($centerCtx,['deposit_mode'=>'FIXED','deposit_value'=>'1200','deposit_currency'=>'SAR']));authClearSession();
+$new=$v2request();ck($apply($new,$respond($new))['status']==='APPLIED','fixed deposit policy reaches branch');
+$policy=unpackJson($b->get('org_units',$org)['booking_policy']);
+ck($policy['deposit_mode']==='FIXED'&&!array_key_exists('deposit_percent',$policy)&&(float)$policy['deposit_value']===1200.0,'legacy percentage removed, fixed deposit preserved');
+authActivateSession($ownerSession);$centerCtx=new Context($centerDb);
+$centerDb->tx($org,fn()=>orgSave($centerCtx,['deposit_mode'=>'PERCENT','deposit_value'=>'0']));authClearSession();
+$new=$v2request();ck($apply($new,$respond($new))['status']==='APPLIED','zero deposit policy reaches branch');
+$policy=unpackJson($b->get('org_units',$org)['booking_policy']);
+ck($policy['deposit_mode']==='PERCENT'&&(float)$policy['deposit_value']===0.0,'zero not replaced by previous nonzero policy');
+authActivateSession($ownerSession);$centerCtx=new Context($centerDb);
+$close=(new DateTimeImmutable('yesterday',new DateTimeZone($centerCtx->org['timezone_name'])))->format('Y-m-d');
+$centerDb->tx($org,fn()=>orgSave($centerCtx,['finance_closed_through'=>$close],(int)$centerCtx->org['row_version']));authClearSession();
+$new=$v2request();ck($apply($new,$respond($new))['status']==='APPLIED','closed accounting date reaches independent branch');
+ck(unpackJson($b->get('org_units',$org)['approval_policy'])['finance_closed_through']===$close,'branch uses same explicit accounting date');
 echo "Global policy signed projection dual MySQL contract passed.\n";

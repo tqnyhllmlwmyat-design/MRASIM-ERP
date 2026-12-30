@@ -24,19 +24,53 @@
     return data;
   }
   const newRequestId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
-  const pendingCommands=new Map();
+  let retryDb;
+  function openRetryDb(){
+    if(!retryDb)retryDb=new Promise((resolve,reject)=>{
+      if(!globalThis.indexedDB){reject(new Error('التخزين الدائم للعمليات غير متاح.'));return;}
+      const req=indexedDB.open('mrasim-command-retry-v1',1);
+      req.onupgradeneeded=()=>req.result.createObjectStore('pending');
+      req.onsuccess=()=>resolve(req.result);
+      req.onerror=()=>reject(req.error);
+      req.onblocked=()=>reject(new Error('التخزين قيد التحديث؛ أغلق النوافذ الأخرى.'));
+    }).catch(e=>{retryDb=null;throw e;});
+    return retryDb;
+  }
+  async function retryRecord(key,expected){
+    const db=await openRetryDb();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('pending','readwrite');
+      const store=tx.objectStore('pending');
+      const get=store.get(key);let value;
+      get.onsuccess=()=>{
+        if(expected!==undefined){
+          if(get.result===expected)store.delete(key);
+        }else{
+          value=get.result||newRequestId();
+          if(!get.result)store.put(value,key);
+        }
+      };
+      tx.oncomplete=()=>resolve(value);
+      tx.onabort=()=>reject(tx.error||new Error('تعذر حفظ مرجع العملية.'));
+      tx.onerror=()=>reject(tx.error||new Error('تعذر حفظ مرجع العملية.'));
+    });
+  }
   async function command(command, data, id, version) {
-    const key=JSON.stringify([command,id,version,data]);
-    const requestId=pendingCommands.get(key)||newRequestId();
-    pendingCommands.set(key,requestId);
-    if(pendingCommands.size>128)pendingCommands.delete(pendingCommands.keys().next().value);
+    const payload={command,data,id,version};
+    // No persistent storage of raw request data or account information.
+    const {key}=await request('modular-command-key',payload);
+    if(!/^[a-f0-9]{64}$/.test(key))throw Error('مرجع العملية غير صالح.');
+    const requestId=await retryRecord(key);
     try {
-      const result=await request('modular-sync',{command,data,id,version,requestId});
-      pendingCommands.delete(key);return result;
+      const result=await request('modular-sync',{...payload,requestId});
+      try{await retryRecord(key,requestId);}catch(e){console.warn('MRASIM retry cleanup pending');}
+      return result;
     } catch(error){
-      if(error.status>=400&&error.status<500)pendingCommands.delete(key);
+      if([400,404,409,422].includes(error.status)){
+        try{await retryRecord(key,requestId);}catch(e){console.warn('MRASIM retry cleanup pending');}
+      }
       throw error;
     }
   }
-  window.MRASIM_SQL_ADAPTER = {fetchDb,command,authAction:(action,data={})=>request('action',{action,data,requestId:newRequestId()}),checkHealth:()=>request('modular-health'),syncNow:org=>request('branch-sync-now',{org})};
+  window.MRASIM_SQL_ADAPTER = {fetchDb,command,auditVerification:()=>request('modular-audit-verify'),auditPage:filter=>request('modular-audit-page',filter),queuePage:filters=>request('modular-queue-page',filters),bookingPreview:data=>request('modular-booking-preview',data),authAction:(action,data={})=>request('action',{action,data,requestId:newRequestId()}),checkHealth:()=>request('modular-health'),syncNow:org=>request('branch-sync-now',{org})};
 })();

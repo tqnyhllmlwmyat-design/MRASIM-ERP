@@ -639,6 +639,7 @@ CREATE TABLE `financial_operations` (
   `executed_at` TEXT CHECK (`executed_at` IS NULL OR (typeof(`executed_at`) = 'text')),
   `posted_at` TEXT CHECK (`posted_at` IS NULL OR (typeof(`posted_at`) = 'text')),
   `next_reconcile_at` TEXT CHECK (`next_reconcile_at` IS NULL OR (typeof(`next_reconcile_at`) = 'text')),
+  `receipt_metadata` TEXT CHECK (`receipt_metadata` IS NULL OR (typeof(`receipt_metadata`)='text' AND json_valid(`receipt_metadata`))),
   `result_code` TEXT CHECK (`result_code` IS NULL OR (typeof(`result_code`) = 'text' AND length(`result_code`) <= 64 AND length(`result_code`) = length(CAST(`result_code` AS BLOB)))),
   `created_at` TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') CHECK (`created_at` IS NULL OR (typeof(`created_at`) = 'text')),
   `created_actor` TEXT NOT NULL CHECK (`created_actor` IS NULL OR (typeof(`created_actor`) = 'text' AND length(`created_actor`) <= 128 AND length(`created_actor`) = length(CAST(`created_actor` AS BLOB)))),

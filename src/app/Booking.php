@@ -53,7 +53,7 @@ function bookingPolicy(Context $ctx, array $unit): array
     ];
     foreach (bookingUnits($ctx, $unit) as $ancestor) {
         $configured = bookingMeta($ancestor, 'booking_policy');
-        if (array_key_exists('deposit_percent', $configured)) {
+        if (!array_key_exists('deposit_mode', $configured) && array_key_exists('deposit_percent', $configured)) {
             $configured['deposit_mode'] = 'PERCENT';
             $configured['deposit_value'] = $configured['deposit_percent'];
         }
@@ -840,6 +840,26 @@ function bookingDeposit(Context $ctx, array $booking, array $policy, ?array $app
         $amount = intdiv($basis, 1000000) * $rate + intdiv(($basis % 1000000) * $rate + 500000, 1000000);
     }
     return [finFormat(bookingRoundCurrency($ctx, $amount, $currency)), $currency];
+}
+
+/** Read-only staff preview for the same resource/selection snapshot as bookingDraft/bookingHold. */
+function bookingDepositPreview(Context $ctx,array $data):array
+{
+    $ids=bookingResourceIds($data);
+    if(!$ids)throw new Fault(422,'اختر القاعة أولاً.');
+    $items=array_map(static fn($id)=>bookingItem($ctx,$id,'bookings',true),$ids);
+    bookingAssertSingleBranch($items);
+    $unit=$ctx->unit($items[0]['unit_id']);
+    $ctx->must('bookings',$unit['id']);
+    $policy=bookingPolicy($ctx,$unit);
+    [$from,$to]=bookingInterval($data,$policy['timezone']);
+    bookingCheckHorizon($from,$to,$policy,time());
+    $meta=bookingSelections($ctx,$unit,$data,['primary_resource_id'=>$ids[0],'resource_ids'=>$ids],true);
+    $booking=['id'=>newId(),'org_id'=>$ctx->org['id'],'unit_id'=>$unit['id'],'event_start_at'=>$from,
+        'event_end_at'=>$to,'display_timezone'=>$policy['timezone'],'policy_snapshot'=>$meta];
+    [$amount,$currency]=bookingDeposit($ctx,$booking,$policy,null,$items);
+    return ['deposit_required'=>$amount,'deposit_currency'=>$currency,'hold_minutes'=>$policy['hold_minutes'],
+        'allow_hold_renewal'=>(bool)$policy['allow_hold_renewal'],'basis'=>'CURRENT_CATALOG_POLICY'];
 }
 
 function bookingRestoreRequest(Context $ctx, array $booking, array $source): void

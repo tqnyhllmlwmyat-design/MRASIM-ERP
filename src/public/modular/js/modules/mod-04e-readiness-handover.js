@@ -912,8 +912,7 @@
 
                 let eyesHtml = '';
                 if (pendingAppr) {
-                  const isSameMaker = (pendingAppr.maker_user_id && pendingAppr.maker_user_id === actor.userId) ||
-                    (pendingAppr.maker_role && pendingAppr.maker_role === actor.roleId && actor.roleId !== 'OWNER');
+                  const isSameMaker = Boolean(pendingAppr.maker_user_id && pendingAppr.maker_user_id === actor.userId);
                   const canDecideRole = API.can('approve');
                   eyesHtml = `
                     <div class="m4e-eyes-card">

@@ -139,6 +139,25 @@ final class BranchBatchOutbox
             [bytes($this->org),$this->actor,self::QUEUED,$this->prefix.'%',self::ACKED]);
         return (int)$r['n'];
     }
+    /** Journal only fixed operational metadata, never packet, proof, endpoint or exception text. */
+    public function recordDeliveryAttempt(string $wire,string $phase,string $outcome,?int $retryDelay=null): bool {
+        try{
+            if(!in_array($phase,['ATTACHMENTS','DELIVERY','ACKNOWLEDGEMENT'],true)||!in_array($outcome,['STARTED','RETRY','ACKNOWLEDGED'],true))return false;
+            $v=BranchChangeBatch::verify($wire,sodium_crypto_sign_publickey_from_secretkey($this->secret),$this->authority,$this->recipient,$this->node);
+            if($v['partition']!==$this->partition||$v['epoch']!==$this->epoch)return false;
+            return $this->db->tx($this->org,function()use($v,$phase,$outcome,$retryDelay){
+                $id=requireId($v['batch_id']);$seq=$this->prefix.sprintf('%010d',$v['seq']);
+                $count=$this->db->one("SELECT COUNT(*) AS n FROM audit_events WHERE org_id=? AND created_actor=? AND entity_id=? AND reason_code=? AND result_code='BRANCH_SYNC_ATTEMPT_STARTED'",
+                    [bytes($this->org),$this->actor,bytes($id),$seq]);
+                $attempt=(int)($count['n']??0)+($outcome==='STARTED'?1:0);
+                audit($this->db,'DOMAIN_ACTION',$this->org,requireId($this->partition),$this->actor,
+                    ['batch_id'=>$v['batch_id'],'source_node'=>$this->node,'recipient_node'=>$this->recipient,
+                    'attempt'=>$attempt,'phase'=>$phase,'outcome'=>$outcome,'next_attempt_at'=>$outcome==='RETRY'&&$retryDelay!==null?utc(time()+max(0,$retryDelay)):null],
+                    ['entity_id'=>$id,'reason_code'=>$seq,'result_code'=>'BRANCH_SYNC_ATTEMPT_'.$outcome]);
+                return true;
+            });
+        }catch(Throwable){return false;}
+    }
     public function matchesStore(Database $db):bool{return $this->db===$db;}
     /** Verify an exact committed pending packet without materializing the queue. */
     public function isPendingWire(string $wire):bool{

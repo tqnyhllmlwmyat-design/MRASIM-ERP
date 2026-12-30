@@ -18,8 +18,9 @@ for i,c in enumerate(currencies):
     start=datetime.now(timezone.utc)+timedelta(days=9+i)
     fmt=lambda x:x.strftime("%Y-%m-%dT%H:%M:%SZ")
     b=admin.command("booking.create",{"resource_id":h,"start":fmt(start),"end":fmt(start+timedelta(hours=2)),"source_channel":"DESK","draft":False,"customer_name":"QA customer "+c,"phone":"777000001","event_type":"WEDDING"})["id"]
+    transaction_date=(datetime.now(timezone.utc)-timedelta(days=1)).date().isoformat()
     def receive(ref,amount="125.1250"):
-        return admin.command("finance.receive",{"booking_id":b,"purpose":"DEPOSIT","currency":c,"channel":"BANK","account_id":bank["id"],"reference":ref,"amount":amount})["id"]
+        return admin.command("finance.receive",{"booking_id":b,"purpose":"DEPOSIT","currency":c,"channel":"BANK","account_id":bank["id"],"reference":ref,"amount":amount,"transaction_date":transaction_date,"proof_reference":"QA proof reference","notes":"QA capture note"})["id"]
     rejected=receive("QA48-REJECT-"+c)
     op=admin.row("financial_operations",rejected)
     reviewer.command("finance.verify",{"decision":"reject","note":"Synthetic bank statement mismatch"},rejected,op["row_version"])
@@ -27,12 +28,24 @@ for i,c in enumerate(currencies):
     assert not [x for x in admin.db()["ledger_entries"] if x["operation_id"]==rejected]
     ref="QA48-MATCH-"+c; op_id=receive(ref)
     op=admin.row("financial_operations",op_id)
+    assert op["transaction_date"]==transaction_date and op["proof_reference"]=="QA proof reference" and op["notes"]=="QA capture note"
     admin.command("finance.verify",{"decision":"verify","note":"Self approval prohibited"},op_id,op["row_version"],expected=403)
     reviewer.command("finance.verify",{"decision":"verify","note":"QA synthetic bank statement verified","amount":"124","currency":c,"reference":ref},op_id,op["row_version"])
     op=admin.row("financial_operations",op_id);assert op["state"]=="REQUIRES_REVIEW"
     assert not [x for x in admin.db()["ledger_entries"] if x["operation_id"]==op_id]
     reviewer.command("finance.verify",{"decision":"verify","note":"QA synthetic bank statement verified","amount":"125.1250","currency":c,"reference":ref},op_id,op["row_version"])
-    assert admin.row("financial_operations",op_id)["state"]=="POSTED"
+    posted=admin.row("financial_operations",op_id)
+    assert posted["state"]=="POSTED" and posted["transaction_date"]==transaction_date
+    assert posted["proof_reference"]=="QA proof reference" and posted["notes"]=="QA capture note"
+    balances=admin.row("bookings",b)["financial_by_currency"][c]
+    assert Decimal(str(balances["deposit_balance"]))==Decimal("125.1250")
+    assert Decimal(str(balances["received_amount"]))==0, "security deposit must not be counted as rent/advance"
+    advance_ref="QA48-ADVANCE-"+c
+    advance=admin.command("finance.receive",{"booking_id":b,"purpose":"ADVANCE","currency":c,"channel":"BANK","account_id":bank["id"],"reference":advance_ref,"amount":"25"})["id"]
+    advance_row=admin.row("financial_operations",advance)
+    reviewer.command("finance.verify",{"decision":"verify","note":"QA booking advance verified","amount":"25","currency":c,"reference":advance_ref},advance,advance_row["row_version"])
+    balances=admin.row("bookings",b)["financial_by_currency"][c]
+    assert Decimal(str(balances["received_amount"]))==Decimal("25") and Decimal(str(balances["deposit_balance"]))==Decimal("125.1250")
     op=admin.row("financial_operations",op_id)
     reviewer.command("finance.verify",{"decision":"verify","note":"Duplicate not permitted"},op_id,op["row_version"],expected=409)
     admin.command("finance.receive",{"booking_id":b,"purpose":"DEPOSIT","currency":c,"channel":"BANK","account_id":bank["id"],"reference":ref,"amount":"125.1250"},expected=409)

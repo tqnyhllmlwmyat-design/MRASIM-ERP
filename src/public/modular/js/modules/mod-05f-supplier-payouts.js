@@ -109,9 +109,6 @@
 
   function getDb() { return API.db.getAll() || {}; }
   function getOps() { return Array.isArray(getDb().financial_operations) ? getDb().financial_operations : []; }
-  function setOps(rows) { API.db.set('financial_operations', rows); }
-  function getDocs() { return Array.isArray(getDb().documents) ? getDb().documents : []; }
-  function setDocs(rows) { API.db.set('documents', rows); }
   function getSuppliers() { return Array.isArray(getDb().suppliers) ? getDb().suppliers : []; }
   function getSupplierById(id) { return getSuppliers().find(s => s.id === id) || null; }
   function getSupplierName(id) {
@@ -230,31 +227,6 @@
       if (state.status !== 'ALL' && r.state !== state.status) return false;
       return true;
     });
-  }
-
-  function registerDocumentForVoucher(op, docNo, docKind) {
-    const docs = getDocs().slice();
-    if (docs.some(d => d.document_no === docNo)) return;
-    docs.unshift({
-      id: U.uid('DOC-SV'),
-      unit_id: op.unit_id,
-      booking_id: op.booking_id || null,
-      doc_kind: docKind || 'SUPPLIER_VOUCHER',
-      document_no: docNo,
-      state: 'ISSUED',
-      currency_code: op.settlement_currency,
-      total_amount: op.settlement_amount,
-      issued_at: U.nowIso(),
-      party_snapshot: {
-        name: getSupplierName(op.supplier_id),
-        supplier_id: op.supplier_id,
-        beneficiary_id: op.beneficiary_id || null,
-        beneficiary_mask: op.beneficiary_mask || null
-      },
-      source_op_id: op.id,
-      row_version: 1
-    });
-    setDocs(docs);
   }
 
   // =========================================================================

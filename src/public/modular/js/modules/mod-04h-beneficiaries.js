@@ -335,15 +335,15 @@
           <input type="text" class="m4a-input" id="m4hHolderInput" value="${esc(draft.holderName)}" placeholder="مثال: مؤسسة الذوق الملكي للضيافة" />
         </div>
         <div class="m4a-field is-full" id="m4hRawWrap">
-          <label>رقم الحساب / المحفظة (للتقنيع الفوري فقط — لن يُحفظ الخام)</label>
+          <label>رقم الحساب / المحفظة (يُرسل إلى الخادم لإنشاء القناع والبصمة المعتمدة؛ لا يُعرض الرقم الخام في السجل)</label>
           <input type="text" class="m4a-input" id="m4hRawInput" style="direction:ltr;text-align:left" placeholder="أدخل رقم الحساب البنكي أو رقم المحفظة..." autocomplete="off" />
         </div>
         <div class="m4a-field is-full">
           <div class="m4h-preview-card">
-            <div class="m4h-preview-label">معاينة فورية لما سيُحفظ ويُعرض فقط:</div>
+            <div class="m4h-preview-label">معاينة القناع؛ البصمة المعتمدة تحسب على الخادم بعد الحفظ:</div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
               <span id="m4hPreviewMask" class="m4h-mask-box">${esc(P4.yemen.maskPayoutChannel(draft.channelId, ''))}</span>
-              <span id="m4hPreviewHash" class="m4h-hash">SHA256-…</span>
+              <span id="m4hPreviewHash" class="m4h-hash">تحسب على الخادم</span>
             </div>
           </div>
         </div>
@@ -426,7 +426,7 @@
         previewMask.className = isCash ? 'm4h-mask-box is-cash' : 'm4h-mask-box';
       }
       if (previewHash) {
-        const digest = (isCash || rawVal.trim()) ? P4.yemen.hashRef(draft.channelId + '|' + rawVal.trim() + '|' + hName.trim()) : 'SHA256-…';
+        const digest = 'تحسب على الخادم';
         previewHash.textContent = digest;
       }
     }
@@ -683,7 +683,7 @@
     const afterHash = pl.account_hash || (ben && ben.account_hash) || '';
 
     const actor = P4.util.currentActor();
-    const isSameMaker = a.maker_user_id === actor.userId || (a.maker_role === actor.roleId && actor.roleId !== 'OWNER');
+    const isSameMaker = Boolean(a.maker_user_id && a.maker_user_id === actor.userId);
 
     const stateBadge = a.state === 'PENDING'
       ? '<span class="m4a-badge is-warn">بانتظار القرار</span>'
@@ -839,7 +839,7 @@
                 <span class="m4h-tab-count${pendingCount ? ' is-pending' : ''}">${pendingCount}</span>
               </button>
             </div>
-            <span class="m4h-chip">صفر أرقام خام · تشفير قناع وبصمة SHA256</span>
+            <span class="m4h-chip">لا تعرض الأرقام الخام · القناع والبصمة من الخادم</span>
           </div>
 
           <div style="margin-top:12px">

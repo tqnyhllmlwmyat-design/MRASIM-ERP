@@ -216,7 +216,7 @@ async function deliverDrafts(account, org, send) {
     const report = {synced: 0, conflicts: 0, pending: 0, blocked: false};
     for (const candidate of drafts.reverse()) {
         if (candidate.state === 'conflict') continue;
-        const draft = await changeCommand(candidate, prior => ({
+        const draft = await changeCommand(candidate, prior => prior.state==='conflict'?undefined:({
             ...prior, state: 'retry', attempts: prior.attempts + 1, updatedAt: new Date().toISOString(),
         }));
         if (!draft) continue;
@@ -239,8 +239,9 @@ async function deliverDrafts(account, org, send) {
             report.blocked = RETRYABLE_AUTH.has(status);
             break;
         }
-        await changeCommand(draft, () => null);
-        report.synced++;
+        const removed=await changeDraft(draft.id,prior=>prior?.requestId===draft.requestId?
+            {value:null,result:true}:{result:false});
+        if(removed)report.synced++;
     }
     for (const draft of await listDrafts(account, org)) {
         if (draft.state === 'conflict') report.conflicts++;

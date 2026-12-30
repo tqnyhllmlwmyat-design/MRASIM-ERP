@@ -142,6 +142,17 @@ function runAction(Context $ctx,array $request): array
     if (!is_array($data)) throw new Fault(422,'تعذر قراءة بيانات الإجراء.');
     if (str_starts_with($name,'auth.')) return authAction($ctx,$name,$data);
     $user=$ctx->signedIn();
+    // The classic portal and embedded Android WebView use the existing action
+    // transport. This is a read-only opaque key scoped to the authenticated
+    // actor and org, not an authorization or an operation execution.
+    if($name==='retry.key'){
+        $target=$data['action']??null;$payload=$data['data']??null;
+        if(!is_string($target)||!preg_match('/^(?:booking|calendar|document|work|approval|finance|operation|org|settings|branch|catalog|supplier|role|grant|complaint|customer|attachment|intent|notification)\.[a-zA-Z][a-zA-Z0-9_-]*$/D',$target)||!is_array($payload))
+            throw new Fault(422,'إجراء غير صالح.');
+        $targetId=isset($data['id'])&&$data['id']!==''?hex(requireId($data['id'])):null;
+        $targetVersion=isset($data['version'])?boundedInt($data['version'],1,2147483647):null;
+        return ['key'=>hash_hmac('sha256',packJson([hex($ctx->org['id']),$ctx->actor,$target,$targetId,$targetVersion,$payload]),localKey($ctx->db->config,'modular-command-retry-v1'))];
+    }
     if (isset($request['scope'])) {
         $scope=$request['scope'];
         if (!is_array($scope) || ($scope['account'] ?? null)!==hex($user['id']) || ($scope['org'] ?? null)!==hex($ctx->org['id'])) {

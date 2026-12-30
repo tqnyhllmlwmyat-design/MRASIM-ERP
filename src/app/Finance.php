@@ -222,6 +222,51 @@ function finPostingAccount(Context $ctx, array $op, string $kind): array
     return ensureAccount($ctx->db, $ctx->org['id'], $op['unit_id'], $kind, $op['settlement_currency'], $ctx->actor);
 }
 
+/** Organization policy closes completed calendar days in the organization zone.
+ * Actual posting time remains server UTC; reversals post only into open periods. */
+function finAssertOrganizationPeriod(Context $ctx,?string $transactionDate,string $stamp):void
+{
+    $policy=unpackJson($ctx->org['approval_policy']??null);
+    $closed=finTransactionDate($policy['finance_closed_through']??null);
+    if($closed===null)return;
+    $posting=(new DateTimeImmutable($stamp,new DateTimeZone('UTC')))->setTimezone(new DateTimeZone($ctx->org['timezone_name']))->format('Y-m-d');
+    if($posting<=$closed||($transactionDate!==null&&finTransactionDate($transactionDate)<=$closed))
+        throw new Fault(409,'الفترة المالية للمنشأة مقفلة؛ اختر تاريخ معاملة في فترة مفتوحة.');
+}
+
+/** Closed cash statements are [from,to). Transaction dates are descriptive
+ * and never change the ledger's actual UTC posting date. */
+function finAssertPostingPeriod(Context $ctx,array $account,string $stamp):void
+{
+    if($ctx->db->one("SELECT id FROM documents WHERE org_id=? AND statement_account_id=? AND doc_kind='CASH_STATEMENT' AND state='ISSUED'
+        AND statement_from<=? AND statement_to>? LIMIT 1",[bytes($account['org_id']),bytes($account['id']),$stamp,$stamp]))
+        throw new Fault(409,'الفترة المحاسبية للحساب مغلقة.');
+}
+function finCheckTransactionPeriod(Context $ctx,array $op,array $summary):void
+{
+    $date=$summary['transaction_date']??null;
+    finAssertOrganizationPeriod($ctx,$date,utc());
+    $accounts=[];
+    foreach(['fund_account_id','channel_account_id','counter_fund_account_id'] as $field)
+        if(!empty($op[$field]))$accounts[]=$op[$field];
+    foreach($summary['lines']??[] as $line)if(isset($line['account_id']))$accounts[]=requireId($line['account_id']);
+    $now=utc();
+    foreach(array_unique($accounts) as $id){
+        $account=$ctx->db->get('financial_accounts',$id);
+        if(!$account||$account['org_id']!==$op['org_id'])continue;
+        finAssertPostingPeriod($ctx,$account,$now);
+        if($date!==null){
+            $day=finTransactionDate($date);
+            $zone=new DateTimeZone($ctx->unit($account['unit_id'])['timezone_name']??$ctx->org['timezone_name']);
+            $start=new DateTimeImmutable($day.' 00:00:00',$zone);
+            $from=$start->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.u');
+            $to=$start->modify('+1 day')->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.u');
+            if($ctx->db->one("SELECT id FROM documents WHERE org_id=? AND statement_account_id=? AND doc_kind='CASH_STATEMENT' AND state='ISSUED'
+              AND statement_from<? AND statement_to>? LIMIT 1",[bytes($account['org_id']),bytes($account['id']),$to,$from]))
+                throw new Fault(409,'تاريخ المعاملة يقع في فترة صندوق مغلقة.');
+        }
+    }
+}
 function finPostLines(Context $ctx, array $op, array $lines): array
 {
     if ($op['state'] === 'POSTED') {
@@ -232,11 +277,14 @@ function finPostLines(Context $ctx, array $op, array $lines): array
         throw new Fault(409, 'تعذر تكوين أسطر القيد.');
     }
     $balance = [];
+    $postingTime=utc();
+    finAssertOrganizationPeriod($ctx,null,$postingTime);
     foreach ($lines as $offset => [$account, $direction, $amount, $description]) {
         if ($account['org_id'] !== $op['org_id'] || $account['currency_code'] === null ||
             $account['state'] === 'ARCHIVED' || $amount <= 0 || $amount > FIN_MONEY_MAX) {
             throw new Fault(409, 'حساب القيد أو مبلغه غير صالح.');
         }
+        finAssertPostingPeriod($ctx,$account,$postingTime);
         $currency = $account['currency_code'];
         $balance[$currency] = ($balance[$currency] ?? 0) + ($direction === 'DEBIT' ? $amount : -$amount);
         $ctx->db->insert('ledger_entries', [
@@ -248,6 +296,7 @@ function finPostLines(Context $ctx, array $op, array $lines): array
             'currency_code' => $currency,
             'amount' => finFormat($amount),
             'description' => $description,
+            'created_at'=>$postingTime,
         ], $ctx->actor);
     }
     foreach ($balance as $difference) {
@@ -255,7 +304,7 @@ function finPostLines(Context $ctx, array $op, array $lines): array
             throw new Fault(409, 'تعذر تثبيت قيد متوازن لكل عملة.');
         }
     }
-    return $ctx->db->update('financial_operations', $op, ['state' => 'POSTED', 'posted_at' => utc()], $ctx->actor);
+    return $ctx->db->update('financial_operations', $op, ['state' => 'POSTED', 'posted_at' => $postingTime], $ctx->actor);
 }
 
 function finPost(Context $ctx, array $op, string|array $debit, string|array $credit, string $description): array
@@ -313,7 +362,7 @@ function finDocument(Context $ctx, string $unit, string $kind, string $currency,
     return $ctx->db->insert('documents', $fields + $values, $ctx->actor);
 }
 
-function finVoucher(Context $ctx, array $op, string $kind, string $note = ''): array
+function finVoucher(Context $ctx, array $op, string $kind, string $note = '', ?string $transactionDate=null): array
 {
     $booking = $op['booking_id'] ? $ctx->db->get('bookings', $op['booking_id']) : null;
     $supplier = $op['supplier_id'] ? $ctx->db->get('suppliers', $op['supplier_id']) : null;
@@ -329,6 +378,7 @@ function finVoucher(Context $ctx, array $op, string $kind, string $note = ''): a
         'effect_bucket' => $op['effect_bucket'],
         'reason' => $note,
         'source_operation_id' => hex($op['source_op_id']),
+        'transaction_date'=>$transactionDate,
     ], [
         'booking_ref' => $booking['booking_ref'] ?? null,
         'supplier_name' => $supplier['supplier_name'] ?? null,
@@ -496,6 +546,8 @@ function finReceive(Context $ctx, array $data, bool $customer): array
     $account = finChannel($ctx, $booking['unit_id'], $currency, $data, $customer ? 'BANK' : 'CASH');
     $reference = finReference($data['reference'] ?? '');
     finUniqueReference($ctx, $account['id'], 'MANUAL_RECEIPT', $reference);
+    $metadata=receiptMetadata(['transaction_date'=>finTransactionDate($data['transaction_date']??null),
+        'proof_reference'=>$data['proof_reference']??'','notes'=>$data['notes']??'']);
     $op = finNewOperation(
         $ctx,
         $booking['unit_id'],
@@ -514,8 +566,10 @@ function finReceive(Context $ctx, array $data, bool $customer): array
             'payment_purpose' => ['RENT' => 'INSTALLMENT', 'DEPOSIT' => 'SECURITY', 'ADVANCE' => 'BOOKING_ADVANCE'][$purpose],
             'effect_bucket' => $purpose === 'DEPOSIT' ? 'DEPOSIT' : null,
             'result_code' => $customer ? 'CUSTOMER_PROOF_SUBMITTED' : 'STAFF_CAPTURE',
+            'receipt_metadata'=>$metadata,
         ]
     );
+    finCheckTransactionPeriod($ctx,$op,['transaction_date'=>$metadata['transaction_date']]);
     $event = audit($ctx->db, 'DOMAIN_ACTION', $op['org_id'], $op['unit_id'], $ctx->actor, [
         'action' => 'receive.captured', 'operation_id' => hex($op['id']), 'booking_id' => hex($booking['id']),
         'transaction_date'=>finTransactionDate($data['transaction_date']??null),
@@ -590,7 +644,14 @@ function finVerify(Context $ctx, array $op, array $data): array
         finCanApplyRent($ctx, $booking) && finInvoiceDue($ctx, $invoice) >= finMoney($op['settlement_amount'])) {
         $bucket = 'RECEIVABLE';
     }
+    $capture=$ctx->db->one("SELECT event_details FROM audit_events WHERE org_id=? AND entity_id=? AND result_code='RECEIPT_CAPTURE_V1' ORDER BY occurred_at DESC,id DESC LIMIT 1",
+        [bytes($op['org_id']),bytes($op['id'])]);
+    $historic=unpackJson($capture['event_details']??null);
+    $captured=receiptMetadata($op['receipt_metadata']??null)??receiptMetadata(array_intersect_key($historic,array_flip(['transaction_date','proof_reference','notes']))+['transaction_date'=>null]);
+    $captured['match_note']=$note;
+    finCheckTransactionPeriod($ctx,$op,['transaction_date'=>$captured['transaction_date']]);
     $op = $ctx->db->update('financial_operations', $op, [
+        'receipt_metadata'=>$captured,
         'state' => 'VERIFIED',
         'effect_bucket' => $bucket,
         'verified_at' => utc(),
@@ -599,7 +660,7 @@ function finVerify(Context $ctx, array $op, array $data): array
     ], $ctx->actor);
     $credit = ['DEPOSIT' => 'DEPOSIT_LIABILITY', 'UNAPPLIED' => 'CUSTOMER_FUNDS_HELD', 'RECEIVABLE' => 'RECEIVABLE'][$bucket];
     $op = finPost($ctx, $op, $account, $credit, 'إثبات قبض متحقق');
-    $doc = finVoucher($ctx, $op, $bucket === 'DEPOSIT' ? 'DEPOSIT_RECEIPT' : 'PAYMENT_RECEIPT', $note);
+    $doc = finVoucher($ctx, $op, $bucket === 'DEPOSIT' ? 'DEPOSIT_RECEIPT' : 'PAYMENT_RECEIPT', $note,finTransactionDate($captured['transaction_date']??null));
     $event = audit($ctx->db, 'DOMAIN_ACTION', $op['org_id'], $op['unit_id'], $ctx->actor, [
         'action' => 'receive.posted', 'operation_id' => hex($op['id']), 'effect_bucket' => $bucket,
         'proof_id' => hex($proof['id'] ?? null), 'proof_digest' => hex($proof['sha256_digest'] ?? null), 'match_note' => $note,
@@ -672,6 +733,7 @@ function finApprovalDigest(array $op, array $summary): string
 
 function finApproval(Context $ctx, array $op, array $summary): array
 {
+    finCheckTransactionPeriod($ctx,$op,$summary);
     $user = $ctx->signedIn();
     $approval = $ctx->db->insert('approvals', [
         'org_id' => $op['org_id'],
@@ -1021,6 +1083,7 @@ function finRequestTransfer(Context $ctx, array $source, ?int $version, array $d
 
 function finValidateMovement(Context $ctx, array $op, array $summary, string $stage): void
 {
+    finCheckTransactionPeriod($ctx,$op,$summary);
     $kind = $op['op_kind'];
     $amount = finMoney($op['settlement_amount']);
     $source = $op['source_op_id'] ? $ctx->db->get('financial_operations', $op['source_op_id']) : null;
@@ -1200,7 +1263,7 @@ function finExecuteMovement(Context $ctx, array $op, array $data): array
         'CREDIT_ADJUST' => 'CREDIT_NOTE',
         default => null,
     };
-$doc = $voucherKind === null ? null : finVoucher($ctx, $op, $voucherKind, $summary['reason']);
+$doc = $voucherKind === null ? null : finVoucher($ctx, $op, $voucherKind, $summary['reason'],finTransactionDate($summary['transaction_date']??null));
     $event = audit($ctx->db, 'DOMAIN_ACTION', $op['org_id'], $op['unit_id'], $ctx->actor, [
         'action' => 'finance.executed', 'operation_id' => hex($op['id']), 'approval_id' => hex($approval['id']),
         'document_id' => hex($doc['id'] ?? null), 'note' => $notice,

@@ -540,7 +540,7 @@
       h4 = Math.imul(h4 ^ (c ^ 0x5a), 668265263) >>> 0;
     }
     var hex = function (n) { return ('00000000' + (n >>> 0).toString(16)).slice(-8); };
-    return (hex(h1) + hex(h2) + hex(h3) + hex(h4) + hex(h1 ^ h3) + hex(h2 ^ h4) + hex(h1 ^ h2) + hex(h3 ^ h4)).toUpperCase();
+    return 'LOCAL-PREVIEW-'+(hex(h1) + hex(h2) + hex(h3) + hex(h4) + hex(h1 ^ h3) + hex(h2 ^ h4) + hex(h1 ^ h2) + hex(h3 ^ h4)).toUpperCase();
   }
 
   function logAudit(action, target, summary, meta) {
@@ -979,7 +979,7 @@
             { value: 'DRAFT', label: 'مسودة حجز (DRAFT)' }
           ], initState) +
         '</div>' +
-        '<div class="m3a-field"><label>تقدير العربون — القيمة النهائية من الخادم</label><input type="number" min="0" class="m3a-input" id="m3aQbDeposit" readonly value="0"></div>' +
+        '<div class="m3a-field"><label>معاينة العربون من الخادم</label><input type="number" min="0" class="m3a-input" id="m3aQbDeposit" readonly value=""><small id="m3aQbDepositStatus" aria-live="polite"></small></div>' +
       '</div>' +
       '<div id="m3aQbLiveBox" style="background:#f8f6ef;border:1px solid #e3decb;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;"></div>';
 
@@ -995,6 +995,7 @@
         var liveBox = el.querySelector('#m3aQbLiveBox');
         var dateInp = el.querySelector('#m3aQbDate');
         var depInp = el.querySelector('#m3aQbDeposit');
+        var depStatus=el.querySelector('#m3aQbDepositStatus');
 
         function renderItemDd() {
           var list = getCatalogItems({ branchId: selBranch, activeOnly: true }).filter(function (x) {
@@ -1010,6 +1011,7 @@
           });
         }
 
+        let previewSeq=0;
         function updateLivePreview() {
           var sm = getShiftMeta(selShift);
           var dVal = dateInp.value || initDate;
@@ -1019,15 +1021,12 @@
           var ov = checkOverlap({ itemId: selItem, startDt: startDt, endDt: endDt });
           var pr = resolveEffectivePrice(selItem, startDt);
           var itemObj = getCatalogItems().find(function (x) { return x.id === selItem; });
-          const rows=API.db.get('org_units');
-          const root=rows.find(x=>x.unit_kind==='ORG'); const branch=rows.find(x=>x.id===selBranch);
-          const normalizePolicy=(raw={})=>{const p={...raw};if(p.deposit_percent!=null){p.deposit_mode='PERCENT';p.deposit_value=p.deposit_percent;}delete p.deposit_percent;return p;};
-          const p={...normalizePolicy(root?.booking_policy||{}),...normalizePolicy(branch?.booking_policy||{})};
-          const percent=['PERCENT','PERCENTAGE'].includes(p.deposit_mode)?Number(p.deposit_value||0):0;
-          const hours=(Date.parse(endDt)-Date.parse(startDt))/3600000;
-          const basis=pr.effective*(itemObj?.price_unit==='HOUR'?hours:1);
-          depInp.value=p.deposit_mode==='FIXED'?Number(p.deposit_value||0):Math.round(basis*percent)/100;
-          depInp.title='معاينة تقديرية؛ القيمة والعملة النهائيتان حسب سياسة الخادم.';
+          const seq=++previewSeq;
+          depInp.value='';
+          depInp.title='تجري معاينة العربون من الخادم.';depStatus.textContent=depInp.title;
+          if(selItem)global.MRASIM_SQL_ADAPTER.bookingPreview({resource_id:selItem,start:startDt,end:endDt})
+            .then(result=>{if(seq!==previewSeq||!depInp.isConnected)return;depInp.value=result.deposit_required;depInp.title='العملة: '+result.deposit_currency+'؛ وفق سياسة الخادم الحالية؛ قد تتغير عند اعتماد عقد أو عرض.';depStatus.textContent=depInp.title;})
+            .catch(error=>{if(seq!==previewSeq||!depInp.isConnected)return;depInp.value='';depInp.title=error.message;depStatus.textContent=error.message;});
           var statusHtml = ov.ok
             ? '<span class="m3a-badge m3a-b-ok">✓ الموعد متاح بالكامل (بما فيها مهلة التجهيز ' + ov.setupMinutes + 'د والتنظيف ' + ov.cleanupMinutes + 'د)</span>'
             : '<span class="m3a-badge m3a-b-danger">⚠ تعارض 409: ' + esc(ov.conflicts[0].title) + ' (' + esc(ov.conflicts[0].code) + ')</span>';
@@ -1040,7 +1039,6 @@
           liveBox.innerHTML = statusHtml + priceHtml;
         }
 
-        depInp.addEventListener('input', function () { depInp.dataset.userEdited = '1'; });
         dateInp.addEventListener('change', updateLivePreview);
         bindDropdowns(el, {
           qb_branch: function (v) { selBranch = v; renderItemDd(); updateLivePreview(); },
@@ -1060,7 +1058,6 @@
             var title = (ctx.el.querySelector('#m3aQbTitle').value || '').trim();
             var dVal = ctx.el.querySelector('#m3aQbDate').value;
             var guests = Number(ctx.el.querySelector('#m3aQbGuests').value || 0);
-            var dep = Number(ctx.el.querySelector('#m3aQbDeposit').value || 0);
             if (!selItem) return ctx.setError('اختر القاعة أو القسم أولاً.');
             if (!dVal) return ctx.setError('حدد تاريخ المناسبة.');
             if (guests <= 0) return ctx.setError('أدخل عدد ضيوف صحيح أكبر من صفر.');
@@ -1262,7 +1259,7 @@
               '<button type="button" class="m3a-btn m3a-btn-ghost" id="m3aDashApprBtn">فتح المركز</button>' +
             '</div>' +
             (pendingAppr.length ? pendingAppr.map(function (a) {
-              var isSelf = a.separate_maker && a.maker_role === st.roleId;
+              var isSelf = a.separate_maker && Boolean(a.maker_user_id && a.maker_user_id === API.getState().userId);
               return '<div class="m3a-sched-item" style="flex-direction:column;align-items:stretch;gap:6px;">' +
                 '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">' +
                   '<strong style="font-size:13px;color:#0c2f27;">' + esc(a.title) + '</strong>' +
@@ -1337,7 +1334,7 @@
             '<tbody>' +
             (rows.length ? rows.map(function (a) {
               var sm = stateLabels[a.state] || { t: a.state, c: 'm3a-b-muted' };
-              var isSelf = a.separate_maker && a.maker_role === st.roleId;
+              var isSelf = a.separate_maker && Boolean(a.maker_user_id && a.maker_user_id === API.getState().userId);
               return '<tr>' +
                 '<td><strong>' + esc(a.id) + '</strong><div style="font-size:11px;color:#6c7a75;">' + esc(a.entity_ref) + '</div></td>' +
                 '<td><div style="font-weight:700;color:#0c2f27;">' + esc(a.title) + '</div><div style="font-size:11.5px;color:#6c7a75;">' + esc(a.decision_kind) + ' · خطوة ' + esc(a.step_no) + '/' + esc(a.total_steps) + '</div></td>' +
@@ -1364,7 +1361,7 @@
         var id = btn.getAttribute('data-appr-kebab');
         var item = (API.db.get('approvals') || []).find(function (x) { return x.id === id; });
         if (!item) return;
-        var isSelf = item.separate_maker && item.maker_role === st.roleId;
+        var isSelf = item.separate_maker && Boolean(item.maker_user_id && item.maker_user_id === API.getState().userId);
         var canDecide = item.state === 'PENDING' && API.can('approve');
         openKebab(btn, [
           {

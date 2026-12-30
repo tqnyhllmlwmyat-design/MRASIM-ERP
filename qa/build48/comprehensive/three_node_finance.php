@@ -42,6 +42,14 @@ foreach([[$a,$ua,$aId,$aKey],[$b,$ub,$bId,$bKey]] as [$from,$unit,$node,$key]){
             $posted=$from->update('financial_operations',$r,['state'=>'POSTED','posted_at'=>utc()],$actor);
             $changes[]=BranchFinanceReplica::change('financial_operations',$r,$posted);
         }
+        $bank=$from->one("SELECT id FROM financial_accounts WHERE org_id=? AND unit_id=? AND account_code='BANK-USD'",[bytes($org),bytes($unit)]);
+        $receiptId=newId();
+        $capture=receiptMetadata(['transaction_date'=>'2026-12-01','proof_reference'=>'QA receipt reference','notes'=>'QA internal note']);
+        $receipt=$from->insert('financial_operations',['id'=>$receiptId,'org_id'=>$org,'unit_id'=>$unit,'op_kind'=>'CUSTOMER_PAY',
+            'state'=>'PENDING_VERIFICATION','operation_key'=>'CUSTOMER_PAY:'.hex($receiptId),'channel'=>'BANK','channel_account_id'=>$bank['id'],'fund_account_id'=>$bank['id'],
+            'source_amount'=>'12.0000','source_currency'=>'USD','settlement_amount'=>'12.0000','settlement_currency'=>'USD','rounding_version'=>'DECIMAL4_HALF_UP_V1',
+            'receipt_metadata'=>$capture],$actor);
+        $changes[]=BranchFinanceReplica::change('financial_operations',null,$receipt);$ids[]=['financial_operations',$receiptId];
         return $out->enqueue(hex(newId()),$changes);
     });
     ck(count($out->pending())===1,'durable pending batch during simulated outage');
@@ -50,6 +58,10 @@ foreach([[$a,$ua,$aId,$aKey],[$b,$ub,$bId,$bKey]] as [$from,$unit,$node,$key]){
     $out->acknowledge($receipt,sodium_crypto_sign_publickey_from_secretkey($centralKey));
     ck($out->pending()===[]&&$in->accept($wire,$pk,$node,$apply->apply(...))===$receipt,'resumed delivery and idempotent replay');
     foreach($ids as [$table,$id])ck(BranchFinanceReplica::encode($table,$center->get($table,$id))===BranchFinanceReplica::encode($table,$from->get($table,$id)),'exact replicated row '.$table);
+    $receipt=$center->get('financial_operations',end($ids)[1]);
+    ck(receiptMetadata($receipt['receipt_metadata'])['proof_reference']==='QA receipt reference','T20 signed pending receipt metadata persists at center');
+    ck(!array_key_exists('receipt_metadata',safeRow('financial_operations',$receipt)),'T20 generic projection excludes internal receipt metadata');
+    ck($center->one('SELECT id FROM ledger_entries WHERE operation_id=? LIMIT 1',[bytes($receipt['id'])])===null,'T20 typed evidence does not post an operation');
 }
 foreach([$ua,$ub] as $unit)foreach(['YER-OLD','YER-NEW','SAR','USD'] as $c){
     $n=$center->one("SELECT COUNT(*) AS n FROM financial_operations WHERE unit_id=? AND source_currency=? AND state='POSTED'",[bytes($unit),$c]);ck((int)$n['n']===1,'branch and currency isolated '.$c);

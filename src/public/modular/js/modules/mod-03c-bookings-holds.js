@@ -84,7 +84,7 @@
       actionsHtml.push('<button type="button" class="m3a-btn m3a-btn-primary" data-m3c-tr="UNDER_REVIEW">إرسال للمراجعة (Submit)</button>');
     }
     if (booking.state === 'UNDER_REVIEW' || booking.state === 'AWAITING_ALTERNATIVE') {
-      actionsHtml.push('<button type="button" class="m3a-btn m3a-btn-gold" data-m3c-tr="ON_HOLD">إنشاء احتفاظ مؤقت 24 ساعة (Hold)</button>');
+      actionsHtml.push('<button type="button" class="m3a-btn m3a-btn-gold" data-m3c-tr="ON_HOLD">إنشاء احتفاظ مؤقت وفق سياسة الخادم (Hold)</button>');
       actionsHtml.push('<button type="button" class="m3a-btn m3a-btn-ghost" data-m3c-alt="1">اقتراح موعد/قاعة بديلة</button>');
     }
     if (booking.state === 'ON_HOLD') {
@@ -112,10 +112,10 @@
         '<div><strong>الموعد:</strong> ' + U.esc((booking.event_start_at || '').replace('T', ' ')) + '</div>' +
         '<div><strong>عدد الضيوف:</strong> ' + U.esc(booking.expected_guests || '-') + ' ضيف</div>' +
         '<div><strong>الإجمالي:</strong> <strong>' + U.esc(U.formatMoney(booking.total_amount, booking.currency_code)) + '</strong>' + (booking.applied_rule_name ? ' <span class="m3a-badge m3a-b-gold">' + U.esc(booking.applied_rule_name) + '</span>' : '') + '</div>' +
-        '<div><strong>العربون:</strong> ' + U.esc(U.formatMoney(booking.deposit_paid || 0, booking.currency_code)) + ' / ' + U.esc(U.formatMoney(booking.deposit_required || 0, booking.currency_code)) + '</div>' +
+        '<div><strong>العربون المطبق / المطلوب:</strong> ' + U.esc(U.formatMoney(booking.deposit_paid || 0, booking.currency_code)) + ' / ' + U.esc(U.formatMoney(booking.deposit_required || 0, booking.currency_code)) + '</div>' +
       '</div>' +
       (!ovNow.ok ? '<div class="m3a-err is-show">تنبيه تعارض 409: ' + U.esc(ovNow.conflicts[0].title) + ' (' + U.esc(ovNow.conflicts[0].code) + ')</div>' : '') +
-      '<div class="m3a-field"><label>دفعة عربون مسجلة (للتأكيد الفوري إذا لزم)</label><input type="number" min="0" class="m3a-input" id="m3cDepPaid" value="' + U.esc(booking.deposit_paid || 0) + '"></div>' +
+      '<div class="m3a-field"><label>المقبوض غير المطبق: ' + U.esc(U.formatMoney(booking.advance_unapplied_amount ?? booking.unapplied_amount ?? 0, booking.currency_code)) + '</label><p>لتسجيل دفعة استخدم سندات القبض والمطابقة. لا تُعتمد الدفعة قبل ترحيلها على الفاتورة.</p></div>' +
       '<div class="m3a-field"><label>ملاحظة / سبب الإجراء (إلزامي للإلغاء)</label><input type="text" class="m3a-input" id="m3cNote" placeholder="مثال: تم استلام العربون أو إلغاء بناءً على طلب العميل..."></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:4px;">' + actionsHtml.join('') + '</div>';
 
@@ -130,18 +130,18 @@
           btn.addEventListener('click', async function () {
             var target = btn.getAttribute('data-m3c-tr');
             var note = (el.querySelector('#m3cNote').value || '').trim();
-            var depPaid = Number(el.querySelector('#m3cDepPaid').value || 0);
+            var depPaid = Number(booking.advance_applied_amount ?? booking.deposit_paid ?? 0);
 
             if (target === 'ON_HOLD') {
               var ov = P3.checkOverlap({ itemId: booking.item_id, startDt: booking.event_start_at, endDt: booking.event_end_at, excludeBookingId: booking.id });
               if (!ov.ok) return helpers.setError('تعارض 409: ' + ov.error + ' (' + ov.conflicts[0].code + ')');
               var r = await updateBookingById(booking.id, booking.row_version, function (b) {
                 b.state = 'ON_HOLD';
-                b.hold_expires_at = U.addHoursIso(24);
+                
                 return b;
               });
               if (!r.ok) return helpers.setError(r.error);
-              P3.logAudit('BOOKING_HELD', booking.booking_no, 'تحويل الحجز إلى احتفاظ مؤقت لمدة 24 ساعة');
+              P3.logAudit('BOOKING_HELD', booking.booking_no, 'تحويل الحجز إلى احتفاظ مؤقت وفق سياسة الخادم');
               API.toast('تم تفعيل الاحتفاظ المؤقت للحجز ' + booking.booking_no + '.');
               helpers.close();
               return;
@@ -157,7 +157,6 @@
               }
               var r2 = await updateBookingById(booking.id, booking.row_version, function (b) {
                 b.state = 'CONFIRMED';
-                b.deposit_paid = depPaid;
                 b.hold_expires_at = null;
                 return b;
               });
@@ -199,7 +198,6 @@
 
             var rGen = await updateBookingById(booking.id, booking.row_version, function (b) {
               b.state = target;
-              if (depPaid > 0) b.deposit_paid = depPaid;
               return b;
             });
             if (!rGen.ok) return helpers.setError(rGen.error);
@@ -261,7 +259,7 @@
             var r = await updateBookingById(booking.id, booking.row_version, function (bk) {
               bk.state = 'AWAITING_ALTERNATIVE';
               bk.hold_expires_at = null;
-              bk.alt_offer = { item_id: a.itemId, item_name: a.itemName, start_at: a.startDt, end_at: a.endDt, price: a.price, expires_at: U.addHoursIso(24), status: 'PENDING' };
+              bk.alt_offer = { item_id: a.itemId, item_name: a.itemName, start_at: a.startDt, end_at: a.endDt, price: a.price, status: 'PENDING' };
               return bk;
             });
             if (!r.ok) return helpers.setError(r.error);
@@ -354,7 +352,7 @@
                 '<td><strong>' + U.esc(b.booking_no) + '</strong><div style="font-size:11px;color:#6c7a75;">' + U.esc(U.getBranchName(b.unit_id)) + '</div></td>' +
                 '<td><div style="font-weight:700;color:#0c2f27;">' + U.esc(b.event_title) + '</div><div style="font-size:11.5px;color:#6c7a75;">' + U.esc(b.customer_name) + ' · ' + U.esc(b.expected_guests) + ' ضيف</div></td>' +
                 '<td><div style="font-weight:700;">' + U.esc(b.item_name) + '</div><div style="font-size:11.5px;color:#6c7a75;">' + U.esc((b.event_start_at || '').slice(0, 10)) + ' · ' + U.esc(sh.label) + '</div></td>' +
-                '<td><strong>' + U.esc(U.formatMoney(b.total_amount, b.currency_code)) + '</strong><div style="font-size:11px;color:#6c7a75;">عربون: ' + U.esc(U.formatMoney(b.deposit_paid || 0, b.currency_code)) + '</div></td>' +
+                '<td><strong>' + U.esc(U.formatMoney(b.total_amount, b.currency_code)) + '</strong><div style="font-size:11px;color:#6c7a75;">مقبوضات الحجز: ' + U.esc(U.formatMoney(b.received_amount ?? b.deposit_paid ?? 0, b.currency_code)) + '</div></td>' +
                 '<td><span class="m3a-badge ' + sm.cls + '">' + U.esc(sm.label) + '</span>' + (cd ? '<div style="margin-top:4px;"><span class="m3a-badge ' + (cd.urgent ? 'm3a-b-danger' : 'm3a-b-warn') + '">' + U.esc(cd.label) + '</span></div>' : '') + '</td>' +
                 '<td><button type="button" class="m3a-kebab-btn" data-bkg-kebab="' + U.esc(b.id) + '">⋮</button></td>' +
               '</tr>';
@@ -427,11 +425,11 @@
               '<div style="font-size:12.5px;color:#273b35;">' + U.esc(h.item_name) + ' · ' + U.esc((h.event_start_at || '').replace('T', ' ')) + '</div>' +
               '<div style="font-size:12px;color:#586863;display:flex;justify-content:space-between;">' +
                 '<span>الإجمالي: <strong>' + U.esc(U.formatMoney(h.total_amount, h.currency_code)) + '</strong></span>' +
-                '<span>التمديدات السابقة: ' + U.esc(h.hold_renewals || 0) + ' / 2</span>' +
+                '<span>التجديد: ' + U.esc(h.policy_snapshot?.allow_hold_renewal===false?'غير مسموح':'حسب سياسة الخادم') + '</span>' +
               '</div>' +
               '<div style="display:flex;gap:7px;flex-wrap:wrap;padding-top:4px;">' +
                 '<button type="button" class="m3a-btn m3a-btn-primary" data-h-confirm="' + U.esc(h.id) + '">تأكيد الحجز</button>' +
-                '<button type="button" class="m3a-btn m3a-btn-gold" data-h-renew="' + U.esc(h.id) + '">تمديد +24 س</button>' +
+                '<button type="button" class="m3a-btn m3a-btn-gold" data-h-renew="' + U.esc(h.id) + '">تمديد حسب السياسة</button>' +
                 '<button type="button" class="m3a-btn m3a-btn-ghost" data-h-alt="' + U.esc(h.id) + '">بدائل</button>' +
                 '<button type="button" class="m3a-btn m3a-btn-danger" data-h-rel="' + U.esc(h.id) + '">تحرير</button>' +
               '</div>' +
@@ -497,6 +495,7 @@
         UI.confirmDialog({ title: 'تحرير الاحتفاظ المؤقت', message: 'هل تريد تحرير الاحتفاظ للحجز ' + b.booking_no + ' وإعادته إلى قيد المراجعة؟', confirmLabel: 'تحرير الآن', danger: true }).then(async function (ok) {
           if (!ok) return;
           var r = await updateBookingById(b.id, b.row_version, function (bk) { bk.state = 'UNDER_REVIEW'; bk.hold_expires_at = null; return bk; });
+          if (!r.ok) { API.toast(r.error); return; }
           if (r.ok) { P3.logAudit('HOLD_RELEASED', b.booking_no, 'تحرير الاحتفاظ من شاشة الاحتفاظات'); API.toast('تم تحرير الاحتفاظ بنجاح.'); }
         });
       });
@@ -514,10 +513,11 @@
           bk.event_start_at = ao.start_at;
           bk.event_end_at = ao.end_at;
           bk.state = 'ON_HOLD';
-          bk.hold_expires_at = U.addHoursIso(24);
+          
           bk.alt_offer = null;
           return bk;
         });
+        if (!r.ok) { API.toast(r.error); return; }
         if (r.ok) { P3.logAudit('ALTERNATIVE_ACCEPTED', b.booking_no, 'قبول العميل للبديل وتفعيل الاحتفاظ'); API.toast('تم قبول البديل وتحويل الحجز لاحتفاظ ساري.'); }
       });
     });
@@ -526,6 +526,7 @@
         var b = (API.db.get('bookings') || []).find(function (x) { return x.id === btn.getAttribute('data-ao-dec'); });
         if (!b) return;
         var r = await updateBookingById(b.id, b.row_version, function (bk) { bk.state = 'UNDER_REVIEW'; bk.alt_offer = null; return bk; });
+        if (!r.ok) { API.toast(r.error); return; }
         if (r.ok) { P3.logAudit('ALTERNATIVE_DECLINED', b.booking_no, 'رفض البديل وإعادة الطلب للمراجعة'); API.toast('تم تسجيل رفض البديل وإعادة الحجز للمراجعة.'); }
       });
     });

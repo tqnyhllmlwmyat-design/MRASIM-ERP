@@ -17,7 +17,7 @@ final class BranchGlobalPolicy
     private const SNAPSHOT='MRASIM_BRANCH_GLOBAL_POLICY_SNAPSHOT_V1';
     private const BOOKING=['allow_hold_renewal','alternative_minutes','confirm_with_contract','contract_required','deposit_currency',
         'deposit_mode','deposit_percent','deposit_value','hold_minutes','max_days','max_future_days','min_notice_minutes','modules','version'];
-    private const APPROVAL=['separate_maker_reviewer_executor','version'];
+    private const APPROVAL=['separate_maker_reviewer_executor','version','finance_closed_through'];
     private static function fail(string $why):never{throw new InvalidArgumentException($why);}
     private static function fields(array $v,array $names):void{
         $keys=array_keys($v);sort($keys);sort($names);if($keys!==$names)self::fail('Unexpected global policy fields.');
@@ -171,10 +171,15 @@ final class BranchGlobalPolicy
         if(!isset($r['modules']))self::fail('Missing global module flags.');
         ksort($r);return $r;
     }
+    private static function closedThrough(mixed $v):string{
+        if(!is_string($v)||!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$v)||!checkdate((int)substr($v,5,2),(int)substr($v,8,2),(int)substr($v,0,4)))
+            self::fail('Invalid closed accounting period.');
+        return $v;
+    }
     private static function approval(array $src,bool $strict):array{
         $r=[];foreach($src as $k=>$v){
             if(!in_array($k,self::APPROVAL,true)){if($strict)self::fail('Unapproved approval field.');continue;}
-            $r[$k]=$k==='version'?self::version($v):self::boolean($v);
+            $r[$k]=match($k){'version'=>self::version($v),'finance_closed_through'=>self::closedThrough($v),default=>self::boolean($v)};
         }ksort($r);return $r;
     }
     private const PUBLIC_CONTACT=['address','address_text','display_email','display_phone','email','map_url','phone'];
@@ -238,6 +243,9 @@ final class BranchGlobalPolicy
     }
     public static function values(array $policy,array $root):array{
         $p=self::policy($policy,isset($policy['organization'])?2:1);$booking=self::object($root['booking_policy']??null);$approval=self::object($root['approval_policy']??null);
+        $localClose=$approval['finance_closed_through']??null;$incomingClose=$p['approval_policy']['finance_closed_through']??null;
+        if($localClose!==null&&($incomingClose===null||self::closedThrough($incomingClose)<self::closedThrough($localClose)))
+            self::fail('Accounting period cannot regress.');
         foreach(self::BOOKING as $k)unset($booking[$k]);foreach(self::APPROVAL as $k)unset($approval[$k]);
         // Unknown/local settings, including deployment and notification
         // channels, are not copied or removed. Replace only known keys.

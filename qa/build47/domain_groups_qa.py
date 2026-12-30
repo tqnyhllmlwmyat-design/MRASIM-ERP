@@ -49,9 +49,33 @@ if GROUP=="crm":
     complaint=command("complaint.save",{"unit_id":branch,"summary":"QA complaint","severity":"HIGH"})["id"]
     c=row("complaints",complaint)
     check(c["state"]=="OPEN" and c["sla_due_at"],"complaint persisted with SLA")
-    command("complaint.save",{"state":"RESOLVED","resolution_note":"Verified resolution"},complaint,c["row_version"])
-    check(row("complaints",complaint)["state"]=="RESOLVED","complaint resolved")
+    command("complaint.save",{"state":"RESOLVED","resolution":{"root_cause":"Fixture cause","summary":"Verified resolution","compensation_proposed":"DISCOUNT"}},complaint,c["row_version"])
+    resolved=row("complaints",complaint)
+    check(resolved["state"]=="RESOLVED" and resolved["root_cause"]=="Fixture cause" and resolved["resolution_summary"]=="Verified resolution" and resolved["compensation"]=="DISCOUNT","T34 structured complaint round trip")
+    command("complaint.save",{"state":"RESOLVED"},complaint,resolved["row_version"])
+    check(row("complaints",complaint)["root_cause"]=="Fixture cause","T34 unrelated edit preserves structured complaint")
 elif GROUP=="booking":
+    # T09–T12: authoritative preview on the same SQL pricing engine as booking creation.
+    from decimal import Decimal
+    root=next(u for u in db()["org_units"] if u["unit_kind"]=="ORG")
+    command("org.update",{"deposit_mode":"PERCENT","deposit_value":40},root["id"],root["row_version"])
+    hall=command("catalog.save",{"unit_id":branch,"item_kind":"HALL","name":"QA preview hall","item_code":"QA-PREVIEW","capacity":100,"base_price":100000,"currency_code":currency,"price_unit":"FIXED","state":"ACTIVE"})["id"]
+    # Use local wall times, explicitly crossing midnight, no machine timezone dependence.
+    start=(dt.date.today()+dt.timedelta(days=9)).isoformat()+"T23:00"
+    end=(dt.date.today()+dt.timedelta(days=10)).isoformat()+"T01:00"
+    preview_data={"resource_id":hall,"start":start,"end":end}
+    def preview():
+        return good(call("modular-booking-preview",preview_data,csrf))
+    result=preview()
+    check(Decimal(str(result["deposit_required"]))==40000 and result["deposit_currency"]==currency,"T09/T12 authoritative 40 percent and overnight interval")
+    current=row("catalog_items",hall)
+    command("catalog.save",{"price_unit":"HOUR","base_price":50000},hall,current["row_version"])
+    check(Decimal(str(preview()["deposit_required"]))==40000,"T11 two-hour pricing")
+    current=row("catalog_items",hall)
+    command("catalog.save",{"price_rules":{"rules":[{"name":"QA zero season","effective_window":{"from":(dt.date.today()+dt.timedelta(days=8)).isoformat(),"to":(dt.date.today()+dt.timedelta(days=11)).isoformat()},"unit_price":0,"priority":10}]}},hall,current["row_version"])
+    check(Decimal(str(preview()["deposit_required"]))==0,"T10 zero seasonal price does not fall back")
+    root=next(u for u in db()["org_units"] if u["unit_kind"]=="ORG")
+    command("org.update",{"deposit_mode":"NONE","deposit_value":0},root["id"],root["row_version"])
     booking=make_booking()
     check(row("bookings",booking)["state"] not in ("DRAFT","CANCELLED"),"booking persisted")
     due=(dt.datetime.now()+dt.timedelta(days=2)).strftime("%Y-%m-%dT23:59")
@@ -99,8 +123,11 @@ elif GROUP=="finance":
     opening=command("finance.opening",{"account_id":account,"amount":"1000","reason":"Opening treasury"})["id"]
     post(opening)
     owner=next(u["id"] for u in db()["users"] if u.get("display_name")=="QA Owner")
-    advance=command("finance.staffAdvance",{"unit_id":branch,"currency":currency,"channel":"CASH","account_id":account,"staff_user_id":owner,"amount":"100","due_date":(dt.date.today()+dt.timedelta(days=10)).isoformat(),"reason":"QA field expense"})["id"]
+    transaction_date=(dt.date.today()-dt.timedelta(days=1)).isoformat()
+    advance=command("finance.staffAdvance",{"transaction_date":transaction_date,"unit_id":branch,"currency":currency,"channel":"CASH","account_id":account,"staff_user_id":owner,"amount":"100","due_date":(dt.date.today()+dt.timedelta(days=10)).isoformat(),"reason":"QA field expense"})["id"]
+    check(row("financial_operations",advance)["transaction_date"]==transaction_date,"T19 staff advance date before approval")
     post(advance,"QA-ADVANCE-1")
+    check(row("financial_operations",advance)["transaction_date"]==transaction_date,"T19 staff advance date after posting")
     check(row("staff_advances",advance)["state"]=="ACTIVE","staff custody projected from posted operation")
     settlement=command("finance.staffSettle",{"expense_amount":"70","channel":"CASH","account_id":account,"reason":"QA receipts and cash return"},advance,row("financial_operations",advance)["row_version"])["id"]
     post(settlement,"QA-SETTLE-1")
@@ -110,6 +137,34 @@ elif GROUP=="finance":
     equity=next(a for a in control if a["account_kind"]=="OPENING_EQUITY")
     manual=command("finance.manual",{"unit_id":branch,"currency":currency,"reason":"QA controlled adjustment","lines":[{"account_id":expense["id"],"direction":"DEBIT","amount":"10"},{"account_id":equity["id"],"direction":"CREDIT","amount":"10"}]})["id"]
     post(manual)
+    # T21: close an empty historical cash-account interval through independent review.
+    past=(dt.date.today()-dt.timedelta(days=7)).isoformat()
+    next_day=(dt.date.today()-dt.timedelta(days=6)).isoformat()
+    close=command("finance.cashClose",{"from":past+"T00:00","to":next_day+"T00:00","counted_amount":"0","reason":"QA historical close"},account,row("financial_accounts",account)["row_version"])["id"]
+    login("qareviewer")
+    command("approval.approve",{},close,row("approvals",close)["row_version"])
+    login("qaowner")
+    before=len(db()["financial_operations"]);ledger_before=len(db()["ledger_entries"])
+    blocked("finance.expense",{"unit_id":branch,"currency":currency,"channel":"CASH","account_id":account,"amount":"1","reason":"QA closed cash period","transaction_date":past})
+    check(len(db()["financial_operations"])==before and len(db()["ledger_entries"])==ledger_before,"T21 closed cash period rejected atomically")
+    # Organization-wide close is explicit, monotonic, and independent of per-cash statements.
+    root=next(u for u in db()["org_units"] if u["unit_kind"]=="ORG")
+    manual_data={"unit_id":branch,"currency":currency,"reason":"QA manual dated entry","transaction_date":past,"lines":[{"account_id":expense["id"],"direction":"DEBIT","amount":"1"},{"account_id":equity["id"],"direction":"CREDIT","amount":"1"}]}
+    pending=command("finance.manual",manual_data)["id"]
+    command("org.update",{"finance_closed_through":past},root["id"],root["row_version"])
+    root=next(u for u in db()["org_units"] if u["unit_kind"]=="ORG")
+    check(root["approval_policy"]["finance_closed_through"]==past,"T21 organization closure persists")
+    blocked("org.update",{"finance_closed_through":""},root["id"],root["row_version"],422)
+    before=len(db()["financial_operations"]);ledger_before=len(db()["ledger_entries"])
+    blocked("finance.manual",manual_data)
+    check(len(db()["financial_operations"])==before and len(db()["ledger_entries"])==ledger_before,"T21 closed organization period rejects manual journal")
+    login("qareviewer")
+    blocked("finance.approve",{"decision":"APPROVED"},pending,row("financial_operations",pending)["row_version"])
+    login("qaowner")
+    check(row("financial_operations",pending)["state"]=="AWAITING_APPROVAL" and len(db()["ledger_entries"])==ledger_before,"T21 closure rechecked at approval")
+    # Reversal must not be posted with a closed transaction date.
+    blocked("finance.reverse",{"reason":"QA closed date reversal","transaction_date":past},manual,row("financial_operations",manual)["row_version"])
+
 elif GROUP=="maintenance":
     diag=command("settings.diagnostic",{})
     check(diag["result"]["database"] and diag["result"]["storage_writable"],"actual SQL and storage diagnostic")

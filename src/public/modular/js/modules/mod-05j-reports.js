@@ -176,7 +176,7 @@
   // Formula-injection sanitization for spreadsheet exports
   function csvCell(val) {
     let s = String(val == null ? '' : val);
-    if (/^[\s\u0000-\u001f]*[=+\-@]/.test(s)||/^[\t\r\n]/.test(s)) s = "'" + s;
+    if (/^[\s\u0000-\u001f\u007f\ufeff]*[=+\-@]/.test(s)||/^[\u0000-\u001f\u007f]/.test(s)) s = "'" + s;
     if (/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
     return s;
   }

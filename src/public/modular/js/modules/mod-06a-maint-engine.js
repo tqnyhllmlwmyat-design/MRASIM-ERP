@@ -50,7 +50,7 @@
       .toLowerCase();
   }
 
-  // Deterministic 64-hex sync checksum (256-bit multi-round FNV/Avalanche fallback for sync & non-HTTPS contexts)
+  // Non-cryptographic checksum retained solely for isolated prototype fixtures; never a SHA-256 verification.
   function checksumSync(str) {
     const input = String(str || '');
     const seeds = [0x811c9dc5, 0x01000193, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35, 0x27d4eb2f, 0x165667b1, 0xd3a2646c];
@@ -383,30 +383,10 @@
     },
 
     tamperCheck(rows) {
-      const list = Array.isArray(rows) ? rows : this.list({});
-      let chained = 0;
-      let valid = 0;
-      let broken = 0;
-      let legacyUnchained = 0;
-      for (let i = 0; i < list.length; i++) {
-        const r = list[i];
-        if (!r.event_digest) { legacyUnchained++; continue; }
-        chained++;
-        const nextOlder = list[i + 1];
-        if (r.previous_change_digest && nextOlder && nextOlder.event_digest && r.previous_change_digest !== nextOlder.event_digest) {
-          broken++;
-        } else {
-          valid++;
-        }
-      }
-      return {
-        total: list.length,
-        chained,
-        valid,
-        broken,
-        legacyUnchained,
-        status: broken > 0 ? 'WARN' : 'UNVERIFIED'
-      };
+      const list=Array.isArray(rows)?rows:this.list({});
+      // A limited, redacted browser projection cannot verify persisted digests.
+      return {total:list.length,chained:list.filter(r=>r.previous_change_digest).length,
+        valid:0,broken:0,legacyUnchained:0,status:'UNVERIFIED'};
     },
 
     exportCsv(rows) {
@@ -527,6 +507,7 @@
     },
 
     downloadPackage(pkgId) {
+      if (global.MRASIM_PRODUCTION_SQL) return {ok:false,code:422,error:"استخدم تصدير الفرع الموقّع من الخادم."};
       const pkg = this.listPackages('ALL').find(p => p.id === pkgId);
       if (!pkg) return { ok: false, error: 'الحزمة غير موجودة.' };
       const fname = `mrasim-branch-${pkg.unit_id}-${pkg.id}.json`;
@@ -537,6 +518,7 @@
     },
 
     downloadLauncher(pkgId, platform) {
+      if (global.MRASIM_PRODUCTION_SQL) return {ok:false,code:422,error:"استخدم مشغّل مراسيم المعتمد للتثبيت الحالي."};
       const pkg = this.listPackages('ALL').find(p => p.id === pkgId);
       if (!pkg) return { ok: false, error: 'الحزمة غير موجودة.' };
       if (platform === 'windows') {
@@ -555,7 +537,6 @@
         'set -e',
         `echo "=== MRASIM ERP Branch Launcher (${pkg.unit_id}) v1.2.4 ==="`,
         'cd "$HOME/mrasim-erp"',
-        'pkill -f "node.*server.js" 2>/dev/null || true',
         'PORT=3080 node server.js'
       ].join('\n');
       downloadText(`start-termux-${pkg.unit_id}.sh`, sh, 'text/x-shellscript;charset=utf-8');
@@ -1176,14 +1157,14 @@
           id: 'BKP-2026-PRE-V124', label: 'نسخة أمان قبل ترقية النواة إلى v1.2.4', source: 'AUTO_PRE_RESTORE',
           storage: 'SERVER_FILE', filename: 'mrasim-backup-pre-v124.json', kernel_version: '1.2.3',
           schema_contract: 'Build46-Unified-v1', tables_count: 26, records_count: 148, size_bytes: 94210,
-          checksum: checksumSync('BKP-2026-PRE-V124'), status: 'VERIFIED', created_by: 'USR-OWNER-01',
+          checksum: checksumSync('BKP-2026-PRE-V124'), status: 'UNVERIFIED', created_by: 'USR-OWNER-01',
           created_at: '2026-12-28T14:00:00Z', restored_at: null, payload_inline: null
         },
         {
           id: 'BKP-2026-WK52', label: 'نسخة أسبوعية موثقة — الأسبوع 52', source: 'MANUAL',
           storage: 'DOWNLOADED', filename: 'mrasim-backup-2026-w52.json', kernel_version: '1.2.4',
           schema_contract: 'Build46-Unified-v1', tables_count: 32, records_count: 164, size_bytes: 108640,
-          checksum: checksumSync('BKP-2026-WK52'), status: 'VERIFIED', created_by: 'USR-OWNER-01',
+          checksum: checksumSync('BKP-2026-WK52'), status: 'UNVERIFIED', created_by: 'USR-OWNER-01',
           created_at: '2026-12-28T15:10:00Z', restored_at: null, payload_inline: null
         }
       ]);
@@ -1251,7 +1232,7 @@
           branch_id: 'ALL', actor_id: 'USR-OWNER-01', actor_name: 'مالك المنشأة', actor_role: 'OWNER',
           summary: 'إنشاء نسخة احتياطية أسبوعية موثقة ببصمة SHA-256',
           before: null,
-          after: { snapshot_id: 'BKP-2026-WK52', tables_count: 32, records_count: 164, status: 'VERIFIED' },
+          after: { snapshot_id: 'BKP-2026-WK52', tables_count: 32, records_count: 164, status: 'UNVERIFIED' },
           created_at: '2026-12-28T15:10:00Z', at: '2026-12-28T15:10:00Z',
           previous_change_digest: checksumSync('AUD-P6-003'), event_digest: checksumSync('AUD-P6-004')
         }

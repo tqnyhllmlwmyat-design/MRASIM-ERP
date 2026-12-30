@@ -280,37 +280,34 @@
     FIN_MONEY_MAX,
     toUnits(val) {
       if (val == null || val === '') return 0;
-      const num = typeof val === 'number' ? val : Number(String(val).replace(/,/g, '').trim());
-      if (!Number.isFinite(num)) return NaN;
-      const sign = num < 0 ? -1 : 1;
-      const absScaled = Math.floor(Math.abs(num) * SCALE + 0.5000001);
-      return sign * absScaled;
+      if (typeof val==='number' && !Number.isFinite(val)) return NaN;
+      const raw=String(val).replace(/,/g,'').trim();
+      const match=/^([+-]?)(\d+)(?:\.(\d+))?$/.exec(raw);
+      if(!match)return NaN;
+      const frac=match[3]||'';
+      let u=BigInt(match[2])*BigInt(SCALE)+BigInt((frac+'0000').slice(0,4));
+      if((frac[4]||'0')>='5')u++;
+      return u>BigInt(FIN_MONEY_MAX)?NaN:(match[1]==='-'?-1:1)*Number(u);
     },
     fromUnits(units) {
-      const u = Number(units || 0);
-      return Math.round(u) / SCALE;
+      const u=Number(units);
+      return Number.isSafeInteger(u)&&Math.abs(u)<=FIN_MONEY_MAX?u/SCALE:NaN;
     },
-    add(a, b) { return this.fromUnits(this.toUnits(a) + this.toUnits(b)); },
-    sub(a, b) { return this.fromUnits(this.toUnits(a) - this.toUnits(b)); },
-    mul(a, b) {
-      const ua = this.toUnits(a);
-      const ub = this.toUnits(b);
-      const sign = (ua < 0 ? -1 : 1) * (ub < 0 ? -1 : 1);
+    add(a,b) { return this.fromUnits(this.toUnits(a)+this.toUnits(b)); },
+    sub(a,b) { return this.fromUnits(this.toUnits(a)-this.toUnits(b)); },
+    mul(a,b) {
+      const ua=this.toUnits(a),ub=this.toUnits(b);
       if(!Number.isSafeInteger(ua)||!Number.isSafeInteger(ub))return NaN;
-      const scale=BigInt(SCALE),prod=BigInt(Math.abs(ua))*BigInt(Math.abs(ub));
-      const rounded=(prod+scale/2n)/scale;
-      if(rounded>BigInt(Number.MAX_SAFE_INTEGER))return NaN;
-      return this.fromUnits(sign*Number(rounded));
+      const sign=(ua<0?-1:1)*(ub<0?-1:1), scale=BigInt(SCALE);
+      const q=(BigInt(Math.abs(ua))*BigInt(Math.abs(ub))+scale/2n)/scale;
+      return q>BigInt(FIN_MONEY_MAX)?NaN:this.fromUnits(sign*Number(q));
     },
-    divHalfUp(a, b) {
-      const ub = this.toUnits(b);
-      if (!ub) return NaN;
-      const ua = this.toUnits(a);
-      const sign = (ua < 0 ? -1 : 1) * (ub < 0 ? -1 : 1);
-      const num = Math.abs(ua) * SCALE;
-      const den = Math.abs(ub);
-      const q = Math.floor((num + Math.floor(den / 2)) / den);
-      return this.fromUnits(sign * q);
+    divHalfUp(a,b) {
+      const ua=this.toUnits(a),ub=this.toUnits(b);
+      if(!Number.isSafeInteger(ua)||!Number.isSafeInteger(ub)||!ub)return NaN;
+      const sign=(ua<0?-1:1)*(ub<0?-1:1),den=BigInt(Math.abs(ub));
+      const q=(BigInt(Math.abs(ua))*BigInt(SCALE)+den/2n)/den;
+      return q>BigInt(FIN_MONEY_MAX)?NaN:this.fromUnits(sign*Number(q));
     },
     round2(v) { return Math.round((Number(v) || 0) * 100) / 100; },
     isValidPositive(v) {

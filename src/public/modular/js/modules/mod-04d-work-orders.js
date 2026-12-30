@@ -789,8 +789,7 @@
     const actor = P4.util.currentActor();
     const lines = getLinesForWo(wo.id).filter(l=>!appr.target_line_id||l.id===appr.target_line_id);
     const curr = wo.currency_code || 'YER-OLD';
-    const isSameMaker = (appr.maker_user_id && appr.maker_user_id === actor.userId) ||
-      (appr.maker_role && appr.maker_role === actor.roleId && actor.roleId !== 'OWNER');
+    const isSameMaker = Boolean(appr.maker_user_id && appr.maker_user_id === actor.userId);
     let selectedDecision = 'APPROVED';
 
     const bodyHtml = `

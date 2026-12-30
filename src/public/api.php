@@ -90,7 +90,7 @@ try {
         $result=branchSyncManual($ctx,inputJSON(),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??''));
         outJson(['ok'=>true,'data'=>$result]);
     }
-    ensureMethod(in_array($route,['action','modular-sync','modular-maintenance'],true)?'POST':'GET');
+    ensureMethod(in_array($route,['action','modular-sync','modular-maintenance','modular-booking-preview','modular-command-key','modular-queue-page','modular-audit-page'],true)?'POST':'GET');
     $ctx=bootContext();
     if ($route==='file') serveAttachment($ctx,(string)($_GET['id'] ?? ''));
     if ($route==='backup') serveBackup($ctx,(string)($_GET['id'] ?? ''));
@@ -103,6 +103,11 @@ try {
         'availability'=>bookingAvailability($ctx,$_GET),
         'action'=>runAction($ctx,inputJSON()),
         'modular-health'=>ModularBridge::health($ctx),
+        'modular-audit-page'=>ModularBridge::auditPage($ctx,inputJSON(),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'')),
+        'modular-audit-verify'=>ModularBridge::auditVerification($ctx),
+        'modular-booking-preview'=>ModularBridge::bookingPreview($ctx,inputJSON(),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'')),
+        'modular-command-key'=>ModularBridge::commandKey($ctx,inputJSON(),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'')),
+        'modular-queue-page'=>ModularBridge::queuePage($ctx,inputJSON(),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'')),
         'modular-db'=>ModularBridge::readDb($ctx),
         'modular-sync'=>ModularBridge::syncMutation($ctx,inputJSON(),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'')),
         'modular-maintenance'=>ModularBridge::syncMutation($ctx,inputJSON(),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'')),

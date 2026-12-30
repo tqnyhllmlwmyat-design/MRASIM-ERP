@@ -22,7 +22,7 @@ function verifyPreparedIntentSchema(Database $db,string $root,string $org):void{
         !is_bool($pending['customers'])||!is_bool($pending['suppliers'])||filter_var($pending['ip'],FILTER_VALIDATE_IP,FILTER_FLAG_IPV4)===false||
         !is_file($root.'/logo.png')||is_link($root.'/logo.png')||strcasecmp(realpath($pending['logo'])?:'',realpath($root.'/logo.png')?:'')!==0)throw new RuntimeException();
     migrationAssertActive($db);
-    if(BranchIntentSchema::status($db)!=='CURRENT')throw new RuntimeException();
+    if(BranchIntentSchema::status($db)!=='CURRENT'||!receiptSchemaCurrent($db))throw new RuntimeException();
     foreach(BranchIntentStore::tableNames() as $table)if($db->one("SELECT org_id FROM `$table` LIMIT 1")!==null)throw new RuntimeException();
     $id=requireId($org);$units=$db->all('SELECT * FROM org_units LIMIT 3');
     if(count($units)!==2)throw new RuntimeException();
@@ -71,12 +71,13 @@ try{
     migrationAssertNotRetired($db);
     if($mode==='inspect'){
         if($freshOrg!==null){verifyPreparedIntentSchema($db,$root,$freshOrg);echo "INTENT_SCHEMA_CURRENT\n";exit(0);}
-        echo BranchIntentSchema::status($db)==='CURRENT'?"INTENT_SCHEMA_CURRENT\n":"INTENT_SCHEMA_MIGRATION_REQUIRED\n";exit(0);
+        echo BranchIntentSchema::status($db)==='CURRENT'&&receiptSchemaCurrent($db)?"INTENT_SCHEMA_CURRENT\n":"INTENT_SCHEMA_MIGRATION_REQUIRED\n";exit(0);
     }
     $p=$storage.'/.maintenance.lock';
     if(is_link($p)||!($lock=fopen($p,'c+b'))||!flock($lock,LOCK_EX|LOCK_NB))throw new RuntimeException();
     migrationAssertNotRetired($db);
     BranchIntentSchema::ensure($db);
+    ensureReceiptSchema($db);
     echo "INTENT_SCHEMA_CURRENT\n";
 }catch(Throwable $e){fwrite(STDERR,"Intent schema maintenance rejected; no product data overwritten.\n");exit(1);}
 finally{if(is_resource($lock)){flock($lock,LOCK_UN);fclose($lock);}}

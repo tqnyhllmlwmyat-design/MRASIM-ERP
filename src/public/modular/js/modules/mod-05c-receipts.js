@@ -670,7 +670,7 @@
                 purpose:formState.purpose==='DEPOSIT'?'DEPOSIT':formState.purpose==='UNAPPLIED'||formState.purpose==='ADVANCE'?'ADVANCE':'RENT',
                 currency:formState.currency,channel:formState.channel,account_id:formState.channel_account_id,
                 amount:formState.amount,reference:formState.external_reference,transaction_date:formState.posted_date,proof_reference:formState.proof_reference,notes:formState.notes});
-            }catch(error){paintForm({code:409,error:error.message});return;}
+            }catch(error){paintForm({code:error.status??503,error:error.message});return;}
             P5.ui.toast('تم تسجيل السند وإرساله للمطابقة المستقلة.', 'success');
             close();
             rerender();
@@ -854,7 +854,7 @@
             return;
           }
           try{await API.db.command('finance.apply',{invoice_id:inv.id,amount:st.amount,reason:st.notes||'طلب تطبيق رصيد العميل'},srcOp.id,Number(srcOp.row_version));}
-          catch(error){paint({code:409,error:error.message});return;}
+          catch(error){paint({code:error.status??503,error:error.message});return;}
           P5.ui.toast('أُرسل طلب تطبيق الرصيد للاعتماد.','success');
           close();
           rerender();
@@ -931,7 +931,7 @@
 
           const fundAcc=P5.accounts.get(st.fund_account_id);
           try{await API.db.command('finance.refund',{amount:st.amount,account_id:fundAcc.id,channel:fundAcc.account_kind,reason:st.reason},srcOp.id,Number(srcOp.row_version));}
-          catch(error){paint({code:409,error:error.message});return;}
+          catch(error){paint({code:error.status??503,error:error.message});return;}
           P5.ui.toast('أُرسل طلب الاسترداد للاعتماد.','success');
           close();
           rerender();

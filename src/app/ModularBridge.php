@@ -74,7 +74,8 @@ final class ModularBridge
         $session = $state['session'];
         $org = $state['org'];
         $units = array_values($state['branches']);
-        if (!in_array($org['id'], array_column($units,'id'), true)) array_unshift($units,$org);
+        $units=array_values(array_filter($units,static fn($u)=>$u['id']!==$org['id']));
+        array_unshift($units,$org);
         foreach ($units as &$u) { $u['name'] = $u['display_name'] ?? ''; $u['code'] = $u['unit_code'] ?? ''; }
         unset($u);
         foreach ($units as &$u) if ($u['unit_kind']==='ORG' && isset($u['approval_policy'])) $u['approval_policy']['server_mail_enabled']=(bool)($ctx->db->config['mail_enabled']??false);
@@ -108,6 +109,12 @@ final class ModularBridge
             $c['ticket_no']=$c['complaint_no']; [$c['title'],$c['description']]=array_pad(explode("\n",$c['summary'],2),2,'');
             $c['customer_id']=$c['customer_user_id']; $c['due_at']=$c['sla_due_at'];
             $c['resolution_summary']=$c['resolution_note'];
+            $resolution=unpackJson($c['resolution_note']);
+            if(($resolution['schema']??null)==='MRASIM_COMPLAINT_RESOLUTION_V1'){
+                $c['root_cause']=$resolution['root_cause']??'';
+                $c['resolution_summary']=$resolution['summary']??'';
+                $c['compensation']=$resolution['compensation_proposed']??'NONE';
+            }
             $c['booking_no']=$bookingMap[$c['booking_id']]['booking_no']??'—';
             $c['customer_name']=$bookingMap[$c['booking_id']]['customer_name']??'—';
             $c['state']=match($c['state']){'IN_PROGRESS'=>'INVESTIGATING','ESCALATED'=>'AWAITING_CUSTOMER',default=>$c['state']};
@@ -248,12 +255,15 @@ final class ModularBridge
         }
         foreach($operations as &$op){
             $op['maker_user_id']=$op['requested_by_user_id']??null;
-            $capture=$receiptMeta[$op['id']]['RECEIPT_CAPTURE_V1']??[];
-            foreach(['transaction_date','proof_reference','notes'] as $f)if(isset($capture[$f]))$op[$f]=$capture[$f];
-            if(isset($receiptMeta[$op['id']]['RECEIPT_MATCH_V1']['match_note']))$op['match_note']=$receiptMeta[$op['id']]['RECEIPT_MATCH_V1']['match_note'];
+            if(array_key_exists('receipt_metadata',$op)){
+                $capture=$op['receipt_metadata']??($receiptMeta[$op['id']]['RECEIPT_CAPTURE_V1']??[]);
+                foreach(['transaction_date','proof_reference','notes','match_note'] as $f)if(isset($capture[$f]))$op[$f]=$capture[$f];
+                if(!isset($op['match_note'])&&isset($receiptMeta[$op['id']]['RECEIPT_MATCH_V1']['match_note']))$op['match_note']=$receiptMeta[$op['id']]['RECEIPT_MATCH_V1']['match_note'];
+                unset($op['receipt_metadata']);
+            }
             $op['target_account_id']=$op['counter_fund_account_id']??null;
             $op['journal_id']=$op['state']==='POSTED'?$op['id']:null;$op['booking_no']=$op['booking_ref'];
-            foreach($documents as $d)if(($d['operation_id']??null)===$op['id']){$op['voucher_no']=$d['document_no'];break;}
+            foreach($documents as $d)if(($d['operation_id']??null)===$op['id']){$op['voucher_no']=$d['document_no'];if(isset($d['terms_snapshot']['transaction_date']))$op['transaction_date']=$d['terms_snapshot']['transaction_date'];break;}
             if(!empty($op['staff_user_id'])){
                 $op['custodian_user_id']=$op['staff_user_id'];$op['custodian_name']=$userMap[$op['staff_user_id']]['display_name']??'—';
                 $op['advance_id']=$op['op_kind']==='STAFF_ADVANCE'?$op['id']:$op['source_op_id'];
@@ -331,6 +341,143 @@ final class ModularBridge
         $rows = $ctx->db->all("SELECT * FROM `$table` WHERE org_id=? ORDER BY created_at DESC",[bytes($ctx->org['id'])]);
         return array_values(array_map(static fn($r)=>safeRow($table,$r),array_filter($rows,
             static fn($r)=> (bool)array_filter($permissions,static fn($p)=>$ctx->can($p,$r['unit_id'])))));
+    }
+
+    /** Read-only verification of persisted events; not a digital signature or external trust anchor. */
+    public static function queuePage(Context $ctx,array $filter,string $csrfHeader):array
+    {
+        self::requireStaff($ctx);self::verifyCsrf($csrfHeader);
+        $status=branchSyncStatus($ctx);if($status===null)throw new Fault(403,'ليس لديك نطاق مزامنة.');
+        $page=boundedInt($filter['page']??1,1,1000000);$size=50;
+        $org=$ctx->org['id'];$allowed=[];
+        foreach($ctx->units as $u)if($ctx->can('settings',$u['id'])||$ctx->can('bookings',$u['id']))$allowed[]=bytes($u['id']);
+        if(!$allowed)return ['page'=>$page,'total'=>0,'rows'=>[],'page_size'=>$size];
+        $args=[bytes($org),...$allowed];$marks=implode(',',array_fill(0,count($allowed),'?'));
+        $where="q.org_id=? AND q.unit_id IN ($marks) AND q.event_kind='MIGRATION_EVENT' AND q.result_code='BRANCH_BATCH_OUT_PENDING_V1' AND q.created_actor LIKE 'sync-outbox:%'";
+        if(!empty($filter['unit_id'])&&$filter['unit_id']!=='ALL'){$where.=' AND q.unit_id=?';$args[]=bytes(requireId($filter['unit_id']));}
+        if($status['local_partition']!==null){$where.=' AND q.unit_id=?';$args[]=bytes(requireId($status['local_partition']));}
+        if(!empty($filter['batch'])){$where.=' AND q.entity_id=?';$args[]=bytes(requireId($filter['batch']));}
+        foreach(['from'=>'>=','to'=>'<='] as $key=>$op)if(!empty($filter[$key])){
+            $date=$filter[$key];if(!is_string($date)||!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date))throw new Fault(422,'التاريخ غير صالح.');
+            $where.=" AND q.occurred_at $op ?";$args[]=$date.($key==='from'?' 00:00:00.000000':' 23:59:59.999999');
+        }
+        $match="d.org_id=q.org_id AND d.unit_id=q.unit_id AND d.created_actor=q.created_actor AND d.entity_id=q.entity_id AND d.reason_code=q.reason_code";
+        $acked="EXISTS(SELECT 1 FROM audit_events d WHERE $match AND d.event_kind='MIGRATION_EVENT' AND d.result_code='BRANCH_BATCH_OUT_DELIVERED_V1')";
+        $lastAttempt="SELECT d.result_code FROM audit_events d WHERE $match AND d.result_code IN ('BRANCH_SYNC_ATTEMPT_RETRY','BRANCH_SYNC_ATTEMPT_ACKNOWLEDGED') ORDER BY d.occurred_at DESC,d.id DESC LIMIT 1";
+        $state=$filter['status']??'ALL';
+        if($state==='PENDING')$where.=" AND NOT $acked";
+        elseif($state==='RETRYING')$where.=" AND NOT $acked AND ($lastAttempt)='BRANCH_SYNC_ATTEMPT_RETRY'";
+        elseif($state==='SYNCED')$where.=" AND $acked";
+        elseif($state!=='ALL')throw new Fault(422,'حالة الطابور غير مدعومة.');
+        $total=$ctx->db->one("SELECT COUNT(*) AS n FROM audit_events q WHERE $where",$args);
+        $offset=($page-1)*$size;
+        $rows=$ctx->db->all("SELECT q.id,q.unit_id,q.entity_id,q.reason_code,q.occurred_at,$acked AS acked,
+            (SELECT COUNT(*) FROM audit_events d WHERE $match AND d.result_code='BRANCH_SYNC_ATTEMPT_STARTED') AS attempts,
+            ($lastAttempt) AS last_outcome,
+            (SELECT d.occurred_at FROM audit_events d WHERE $match AND d.result_code LIKE 'BRANCH_SYNC_ATTEMPT_%' ORDER BY d.occurred_at DESC,d.id DESC LIMIT 1) AS last_attempt_at,
+            (SELECT d.event_details FROM audit_events d WHERE $match AND d.result_code LIKE 'BRANCH_SYNC_ATTEMPT_%' ORDER BY d.occurred_at DESC,d.id DESC LIMIT 1) AS last_attempt_metadata,
+            (SELECT MAX(d.occurred_at) FROM audit_events d WHERE $match AND d.result_code='BRANCH_BATCH_OUT_DELIVERED_V1') AS acknowledged_at
+            FROM audit_events q WHERE $where ORDER BY q.occurred_at DESC,q.id DESC LIMIT $size OFFSET $offset",$args);
+        return ['page'=>$page,'total'=>(int)$total['n'],'page_size'=>$size,'rows'=>array_map(static function($q){
+            $details=unpackJson($q['last_attempt_metadata']);
+            $node=static fn($v)=>is_string($v)&&preg_match('/\A[a-f0-9]{32}\z/D',$v)?$v:null;
+            $phase=$details['phase']??null;
+            $next=$details['next_attempt_at']??null;
+            return ['id'=>hex($q['id']),'unit_id'=>hex($q['unit_id']),'entity_id'=>hex($q['entity_id']),
+                'status'=>(int)$q['acked']?'SYNCED':($q['last_outcome']==='BRANCH_SYNC_ATTEMPT_RETRY'?'RETRYING':'PENDING'),
+                'attempts'=>(int)$q['attempts'],'last_outcome'=>$q['last_outcome'],'created_at'=>$q['occurred_at'],
+                'last_attempt_at'=>$q['last_attempt_at'],'acknowledged_at'=>$q['acknowledged_at'],
+                'source_node'=>$node($details['source_node']??null),'recipient_node'=>$node($details['recipient_node']??null),
+                'error_category'=>$q['last_outcome']==='BRANCH_SYNC_ATTEMPT_RETRY'&&in_array($phase,['ATTACHMENTS','DELIVERY','ACKNOWLEDGEMENT'],true)?$phase:null,
+                'next_attempt_at'=>is_string($next)&&preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6}$/D',$next)?$next:null];
+        },$rows)];
+    }
+
+    public static function auditPage(Context $ctx,array $filter,string $csrfHeader):array
+    {
+        self::requireStaff($ctx);self::verifyCsrf($csrfHeader);
+        $org=$ctx->org['id'];$allowed=[];
+        foreach($ctx->units as $u)if($ctx->can('audit',$u['id']))$allowed[]=bytes($u['id']);
+        if(!$allowed)throw new Fault(403,'لا توجد صلاحية لعرض سجل التدقيق.');
+        $where='org_id=? AND (unit_id IN ('.implode(',',array_fill(0,count($allowed),'?')).')';
+        if($ctx->can('audit',$org))$where.=' OR unit_id IS NULL';
+        $where.=')';
+        $args=[bytes($org),...$allowed];
+        foreach(['unit_id','entity_id'] as $key)if(!empty($filter[$key])){$where.=" AND $key=?";$args[]=bytes(requireId($filter[$key]));}
+        foreach(['event_kind','entity_code'] as $key)if(!empty($filter[$key])){
+            $where.=" AND $key=?";$args[]=label($filter[$key],32);
+        }
+        foreach(['from'=>'>=','to'=>'<='] as $key=>$operator)if(!empty($filter[$key])){
+            $date=$filter[$key];if(!is_string($date)||!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date))throw new Fault(422,'التاريخ غير صالح.');
+            $where.=" AND occurred_at $operator ?";$args[]=$date.($key==='from'?' 00:00:00.000000':' 23:59:59.999999');
+        }
+        $page=boundedInt($filter['page']??1,1,1000000);$size=50;$offset=($page-1)*$size;
+        $total=$ctx->db->one("SELECT COUNT(*) AS n FROM audit_events WHERE $where",$args);
+        $rows=$ctx->db->all("SELECT id,unit_id,entity_id,entity_code,event_kind,result_code,record_version,occurred_at,event_digest
+          FROM audit_events WHERE $where ORDER BY occurred_at DESC,id DESC LIMIT $size OFFSET $offset",$args);
+        return ['total'=>(int)$total['n'],'page'=>$page,'page_size'=>$size,'rows'=>array_map(static fn($row)=>safeRow('audit_events',$row),$rows)];
+    }
+
+    public static function auditVerification(Context $ctx): array
+    {
+        self::requireStaff($ctx);$ctx->must('audit',$ctx->org['id']);
+        $db=$ctx->db;$org=$ctx->org['id'];$cutoff=utc();
+        $report=['total'=>0,'valid'=>0,'broken'=>0,'legacyUnchained'=>0,'legacy_matched'=>0,'chained'=>0,'missing_predecessor'=>0,'cutoff'=>$cutoff];
+        $last=null;
+        do{
+            $sql='SELECT * FROM audit_events WHERE org_id=? AND created_at<=?';
+            $args=[bytes($org),$cutoff];
+            if($last!==null){$sql.=' AND id>?';$args[]=bytes($last);}
+            $rows=$db->all($sql.' ORDER BY id LIMIT 250',$args);
+            foreach($rows as $r){
+                $last=$r['id'];
+                if(!$ctx->can('audit',$r['unit_id']??$org))continue;
+                ++$report['total'];$broken=false;
+                $context=unpackJson($r['effective_context']);
+                $v2=($context['_mrasim_digest_v2']??null)===2;
+                if($v2){
+                    try{$broken=!hash_equals($r['event_digest'],auditDigestV2($r,true));}
+                    catch(Throwable){$broken=true;}
+                }else{
+                    try{$legacyMatch=auditLegacyMatches($r);}catch(Throwable){$legacyMatch=false;}
+                    if($legacyMatch)++$report['legacy_matched'];else ++$report['legacyUnchained'];
+                }
+                if($r['entity_code']!==null&&$r['entity_id']!==null&&(int)$r['record_version']>1){
+                    ++$report['chained'];
+                    $prev=$db->one('SELECT event_digest FROM audit_events WHERE org_id=? AND entity_code=? AND entity_id=? AND record_version=?',
+                        [bytes($org),$r['entity_code'],bytes($r['entity_id']),(int)$r['record_version']-1]);
+                    if(!$prev){++$report['missing_predecessor'];}
+                    elseif($r['previous_change_digest']===null||!hash_equals($prev['event_digest'],$r['previous_change_digest']))$broken=true;
+                }
+                if($broken)++$report['broken'];
+                elseif($v2||($legacyMatch??false))++$report['valid'];
+                unset($legacyMatch);
+            }
+        }while(count($rows)===250);
+        $report['status']=$report['broken']?'WARN':(($report['legacyUnchained']||$report['missing_predecessor'])?'PARTIAL':'RECOMPUTED');
+        return $report;
+    }
+
+    public static function bookingPreview(Context $ctx,array $data,string $csrfHeader): array
+    {
+        self::requireStaff($ctx);
+        self::verifyCsrf($csrfHeader);
+        require_once __DIR__.'/Booking.php';
+        require_once __DIR__.'/Finance.php';
+        return bookingDepositPreview($ctx,$data);
+    }
+
+    /** Opaque retry identity; only the fingerprint, never financial payload, is persisted in the browser. */
+    public static function commandKey(Context $ctx,array $payload,string $csrfHeader): array
+    {
+        self::requireStaff($ctx);self::verifyCsrf($csrfHeader);
+        $name=$payload['command']??null;$data=$payload['data']??null;
+        if(!is_string($name)||!in_array($name,self::COMMANDS,true)||!is_array($data))
+            throw new Fault(422,'إجراء غير صالح.');
+        $id=isset($payload['id'])&&$payload['id']!==''?hex(requireId($payload['id'])):null;
+        $version=isset($payload['version'])?boundedInt($payload['version'],1,2147483647):null;
+        // Match runAction's payload digest semantics, including JSON field order.
+        return ['key'=>hash_hmac('sha256',packJson([hex($ctx->org['id']),$ctx->actor,$name,$id,$version,$data]),localKey($ctx->db->config,'modular-command-retry-v1'))];
     }
 
     public static function syncMutation(Context $ctx,array $payload,string $csrfHeader): array

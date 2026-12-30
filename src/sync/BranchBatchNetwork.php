@@ -43,11 +43,13 @@ final class BranchBatchNetwork
             throw new RuntimeException('Verified branch peer receipt unavailable');
         return $body;
     }
-    public function flush(int $limit=100):array{
+    public function flush(int $limit=100,?int $retryDelay=null):array{
         if($limit<1||$limit>100)throw new InvalidArgumentException('Invalid branch delivery batch limit');
-        $sent=0;$retry=0;
+        $sent=0;$retry=0;$journalAvailable=true;
         for($i=0;$i<$limit;$i++){
             $front=$this->outbox->pending(1);if(!$front)break;$wire=$front[0];
+            $phase='ATTACHMENTS';
+            $journalAvailable=$this->outbox->recordDeliveryAttempt($wire,$phase,'STARTED')&&$journalAvailable;
             try{
                 // The outbox has already reverified the exact encrypted
                 // stored packet and signer. Parse only to detect attachment
@@ -57,10 +59,12 @@ final class BranchBatchNetwork
                 $hasAttachments=(bool)array_filter($body['changes'],fn($c)=>($c['table']??null)==='attachments');
                 if($hasAttachments&&$this->beforeDelivery===null)throw new RuntimeException('Attachment delivery not configured');
                 if($this->beforeDelivery!==null)($this->beforeDelivery)($wire);
-                $receipt=$this->deliver($wire);$this->outbox->acknowledge($receipt,$this->recipientKey);$sent++;
+                $phase='DELIVERY';$receipt=$this->deliver($wire);
+                $phase='ACKNOWLEDGEMENT';$this->outbox->acknowledge($receipt,$this->recipientKey);$sent++;
+                $journalAvailable=$this->outbox->recordDeliveryAttempt($wire,$phase,'ACKNOWLEDGED')&&$journalAvailable;
             }
-            catch(Throwable $e){$retry++;break;} // preserve sequence and retry later
+            catch(Throwable $e){$journalAvailable=$this->outbox->recordDeliveryAttempt($wire,$phase,'RETRY',$retryDelay)&&$journalAvailable;$retry++;break;} // preserve sequence and retry later
         }
-        return ['delivered'=>$sent,'retry'=>$retry,'pending'=>$this->outbox->pendingCount()];
+        return ['delivered'=>$sent,'retry'=>$retry,'pending'=>$this->outbox->pendingCount(),'attempt_journal_available'=>$journalAvailable];
     }
 }

@@ -27,7 +27,7 @@ final class BranchFinanceReplica
             'counter_fund_account_id','reference_namespace','external_reference','reversal_of_unique','effect_bucket','payment_purpose',
             'source_amount','source_currency','settlement_amount','settlement_currency','fx_rate','fx_effective_at','fx_source',
             'rounding_version','beneficiary_version','beneficiary_mask','beneficiary_snapshot_ref','executed_by_user_id','staff_user_id',
-            'verified_at','executed_at','posted_at','next_reconcile_at','result_code',
+            'verified_at','executed_at','posted_at','next_reconcile_at','receipt_metadata','result_code',
             'created_at','created_actor','updated_at','updated_actor','row_version',
         ],
         'ledger_entries'=>[
@@ -100,13 +100,27 @@ final class BranchFinanceReplica
         foreach(self::PRIVATE as $k)if(array_key_exists($k,$raw)&&$raw[$k]!==null)
             throw new InvalidArgumentException('Protected finance fields require an approved transfer path');
         if($table==='financial_operations')self::generated($raw);
-        $wire=[];foreach(self::columns($table,true) as $k)$wire[$k]=self::scalar($k,$raw[$k],true);
+        $wire=[];foreach(self::columns($table,true) as $k){
+            if($k==='receipt_metadata'){
+                if($raw[$k]===null)continue;
+                if(!in_array($raw['op_kind'],['CUSTOMER_PAY','DEPOSIT_IN'],true))throw new InvalidArgumentException('Receipt metadata on non-receipt operation');
+                $wire[$k]=receiptMetadata($raw[$k]);
+            }else $wire[$k]=self::scalar($k,$raw[$k],true);
+        }
         return $wire;
     }
     private static function decode(string $table,array $wire):array
     {
-        self::fields($wire,self::columns($table,true));$row=[];
-        foreach(self::columns($table) as $k)$row[$k]=in_array($k,self::PRIVATE,true)?null:self::scalar($k,$wire[$k],false);
+        $expected=self::columns($table,true);
+        if($table==='financial_operations'&&!array_key_exists('receipt_metadata',$wire))$expected=array_values(array_diff($expected,['receipt_metadata']));
+        self::fields($wire,$expected);$row=[];
+        foreach(self::columns($table) as $k){
+            if($k==='receipt_metadata'){
+                if(isset($wire[$k])&&!in_array($wire['op_kind'],['CUSTOMER_PAY','DEPOSIT_IN'],true))throw new InvalidArgumentException('Receipt metadata on non-receipt operation');
+                $metadata=receiptMetadata($wire[$k]??null);
+                $row[$k]=$metadata===null?null:packJson($metadata);
+            }else $row[$k]=in_array($k,self::PRIVATE,true)?null:self::scalar($k,$wire[$k],false);
+        }
         foreach(['id','org_id'] as $k)if($row[$k]===null)throw new InvalidArgumentException('Missing finance identity');
         if($table==='ledger_entries'){
             if($row['operation_id']===null||$row['account_id']===null||$row['line_no']===null||$row['amount']===null)
@@ -215,6 +229,11 @@ final class BranchFinanceReplica
                 throw new Fault(409,'Finance replica update version conflict.');
             self::encode($table,$old); // never overwrite a protected value already stored on receiver
             if($table==='financial_operations'&&$old['state']==='POSTED')throw new Fault(409,'Posted operation cannot be changed.');
+            if($table==='financial_operations'&&$old['receipt_metadata']!==null){
+                $before=receiptMetadata($old['receipt_metadata']);$after=receiptMetadata($row['receipt_metadata']);
+                foreach(['transaction_date','proof_reference','notes'] as $f)
+                    if($after===null||$before[$f]!==$after[$f])throw new Fault(409,'Receipt capture metadata cannot be overwritten.');
+            }
             foreach(self::immutable($table) as $k)if($old[$k]!==$row[$k])throw new Fault(403,'Finance immutable identity changed.');
             $this->ownership->assertSamePartition($table,$old,$row);
             $cols=array_values(array_diff($cols,self::immutable($table)));

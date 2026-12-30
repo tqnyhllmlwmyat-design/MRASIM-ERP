@@ -75,8 +75,6 @@
   function getOps() { return Array.isArray(getDb().financial_operations) ? getDb().financial_operations : []; }
   function getLedgerEntries() { return Array.isArray(getDb().ledger_entries) ? getDb().ledger_entries : []; }
 
-  function saveDocs(list) { API.db.set('documents', list); }
-  function saveOps(list) { API.db.set('financial_operations', list); }
 
   function findBooking(bookingId) {
     if (!bookingId) return null;

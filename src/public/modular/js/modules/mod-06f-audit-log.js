@@ -406,6 +406,32 @@
     P6.print.renderPrintSheet('تقرير سجل التدقيق الشامل', 'سجل إلحاقي غير قابل للتعديل (Append-Only Audit Log)', body);
   }
 
+  function openFullAudit(container){
+    const panel=document.createElement('section');panel.className='m6a-card';
+    panel.innerHTML=`<div class="m6a-head"><h3>الأرشيف الخادمي الكامل (البيانات الوصفية)</h3><button class="btn btn-outline" data-close>إغلاق</button></div>
+      <div class="m6a-grid-2"><label>معرف الكيان <input class="m6a-input" data-entity></label>
+      <label>نوع الحدث <input class="m6a-input" data-kind></label>
+      <label>من UTC <input type="date" data-from></label><label>إلى UTC <input type="date" data-to></label>
+      <button class="btn btn-outline" data-search>بحث</button></div>
+      <p data-result aria-live="polite"></p><div data-table class="m6a-table-wrap"></div>
+      <button class="btn btn-outline" data-prev>السابق</button><button class="btn btn-outline" data-next>التالي</button>`;
+    container.prepend(panel);const get=k=>panel.querySelector('[data-'+k+']');let page=1,busy=false;
+    async function load(n){
+      if(busy)return;busy=true;get('result').textContent='جارٍ القراءة…';
+      try{
+        const data=await global.MRASIM_SQL_ADAPTER.auditPage({page:n,unit_id:_state.branch==='ALL'?null:_state.branch,
+          entity_id:get('entity').value.trim(),event_kind:get('kind').value.trim(),from:get('from').value,to:get('to').value});
+        page=data.page;get('result').textContent='الصفحة '+page+'؛ مجموع الأحداث ضمن النطاق: '+data.total;
+        get('table').innerHTML='<table class="m6a-table"><thead><tr><th>وقت</th><th>حدث</th><th>كيان</th><th>نسخة</th><th>بصمة محفوظة</th></tr></thead><tbody>'+
+          data.rows.map(row=>'<tr><td>'+esc(row.occurred_at)+'</td><td>'+esc(row.event_kind)+'</td><td>'+esc(row.entity_id||'—')+'</td><td>'+esc(row.record_version??'—')+'</td><td>'+esc(row.event_digest)+'</td></tr>').join('')+'</tbody></table>';
+        get('prev').disabled=page<=1;get('next').disabled=page*data.page_size>=data.total;
+      }catch(e){get('table').textContent='';get('result').textContent=e.message||'تعذر قراءة السجل';}
+      finally{busy=false;}
+    }
+    get('close').onclick=()=>panel.remove();get('search').onclick=()=>load(1);
+    get('prev').onclick=()=>load(Math.max(1,page-1));get('next').onclick=()=>load(page+1);load(1);
+  }
+
   function render(container) {
     if (!container) return;
     injectStyles();
@@ -426,10 +452,12 @@
       _unsubBus = null;
     }
 
+    let serverVerification=null;
+    let verificationError="";
     function paint() {
       const allRows = sortNewestFirst(P6.audit.list({}));
       const filtered = getFilteredEvents(allRows);
-      const integrity = P6.audit.tamperCheck(allRows);
+      const integrity = serverVerification || P6.audit.tamperCheck(allRows);
       const withPayloadCount = allRows.filter(hasPayload).length;
 
       const branchOptions = buildBranchOptions();
@@ -441,12 +469,12 @@
         !!_state.from || !!_state.to || !!_state.q || !!_state.entityIdFilter;
 
       const bannerIsWarn = integrity.broken > 0;
-      const bannerTitle = bannerIsWarn
-        ? `تنبيه سلامة السلسلة: تم رصد ${integrity.broken} رابط غير متطابق`
-        : 'سلسلة التدقيق موثقة وسليمة (Tamper-Check: VERIFIED)';
-      const bannerDesc = bannerIsWarn
-        ? `تم التحقق من ${integrity.valid} حدث متسلسل من أصل ${integrity.chained}، ويوجد ${integrity.broken} انقطاع في بصمات الربط${integrity.legacyUnchained > 0 ? ` بالإضافة إلى ${integrity.legacyUnchained} سجل سابق غير متسلسل.` : '.'}`
-        : `تم التحقق من ${integrity.valid} حدث متسلسل بنجاح (${integrity.broken} روابط مكسورة)${integrity.legacyUnchained > 0 ? ` · توجد ${integrity.legacyUnchained} سجلات سابقة غير متسلسلة من مراحل أقدم.` : ' · لا توجد سجلات قديمة غير متسلسلة.'}`;
+      const bannerTitle = verificationError || (serverVerification
+        ? 'نتيجة إعادة حساب البصمات على الخادم: '+integrity.status
+        : 'لم يتم التحقق من بصمات السجل على الخادم بعد');
+      const bannerDesc = serverVerification
+        ? `مطابقة: ${integrity.valid} · غير مطابقة: ${integrity.broken} · صيغة قديمة: ${integrity.legacyUnchained} · سوابق مفقودة: ${integrity.missing_predecessor} · حتى ${integrity.cutoff}. لا يمثل هذا توقيعاً مستقلاً.`
+        : 'العرض الحالي مقتطع وقد يكون محجوب البيانات؛ لا يكفي لإثبات سلامة السجل الكامل.';
 
       container.innerHTML = `
         <div class="m6a-wrap m6f-wrap">
@@ -456,15 +484,17 @@
               <div class="m6a-sub">الشاشة #48 · أرشيف إلحاقي محمي ببصمات التجزئة لمراقبة التعديلات ومقارنة الحالات</div>
             </div>
             <div class="m6a-actions">
+              <button type="button" class="btn btn-outline" id="m6f-full-history">الأرشيف الكامل</button>
+              <button type="button" class="btn btn-outline" id="m6f-verify-server">تحقق من السجل الكامل</button>
               <span class="m6f-lock-pill">🔒 للقراءة فقط — Append-Only</span>
             </div>
           </div>
 
           <div class="m6a-kpis">
-            ${P6.ui.kpiCard('إجمالي أحداث التدقيق', allRows.length, `المعروض حالياً: ${filtered.length}`, 'info')}
+            ${P6.ui.kpiCard('الأحداث المحمّلة', allRows.length, `المعروض حالياً: ${filtered.length}`, 'info')}
             ${P6.ui.kpiCard('أحداث ببيانات قبل / بعد', withPayloadCount, `بنسبة ${allRows.length ? Math.round((withPayloadCount / allRows.length) * 100) : 0}% من السجل`, 'ok')}
             ${P6.ui.kpiCard('الأحداث المسلسلة (Hashed)', integrity.chained, integrity.legacyUnchained > 0 ? `سجلات سابقة: ${integrity.legacyUnchained}` : 'تغطية كاملة', 'info')}
-            ${P6.ui.kpiCard('حالة سلامة السلسلة', integrity.status === 'VERIFIED' ? 'VERIFIED' : 'WARN', `روابط مكسورة: ${integrity.broken}`, integrity.status === 'VERIFIED' ? 'ok' : 'err')}
+            ${P6.ui.kpiCard('حالة سلامة السلسلة', integrity.status, `روابط مكسورة: ${integrity.broken}`, integrity.status === 'RECOMPUTED' ? 'ok' : 'warn')}
           </div>
 
           <div class="m6f-banner ${bannerIsWarn ? 'm6f-banner-warn' : ''}">
@@ -606,6 +636,15 @@
         paint();
       });
 
+      const historyBtn=container.querySelector('#m6f-full-history');
+      if(historyBtn)historyBtn.onclick=()=>openFullAudit(container);
+      const verifyBtn=container.querySelector('#m6f-verify-server');
+      if(verifyBtn)verifyBtn.addEventListener('click',async()=>{
+        verifyBtn.disabled=true;verificationError='';
+        try{serverVerification=await global.MRASIM_SQL_ADAPTER.auditVerification();}
+        catch(e){serverVerification=null;verificationError=e.message||'تعذر التحقق الخادمي';}
+        if(container.isConnected)paint();
+      });
       const fromInp = container.querySelector('[data-m6f-from]');
       if (fromInp) {
         fromInp.addEventListener('change', () => {

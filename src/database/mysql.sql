@@ -711,6 +711,7 @@ CREATE TABLE `financial_operations` (
   `executed_at` DATETIME(6) NULL COMMENT 'وقت التنفيذ الموثق في القناة.',
   `posted_at` DATETIME(6) NULL COMMENT 'وقت تثبيت أسطر القيد.',
   `next_reconcile_at` DATETIME(6) NULL COMMENT 'موعد مراجعة العملية غير المحسومة مع المزود.',
+  `receipt_metadata` JSON NULL COMMENT 'بيانات تسجيل القبض والمطابقة الداخلية.',
   `result_code` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT 'رمز النتيجة أو سبب الانتظار أو الرفض.',
   `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'توقيت إنشاء الصف UTC',
   `created_actor` VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'فاعل الإنشاء الموثوق',

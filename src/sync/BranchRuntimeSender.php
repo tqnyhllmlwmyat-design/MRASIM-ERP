@@ -130,19 +130,32 @@ final class BranchRuntimeSender
      * A rejected/unreachable policy endpoint never claims config current and
      * does not attempt business delivery; committed pending queue remains.
      */
-    public function synchronize(int $limit=100):array{
+    private function recordRuntimeAttempt(string $phase,string $outcome,?int $retryDelay=null):bool{
+        try{
+            $org=requireId($this->identity->organization());
+            return $this->db->tx($org,function()use($org,$phase,$outcome,$retryDelay){
+                audit($this->db,'DOMAIN_ACTION',$org,requireId($this->identity->partition()),'sync-runtime:'.$this->identity->node(),
+                    ['phase'=>$phase,'outcome'=>$outcome,'recipient_node'=>$this->profile->recipient(),'next_attempt_at'=>$outcome==='RETRY'&&$retryDelay!==null?utc(time()+max(0,$retryDelay)):null],
+                    ['result_code'=>'BRANCH_SYNC_RUNTIME_'.$outcome]);
+                return true;
+            });
+        }catch(Throwable){return false;}
+    }
+    public function synchronize(int $limit=100,?int $retryDelay=null):array{
         if($limit<1||$limit>100)throw new InvalidArgumentException('Invalid branch delivery batch limit.');
-        try{$policy=$this->pullGlobalPolicy();}
-        catch(Throwable){return ['policy'=>['status'=>'RETRY','root_version'=>null,'branch_version'=>null,'verified_at'=>null],
-            'delivered'=>0,'retry'=>1,'pending'=>$this->outbox->pendingCount()];}
-        try{$delivery=$this->flush($limit);}
-        catch(Throwable){$delivery=['delivered'=>0,'retry'=>1,'pending'=>$this->outbox->pendingCount()];}
-        try{$intent=$this->exchangeBookingIntents();}catch(Throwable){$intent=['status'=>'RETRY','received'=>0];}
-        return ['policy'=>$policy,'intent'=>$intent]+$delivery;
+        $logged=$this->recordRuntimeAttempt('POLICY','STARTED');
+        try{$policy=$this->pullGlobalPolicy();$logged=$this->recordRuntimeAttempt('POLICY','SUCCESS')&&$logged;}
+        catch(Throwable){$logged=$this->recordRuntimeAttempt('POLICY','RETRY',$retryDelay)&&$logged;return ['policy'=>['status'=>'RETRY','root_version'=>null,'branch_version'=>null,'verified_at'=>null],
+            'delivered'=>0,'retry'=>1,'pending'=>$this->outbox->pendingCount(),'attempt_journal_available'=>$logged];}
+        try{$delivery=$this->flush($limit,$retryDelay);}
+        catch(Throwable){$logged=$this->recordRuntimeAttempt('DELIVERY','RETRY',$retryDelay)&&$logged;$delivery=['delivered'=>0,'retry'=>1,'pending'=>$this->outbox->pendingCount()];}
+        try{$intent=$this->exchangeBookingIntents();$logged=$this->recordRuntimeAttempt('INTENT','SUCCESS')&&$logged;}
+        catch(Throwable){$logged=$this->recordRuntimeAttempt('INTENT','RETRY',null)&&$logged;$intent=['status'=>'RETRY','received'=>0];}
+        return ['policy'=>$policy,'intent'=>$intent,'attempt_journal_available'=>$logged&&($delivery['attempt_journal_available']??false)]+$delivery;
     }
     /** Bounded FIFO; network failure or missing receipt leaves exact pending
      * wire in durable outbox. Returns counts only, no keys or raw packets. */
-    public function flush(int $limit=100):array{
+    public function flush(int $limit=100,?int $retryDelay=null):array{
         if($limit<1||$limit>100||!$this->db->hasBoundBranchSource($this->fence,$this->journal)||
             !$this->fence->isBranchSender($this->identity->authority(),$this->identity->node(),$this->identity->partition(),$this->profile->epoch()))
             throw new InvalidArgumentException('Branch source runtime unavailable');
@@ -153,6 +166,6 @@ final class BranchRuntimeSender
                 $this->fence->assertLeaseCurrent();
                 $this->attachments->deliverPending($this->spool,$this->outbox,$wire,$transport);
             },fn()=>$this->fence->assertRequestWindow(9));
-        return $network->flush($limit);
+        return $network->flush($limit,$retryDelay);
     }
 }

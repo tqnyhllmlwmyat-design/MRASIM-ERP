@@ -127,6 +127,16 @@ with sync_playwright() as p:
     page.locator("#appShell[data-sql-ready=true]").wait_for()
     page.evaluate("()=>MRASIM_SHELL.navigate('halls')")
     page.locator("#m2aListTbody").get_by_text("QA Visible Hall",exact=True).wait_for()
+    hall=page.locator("#m2aListTbody tr").filter(has_text="QA Visible Hall")
+    hall.locator("[data-lk]").click()
+    page.locator("#m2aKebabFloat").get_by_text("تعديل البيانات",exact=True).click()
+    page.locator("#ci_name").fill("QA Updated Hall")
+    page.locator("#m2aMSave").click()
+    page.locator("#m2aListTbody").get_by_text("QA Updated Hall",exact=True).wait_for()
+    page.reload()
+    page.locator("#appShell[data-sql-ready=true]").wait_for()
+    page.evaluate("()=>MRASIM_SHELL.navigate('halls')")
+    page.locator("#m2aListTbody").get_by_text("QA Updated Hall",exact=True).wait_for()
     page.evaluate("()=>MRASIM_SHELL.navigate('customers')")
     page.locator("#m3dAddCustBtn").click()
     page.locator("#m3dName").fill("QA Visible Customer")
@@ -138,5 +148,66 @@ with sync_playwright() as p:
     page.locator("#appShell[data-sql-ready=true]").wait_for()
     page.evaluate("()=>MRASIM_SHELL.navigate('customers')")
     page.locator("#screenMount").get_by_text("QA Visible Customer",exact=True).wait_for(timeout=15000)
+    customer=page.locator("#screenMount tr").filter(has_text="QA Visible Customer")
+    customer.locator("[data-cust-kebab]").click()
+    page.get_by_text("تعديل البيانات",exact=True).click()
+    page.locator("#m3dName").fill("QA Updated Customer")
+    page.get_by_role("button",name="حفظ التعديلات",exact=True).click()
+    page.locator("#screenMount").get_by_text("QA Updated Customer",exact=True).wait_for(timeout=15000)
+    page.reload()
+    page.locator("#appShell[data-sql-ready=true]").wait_for()
+    page.evaluate("()=>MRASIM_SHELL.navigate('customers')")
+    page.locator("#screenMount").get_by_text("QA Updated Customer",exact=True).wait_for(timeout=15000)
+    # T01, T35/T42 subset: actual administration form, acknowledged save,
+    # immediate KPI/render, navigation/reload, and a separate same-server tab.
+    page.evaluate("()=>MRASIM_SHELL.navigate('org-settings')")
+    mode=page.locator("#org_deposit_mode_mount")
+    mode.locator(".m1a-select-trigger").click()
+    mode.locator(".m1a-select-opt").filter(has_text="نسبة مئوية").click()
+    for percent in (15,40,0):
+        page.locator("#org_deposit_percent").fill(str(percent))
+        with page.expect_response(lambda response: "r=modular-sync" in response.url and response.request.method=="POST") as save:
+            page.locator("#org_save_btn").click()
+        assert save.value.ok, "org policy save failed"
+        payload=save.value.json()["data"]["organization"]
+        assert float(payload["booking_policy"]["deposit_value"])==percent
+        page.wait_for_function("(v)=>Number(document.querySelector('#org_deposit_percent')?.value)===v && MRASIM.db.get('org_units').some(x=>x.unit_kind==='ORG'&&Number(x.booking_policy.deposit_value)===v)",arg=percent)
+        page.evaluate("()=>MRASIM_SHELL.navigate('halls')")
+        page.evaluate("()=>MRASIM_SHELL.navigate('org-settings')")
+        assert float(page.locator("#org_deposit_percent").input_value())==percent
+        page.reload()
+        page.locator("#appShell[data-sql-ready=true]").wait_for()
+        page.evaluate("()=>MRASIM_SHELL.navigate('org-settings')")
+        assert float(page.locator("#org_deposit_percent").input_value())==percent
+    mirror=page.context.new_page()
+    mirror.set_viewport_size({"width":390,"height":844})
+    mirror.goto(base+"/modular.php")
+    mirror.locator("#appShell[data-sql-ready=true]").wait_for()
+    mirror.evaluate("()=>MRASIM_SHELL.navigate('org-settings')")
+    assert float(mirror.locator("#org_deposit_percent").input_value())==0
+    # Keep the second interface open while the first changes the type and amount.
+    page.bring_to_front()
+    page.locator("#org_deposit_mode_mount .m1a-select-trigger").click()
+    page.locator("#org_deposit_mode_mount .m1a-select-opt").filter(has_text="مبلغ ثابت").click()
+    page.locator("#org_deposit_percent").fill("1200")
+    page.locator("#org_save_btn").click()
+    page.wait_for_function("()=>MRASIM.db.get('org_units').some(x=>x.unit_kind==='ORG'&&x.booking_policy.deposit_mode==='FIXED'&&Number(x.booking_policy.deposit_value)===1200)")
+    # An unrelated identity edit must not convert FIXED back to PERCENT.
+    page.locator("#org_display_name").fill("QA Updated Organization")
+    page.locator("#org_phone").fill("+967777000009")
+    page.locator("#org_email").fill("updated@example.invalid")
+    page.locator("#org_address").fill("QA Updated Address")
+    page.locator("#org_save_btn").click()
+    page.wait_for_function("()=>MRASIM.db.get('org_units').some(x=>x.unit_kind==='ORG'&&x.display_name==='QA Updated Organization'&&x.booking_policy.deposit_mode==='FIXED'&&Number(x.booking_policy.deposit_value)===1200)")
+    mirror.bring_to_front()
+    mirror.wait_for_function("()=>document.querySelector('#org_display_name')?.value==='QA Updated Organization'&&Number(document.querySelector('#org_deposit_percent')?.value)===1200",timeout=40000)
+    assert mirror.locator("#org_phone").input_value()=="+967777000009"
+    assert mirror.locator("#org_email").input_value()=="updated@example.invalid"
+    assert mirror.locator("#org_address").input_value()=="QA Updated Address"
+    mirror.reload()
+    mirror.locator("#appShell[data-sql-ready=true]").wait_for()
+    mirror.evaluate("()=>MRASIM_SHELL.navigate('org-settings')")
+    assert float(mirror.locator("#org_deposit_percent").input_value())==1200
+    mirror.close()
     assert not failures and not errors, {"screen_failures":failures,"browser_errors":errors}
     browser.close()

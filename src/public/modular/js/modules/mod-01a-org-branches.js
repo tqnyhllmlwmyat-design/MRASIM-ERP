@@ -856,7 +856,11 @@
       timezone_name: org.timezone_name || 'Asia/Aden',
       default_currency: org.default_currency || 'YER-OLD',
       hold_minutes: org.hold_minutes != null ? org.hold_minutes : 120,
-      deposit_percent: bp.deposit_percent ?? (['PERCENT','PERCENTAGE'].includes(bp.deposit_mode) ? bp.deposit_value : 0) ?? 0,
+      finance_closed_through: org.approval_policy?.finance_closed_through || '',
+      deposit_percent: ['PERCENT','PERCENTAGE'].includes(bp.deposit_mode) ? (bp.deposit_value??0) : (!bp.deposit_mode ? (bp.deposit_percent??0) : 0),
+      deposit_mode: bp.deposit_mode==='PERCENTAGE'?'PERCENT':(bp.deposit_mode||(bp.deposit_percent!=null?'PERCENT':'NONE')),
+      deposit_value: bp.deposit_mode==='NONE'?0:(bp.deposit_mode ? (bp.deposit_value??0) : (bp.deposit_percent??0)),
+      deposit_currency: bp.deposit_currency||org.default_currency||'YER-OLD',
       max_days: bp.max_days ?? bp.max_future_days ?? 730,
       contract_required: Boolean(bp.contract_required ?? bp.confirm_with_contract),
       phone: pc.phone ?? pc.display_phone ?? '',
@@ -890,7 +894,7 @@
           </div>
           <div class="m1a-kpi is-ok">
             <span class="m1a-kpi-label">سياسة العربون والعقد</span>
-            <span class="m1a-kpi-val">${org.booking_policy?.deposit_mode==='FIXED'&&org.booking_policy?.deposit_percent==null?esc(org.booking_policy.deposit_value)+' '+esc(org.booking_policy.deposit_currency||org.default_currency):esc(buildOrgDraftFromDb().deposit_percent)+'%'}</span>
+            <span class="m1a-kpi-val">${org.booking_policy?.deposit_mode==='FIXED'?esc(org.booking_policy.deposit_value)+' '+esc(org.booking_policy.deposit_currency||org.default_currency):esc(buildOrgDraftFromDb().deposit_percent)+'%'}</span>
             <span class="m1a-kpi-meta">${buildOrgDraftFromDb().contract_required ? 'يشترط عقد معتمد قبل التأكيد' : 'التأكيد متاح بدون عقد مسبق'}</span>
           </div>
           <div class="m1a-kpi is-info">
@@ -983,12 +987,19 @@
                 <input type="number" class="m1a-input m1a-mono" id="org_hold_minutes" min="5" max="2880" step="1" value="${esc(orgDraft.hold_minutes)}" ${!canEdit ? 'disabled' : ''} />
               </div>
               <div class="m1a-field m1a-c-4">
-                <label class="m1a-label"><span>نسبة العربون المئوية (%)<span class="m1a-req">*</span></span><span class="m1a-hint">عدد صحيح 0–100</span></label>
-                <input type="number" class="m1a-input m1a-mono" id="org_deposit_percent" min="0" max="100" step="1" value="${esc(orgDraft.deposit_percent)}" ${!canEdit ? 'disabled' : ''} />
+                <label class="m1a-label">نوع العربون</label><div id="org_deposit_mode_mount"></div>
+                <label class="m1a-label">قيمة العربون (${orgDraft.deposit_mode==='PERCENT'?'%':orgDraft.deposit_mode==='FIXED'?'مبلغ':'بدون عربون'})</label>
+                <input type="number" class="m1a-input m1a-mono" id="org_deposit_percent" data-policy-value="1" min="0" max="${orgDraft.deposit_mode==='PERCENT'?100:1000000000}" step="0.0001" value="${esc(orgDraft.deposit_value)}" ${!canEdit||orgDraft.deposit_mode==='NONE'?'disabled':''} />
+                <div id="org_deposit_currency_mount"></div>
               </div>
               <div class="m1a-field m1a-c-4">
                 <label class="m1a-label"><span>أقصى أفق للحجز المسبق (يوم)</span><span class="m1a-hint">1 إلى 1800</span></label>
                 <input type="number" class="m1a-input m1a-mono" id="org_max_days" min="1" max="1800" step="1" value="${esc(orgDraft.max_days)}" ${!canEdit ? 'disabled' : ''} />
+              </div>
+              <div class="m1a-field m1a-c-4">
+                <label class="m1a-label">إقفال الفترة المالية حتى تاريخ (شامل)</label>
+                <input type="date" class="m1a-input m1a-mono" id="org_finance_closed" min="${esc(org.approval_policy?.finance_closed_through||'')}" value="${esc(orgDraft.finance_closed_through)}" ${!canEdit||!API.can('finance')?'disabled':''} />
+                <span class="m1a-hint">اختياري؛ لا يمكن إرجاع حد الإقفال بعد حفظه. يسري على الأيام المنتهية فقط.</span>
               </div>
               <div class="m1a-c-12">
                 <div class="m1a-switch-row">
@@ -1034,6 +1045,14 @@
       onChange: (val) => { orgDraft.timezone_name = val; orgDirty = true; renderOrgSettings(container); }
     }));
 
+    container.querySelector('#org_deposit_mode_mount').appendChild(createCustomSelect({
+      options:[{value:'NONE',label:'بدون عربون'},{value:'PERCENT',label:'نسبة مئوية'},{value:'FIXED',label:'مبلغ ثابت'}],
+      value:orgDraft.deposit_mode,disabled:!canEdit,onChange:val=>{if(val===orgDraft.deposit_mode)return;orgDraft.deposit_mode=val;orgDraft.deposit_value=0;orgDirty=true;renderOrgSettings(container);}
+    }));
+    if(orgDraft.deposit_mode==='FIXED')container.querySelector('#org_deposit_currency_mount').appendChild(createCustomSelect({
+      options:['YER-OLD','YER-NEW','SAR','USD'].map(value=>({value,label:value})),value:orgDraft.deposit_currency,disabled:!canEdit,
+      onChange:val=>{orgDraft.deposit_currency=val;orgDirty=true;renderOrgSettings(container);}
+    }));
     // Bind text/number inputs
     const mapInputs = [
       ['org_display_name', 'display_name'],
@@ -1044,8 +1063,9 @@
       ['org_address', 'address'],
       ['org_map_url', 'map_url'],
       ['org_hold_minutes', 'hold_minutes'],
-      ['org_deposit_percent', 'deposit_percent'],
-      ['org_max_days', 'max_days']
+      ['org_deposit_percent', 'deposit_value'],
+      ['org_max_days', 'max_days'],
+      ['org_finance_closed', 'finance_closed_through']
     ];
     mapInputs.forEach(([id, key]) => {
       const el = container.querySelector('#' + id);
@@ -1077,13 +1097,14 @@
       renderOrgSettings(container);
     });
 
-    container.querySelector('#org_save_btn').addEventListener('click', async () => {
+    container.querySelector('#org_save_btn').addEventListener('click', async (event) => {
+      const button=event.currentTarget;if(button.disabled)return;button.disabled=true;
       orgErrMsg = '';
       try {
         const db = API.db.getAll();
         const curOrg = db.org_units.find(u => u.unit_kind === 'ORG');
         const expectedVer = orgSimulatedStaleVersion ? (curOrg.row_version - 1) : orgDraft.row_version;
-        if (expectedVer !== curOrg.row_version) {
+        if (Number(expectedVer) !== Number(curOrg.row_version)) {
           throw new Error('تغيّرت نسخة السجل. حدّث الصفحة ثم أعد المحاولة.');
         }
 
@@ -1098,13 +1119,20 @@
         const address = validateLabel(orgDraft.address, 250, false);
         const mapUrl = validateHttpsUrl(orgDraft.map_url);
         const holdMinutes = validateBoundedInt(orgDraft.hold_minutes, 5, 2880);
-        const depositPercent = validateBoundedInt(orgDraft.deposit_percent, 0, 100);
+        const depositValue=String(orgDraft.deposit_mode==='NONE'?0:orgDraft.deposit_value).trim();
+        if(!/^\d{1,10}(?:\.\d{1,4})?$/.test(depositValue)||Number(depositValue)>(orgDraft.deposit_mode==='PERCENT'?100:1000000000))throw new Error('قيمة العربون غير صالحة.');
         const maxDays = String(orgDraft.max_days || '').trim() ? validateBoundedInt(orgDraft.max_days, 1, 1800) : 365;
+        const previous=buildOrgDraftFromDb();
+        const depositChanged=orgDraft.deposit_mode!==previous.deposit_mode||
+          Number(depositValue)!==Number(previous.deposit_value)||
+          (orgDraft.deposit_mode==='FIXED'&&orgDraft.deposit_currency!==previous.deposit_currency);
+        const depositPatch=depositChanged?{deposit_mode:orgDraft.deposit_mode,deposit_value:depositValue,
+          ...(orgDraft.deposit_mode==='FIXED'?{deposit_currency:orgDraft.deposit_currency}:{})}:{};
 
         await API.db.command('org.update',{display_name:displayName,legal_name:legalName,
           timezone_name:orgDraft.timezone_name,default_currency:orgDraft.default_currency,
           address,phone,email,map_url:mapUrl,hold_minutes:holdMinutes,
-          ...((curOrg.booking_policy?.deposit_mode==='FIXED'&&curOrg.booking_policy?.deposit_percent==null&&depositPercent===0)?{}:{deposit_percent:depositPercent}),contract_required:Boolean(orgDraft.contract_required),max_days:maxDays},
+          ...depositPatch,...(orgDraft.finance_closed_through!==previous.finance_closed_through?{finance_closed_through:orgDraft.finance_closed_through}:{}),contract_required:Boolean(orgDraft.contract_required),max_days:maxDays},
           curOrg.id,Number(expectedVer));
         orgDirty=false; orgSimulatedStaleVersion=false; orgDraft=buildOrgDraftFromDb();
         renderOrgSettings(container);
@@ -1113,7 +1141,7 @@
         orgErrMsg = err.message || 'تعذّر حفظ الإعدادات.';
         API.toast(orgErrMsg);
         renderOrgSettings(container);
-      }
+      } finally { button.disabled=false; }
     });
   }
 

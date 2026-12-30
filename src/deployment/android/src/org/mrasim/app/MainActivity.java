@@ -410,7 +410,20 @@ public final class MainActivity extends Activity {
     // pinned certificate AND the organization id over HTTPS before it can receive requests.
 
     private void configureConnection(HttpsURLConnection c, boolean pinnedLocal) {
-        if(pinnedLocal && tls!=null){c.setSSLSocketFactory(tls.getSocketFactory());c.setHostnameVerifier((h,s)->true);}
+        if(pinnedLocal){
+            if(tls==null||pin==null)throw new IllegalStateException("Missing organization certificate");
+            c.setSSLSocketFactory(tls.getSocketFactory());
+            // LAN IPs may change; an exact provisioned leaf identifies the
+            // enrolled organization. Never accept an arbitrary peer name.
+            c.setHostnameVerifier((h,session)->{
+                try{
+                    java.security.cert.Certificate[] chain=session.getPeerCertificates();
+                    if(chain.length==0||!(chain[0] instanceof X509Certificate))return false;
+                    ((X509Certificate)chain[0]).checkValidity();
+                    return MessageDigest.isEqual(pin,MessageDigest.getInstance("SHA-256").digest(chain[0].getEncoded()));
+                }catch(Exception e){return false;}
+            });
+        }
         c.setInstanceFollowRedirects(false);
     }
     private synchronized boolean applyProfile(String wire, boolean save) throws Exception {
@@ -532,18 +545,20 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public synchronized boolean put(String k,String v){if(k.length()>256||v.length()>8_000_000)return false;try{ContentValues c=new ContentValues();c.put("k",k);c.put("v",protect(k,v));return db.insertWithOnConflict("kv",null,c,SQLiteDatabase.CONFLICT_REPLACE)!=-1;}catch(Exception e){return false;}}
         // Atomic compare-and-swap across native WebView bridge instances.
         // Return 1=stored, 0=concurrent edit, -1=storage failure.
-        @JavascriptInterface public int compareAndPutDrafts(String expected,String replacement){
+        @JavascriptInterface public int compareAndPutDrafts(String expected,String replacement){return compareAndPut("drafts",expected,replacement);}
+        @JavascriptInterface public int compareAndPutCommandIds(String expected,String replacement){return compareAndPut("command-retry-ids",expected,replacement);}
+        private int compareAndPut(String key,String expected,String replacement){
             if(expected==null||replacement==null||replacement.length()>8_000_000)return -1;
             try{
                 db.beginTransaction();
                 try{
                     String current="";
-                    try(Cursor cursor=db.rawQuery("SELECT v FROM kv WHERE k=?",new String[]{"drafts"})){
-                        if(cursor.moveToFirst())current=unprotect("drafts",cursor.getString(0));
+                    try(Cursor cursor=db.rawQuery("SELECT v FROM kv WHERE k=?",new String[]{key})){
+                        if(cursor.moveToFirst())current=unprotect(key,cursor.getString(0));
                     }
                     if(!current.equals(expected))return 0;
                     ContentValues values=new ContentValues();
-                    values.put("k","drafts");values.put("v",protect("drafts",replacement));
+                    values.put("k",key);values.put("v",protect(key,replacement));
                     if(db.insertWithOnConflict("kv",null,values,SQLiteDatabase.CONFLICT_REPLACE)==-1)return -1;
                     db.setTransactionSuccessful();return 1;
                 } finally {db.endTransaction();}

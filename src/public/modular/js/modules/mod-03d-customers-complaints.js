@@ -317,7 +317,7 @@
   function openResolveComplaintModal(cmp) {
     var selState = cmp.state === 'OPEN' ? 'INVESTIGATING' : cmp.state;
     var saved=String(cmp.resolution_summary||'').split('\n');
-    var savedComp=saved.at(-1)?.match(/^التعويض المقترح: (NONE|DISCOUNT|VOUCHER|REFUND)$/);
+    var savedComp=cmp.compensation?null:saved.at(-1)?.match(/^التعويض المقترح: (NONE|DISCOUNT|VOUCHER|REFUND)$/);
     var selComp = cmp.compensation || savedComp?.[1] || 'NONE';
     if(savedComp)saved.pop();
 
@@ -360,7 +360,7 @@
               return c.setError('يجب إدخال السبب الجذري وملخص الحل قبل إغلاق الشكوى.');
             }
             const state={INVESTIGATING:'IN_PROGRESS',AWAITING_CUSTOMER:'ESCALATED',RESOLVED:'RESOLVED',CLOSED:'CLOSED'}[selState];
-            await API.db.command('complaint.save',{state,resolution_note:root+'\n'+sum+'\nالتعويض المقترح: '+selComp},cmp.id,Number(cmp.row_version));
+            await API.db.command('complaint.save',{state,resolution:{root_cause:root,summary:sum,compensation_proposed:selComp}},cmp.id,Number(cmp.row_version));
             API.toast('تم تحديث الشكوى بنجاح.');
             return true;
           }

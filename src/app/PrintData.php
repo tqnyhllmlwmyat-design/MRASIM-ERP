@@ -1,6 +1,13 @@
 <?php
 declare(strict_types=1);
 
+/** Neutralize cells before CSV serialization, including hidden leading controls. */
+function printCsvCell(mixed $value):string
+{
+    $text=(string)($value??'');
+    return preg_match('/^(?:[\x00-\x1f\x7f]|[\s\x00-\x1f\x7f\x{FEFF}]*[=+@\-])/u',$text)===1?"'".$text:$text;
+}
+
 const PRINT_KINDS = [
     'BOOKING_ACK'=>'إشعار حجز','QUOTE'=>'عرض سعر','CONTRACT'=>'عقد حجز','INVOICE'=>'فاتورة خدمات','CREDIT_NOTE'=>'إشعار دائن',
     'PAYMENT_RECEIPT'=>'سند قبض','DEPOSIT_RECEIPT'=>'سند قبض تأمين','REFUND_VOUCHER'=>'سند استرداد','SUPPLIER_VOUCHER'=>'سند صرف مورد',
@@ -58,11 +65,17 @@ function printDocRecord(Context $ctx,string $id): array
         'الحجز'=>$book['booking_ref'] ?? '—', 'الطرف'=>(string)$customer,
         'الإصدار'=>(string)$row['revision_no'], 'تاريخ الإصدار'=>printTime($row['issued_at'],$tz),
     ];
+    if (!empty($terms['transaction_date'])) $summary['تاريخ المعاملة']=$terms['transaction_date'];
     if ($row['due_at']) $summary['تاريخ الاستحقاق']=printTime($row['due_at'],$tz,false);
     if ($accepted) $summary['وقت قبول الوثيقة']=printTime($accepted['decided_at'],$tz);
     if ($row['operation_id']) {
         $op=$ctx->db->get('financial_operations',$row['operation_id']);
         if ($op && !empty($op['external_reference'])) $summary['مرجع الحركة']=$op['external_reference'];
+        if($op&&array_filter(['finance','approve','pay','audit'],fn($p)=>$ctx->can($p,$op['unit_id']))){
+            $receipt=receiptMetadata($op['receipt_metadata']??null);
+            foreach(['proof_reference'=>'مرجع الإثبات المدخل','notes'=>'ملاحظات التسجيل','match_note'=>'ملاحظات المطابقة'] as $f=>$label)
+                if(!empty($receipt[$f]))$summary[$label]=$receipt[$f];
+        }
     }
     $body=[];
     $termText=$terms['terms'] ?? $terms['text'] ?? $terms['conditions'] ?? '';

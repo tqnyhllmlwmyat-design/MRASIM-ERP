@@ -184,6 +184,45 @@ export function formCommandId(form,action,data,row=null) {
   const id=commandId();formCommands.set(form,{signature,id});return id;
 }
 
+// Only the opaque server-supplied fingerprint and random request ID persist.
+// Never write passwords, banking information or form bodies to the retry store.
+let commandStorage;
+function openCommandStorage(){
+  if(!commandStorage)commandStorage=new Promise((resolve,reject)=>{
+    if(!globalThis.indexedDB){reject(new ApiError('التخزين الدائم للعمليات غير متاح.'));return;}
+    const req=indexedDB.open('mrasim-command-retry-v1',1);
+    req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('pending'))req.result.createObjectStore('pending');};
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+    req.onblocked=()=>reject(new ApiError('أغلق النوافذ الأخرى لتحديث التخزين.'));
+  }).catch(error=>{commandStorage=null;throw error;});
+  return commandStorage;
+}
+async function durableCommand(key,proposed,remove=false){
+  if(globalThis.MrasimNative&&typeof MrasimNative.compareAndPutCommandIds==='function'){
+    for(let i=0;i<8;i++){
+      const before=MrasimNative.get('command-retry-ids')||'';
+      const rows=JSON.parse(before||'{}');
+      const id=rows[key]||proposed;
+      if(remove){if(rows[key]!==proposed)return;delete rows[key];}
+      else if(rows[key])return id;else rows[key]=id;
+      const result=MrasimNative.compareAndPutCommandIds(before,JSON.stringify(rows));
+      if(result===1)return id;if(result!==0)break;
+    }
+    throw new ApiError('تعذر حفظ مرجع العملية محلياً.');
+  }
+  const db=await openCommandStorage();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('pending','readwrite'),store=tx.objectStore('pending'),read=store.get(key);
+    let id;
+    read.onsuccess=()=>{
+      id=read.result||proposed;
+      if(remove){if(read.result===proposed)store.delete(key);}
+      else if(!read.result)store.put(id,key);
+    };
+    tx.oncomplete=()=>resolve(id);tx.onerror=tx.onabort=()=>reject(tx.error||new ApiError('تعذر حفظ مرجع العملية.'));
+  });
+}
 let pendingUpdate=null, updateGeneration=0;
 export function updateData(force=false) {
   if (pendingUpdate && !force) return pendingUpdate;
@@ -208,12 +247,22 @@ export function updateData(force=false) {
   return job;
 }
 export async function act(action,data={},row=null,requestId=null) {
-  const response=await api('action',{body:{
-    action,
-    id:row?.id || '',
-    ...(row?.row_version?{version:Number(row.row_version)}:{}),
-    data, requestId:requestId || commandId(),
-  }});
+  const payload={action,id:row?.id||'',...(row?.row_version?{version:Number(row.row_version)}:{}),data};
+  const persistent=/^(?:booking|calendar|document|work|approval|finance|operation|org|settings|branch|catalog|supplier|role|grant|complaint|customer|attachment|intent|notification)\./.test(action);
+  let key=null,id=requestId||commandId();
+  if(persistent){
+    const identity=await api('action',{body:{action:'retry.key',data:payload}});
+    key=identity.key;
+    if(!/^[a-f0-9]{64}$/.test(key))throw new ApiError('مرجع العملية غير صالح.');
+    id=await durableCommand(key,id);
+  }
+  let response;
+  try{response=await api('action',{body:{...payload,requestId:id}});}
+  catch(error){
+    if(key&&[400,404,409,422].includes(error.status)){try{await durableCommand(key,id,true);}catch(e){console.warn('MRASIM retry cleanup pending');}}
+    throw error;
+  }
+  if(key){try{await durableCommand(key,id,true);}catch(e){console.warn('MRASIM retry cleanup pending');}}
   if (response?.csrf) state.session.csrf=response.csrf;
   try {await updateData(true);}catch(error){state.refreshPending=true;if(response?.ok !== false) notify('تم الحفظ؛ تعذر تحديث العرض: '+error.message,'error');}
   rerender();

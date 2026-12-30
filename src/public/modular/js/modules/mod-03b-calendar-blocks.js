@@ -324,6 +324,11 @@
 
             const ids=selScope==='BRANCH'?items.filter(x=>x.unit_id===selBranch&&['HALL','HALL_SECTION','EXCLUSIVE_ASSET'].includes(x.item_kind)&&x.state==='ACTIVE').map(x=>x.id):[selItem];
             if(!ids.length)return c.setError('لا توجد موارد نشطة.');
+            if(selScope==='BRANCH'){
+              const conflicts=new Set();
+              for(const id of ids){const check=P3.checkOverlap({itemId:id,startDt:startAt,endDt:endAt,includeBuffers:false});if(!check.ok)for(const conflict of check.conflicts)conflicts.add(conflict.code+' — '+conflict.title);}
+              if(conflicts.size)return c.setError('تعارضات الحظر: '+Array.from(conflicts).join('؛ '));
+            }
             await API.db.command('calendar.block',{resource_ids:ids,start:startAt,end:endAt,reason:selType+' — '+reason});
             API.toast('تم اعتماد الحظر في التقويم.');
             return true;

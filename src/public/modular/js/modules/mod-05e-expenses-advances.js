@@ -851,7 +851,7 @@
           }
 
           try {
-            await API.db.command('finance.staffAdvance',{unit_id:unitId,staff_user_id:custodianId,currency:curr,channel,account_id:fundAccountId,amount:String(amt),reason:purpose,due_date:dueDate});
+            await API.db.command('finance.staffAdvance',{unit_id:unitId,staff_user_id:custodianId,currency:curr,channel,account_id:fundAccountId,amount:String(amt),reason:purpose,due_date:dueDate,transaction_date:postDate});
             close();state.activeTab='sod';P5.ui.toast('تم رفع طلب العهدة للاعتماد.','success');rerender();
           } catch(e){errEl.textContent=e.message;errEl.classList.add('m5e-show');}
         });

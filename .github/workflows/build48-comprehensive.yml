@@ -1,8 +1,8 @@
-name: Build 48 Unified Defect Repair — Comprehensive Acceptance
+name: Build 48 Final Consolidated Repair — Comprehensive Acceptance
 
 on:
   push:
-    branches: [qa/build48-comprehensive-acceptance, qa/build48-unified-defect-repair]
+    branches: [qa/build48-comprehensive-acceptance, qa/build48-unified-defect-repair, qa/build48-final-consolidated-repair]
   workflow_dispatch:
 
 permissions:
@@ -385,13 +385,19 @@ jobs:
   migration47:
     needs: qa-scope
     if: needs.qa-scope.outputs.mode == 'full'
-    name: Pinned Build 47 direct upgrade (${{ matrix.driver }})
+    name: Pinned Build ${{ matrix.baseline }} direct upgrade (${{ matrix.driver }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         driver: [sqlite, mysql]
+        baseline: [47, 48]
+        include:
+          - baseline: 47
+            ref: cf6c0c6891ce9c7e264145618e47183638e8e934
+          - baseline: 48
+            ref: 9bb4eeee4b0ac6fd3950dc38b98ddb0229dcbcc7
     services:
       mysql:
         image: mysql:8.4
@@ -419,14 +425,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: cf6c0c6891ce9c7e264145618e47183638e8e934
+          ref: ${{ matrix.ref }}
           path: qa-b47
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
           extensions: pdo_sqlite, pdo_mysql, mbstring, sodium
-      - name: Populate original Build 47, back up, apply upgrade twice and compare all original rows
+      - name: Populate pinned prior version, back up, apply upgrade twice and compare all original rows
         shell: bash
         run: |
           set -euo pipefail
@@ -459,7 +465,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: build48-direct-migration-${{ matrix.driver }}
+          name: build48-direct-migration-from-${{ matrix.baseline }}-${{ matrix.driver }}
           path: reports/
 
 
@@ -534,7 +540,7 @@ jobs:
           path: reports/
 
   windows-pre-exe:
-    needs: [qa-scope, php-lint, sqlite-schema, js-csp, original-api-security, original-cloud-setup, original-branch-transport, live-sql-and-ui, wizard-ui, migration, migration47, recovery-production-keys, three-node-sync]
+    needs: [qa-scope, php-lint, sqlite-schema, js-csp, original-api-security, original-cloud-setup, original-branch-transport, live-sql-and-ui, wizard-ui, migration, migration47, recovery-production-keys, three-node-sync, android-emulator]
     if: always() && !cancelled() && needs.qa-scope.result == 'success' && (needs.qa-scope.outputs.mode == 'windows-repair' || (needs.qa-scope.outputs.mode == 'full' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped') && !contains(needs.*.result, 'cancelled')))
     name: Windows native source and Android signing pre-EXE
     runs-on: windows-2025

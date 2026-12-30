@@ -52,6 +52,7 @@ $config = array_replace([
     'public_slug' => 'alluluah',
     'base_url' => '',
     'trust_proxy' => false,
+    'trusted_proxy_addresses' => [],
     'timezone' => 'Asia/Aden',
     'currency' => 'YER-OLD',
 ], $local, [
@@ -67,6 +68,10 @@ $config['mail_from'] = $env('MRASIM_MAIL_FROM', $config['mail_from']);
 $config['public_slug'] = $env('MRASIM_PUBLIC_SLUG', $config['public_slug']);
 $config['base_url'] = rtrim((string) $env('MRASIM_BASE_URL', $config['base_url']), '/');
 $config['trust_proxy'] = $flag($env('MRASIM_TRUST_PROXY', $config['trust_proxy']));
+$trusted=$env('MRASIM_TRUSTED_PROXY_ADDRESSES',$config['trusted_proxy_addresses']);
+if(is_string($trusted))$trusted=array_map('trim',explode(',',$trusted));
+if(!is_array($trusted))throw new RuntimeException('Invalid trusted proxy address list.');
+$config['trusted_proxy_addresses']=array_values(array_unique(array_filter($trusted,static fn($ip)=>is_string($ip)&&filter_var($ip,FILTER_VALIDATE_IP))));
 $config['timezone'] = $env('MRASIM_TIMEZONE', $config['timezone']);
 $config['currency'] = $env('MRASIM_CURRENCY', $config['currency']);
 

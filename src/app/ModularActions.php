@@ -118,7 +118,7 @@ function modularBookings(Context $ctx,array $rows): array
         $b['booking_no']=$b['booking_ref'];$b['item_id']=$b['resource_id'];
         $b['item_name']=$b['hall_name'];$b['customer_id']=$b['customer_user_id'];$b['customer_phone']=$b['phone'];
         $b['event_title']=$p['event_title']??$b['event_type'];$b['total_amount']=$b['invoice_amount'];
-        $b['deposit_paid']=$b['paid_amount'];$b['received_amount']=$b['paid_amount']+($b['unapplied_amount']??0);$b['deposit_required']=$b['deposit_required']??0;
+        $b['deposit_paid']=$b['paid_amount'];$b['received_amount']=$b['paid_amount']+($b['unapplied_amount']??0);$b['advance_applied_amount']=$b['paid_amount'];$b['advance_unapplied_amount']=$b['unapplied_amount']??0;$b['deposit_required']=$b['deposit_required']??0;
         $b['alt_offer']=null;
         if(isset($b['alternative'])){
             $a=$b['alternative'];$meta=$p['alternative']??[];
@@ -136,7 +136,9 @@ function modularCustomers(Context $ctx,array $state):array
     foreach($state['bookings'] as $b)if(!empty($b['customer_user_id'])&&$ctx->can('bookings',requireId($b['unit_id'])))$bookings[$b['customer_user_id']]=$b;
     // The CRM scope is held in the existing user policy. It is not an auth grant.
     $jsonOrg=$ctx->db->mysql?"JSON_UNQUOTE(JSON_EXTRACT(notification_preferences,'$.crm.org_id'))":"JSON_EXTRACT(notification_preferences,'$.crm.org_id')";
-    $users=$ctx->db->all("SELECT * FROM users WHERE $jsonOrg = ?",[hex($ctx->org['id'])]);
+    $allowedUnits=[];foreach($ctx->units as $unit)if($ctx->can('bookings',$unit['id']))$allowedUnits[]=hex($unit['id']);
+    $jsonUnit=$ctx->db->mysql?"JSON_UNQUOTE(JSON_EXTRACT(notification_preferences,'$.crm.unit_id'))":"JSON_EXTRACT(notification_preferences,'$.crm.unit_id')";
+    $users=$allowedUnits?$ctx->db->all("SELECT * FROM users WHERE $jsonOrg = ? AND $jsonUnit IN (".implode(',',array_fill(0,count($allowedUnits),'?')).")",[hex($ctx->org['id']),...$allowedUnits]):[];
     $byId=[];
     foreach($state['users'] as $u)if(isset($bookings[$u['id']]))$byId[$u['id']]=$u;
     foreach($users as $u){
@@ -243,7 +245,15 @@ function modularAction(Context $ctx,string $name,?string $id,?int $version,array
             $trans=['OPEN'=>['OPEN','IN_PROGRESS','ESCALATED','RESOLVED'],'IN_PROGRESS'=>['IN_PROGRESS','ESCALATED','RESOLVED'],
                 'ESCALATED'=>['IN_PROGRESS','ESCALATED','RESOLVED'],'RESOLVED'=>['RESOLVED','CLOSED','IN_PROGRESS'],'CLOSED'=>['CLOSED']];
             if(!in_array($state,$trans[$old['state']],true))throw new Fault(409,'انتقال حالة الشكوى غير متاح.');
-            $resolution=label($data['resolution_note']??$old['resolution_note']??'',4000,in_array($state,['RESOLVED','CLOSED'],true));
+            if(array_key_exists('resolution',$data)){
+                if(!is_array($data['resolution']))throw new Fault(422,'بيانات المعالجة غير صالحة.');
+                $res=$data['resolution'];$required=in_array($state,['RESOLVED','CLOSED'],true);
+                $resolution=packJson(['schema'=>'MRASIM_COMPLAINT_RESOLUTION_V1',
+                    'root_cause'=>label($res['root_cause']??'',1000,$required),
+                    'summary'=>label($res['summary']??'',2500,$required),
+                    'compensation_proposed'=>choiceValue($res['compensation_proposed']??'NONE',['NONE','DISCOUNT','VOUCHER','REFUND'])]);
+                if(strlen($resolution)>16000)throw new Fault(422,'بيانات المعالجة طويلة.');
+            }else $resolution=label($data['resolution_note']??$old['resolution_note']??'',4000,in_array($state,['RESOLVED','CLOSED'],true));
             $row=$ctx->db->update('complaints',$old,['state'=>$state,'resolution_note'=>$resolution,
                 'resolved_at'=>in_array($state,['RESOLVED','CLOSED'],true)?($old['resolved_at']??utc()):null,
                 'closed_at'=>$state==='CLOSED'?($old['closed_at']??utc()):null],$ctx->actor);

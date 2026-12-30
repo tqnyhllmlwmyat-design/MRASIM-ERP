@@ -225,9 +225,10 @@ function stateFor(Context $ctx): array
                 }
             }
     
+            $financial['received_amount']=$financial['paid_amount']+$financial['unapplied_amount'];
             $row['financial_by_currency'][$code]=$financial;
         }
-        $row+=$row['financial_by_currency'][$currency]??['invoice_amount'=>0,'paid_amount'=>0,'deposit_balance'=>0,'unapplied_amount'=>0];
+        $row+=$row['financial_by_currency'][$currency]??['invoice_amount'=>0,'paid_amount'=>0,'deposit_balance'=>0,'unapplied_amount'=>0,'received_amount'=>0];
         $row['quote_amount']=null;$row['quote_currency']=null;
         foreach($docByBooking[$b['id']]??[] as $doc){
             if($doc['state']==='ISSUED'&&$doc['doc_kind']==='QUOTE'&&($doc['due_at']??'')>$now){
@@ -276,6 +277,8 @@ function stateFor(Context $ctx): array
         $b = $allBookings[$row['booking_id'] ?? ''] ?? null;
         if (!visibleOperation($ctx, $row, $b)) continue;
         $v = safeRow('financial_operations', $row);
+        if(array_filter(['finance','approve','pay','audit'],fn($p)=>$ctx->can($p,$row['unit_id'])))
+            $v['receipt_metadata']=receiptMetadata($row['receipt_metadata']??null);
         $v['booking_ref'] = $b['booking_ref'] ?? '';
         $v['supplier_name'] = $supplierLookup[$row['supplier_id'] ?? '']['supplier_name'] ?? '';
         if (!array_filter(['finance','approve','pay','audit'], fn ($p) => $ctx->can($p, $row['unit_id']))) {

@@ -347,7 +347,9 @@ function orgFields(row) {
     field('email','بريد التواصل',contact.email ?? contact.display_email ?? '','email',{dir:'ltr',maxlength:254})+
     field('address','العنوان',contact.address ?? contact.address_text ?? '','text',{maxlength:255,wide:true})+
     field('hold_minutes','مدة الاحتفاظ بالدقائق',row.hold_minutes || 120,'number',{required:true,min:1,max:43200,step:1})+
-    field('deposit_percent','نسبة العربون المئوية',policy.deposit_percent ?? (['PERCENT','PERCENTAGE'].includes(policy.deposit_mode)?policy.deposit_value:0) ?? 0,'number',{required:true,min:0,max:100,step:'0.01'})+
+    select('deposit_mode','نوع العربون',[['NONE','بدون عربون'],['PERCENT','نسبة مئوية'],['FIXED','مبلغ ثابت']],policy.deposit_mode==='PERCENTAGE'?'PERCENT':(policy.deposit_mode||(policy.deposit_percent!=null?'PERCENT':'NONE')))+
+    field('deposit_value','قيمة العربون (نسبة أو مبلغ حسب النوع)',policy.deposit_mode==='NONE'?0:(policy.deposit_mode?(policy.deposit_value??0):(policy.deposit_percent??0)),'number',{required:true,min:0,max:1000000000,step:'0.0001'})+
+    select('deposit_currency','عملة العربون الثابت',['YER-OLD','YER-NEW','SAR','USD'].map(c=>[c,c]),policy.deposit_currency||row.default_currency)+
     check('contract_required','اشتراط عقد معتمد قبل التأكيد',Boolean(policy.contract_required ?? policy.confirm_with_contract))+
     check('customers','تفعيل بوابة العملاء وحساباتهم',!!session().modules?.customers)+
     check('suppliers','تفعيل إدارة الموردين وحساباتهم',!!session().modules?.suppliers)+
@@ -375,7 +377,7 @@ function policies() {
       ['عنوان المنشأة',esc(contact.address ?? contact.address_text ?? '—')],['بريد التواصل',ident(contact.email ?? contact.display_email)],['المنطقة الزمنية',ident(row.timezone_name)],
       ['بوابة العملاء',esc(session().modules?.customers?'مفعلة':'الحجز داخلي فقط')],['تنفيذ الخدمات',esc(session().modules?.suppliers?'داخلي أو موردون':'داخلي فقط')]]))}
       ${panel('ضوابط الحجز',details([['مدة الاحتفاظ',`${count(row.hold_minutes)} دقيقة`],['العربون',policy.deposit_mode==='FIXED' ?
-        esc(money(policy.deposit_value,policy.deposit_currency)) : `${count(policy.deposit_percent ?? policy.deposit_value ?? 0)}٪`],
+        esc(money(policy.deposit_value,policy.deposit_currency)) : `${count(policy.deposit_mode==='NONE'?0:(policy.deposit_mode?(policy.deposit_value??0):(policy.deposit_percent??0)))}٪`],
         ['اشتراط العقد',esc(policy.contract_required ?? policy.confirm_with_contract ? 'مطلوب' : 'اختياري')],['عملة العرض',ident(row.default_currency)],
         ['إصدار السياسة',ident(policy.version || '—')]]))}</div>`;
 }
@@ -588,8 +590,7 @@ function media(route) {
 function saveOrg(button,setupMode) {
   const row = thisOrg();
   transaction(setupMode?'settings.setup':'org.update',row,setupMode?'حفظ إعدادات المنشأة':'حفظ سياسة المنشأة',orgFields(row),values=>({
-    ...values,deposit_percent:Number(values.deposit_percent),hold_minutes:Number(values.hold_minutes),
-    ...((row.booking_policy?.deposit_mode==='FIXED'&&row.booking_policy?.deposit_percent==null&&Number(values.deposit_percent)===0)?{deposit_percent:undefined}:{}),
+    ...values,hold_minutes:Number(values.hold_minutes),
     contract_required:values.contract_required==='1',customers:values.customers==='1',suppliers:values.suppliers==='1'
   }));
 }

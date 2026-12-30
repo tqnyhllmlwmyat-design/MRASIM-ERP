@@ -15,10 +15,20 @@
   const unsupported = () => { throw new Error('هذه العملية لم يكتمل ربطها بقاعدة SQL؛ استخدم واجهة الإدارة الأصلية.'); };
   function notify() { listeners.forEach(fn => fn(state)); }
   let generation=0, activeWrites=0, pollBusy=false, alive=false, pendingRender=false;
+  let committedOrg=null;
   async function load() {
     const seq=++generation;
     const next=await global.MRASIM_SQL_ADAPTER.fetchDb();
     if(seq!==generation)return false;
+    // Never replace an acknowledged org mutation with an older read.
+    if(committedOrg&&next.meta?.orgId===committedOrg.id){
+      const row=next.org_units.find(u=>u.id===committedOrg.id);
+      if(!row||Number(row.row_version)<Number(committedOrg.row_version)){
+        state.refreshPending=true;pendingRender=true;
+        throw new Error('لم تصل نسخة إعدادات المنشأة المعتمدة بعد.');
+      }
+      committedOrg=null;
+    }
     const changed=JSON.stringify(next)!==JSON.stringify(unifiedDb);
     unifiedDb=next;
     const wasStale=Boolean(state.refreshPending);
@@ -53,9 +63,19 @@
     finally{pollBusy=false;}
   }
   async function command(name,data,id,version) {
-    activeWrites++;
+    activeWrites++;++generation;
     try{
       const result=await global.MRASIM_SQL_ADAPTER.command(name,data,id,version);
+      if((name==='org.update'||name==='settings.setup')&&result.organization){
+        const org=result.organization;
+        const old=unifiedDb.org_units?.find(u=>u.id===org.id);
+        if(old&&Number(org.row_version)>=Number(old.row_version)){
+          committedOrg=org;
+          unifiedDb.org_units=unifiedDb.org_units.map(u=>u.id===org.id?{...u,...org,name:org.display_name,code:org.unit_code}:u);
+          unifiedDb.meta={...unifiedDb.meta,orgName:org.display_name,currencyDefault:org.default_currency};
+          pendingRender=true;
+        }
+      }
       try { await load(); if(pendingRender){pendingRender=false;notify();} }
       catch(error){pendingRender=true;state.refreshPending=true;console.warn('MRASIM saved; refresh failed',error.message);toast('تم الحفظ؛ تعذر تحديث العرض. ستتم إعادة المحاولة.');}
       return result;

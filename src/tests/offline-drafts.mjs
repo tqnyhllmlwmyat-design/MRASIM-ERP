@@ -130,3 +130,47 @@ test('saving the customer form twice updates one local draft', async () => {
     assert.equal(drafts[0].id,draft.id);
     assert.equal(drafts[0].payload.requirements,'إضاءة بتجهيز مختلف');
 });
+
+
+
+// Native adapter regression: two independent page module contexts, one SQLite
+// compare-and-put contract. Synthetic bridge; real APK upgrade is a field test.
+test('native draft CAS preserves concurrent edits and retry identity across page contexts', async () => {
+    const first=await import('../public/js/offline.js?native-context=one');
+    const second=await import('../public/js/offline.js?native-context=two');
+    let storage='';
+    let collide=false;
+    let concurrent;
+    globalThis.MrasimNative={
+        get:()=>storage,
+        compareAndPutDrafts:(expected,replacement)=>{
+            if(collide){
+                collide=false;
+                const rows=JSON.parse(storage||'{}');
+                rows[concurrent.id]={...rows[concurrent.id],description:'concurrent edit'};
+                storage=JSON.stringify(rows);
+            }
+            if(expected!==storage)return 0;
+            storage=replacement;
+            return 1;
+        }
+    };
+    try{
+        const account='native-staff';
+        concurrent=await first.saveDraft(account,org,'existing',{note:'old'});
+        const oldId=concurrent.requestId;
+        collide=true;
+        const created=await second.saveDraft(account,org,'new',{note:'new'});
+        const before=await first.listDrafts(account,org);
+        assert.equal(before.length,2);
+        assert.equal(before.find(x=>x.id===concurrent.id).description,'concurrent edit');
+        assert.equal(before.find(x=>x.id===concurrent.id).requestId,oldId);
+        const received=new Set();
+        const send=async command=>{received.add(command.requestId);await Promise.resolve();return {id:'server-'+command.requestId};};
+        const reports=await Promise.all([first.syncDrafts(account,org,send),second.syncDrafts(account,org,send)]);
+        assert.equal(received.size,2);
+        assert.ok(received.has(oldId)&&received.has(created.requestId));
+        assert.equal(reports.reduce((sum,x)=>sum+x.synced,0),2);
+        assert.deepEqual(await second.listDrafts(account,org),[]);
+    }finally{delete globalThis.MrasimNative;}
+});

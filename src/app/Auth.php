@@ -25,8 +25,8 @@ function startAppSession(array $config): void
     }
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
-    // Server-side session records expire after 12 hours; do not retain PHP session files longer by default.
-    ini_set('session.gc_maxlifetime', '43200');
+    // The durable auth record enforces the shorter ordinary-session expiry. Keep PHP files for remembered sessions.
+    ini_set('session.gc_maxlifetime', '2592000');
     session_name('mrasim_session');
     session_set_cookie_params([
         'lifetime' => 0, 'path' => '/', 'secure' => $secure, 'httponly' => true, 'samesite' => 'Lax',
@@ -494,9 +494,22 @@ function authView(Context $ctx): array
     return ['session' => (new Context($ctx->db, $ctx->org['public_slug']))->sessionInfo()];
 }
 
+/** Only a configured, direct trusted proxy may supply a single client address.
+ * The proxy must replace (not append) the incoming X-Forwarded-For value.
+ */
+function authClientAddress(array $config,array $server):string
+{
+    $direct=(string)($server['REMOTE_ADDR']??'');
+    if(!filter_var($direct,FILTER_VALIDATE_IP))return 'local';
+    $trusted=$config['trusted_proxy_addresses']??[];
+    if(empty($config['trust_proxy'])||!is_array($trusted)||!in_array($direct,$trusted,true))return $direct;
+    $forwarded=trim((string)($server['HTTP_X_FORWARDED_FOR']??''));
+    return filter_var($forwarded,FILTER_VALIDATE_IP)?$forwarded:$direct;
+}
+
 function authAttemptKey(Context $ctx, string $kind, string $identity = ''): string
 {
-    $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? 'local');
+    $ip = authClientAddress($ctx->db->config,$_SERVER);
     return strtolower($kind) . ':' . hex(authDigest($ctx->db->config, 'rate-limit', $ip . "\0" . $identity));
 }
 
