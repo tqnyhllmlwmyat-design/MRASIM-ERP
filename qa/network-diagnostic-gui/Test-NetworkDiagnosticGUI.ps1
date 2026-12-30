@@ -116,7 +116,45 @@ try{
  $checks.Add('Actual CMD entry point, Arabic name input and Start button PASS')
  $progress=FindWindow 'مراسيم | جاري فحص الجهاز' 30
  Capture $progress '03-scan-progress'
- $complete=FindWindow 'مراسيم | اكتمل الفحص' 240
+ $complete=$null
+ $deadline=[DateTime]::UtcNow.AddSeconds(360)
+ $lastStage='';$lastLog=[DateTime]::MinValue;$doneSeen=$null
+ do {
+   try{$complete=FindWindow 'مراسيم | اكتمل الفحص' 1}catch{}
+   if($complete){break}
+   $work=@(Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter 'MRASIM_Network_GUI_*' -ErrorAction SilentlyContinue|Sort-Object CreationTime -Descending|Select-Object -First 1)
+   if($work.Count){
+     $progressPath=Join-Path $work[0].FullName 'progress1.txt'
+     $partPath=Join-Path $work[0].FullName 'part1.txt'
+     $errPath=Join-Path $work[0].FullName 'error1.txt'
+     $currentStage=if(Test-Path -LiteralPath $progressPath){try{[IO.File]::ReadAllText($progressPath)}catch{'progress file busy'}}else{'PROGRESS FILE NOT YET PRESENT'}
+     $partExists=Test-Path -LiteralPath $partPath
+     if($lastStage -ne $currentStage -or ([DateTime]::UtcNow-$lastLog).TotalSeconds -ge 15){
+       $lastStage=$currentStage;$lastLog=[DateTime]::UtcNow
+       $errSize=if(Test-Path -LiteralPath $errPath){(Get-Item -LiteralPath $errPath).Length}else{-1}
+       Write-Host ("Worker stage: "+$currentStage+" | Report part exists: "+$partExists+" | Error bytes: "+$errSize)
+       if($errSize -gt 0){
+         $err=[IO.File]::ReadAllText($errPath)
+         $err=($err -replace '(?i)(password|secret|token|authorization)[^\r\n]*','[REDACTED]')
+         Write-Host ('Worker error: '+$err.Substring(0,[Math]::Min(350,$err.Length)))
+       }
+     }
+     if($partExists -and $currentStage -eq 'DONE'){
+       if(!$doneSeen){$doneSeen=[DateTime]::UtcNow}
+       elseif(([DateTime]::UtcNow-$doneSeen).TotalSeconds -gt 25){throw 'Worker saved report and DONE but completion dialog did not appear; investigate GUI timer/callback'}
+     }
+   }elseif(([DateTime]::UtcNow-$lastLog).TotalSeconds -ge 15){Write-Host 'No GUI worker folder found yet';$lastLog=[DateTime]::UtcNow}
+   try{
+     $errorDialog=FindWindow 'مراسيم | تعذر اكتمال الفحص' 1
+     if($errorDialog){Capture $errorDialog '04-error-dialog';throw 'GUI displayed an error dialog; see capture and worker stage'}
+   }catch{if($_.Exception.Message -like 'GUI displayed*'){throw}}
+   Start-Sleep -Milliseconds 500
+ }while([DateTime]::UtcNow -lt $deadline)
+ if(!$complete){
+   try{Capture (FindWindow 'مراسيم | جاري فحص الجهاز' 2) '04-timeout-progress'}catch{}
+   throw ('Completion not shown; last worker stage: '+$lastStage)
+ }
+
  Capture $complete '04-completion'
  $files=@(Get-ChildItem -LiteralPath $desktop -Filter 'MRASIM_Network_*.txt' | Where-Object {$_.FullName -notin $before})
  if($files.Count -ne 1){throw "Expected one new report on Desktop, got $($files.Count)"}
