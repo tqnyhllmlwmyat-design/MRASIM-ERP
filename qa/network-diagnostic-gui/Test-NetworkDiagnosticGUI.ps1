@@ -175,6 +175,43 @@ try{
  $remaining=@($root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)|Where-Object {$_.Current.Name -like 'مراسيم | *'})
  if($remaining.Count){throw 'Diagnostic windows still open after OK'}
  $checks.Add('Desktop filename, Unicode content, port evidence and closing all windows PASS')
+ # Show real desktop after the application closes, then select the actual report in Desktop.
+ $shell=New-Object -ComObject Shell.Application
+ $shell.MinimizeAll()
+ Start-Sleep -Milliseconds 900
+ $screen=[Windows.Forms.SystemInformation]::VirtualScreen
+ $desktopImage=New-Object Drawing.Bitmap($screen.Width,$screen.Height)
+ $desktopGraphics=[Drawing.Graphics]::FromImage($desktopImage)
+ try{
+   $desktopGraphics.CopyFromScreen($screen.Left,$screen.Top,0,0,$desktopImage.Size)
+   $desktopImage.Save((Join-Path $EvidenceDir '05-desktop.png'),[Drawing.Imaging.ImageFormat]::Png)
+ }finally{$desktopGraphics.Dispose();$desktopImage.Dispose()}
+ Write-Host 'Captured actual desktop after diagnostic closed'
+ Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('/select,"'+$file.FullName+'"')
+ $deadline=[DateTime]::UtcNow.AddSeconds(30);$explorer=$null;$item=$null
+ do{
+   foreach($win in @($shell.Windows())){
+     try{
+       $target=$win.Document.Folder.Self.Path
+       if($target -eq $desktop){
+          $candidate=$win.Document.Folder.ParseName($file.Name)
+          if($candidate){$explorer=$win;$item=$candidate;break}
+       }
+     }catch{}
+   }
+   if(!$explorer){Start-Sleep -Milliseconds 400}
+ }while(!$explorer -and [DateTime]::UtcNow -lt $deadline)
+ if(!$explorer){throw 'Actual Desktop Explorer window with saved report not found'}
+ try{$explorer.Document.CurrentViewMode=4}catch{}
+ $explorer.Document.SelectItem($item,25)
+ [void][CaptureNative]::ShowWindow([IntPtr]$explorer.HWND,3)
+ Start-Sleep -Milliseconds 650
+ $selected=@($explorer.Document.SelectedItems()|ForEach-Object {$_.Path})
+ if($file.FullName -notin $selected){throw 'Actual saved Desktop report not selected'}
+ $explorerWindow=[Windows.Automation.AutomationElement]::FromHandle([IntPtr]$explorer.HWND)
+ Capture $explorerWindow '06-desktop-report-selected'
+ $checks.Add('Actual Windows desktop displayed and saved report selected in Explorer PASS')
+
  $receipt=[ordered]@{status='PASS';cmd_sha256=$sha;report_name=$file.Name;report_bytes=$bytes.Length;report_sha256=(Get-FileHash $file.FullName -Algorithm SHA256).Hash;checks=$checks.ToArray();screenshots=@(Get-ChildItem $EvidenceDir -Filter '*.png'|Select-Object -ExpandProperty Name);note='Hosted Windows runner; UAC prompt is not verified if runner already elevated. Raw report intentionally not published.'}
  $receipt|ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $EvidenceDir 'receipt.json') -Encoding UTF8
  Write-Host 'GUI acceptance PASS'
