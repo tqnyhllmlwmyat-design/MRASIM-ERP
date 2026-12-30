@@ -1,0 +1,28 @@
+name: MRASIM Network Diagnostic GUI QA
+on:
+  push:
+    branches:
+      - qa/network-diagnostic-gui-recording
+    paths:
+      - 'qa/network-diagnostic-gui/**'
+      - '.github/workflows/network-diagnostic-gui.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-gui:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Real Windows CMD UI acceptance and screenshots
+        shell: powershell
+        run: |
+          & .\qa\network-diagnostic-gui\Test-NetworkDiagnosticGUI.ps1 -CmdPath .\qa\network-diagnostic-gui\MRASIM_Network_Diagnostic_GUI_AR.cmd -EvidenceDir "$env:RUNNER_TEMP\mrasim-network-gui-evidence"
+      - name: Upload actual screenshots and test receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrasim-network-diagnostic-gui-evidence
+          path: ${{ runner.temp }}/mrasim-network-gui-evidence/
+          if-no-files-found: warn
