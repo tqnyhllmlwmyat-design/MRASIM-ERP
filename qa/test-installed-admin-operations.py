@@ -113,13 +113,33 @@ def step(title, fn):
             except Exception: page.keyboard.press('Escape')
 def manage_policy():
     route('policies');click('org-policy');f=wait_dialog()
-    fill(f,'hold_minutes','20');fill(f,'deposit_percent','0')
+    fill(f,'hold_minutes','20')
+    # The current policy editor uses a canonical mode/value pair; PERCENT 0
+    # preserves the same zero-deposit scenario tested by the legacy input.
+    choose(f,'deposit_mode','PERCENT')
+    fill(f,'deposit_value','0')
     for name,enabled in [('suppliers',True),('customers',False),('contract_required',False)]:
-        loc=f.locator(f'input[type=checkbox][name={name}]').first
-        if loc.count(): loc.set_checked(enabled,timeout=4500)
+        f.locator(f'input[type=checkbox][name={name}]').first.set_checked(enabled,timeout=4500)
     submit(f)
-    modules=page.evaluate("async()=> (await import('/js/shared.js')).state.session.modules || {}")
-    assert modules.get('suppliers') is True, "لم تظهر وحدة الموردين الداخلية"
+    # A successful close is not enough: reload the installed server and inspect
+    # both its returned policy and the visible persisted form.
+    page.reload(wait_until='domcontentloaded')
+    selector('.erp-shell').wait_for(timeout=35000)
+    route('policies')
+    saved=page.evaluate("async()=>{const {state}=await import('/js/shared.js');return {org:state.data.org,modules:state.session.modules}}")
+    policy=saved['org']['booking_policy']
+    assert int(saved['org']['hold_minutes'])==20, 'لم تحفظ مدة الاحتفاظ'
+    assert policy['deposit_mode']=='PERCENT' and float(policy['deposit_value'])==0, 'لم تحفظ سياسة العربون'
+    assert not policy.get('contract_required',policy.get('confirm_with_contract')), 'لم يحفظ خيار اشتراط العقد'
+    assert saved['modules'].get('suppliers') is True, 'لم تظهر وحدة الموردين الداخلية'
+    assert saved['modules'].get('customers') is False, 'لم تحفظ حالة بوابة العملاء'
+    click('org-policy');f=wait_dialog()
+    assert f.locator('[name=hold_minutes]').input_value()=='20'
+    assert f.locator('[name=deposit_mode]').input_value()=='PERCENT'
+    assert float(f.locator('[name=deposit_value]').input_value())==0
+    for name,enabled in [('suppliers',True),('customers',False),('contract_required',False)]:
+        assert f.locator(f'input[type=checkbox][name={name}]').first.is_checked()==enabled, name
+    selector('#dialog[open] .dialog-close').click()
 def branch_demo():
     route('branch-edit');click('branch-save')
     f=wait_dialog();fill(f,'display_name','فرع الياسمين التجريبي');fill(f,'unit_code','DEMOB');fill(f,'address','تعز - موقع تجريبي');submit(f)
